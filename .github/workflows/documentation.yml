@@ -174,8 +174,10 @@ jobs:
         with:
           python-version: "3.13.17"
       - run: python -m pip install --disable-pip-version-check -r requirements-docs.txt
-      - name: Test upgrade-command detection
-        run: python -I -B documentation/_tools/test_check_upgrade.py -v
+      - name: Test upgrade commands and final package identities
+        run: |
+          python -I -B documentation/_tools/test_check_upgrade.py -v
+          python -I -B documentation/_tools/test_site_package_bindings.py -v
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: docs-evidence-*
@@ -240,9 +242,10 @@ jobs:
         run: |
           mode_args=()
           if [[ "$DOC_CANDIDATE" == "true" ]]; then
-              mode_args+=(--preview)
+              mode_args+=(--preview --release-manifest .local/verified-ci/release-manifest.json)
           fi
-          python -I documentation/_tools/check_site.py --site .local/pages --output .local/docs-site-check.json "${mode_args[@]}"
+          python -I documentation/_tools/check_site.py --site .local/pages --producers .local/docs-producers \
+            --output .local/docs-site-check.json "${mode_args[@]}"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: "26.7.0"
