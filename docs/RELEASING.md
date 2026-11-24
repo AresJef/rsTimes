@@ -182,6 +182,24 @@ raw-audit output, then generate the complete v2 performance receipt.
 
 ## 6. Certify and push the annotated tag once
 
+Before tagging a release with Pages, run the reviewed Pages checkout's packaged-site
+check on the downloaded PR preview. Use the original worker artifacts for that
+documentation run and the distribution manifest from the successful product CI
+run. Save the check output with the preview receipt.
+
+```sh
+python3 -I -B "$pages_checkout/documentation/_tools/check_site.py" --preview \
+  --site "$preview_site" --producers "$preview_workers" \
+  --release-manifest "$sealed_bundle/release-manifest.json" --output "$preview_receipt"
+```
+
+The check verifies the top-level package and each example environment in both
+`_meta/build.json` and the exact version's `_meta/build.json`. The original
+worker identifies each environment's wheel. The manifest identifies its
+filename, wheel SHA-256, native member and SHA-256, version and source commit.
+Keep the Pages source, run/attempt, artifact and checksum in the release identity
+index under `r16_pages_preview`.
+
 Only after all current necessary gates pass, create the annotated tag at the
 frozen main source. Its JSON envelope uses `rstimes-verified-release-v1` and
 binds the exact source/version, successful full CI run and attempt, original
@@ -276,6 +294,15 @@ Completion is reported separately as configuration, actual Actions success,
 GitHub publication, PyPI publication and public-package installation success.
 Save the final report, completion audit, raw identities and budget settlement.
 
+Use `python3 -I -B tools/release_records.py status "$ledger"` to read the
+effective handoff. A completed ledger has no actionable next step or resume
+point. Its earlier pause and execution owner are available in the history.
+Generate the report sections from the tag, the Pages approval, pytest XML and
+the settled clock using
+`python3 -I -B tools/release_records.py report "$phase_dir" "$ledger" "$new_report"`.
+Choose a new output file. List ordinary passes and passed subtests separately.
+A step rechecked during another step's time interval keeps its new receipt.
+
 ## Verified publication record for 1.1.1
 
 The annotated `v1.1.1` tag points to `5039f6cdba69baae96f284c0d55538517e86de16` (tree `d34fe1617d5f301b88d3f486758caf1dba2bf00f`).
@@ -293,6 +320,11 @@ matching 1.1.0 wheels passed on six macOS ARM64 ABIs.
 exact-version pages while 1.1.0 was the default. [Pages stage B](https://github.com/AresJef/rsTimes/actions/runs/45314240252)
 made 1.1.1 the default. The exact 1.0.0 and 1.1.0 sites and the stage A archive
 remain available for verification and recovery.
+
+The [pre-tag Pages preview](https://github.com/AresJef/rsTimes/actions/runs/45292399642)
+records the documentation approval separately. The local post-release correction
+replays the final metadata checks, distinguishes pytest cases from subtests,
+and records the closed state of the handoff.
 
 ## Verified publication record for 1.1.0
 
@@ -475,7 +507,7 @@ and `validate_performance` from the frozen source as the local preflight. The
 certificate must contain the complete current performance receipt, not an
 inherited result or just a digest. Save the JSON file with real newlines.
 
-The final authorized write is then a single immutable annotated tag:
+After the packaged Pages preflight in section 6, the final authorized write is a single immutable annotated tag:
 
 ```bash
 git tag --annotate --cleanup=verbatim "$release_tag" "$release_source" --file "$certificate_file"
