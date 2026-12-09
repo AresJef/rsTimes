@@ -986,7 +986,7 @@ class Pddt(pd.DatetimeIndex):
                     except Exception as error:
                         raise _external_error(error)
             if input_type is pd.DatetimeIndex and cls is Pddt and target is None and freq is None and not copy:
-                array = data.array
+                array = data._data
                 if (
                     type(array) is pd.arrays.DatetimeArray
                     and (
@@ -3595,7 +3595,7 @@ class Pddt(pd.DatetimeIndex):
             An unrepresentable local clock requires an explicit as_unit().
         """
         try:
-            array = self.array
+            array = self._data
             if (
                 type(self) is Pddt and type(array) is pd.arrays.DatetimeArray
                 and array.tz is None and type(data := array._ndarray) is np.ndarray

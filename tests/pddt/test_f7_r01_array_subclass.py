@@ -25,12 +25,13 @@ def _source(array_type, index_type=pd.DatetimeIndex):
         # explicitly allocates a real subclass; calls under test stay public.
         array = array_type._simple_new(raw, dtype=dtype)
     source = pd.DatetimeIndex.__new__(index_type, array, name="market", copy=False)
-    assert type(source) is index_type and type(source.array) is array_type
+    assert type(source) is index_type and type(source._data) is array_type
     return source
 
 
 def _assert_result(result, zone, ticks):
-    assert type(result) is Pddt and type(result.array) is pd.arrays.DatetimeArray
+    assert type(result) is Pddt and type(result._data) is pd.arrays.DatetimeArray
+    assert type(result.array) is pd.arrays.DatetimeArray
     assert result.tz is zone and result.unit == "ns"
     assert result.name == "market" and result.freq is None
     assert result.asi8.tolist() == ticks
@@ -101,3 +102,25 @@ def test_standard_arrays_keep_constructor_and_conversion_shortcuts(monkeypatch):
     monkeypatch.setattr(pddt_module, "_utc_values", unexpected_fallback)
     for method in ("tz_convert", "astimezone", "tz_switch"):
         _assert_result(getattr(value, method)(TOKYO), TOKYO, TICKS)
+
+
+def test_native_index_constructor_and_values_naive_avoid_index_array_view_hop(monkeypatch):
+    callbacks = []
+
+    class BusinessArray(pd.arrays.DatetimeArray):
+        def view(self, dtype=None):
+            callbacks.append("view")
+            raise LookupError("business view override")
+
+    # Newer pandas implements Index.array via self._data.view(); Pddt fast
+    # paths must inspect _data directly before calling view().
+    monkeypatch.setattr(pd.DatetimeIndex, "array", property(lambda self: self._data.view()))
+    source = _source(BusinessArray)
+    result = Pddt(source, copy=False)
+    _assert_result(result, NY, TICKS)
+    pddt_source = _source(BusinessArray, Pddt)
+    expected_naive = [tick - 5 * 3600 * 10**9 for tick in TICKS]
+    actual_naive = pddt_source.values_naive
+    assert actual_naive.dtype == np.dtype("datetime64[ns]")
+    assert actual_naive.view("int64").tolist() == expected_naive
+    assert callbacks == []
