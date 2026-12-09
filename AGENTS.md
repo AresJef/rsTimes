@@ -5,10 +5,8 @@ rsTimes 是 Python（`src/rstimes/`）与 Rust（`rust/lib.rs`）混合日期库
 ## 1. 开工核验与构建验证
 
 - **保护现场**：开工先查 `git status --short --branch`、`git rev-parse HEAD`。主工作区常含未提交改动，不得未经授权覆盖或还原。
-- **确认当前实物**：
-  - 维护者本机：读 [demo/runtime.json](demo/runtime.json) → `local_adoption` 清单，从源码外用所选解释器 `-I -B` 核实包路径、wheel 与 native SHA-256。实物缺失直接报错，禁止静默换包。
-  - 全新克隆／验收候选：隔离环境用 `maturin build --release --locked` 构建安装，按 SHA-256 区分同版本实物，源码外 `-I -B` 验导入。
-- **改源码后必走闭环**：默认环境只加载上次安装的包。改 Python 或 Rust 后，须用 `--locked` 重新构建（本机锁定工具链与离线命令见 [docs/development.md](docs/development.md)）并装入 `.local/runs/` 隔离环境（同任务优先复用，结项列出可清理路径待授权；**禁止直接覆写 `.local/dev/` 正式环境**），源码外 `-I -B`（勿设 `PYTHONPATH=src`）核新 native SHA 后再验证：
+- **Orca Worktree 与实物核验**：日常任务默认在 Orca 托管 worktree 中开展（[orca.yaml](orca.yaml) 自动共享只读工具链、离线 Cargo 缓存与锁版 Pyright，各 worktree 独立使用各自的 `.local/cache/target` 与 `.local/runs/`，**严禁覆写主工作区 `.local/dev/`**）。验证任意安装或新构建产物时，一律从源码外用 `-I -B`（勿设 `PYTHONPATH=src`）核实包路径、版本与 native SHA-256；实物缺失直接报错，禁止静默换包。
+- **改源码后必走闭环**：默认环境只加载上次安装的包。改 Python 或 Rust 后，须用 `--locked` 重新构建（锁定工具链与离线命令见 [docs/development.md](docs/development.md)）并装入当前 worktree 的 `.local/runs/` 隔离环境（同任务优先复用，结项列出可清理路径待授权），源码外 `-I -B` 核新 native SHA 后再验证：
   - Rust 质量：`cargo fmt --all -- --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo test --locked --lib`（及 `--release`）
   - 功能回归：[tools/run_release_tests.py](tools/run_release_tests.py)（对照档加 `--with-oracle`）
   - 静态类型：[tools/check_typing.py](tools/check_typing.py)（唯一检查器为锁版 Pyright，详见 [docs/type-checking.md](docs/type-checking.md)）
@@ -18,7 +16,7 @@ rsTimes 是 Python（`src/rstimes/`）与 Rust（`rust/lib.rs`）混合日期库
 
 ## 2. 工作区边界与授权红线
 
-- **目录归属**：临时试验放 `.local/runs/`，计划与证据放 `tasks/`，已采用与回退工件在 `.local/adopted/` 与 `.local/dev/`。新建独立隔离根须登记至本机 `.local/隔离目录登记.md`。
+- **目录归属**：临时试验放当前 worktree 的 `.local/runs/`，计划与证据放 `tasks/`，历史采用与正式对照工件保留在主工作区 `.local/adopted/` 与 `.local/dev/`。Orca 托管 worktree 由 Orca 自身生命周期追踪与清理，无需手工登记；仅在 Orca 外手工新建独立隔离根时登记至主仓 `.local/隔离目录登记.md`。
 - **必须先获用户明确授权**：清理／删除目录（按精确路径操作并删后读回）、增升依赖、回退采用版、Git 写入（提交／还原／切分支／推送／打 tag）、切换正式采用版、公开发布，以及修改独立 Pages 工作树 `.local/worktrees/pages/`（主仓改动默认只在交付时列出受影响的 Pages 项）。
 - **公开契约变更须先拍板**：涉及公开签名、返回类型/dtype、异常类型、默认参数或缺失/时区语义变化时，先对齐方案获批准再改代码与契约文档。
 
