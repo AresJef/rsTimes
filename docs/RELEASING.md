@@ -1,6 +1,6 @@
 # rsTimes release procedure
 
-The current development and publication baseline is rsTimes 1.1.1. Its [manifest](releases/1.1.1/records/release-manifest.json), [performance receipt](releases/1.1.1/records/performance-receipt.json), and [development guide](development.md) identify the verified release.
+The current publication baseline is rsTimes v1.1.1. Its [manifest](releases/1.1.1/records/release-manifest.json) and [performance receipt](releases/1.1.1/records/performance-receipt.json) identify the verified release. The [development guide](development.md) identifies the approved local build.
 
 ## Authority and immutable inputs
 
@@ -28,9 +28,6 @@ Verify the requested version is absent on PyPI and the tag is absent on GitHub.
 An existing version with any conflicting file is a stop for that write, not a
 reason to overwrite files or try a different version without authorization.
 
-For b3 the account checks and absent version were recorded in S01.
-The user completed PyPI login; no publisher or account settings were changed.
-
 ## 2. Integrate the adopted source and prepare release metadata
 
 Read the adoption manifests and compare every production input, relevant test,
@@ -48,10 +45,6 @@ metadata, so complete it before freezing the release source.
 Freeze the README and its public links before tagging. The README is package
 metadata. Make maintenance-only follow-ups to this guide, which is excluded
 from the wheel and source distribution.
-
-The historical b3 run used Python `0.2.0b3`, Cargo `0.2.0-beta.3` and tag `v0.2.0b3`.
-Mechanical synchronization preserved all 135 adopted production inputs; release
-wiring did not change product algorithms. RV03–RV05 remain deferred.
 
 ## 3. PR validation and normal merge
 
@@ -74,13 +67,6 @@ than retaining provisional history. A same-repository PR must not set
 `maintainer_can_modify=true`: GitHub reserves that option for cross-repository
 fork collaboration. Wait for the actual pilot result, mark Ready, and normally
 merge the expected exact head. Do not force-push main or use an admin bypass.
-
-Batch small unrelated release-wiring edits when a valid cold pilot is already
-running. The b3 run kept the initial pilot alive while a publisher-only commit
-was prepared locally, so dependency qualification/cache completion was not
-cancelled unnecessarily. The final PR head still receives its own applicable
-validation. A demonstrated correctness blocker takes priority; this is a cost
-judgment, not a requirement to keep a useless failing run alive.
 
 ## 4. Freeze main and run the full matrix once
 
@@ -162,11 +148,11 @@ are a separate environment. These are developer-validation settings, not new
 rsTimes runtime requirements.
 
 The versioned `.github/release-performance-contract.json` fixes the necessary
-case/ABI set and baseline identities. For b3 that is 94 comparisons against
-the adopted R18 final01, each with 216 complete pairs and 36 real workers,
-two rounds, 3% measurement precision, 5% stability and per-item 5% protection.
-This contract protects the current adopted implementation; it does not require
-a release-only metadata change to produce new speedups.
+case/ABI set and baseline identities. The signed 1.0.0 release used 105
+comparisons across six macOS ARM64 ABIs. Each comparison used 216 pairs and
+36 workers, with limits of 3% measurement uncertainty, 5% stability spread
+and 5% worst-case cost increase. Future release planning starts with the
+actual 1.0.0 artifacts and freezes its own scope and baseline identities.
 
 Reuse existing collectors and the same complete public expressions. Prepare
 controls and a fixed readiness pilot on the new actual artifacts, forecast
@@ -211,8 +197,7 @@ push event; the workflow's ordinary GITHUB_TOKEN does not generally recurse
 into a second push-triggered workflow.
 
 Do not move a published tag, recreate binaries or overwrite an existing
-release. Retain b1/b2 and historical evidence unless a separate explicit
-cleanup instruction applies to those exact versions.
+release. Preserve its published assets and the evidence bound to them.
 
 ## 7. GitHub Release, then the same files to PyPI
 
@@ -324,7 +309,7 @@ remain available for verification and recovery.
 The [pre-tag Pages preview](https://github.com/AresJef/rsTimes/actions/runs/45292399642)
 records the documentation approval separately. The local post-release correction
 replays the final metadata checks, distinguishes pytest cases from subtests,
-and records the closed state of the handoff.
+and records the closed state of the handoff. [Local evidence and recovery](releases/1.1.1/records/README.md).
 
 ## Verified publication record for 1.1.0
 
@@ -345,92 +330,13 @@ artifacts available for recovery. [Default documentation](https://aresjef.github
 
 ## Verified publication record for 1.0.0
 
-Python and Cargo are both `1.0.0`. The tag `v1.0.0` points to
-`d900219a0360e780cb10b108fd15d402879db572` (tree `f6a95e4e5e30678f0e38c5f948adcc74c649f231`).
-The annotated tag object is `915480e175d8d41dab7c4ba050e72e1e409550b2`. Full CI run `44667590001`
-attempt 1 passed all 56 required jobs. The 48 wheels and one sdist came
-from that run. The bundle manifest SHA-256 is
-`d536e4c2bf3e6ec7a30b49b3146b6e90c8c2360ec250df1e1f62c6aefd07a2de`.
-[Release files and notes](https://github.com/AresJef/rsTimes/releases/tag/v1.0.0) · [Full CI](https://github.com/AresJef/rsTimes/actions/runs/44667590001).
-
-The matrix recorded 181 native installation views, three independent sdist
-rebuilds and two upstream comparison runs. The case audit checked 186 XML
-lanes. In each comparison lane, eight Configs tests changed with the approved
-real-string subclass behavior. The replacement tests passed and all other
-older case outcomes and skip reasons were preserved.
-
-The six macOS ARM64 release wheels passed all 105 required performance
-comparisons against the adopted baseline. Independent readback confirmed
-22,680 selected pairs and 1,890 controls. The highest precision uncertainty
-was 2.603%, the highest stability spread was
-4.468%, and the worst conservative cost increase was
-2.752%. A CPython 3.12 Delta comparison was initially
-inconclusive on stability. Its one full retest passed under the original
-limits. The original result remains in the evidence.
-
-All 52 GitHub uploads and 49 PyPI files matched the sealed contents, including
-the release metadata and receipt relevant to each service. All 49 PyPI file
-attestations were verified. A clean CPython 3.13 environment using the default
-unpinned `python -m pip install rsTimes` installed 1.0.0. The published README
-example printed `2024-02-29`. [PyPI 1.0.0](https://pypi.org/project/rsTimes/1.0.0/).
-
-The publication workflow covered 48 actual PyPI positions and 144 dependency
-views. The first attempt passed 47 positions. In Windows ARM64 CPython 3.15t,
-a deliberately blocked test process was reaped on time but emitted no stack
-diagnostic. That diagnostic assertion failed. A single-job rerun on the same
-tag passed all three original views. The other jobs kept their original run
-times and results. The product files and tests kept their original identities.
-[Publication and installation run](https://github.com/AresJef/rsTimes/actions/runs/44704979606).
-
-### Successful 1.0.0 CI timing
-
-The native span runs from each platform's first native job start to its last
-native job finish. It includes scheduling gaps between jobs. Summed job time
-adds the six job durations for that platform.
-
-| Platform | ABI positions | Native span | Summed native job time |
-| --- | ---: | ---: | ---: |
-| linux-arm64 | 6 | 1h 57m 11s | 2h 24m 17s |
-| linux-musl-arm64 | 6 | 1h 36m 51s | 4h 18m 56s |
-| linux-musl-x86_64 | 6 | 1h 51m 20s | 3h 17m 04s |
-| linux-x86_64 | 6 | 1h 44m 26s | 2h 07m 17s |
-| macos-arm64 | 6 | 2h 06m 38s | 2h 55m 57s |
-| macos-x86_64 | 6 | 3h 00m 38s | 5h 47m 12s |
-| windows-arm64 | 6 | 1h 46m 39s | 3h 52m 30s |
-| windows-x86_64 | 6 | 2h 03m 09s | 3h 36m 28s |
-
-Full-CI wall time was **4h 19m 56s**, including scheduling,
-three independent rebuilds, two upstream comparisons and the final bundle.
-All 56 job durations add to 29h 18m 40s. The full CI
-qualified all 16 internal Polars runtimes from a cold cache. The 16 selected
-public t installs used qualified cached runtimes. The first publication attempt
-took 27m 13s and the single recovery job
-took 5m 11s. The entire publication
-and public installation window, including recovery, took
-35m 15s.
-
-## Historical verified release record for 0.2.0b3
-
-| Stage | Actual evidence | State |
-|---|---|---|
-| Account, publisher, absent version | S01 readbacks | Verified |
-| Adopted baseline integration | dd1c1b4; 135 input hashes | Verified |
-| Release wiring and metadata | 00042d4 | Verified locally |
-| Local installed examples, functionality and gates | S04 | Passed; not remote final evidence |
-| PR representative CI | 41969566935 and current-head41978594378, attempt1 | Passed, eight positions each; original artifacts and full case inventories read back |
-| Normal merge / main source | PR1, dc878ef53f531f09c3bfe22348850bf9f163c7ee | Merged and remotely read back; root HEAD/index preserved |
-| Main/full CI and sealed artifacts | CI41982305161 attempt1, S06/S07 | All56 jobs passed; 104 original archives,48 wheels/1sdist,184 install receipts/186 XML lanes independently read back; three fresh-target rebuilds passed |
-| Exact final artifact measurements | S08/S09 | All94 strictPASS;20304 complete pairs/648 distinct actual workerPIDs; all41540 raw formal members and1692 selected controls independently replayed; no exceptions |
-| Tag / GitHub / PyPI | S10 | Annotatedv0.2.0b3 object57c9590fe163065bdfc93f7981400a67806fd80f; GitHub52 assets actualdownload/SHAequal; PyPI49 files/SHAequal, OIDC upload succeeded |
-| Public 48-position install checks | S11 | Original47 positions plus one unchanged macIntel315t recovery passed;144 smoke/144 XML independently checked; original failure retained |
-| Procedure, demos and timing | S12 | This runbook and original timing receipts; root/other-directory8 demos passed, Delta150 scenarios/0unknown differences; follow-up PR/CI recorded in the release ledger |
+The first stable release is available by its Git tag, on PyPI, and at its exact documentation URL. The local development baseline is 1.1.1. The Pages worktree keeps the source archives needed to serve historical URLs. [Release](https://github.com/AresJef/rsTimes/releases/tag/v1.0.0) · [Publication record](https://pypi.org/project/rsTimes/1.0.0/) · [Exact documentation](https://aresjef.github.io/rsTimes/1.0.0/).
 
 ## Command reference for the next approved release
 
 Run these from the isolated integration checkout. Use the authenticated `gh`
 executable already verified for the task; a non-PATH installation should use
-its recorded absolute path. Values below are explicit task variables, not
-instructions to reuse b3's source, budget, evidence or authorization.
+its recorded absolute path. Fill the task variables below with the newly approved version and source.
 
 Read-only account and source checks:
 
@@ -533,40 +439,3 @@ Starting prompt for a future release:
 > scope, budget, account handoffs, and whether commit/push/merge/tag/publication
 > are authorized. Keep 30-minute self-questioning corrections and reports.
 > Do not begin publishing until the agreed authorization and current gates hold.
-
-## Successful full-CI timing observed for b3
-
-Run41982305161 attempt1 at dc878ef was successful without a failed job. All16
-internal upstream-runtime qualifications were actual cache misses on main.
-Do not substitute the warmer eight-position pilot for this full48-position time.
-
-| Platform | ABI positions | Native parallel span | Sum of native job time | Sum of observed job queue time |
-|---|---:|---:|---:|---:|
-| linux-arm64 | 6 | 1h 20m 42s | 2h 16m 02s | 2h 18m 41s |
-| linux-musl-arm64 | 6 | 2h 10m 33s | 4h 11m 33s | 2h 10m 28s |
-| linux-musl-x86_64 | 6 | 1h 42m 37s | 4h 03m 40s | 0h 36m 09s |
-| linux-x86_64 | 6 | 0h 57m 07s | 1h 54m 28s | 1h 28m 19s |
-| macos-arm64 | 6 | 1h 39m 00s | 2h 46m 18s | 1h 45m 25s |
-| macos-x86_64 | 6 | 2h 47m 43s | 5h 58m 51s | 2h 44m 23s |
-| windows-arm64 | 6 | 1h 22m 00s | 3h 35m 36s | 0h 11m 14s |
-| windows-x86_64 | 6 | 1h 30m 09s | 3h 30m 37s | 2h 44m 12s |
-
-Whole full-CI wall time, including the independent rebuilds/oracles/final bundle: **3h 06m 37s**.
-Native spans run concurrently and may contain scheduling gaps. Neither those
-spans nor sums of job/queue times should be added to claim workflow wall time.
-Per-ABI rows, actual interpreter patches, step times and cache-source log lines
-are retained in the release evidence `S12/full-41982305161-timing.json`.
-The initial publication attempt failed one owned watchdog diagnostic control.
-Only macOS Intel/3.15t was rerun unchanged and passed in5m24s. Other50
-successful jobs retained their original step/timing records. GitHub assigned
-new API job IDs/run_attempt fields to those reused records: that does not mean
-50 extra executions or repeated uploads. Keep both attempts and the explicit
-47+1 public-position selection. Never describe the first attempt as all-green.
-
-The fragile control injected0.6s bootstrap delay into a1.5s diagnostic window;
-its parent deadline/reaping worked but a slow t interpreter could leave no
-time to flush a traceback. Verification maintenance gives that synthetic test
-a5s window with2s bootstrap delay, retaining its diagnostic/phase/reaping
-assertions and default60/30/5 watchdog limits. Six ABI suites passed and
-ordinary/314t/315t isolated relative-deadline mutations remained rejected.
-It changes no production source or released distribution.

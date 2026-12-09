@@ -1,0 +1,1888 @@
+{
+  "public-main": {
+    "environment": ".local/dev/1.1.1/public-main",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe/pandas-3.0.6-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe",
+        "origin": "original-wheel"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8/polars-2.0.0-py3-none-any.whl",
+        "sha256": "e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1/polars_runtime_32-2.0.0-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1",
+        "origin": "original-wheel"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "typing-extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "public-oracle": {
+    "environment": ".local/dev/1.1.1/public-oracle",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "babel": {
+        "version": "2.17.0",
+        "path": ".local/toolchains/wheels/4d0b53093fdfb4b21c92b5213dba5a1b23885afa8383709427046b21c366e5f2/babel-2.17.0-py3-none-any.whl",
+        "sha256": "4d0b53093fdfb4b21c92b5213dba5a1b23885afa8383709427046b21c366e5f2",
+        "origin": "original-wheel"
+      },
+      "cytimes": {
+        "version": "3.1.0",
+        "path": ".local/toolchains/wheels/5ba8d9556271cebd8d52fcab592866ce26c84e68cc4794cd01b2e637f0894a19/cytimes-3.1.0-cp313-cp313-macosx_10_13_universal2.whl",
+        "sha256": "5ba8d9556271cebd8d52fcab592866ce26c84e68cc4794cd01b2e637f0894a19",
+        "origin": "original-wheel"
+      },
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "2.3.3",
+        "path": ".local/toolchains/wheels/bdcd9d1167f4885211e401b3036c0c8d9e274eee67ea8d0758a256d60704cfe8/pandas-2.3.3-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "bdcd9d1167f4885211e401b3036c0c8d9e274eee67ea8d0758a256d60704cfe8",
+        "origin": "original-wheel"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8/polars-2.0.0-py3-none-any.whl",
+        "sha256": "e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1/polars_runtime_32-2.0.0-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1",
+        "origin": "original-wheel"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "typing-extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "arrow": {
+    "environment": ".local/dev/1.1.1/arrow",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe/pandas-3.0.6-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe",
+        "origin": "original-wheel"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8/polars-2.0.0-py3-none-any.whl",
+        "sha256": "e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1/polars_runtime_32-2.0.0-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1",
+        "origin": "original-wheel"
+      },
+      "pyarrow": {
+        "version": "26.0.0",
+        "path": ".local/toolchains/wheels/f454b421a5df730955a67492a2802bda0160d14ff5034cd79a27fa303701e890/pyarrow-26.0.0-cp313-cp313-macosx_12_0_arm64.whl",
+        "sha256": "f454b421a5df730955a67492a2802bda0160d14ff5034cd79a27fa303701e890",
+        "origin": "verified-installed-RECORD"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "typing-extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "shared-312": {
+    "environment": ".local/dev/1.1.1/cp312",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.12.11/bin/python3.12",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/0d958cdde44425087d71ab7782d015d349652dbbae30f1c467e9359cd4ea1f2f/numpy-2.5.3-cp312-cp312-macosx_14_0_arm64.whl",
+        "sha256": "0d958cdde44425087d71ab7782d015d349652dbbae30f1c467e9359cd4ea1f2f",
+        "origin": "verified-installed-RECORD"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/86d010bc66ade7866b5e53ffa08c43b9e37ecb87636e7172df18dedb06d8e62c/pandas-3.0.6-cp312-cp312-macosx_11_0_arm64.whl",
+        "sha256": "86d010bc66ade7866b5e53ffa08c43b9e37ecb87636e7172df18dedb06d8e62c",
+        "origin": "verified-installed-RECORD"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8/polars-2.0.0-py3-none-any.whl",
+        "sha256": "e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1/polars_runtime_32-2.0.0-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1",
+        "origin": "original-wheel"
+      },
+      "pyarrow": {
+        "version": "26.0.0",
+        "path": ".local/toolchains/wheels/bdbf617d85caede2aa75aa6a46da390e34e122b0e69edefdba3d1e1f5ae52abd/pyarrow-26.0.0-cp312-cp312-macosx_12_0_arm64.whl",
+        "sha256": "bdbf617d85caede2aa75aa6a46da390e34e122b0e69edefdba3d1e1f5ae52abd",
+        "origin": "verified-installed-RECORD"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp312-cp312-macosx_11_0_arm64.whl",
+        "sha256": "98376c5404ffb7319d73028fc3fdc278f1438413478e1e7bc045a8a1bcb01f19",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "f999d27d1eccd5ef5431a940a2354f0c9241fd1cac2284769bac83c6f808ac0a"
+  },
+  "shared-314": {
+    "environment": ".local/dev/1.1.1/cp314",
+    "framework": ".local/toolchains/cpython-3.14.10",
+    "interpreter": ".local/toolchains/cpython-3.14.10/Python.framework/Versions/3.14/bin/python3.14",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/2a9727feefef4298acc5d32729b15f420c497cfc8d0e4f8de14473703db33317/numpy-2.5.3-cp314-cp314-macosx_14_0_arm64.whl",
+        "sha256": "2a9727feefef4298acc5d32729b15f420c497cfc8d0e4f8de14473703db33317",
+        "origin": "verified-installed-RECORD"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/25e9d70be986a934d76de4b2600fb14d52f70ed085742794fb89c240e77bcb15/pandas-3.0.6-cp314-cp314-macosx_11_0_arm64.whl",
+        "sha256": "25e9d70be986a934d76de4b2600fb14d52f70ed085742794fb89c240e77bcb15",
+        "origin": "verified-installed-RECORD"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8/polars-2.0.0-py3-none-any.whl",
+        "sha256": "e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1/polars_runtime_32-2.0.0-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1",
+        "origin": "original-wheel"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp314-cp314-macosx_11_0_arm64.whl",
+        "sha256": "ecced246409128e73a935d2c1c3d2360a97e487203a370d9ea9e6566c089b42a",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "90db5e10ea7077846afe0a4e353869a02ebd7e0c5276ead26195d2674c5cd553"
+  },
+  "shared-315": {
+    "environment": ".local/dev/1.1.1/cp315",
+    "framework": ".local/toolchains/cpython-3.15.2",
+    "interpreter": ".local/toolchains/cpython-3.15.2/Python.framework/Versions/3.15/bin/python3.15",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/dfd77ffab9dcaad6a8818ec01299b9941119fee141694346ef4a09a93a6ac83d/numpy-2.5.3-cp315-cp315-macosx_14_0_arm64.whl",
+        "sha256": "dfd77ffab9dcaad6a8818ec01299b9941119fee141694346ef4a09a93a6ac83d",
+        "origin": "verified-installed-RECORD"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/5d7d9393cb82f7ce3d105f245808c5b56c4559f453e43d8b4b3d42b30a30ebf9/pandas-3.0.6-cp315-cp315-macosx_11_0_arm64.whl",
+        "sha256": "5d7d9393cb82f7ce3d105f245808c5b56c4559f453e43d8b4b3d42b30a30ebf9",
+        "origin": "verified-installed-RECORD"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8/polars-2.0.0-py3-none-any.whl",
+        "sha256": "e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1/polars_runtime_32-2.0.0-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1",
+        "origin": "original-wheel"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp315-cp315-macosx_11_0_arm64.whl",
+        "sha256": "f5a1a4a303e27a96ec0df09a30410f6b04b230003b5b226ee151d3fe44b4f142",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "dfa178023375664d10e49fb164913fbc8afbaa4e2a1f807fcde5f765a36310c7"
+  },
+  "shared-314t": {
+    "environment": ".local/dev/1.1.1/cp314t",
+    "framework": ".local/toolchains/cpython-3.14.10t",
+    "interpreter": ".local/toolchains/cpython-3.14.10t/PythonT.framework/Versions/3.14/bin/python3.14",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/35d3e4d0e7a6242366c1bf96843286db74cfc48bc0f0976b176aa190c9858deb/numpy-2.5.3-cp314-cp314t-macosx_14_0_arm64.whl",
+        "sha256": "35d3e4d0e7a6242366c1bf96843286db74cfc48bc0f0976b176aa190c9858deb",
+        "origin": "verified-installed-RECORD"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/bddde2b8574697c4e19317c1209f21db3bb0cde79179c7bd1499bbb741819151/pandas-3.0.6-cp314-cp314t-macosx_11_0_arm64.whl",
+        "sha256": "bddde2b8574697c4e19317c1209f21db3bb0cde79179c7bd1499bbb741819151",
+        "origin": "verified-installed-RECORD"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.1.0",
+        "path": ".local/toolchains/wheels/63c50ce3533f5a03d17c3a2a24f1d0e0c7eda98fbde4268a3cba900d34060e67/polars-2.1.0-py3-none-any.whl",
+        "sha256": "63c50ce3533f5a03d17c3a2a24f1d0e0c7eda98fbde4268a3cba900d34060e67",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.1.0",
+        "path": ".local/toolchains/wheels/b0b2bbd55be1265b06dd6e3011bf7b6d415583bddbae2d12e48fd624000edaa8/polars_runtime_32-2.1.0-cp314-cp314t-macosx_11_0_arm64.whl",
+        "sha256": "b0b2bbd55be1265b06dd6e3011bf7b6d415583bddbae2d12e48fd624000edaa8",
+        "origin": "verified-free-threaded-supplier"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp314-cp314t-macosx_11_0_arm64.whl",
+        "sha256": "268080992b6c348b07e98b97475d7ade9cf2c9623a15b0df3f4e66d6f31b2285",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "c613de1fda0cf712d195c1d834e4fe294ca4f6459ac9ef14e88a11a151e4b41d"
+  },
+  "shared-315t": {
+    "environment": ".local/dev/1.1.1/cp315t",
+    "framework": ".local/toolchains/cpython-3.15.2t",
+    "interpreter": ".local/toolchains/cpython-3.15.2t/PythonT.framework/Versions/3.15/bin/python3.15",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/94342388dd3f19b4a3cd6b557f4f19bb51d4a7cb223fa26ea4683122fe339eab/numpy-2.5.3-cp315-cp315t-macosx_14_0_arm64.whl",
+        "sha256": "94342388dd3f19b4a3cd6b557f4f19bb51d4a7cb223fa26ea4683122fe339eab",
+        "origin": "verified-installed-RECORD"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/0b52600e3e0f960b199589bd55a6647ccdddda2c3c14647a3447880d5f6aed9c/pandas-3.0.6-cp315-cp315t-macosx_11_0_arm64.whl",
+        "sha256": "0b52600e3e0f960b199589bd55a6647ccdddda2c3c14647a3447880d5f6aed9c",
+        "origin": "verified-installed-RECORD"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.1.0",
+        "path": ".local/toolchains/wheels/63c50ce3533f5a03d17c3a2a24f1d0e0c7eda98fbde4268a3cba900d34060e67/polars-2.1.0-py3-none-any.whl",
+        "sha256": "63c50ce3533f5a03d17c3a2a24f1d0e0c7eda98fbde4268a3cba900d34060e67",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.1.0",
+        "path": ".local/toolchains/wheels/b31302ff4b6d7bfa21ebed140c9f89e434cdefdf5a66fc87c85f9e6821230fa9/polars_runtime_32-2.1.0-cp315-cp315t-macosx_11_0_arm64.whl",
+        "sha256": "b31302ff4b6d7bfa21ebed140c9f89e434cdefdf5a66fc87c85f9e6821230fa9",
+        "origin": "verified-free-threaded-supplier"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp315-cp315t-macosx_11_0_arm64.whl",
+        "sha256": "bdae2317de73e15172da69821a8edc08c0095269e347fcaf6aadf616cf7dce1f",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "2f03c9ac7041f73061849f84dee2bad9e3d6f3e27eaca57b8ce990e01e0e1f1c"
+  },
+  "exports-pandas2": {
+    "environment": ".local/dev/1.1.1/pandas2",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "2.3.3",
+        "path": ".local/toolchains/wheels/bdcd9d1167f4885211e401b3036c0c8d9e274eee67ea8d0758a256d60704cfe8/pandas-2.3.3-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "bdcd9d1167f4885211e401b3036c0c8d9e274eee67ea8d0758a256d60704cfe8",
+        "origin": "original-wheel"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.1.0",
+        "path": ".local/toolchains/wheels/63c50ce3533f5a03d17c3a2a24f1d0e0c7eda98fbde4268a3cba900d34060e67/polars-2.1.0-py3-none-any.whl",
+        "sha256": "63c50ce3533f5a03d17c3a2a24f1d0e0c7eda98fbde4268a3cba900d34060e67",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.1.0",
+        "path": ".local/toolchains/wheels/317314d65949f1d58c4939adf83aa0d2cfaf8da50fd4a725a2de27bde2c10018/polars_runtime_32-2.1.0-cp311-abi3-macosx_11_0_arm64.whl",
+        "sha256": "317314d65949f1d58c4939adf83aa0d2cfaf8da50fd4a725a2de27bde2c10018",
+        "origin": "original-wheel"
+      },
+      "pyarrow": {
+        "version": "26.0.0",
+        "path": ".local/toolchains/wheels/f454b421a5df730955a67492a2802bda0160d14ff5034cd79a27fa303701e890/pyarrow-26.0.0-cp313-cp313-macosx_12_0_arm64.whl",
+        "sha256": "f454b421a5df730955a67492a2802bda0160d14ff5034cd79a27fa303701e890",
+        "origin": "verified-installed-RECORD"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "typing-extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "exports-polars21": {
+    "environment": ".local/dev/1.1.1/polars21",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe/pandas-3.0.6-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe",
+        "origin": "original-wheel"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.1.0",
+        "path": ".local/toolchains/wheels/63c50ce3533f5a03d17c3a2a24f1d0e0c7eda98fbde4268a3cba900d34060e67/polars-2.1.0-py3-none-any.whl",
+        "sha256": "63c50ce3533f5a03d17c3a2a24f1d0e0c7eda98fbde4268a3cba900d34060e67",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.1.0",
+        "path": ".local/toolchains/wheels/317314d65949f1d58c4939adf83aa0d2cfaf8da50fd4a725a2de27bde2c10018/polars_runtime_32-2.1.0-cp311-abi3-macosx_11_0_arm64.whl",
+        "sha256": "317314d65949f1d58c4939adf83aa0d2cfaf8da50fd4a725a2de27bde2c10018",
+        "origin": "original-wheel"
+      },
+      "pyarrow": {
+        "version": "26.0.0",
+        "path": ".local/toolchains/wheels/f454b421a5df730955a67492a2802bda0160d14ff5034cd79a27fa303701e890/pyarrow-26.0.0-cp313-cp313-macosx_12_0_arm64.whl",
+        "sha256": "f454b421a5df730955a67492a2802bda0160d14ff5034cd79a27fa303701e890",
+        "origin": "verified-installed-RECORD"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "3.0.0",
+        "path": ".local/toolchains/wheels/3c79630202e4152c6add678446984236efe4f57e84d8e892aab0637bab82e9fd/python_dateutil-3.0.0-py3-none-any.whl",
+        "sha256": "3c79630202e4152c6add678446984236efe4f57e84d8e892aab0637bab82e9fd",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "typing-extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "typing": {
+    "environment": ".local/dev/1.1.1/typing",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe/pandas-3.0.6-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe",
+        "origin": "original-wheel"
+      },
+      "pandas-stubs": {
+        "version": "3.0.5.260914",
+        "path": ".local/toolchains/wheels/04e1058217b40f7b32b0ee6ac923e7a4e10ba41ecd06d1bb1a8dfa46ef15fc26/pandas_stubs-3.0.5.260914-py3-none-any.whl",
+        "sha256": "04e1058217b40f7b32b0ee6ac923e7a4e10ba41ecd06d1bb1a8dfa46ef15fc26",
+        "origin": "verified-installed-RECORD"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.1.0",
+        "path": ".local/toolchains/wheels/63c50ce3533f5a03d17c3a2a24f1d0e0c7eda98fbde4268a3cba900d34060e67/polars-2.1.0-py3-none-any.whl",
+        "sha256": "63c50ce3533f5a03d17c3a2a24f1d0e0c7eda98fbde4268a3cba900d34060e67",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.1.0",
+        "path": ".local/toolchains/wheels/317314d65949f1d58c4939adf83aa0d2cfaf8da50fd4a725a2de27bde2c10018/polars_runtime_32-2.1.0-cp311-abi3-macosx_11_0_arm64.whl",
+        "sha256": "317314d65949f1d58c4939adf83aa0d2cfaf8da50fd4a725a2de27bde2c10018",
+        "origin": "original-wheel"
+      },
+      "pyarrow": {
+        "version": "25.0.0",
+        "path": ".local/toolchains/wheels/71c7ccc8d8c3f6f10007134e74127b8e7f6ccfdcc8d757c5f82758bfdf81410a/pyarrow-25.0.0-cp313-cp313-macosx_12_0_arm64.whl",
+        "sha256": "71c7ccc8d8c3f6f10007134e74127b8e7f6ccfdcc8d757c5f82758bfdf81410a",
+        "origin": "verified-installed-RECORD"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "types-python-dateutil": {
+        "version": "2.9.0.20261021",
+        "path": ".local/toolchains/wheels/12aab3bdfe55e1d9de7f54301e025d6276ce17e6a08e31644f2202d59c8d1fca/types_python_dateutil-2.9.0.20261021-py3-none-any.whl",
+        "sha256": "12aab3bdfe55e1d9de7f54301e025d6276ce17e6a08e31644f2202d59c8d1fca",
+        "origin": "original-wheel"
+      },
+      "typing-extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "polars-only": {
+    "environment": ".local/dev/1.1.1/polars-only",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8/polars-2.0.0-py3-none-any.whl",
+        "sha256": "e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1/polars_runtime_32-2.0.0-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1",
+        "origin": "original-wheel"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "typing-extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "core": {
+    "environment": ".local/dev/1.1.1/core",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "full": {
+    "environment": ".local/dev/1.1.1/full",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe/pandas-3.0.6-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8/polars-2.0.0-py3-none-any.whl",
+        "sha256": "e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1/polars_runtime_32-2.0.0-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1",
+        "origin": "original-wheel"
+      },
+      "pyarrow": {
+        "version": "23.0.1",
+        "path": ".local/toolchains/wheels/a52260a63947b69a2f083a87fcb23f3e75ac8c7137e3794fee155bffd7140229/pyarrow-23.0.1-cp313-cp313-macosx_12_0_arm64.whl",
+        "sha256": "a52260a63947b69a2f083a87fcb23f3e75ac8c7137e3794fee155bffd7140229",
+        "origin": "verified-installed-RECORD"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "typing_extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "rc-arrow": {
+    "environment": ".local/dev/1.1.1/rc-arrow",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe/pandas-3.0.6-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe",
+        "origin": "original-wheel"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8/polars-2.0.0-py3-none-any.whl",
+        "sha256": "e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1/polars_runtime_32-2.0.0-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1",
+        "origin": "original-wheel"
+      },
+      "pyarrow": {
+        "version": "23.0.1",
+        "path": ".local/toolchains/wheels/a52260a63947b69a2f083a87fcb23f3e75ac8c7137e3794fee155bffd7140229/pyarrow-23.0.1-cp313-cp313-macosx_12_0_arm64.whl",
+        "sha256": "a52260a63947b69a2f083a87fcb23f3e75ac8c7137e3794fee155bffd7140229",
+        "origin": "verified-installed-RECORD"
+      },
+      "Pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "typing_extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "low313": {
+    "environment": ".local/dev/1.1.1/low313",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "2.3.0",
+        "path": ".local/toolchains/wheels/044cc2e5ff0a0701d9578444d92a0ddd010c02f01866d51d6eef60574758ebd4/pandas-2.3.0-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "044cc2e5ff0a0701d9578444d92a0ddd010c02f01866d51d6eef60574758ebd4",
+        "origin": "verified-installed-RECORD"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "1.44.2",
+        "path": ".local/toolchains/wheels/b169f6653b956499b423048c3d8b5795f3650d724d8a77515303e98451874a84/polars-1.44.2-py3-none-any.whl",
+        "sha256": "b169f6653b956499b423048c3d8b5795f3650d724d8a77515303e98451874a84",
+        "origin": "verified-installed-RECORD"
+      },
+      "polars-runtime-32": {
+        "version": "1.44.2",
+        "path": ".local/toolchains/wheels/c461054c35bd257eab0be97d90fcd2df1149c11f3dea7c1d3d19ea0fab29262f/polars_runtime_32-1.44.2-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "c461054c35bd257eab0be97d90fcd2df1149c11f3dea7c1d3d19ea0fab29262f",
+        "origin": "verified-installed-RECORD"
+      },
+      "Pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "regression": {
+    "environment": ".local/dev/1.1.1/regression",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pandas": {
+        "version": "3.0.6",
+        "path": ".local/toolchains/wheels/0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe/pandas-3.0.6-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0d1c3b9c6ae892988595d6108e985f62bdaae9d900988e5b9349ce473d4aacfe",
+        "origin": "original-wheel"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "polars": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8/polars-2.0.0-py3-none-any.whl",
+        "sha256": "e56edc63fe7821b6efcbf82608e470a925f50c1723795446abca5798d77560b8",
+        "origin": "original-wheel"
+      },
+      "polars-runtime-32": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1/polars_runtime_32-2.0.0-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "1ead44d0b805c3570ec0590bfae421641e7917acd6ada19cac97b68cb7b85cd1",
+        "origin": "original-wheel"
+      },
+      "Pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "typing_extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "docs": {
+    "environment": ".local/dev/1.1.1/docs",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "accessible-pygments": {
+        "version": "0.0.5",
+        "path": ".local/toolchains/wheels/c8a1dcfec4b7dacfae6ee252a8311014079bd9357d6d36a7d739b56a891178d8/accessible_pygments-0.0.5-py3-none-any.whl",
+        "sha256": "c8a1dcfec4b7dacfae6ee252a8311014079bd9357d6d36a7d739b56a891178d8",
+        "origin": "verified-installed-RECORD"
+      },
+      "alabaster": {
+        "version": "1.0.0",
+        "path": ".local/toolchains/wheels/6c147cc2bcbb4eb47ed0dccc032799ff0a80603e2669735995eaa40eab5de168/alabaster-1.0.0-py3-none-any.whl",
+        "sha256": "6c147cc2bcbb4eb47ed0dccc032799ff0a80603e2669735995eaa40eab5de168",
+        "origin": "verified-installed-RECORD"
+      },
+      "astroid": {
+        "version": "4.3.4",
+        "path": ".local/toolchains/wheels/4f7eebd54a9e34501b0eaf55f04ca8a64e3e33efad3d17d9d017cae271ee5f7c/astroid-4.3.4-py3-none-any.whl",
+        "sha256": "4f7eebd54a9e34501b0eaf55f04ca8a64e3e33efad3d17d9d017cae271ee5f7c",
+        "origin": "verified-installed-RECORD"
+      },
+      "babel": {
+        "version": "2.18.0",
+        "path": ".local/toolchains/wheels/22199f3d804870a6843d2c283e9be36e2b9e0a159cb07f61545e4c14fcceb2dc/babel-2.18.0-py3-none-any.whl",
+        "sha256": "22199f3d804870a6843d2c283e9be36e2b9e0a159cb07f61545e4c14fcceb2dc",
+        "origin": "verified-installed-RECORD"
+      },
+      "beautifulsoup4": {
+        "version": "4.15.0",
+        "path": ".local/toolchains/wheels/a93c3a3984782232a8d92515b7f30c3b3ff7d36708966241d144b74192dfe2ee/beautifulsoup4-4.15.0-py3-none-any.whl",
+        "sha256": "a93c3a3984782232a8d92515b7f30c3b3ff7d36708966241d144b74192dfe2ee",
+        "origin": "verified-installed-RECORD"
+      },
+      "certifi": {
+        "version": "2026.10.23",
+        "path": ".local/toolchains/wheels/9d8023850dbcf727b423ce92a9cef069fa1fead4cb9f678e47bced0aba34c076/certifi-2026.10.23-py3-none-any.whl",
+        "sha256": "9d8023850dbcf727b423ce92a9cef069fa1fead4cb9f678e47bced0aba34c076",
+        "origin": "verified-installed-RECORD"
+      },
+      "charset-normalizer": {
+        "version": "3.5.2",
+        "path": ".local/toolchains/wheels/2232a6a09bca134cf2b68e2560d3dbc5bdab17dd784b033353c5bff4be280ea1/charset_normalizer-3.5.2-cp313-cp313-macosx_10_13_universal2.whl",
+        "sha256": "2232a6a09bca134cf2b68e2560d3dbc5bdab17dd784b033353c5bff4be280ea1",
+        "origin": "verified-installed-RECORD"
+      },
+      "docutils": {
+        "version": "0.22.4",
+        "path": ".local/toolchains/wheels/25bee1d19acb09b96071df93b523b89fc31f9b07c8fbf2c07608a7fef91a25d9/docutils-0.22.4-py3-none-any.whl",
+        "sha256": "25bee1d19acb09b96071df93b523b89fc31f9b07c8fbf2c07608a7fef91a25d9",
+        "origin": "verified-installed-RECORD"
+      },
+      "idna": {
+        "version": "3.20",
+        "path": ".local/toolchains/wheels/5953b238e2087420294edc782a80cc6fb24307890986a5fef41254edea5338aa/idna-3.20-py3-none-any.whl",
+        "sha256": "5953b238e2087420294edc782a80cc6fb24307890986a5fef41254edea5338aa",
+        "origin": "verified-installed-RECORD"
+      },
+      "imagesize": {
+        "version": "2.0.1",
+        "path": ".local/toolchains/wheels/782e52833db1bc8dd16ef9a7cf6bc886c8798eb0657524799594db47e23365a9/imagesize-2.0.1-py3-none-any.whl",
+        "sha256": "782e52833db1bc8dd16ef9a7cf6bc886c8798eb0657524799594db47e23365a9",
+        "origin": "verified-installed-RECORD"
+      },
+      "Jinja2": {
+        "version": "3.1.6",
+        "path": ".local/toolchains/wheels/2b7916cc39b896b88b2bd3fe62c68a74058d917f3ac4452509da2cb0e571b671/jinja2-3.1.6-py3-none-any.whl",
+        "sha256": "2b7916cc39b896b88b2bd3fe62c68a74058d917f3ac4452509da2cb0e571b671",
+        "origin": "verified-installed-RECORD"
+      },
+      "markdown-it-py": {
+        "version": "4.2.0",
+        "path": ".local/toolchains/wheels/a3879674f47b01ef9217fa0e19db8047f1bfce32ea95f50d6fb5dfda930ccff8/markdown_it_py-4.2.0-py3-none-any.whl",
+        "sha256": "a3879674f47b01ef9217fa0e19db8047f1bfce32ea95f50d6fb5dfda930ccff8",
+        "origin": "verified-installed-RECORD"
+      },
+      "MarkupSafe": {
+        "version": "3.0.4",
+        "path": ".local/toolchains/wheels/1589a375a4d233bd9be59ae8b121f139bfed9d146906284839bffae7811e3a15/markupsafe-3.0.4-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "1589a375a4d233bd9be59ae8b121f139bfed9d146906284839bffae7811e3a15",
+        "origin": "verified-installed-RECORD"
+      },
+      "mdit-py-plugins": {
+        "version": "0.6.1",
+        "path": ".local/toolchains/wheels/04cf3d9c2e40465e8daf35aba19408a854e73ca0650091ac0f8f942799713819/mdit_py_plugins-0.6.1-py3-none-any.whl",
+        "sha256": "04cf3d9c2e40465e8daf35aba19408a854e73ca0650091ac0f8f942799713819",
+        "origin": "verified-installed-RECORD"
+      },
+      "mdurl": {
+        "version": "0.1.2",
+        "path": ".local/toolchains/wheels/6eb807f7c246a9f92b6e18b8579e71a447a4d28ad2a5cfeddc0874e9e5b8aa8f/mdurl-0.1.2-py3-none-any.whl",
+        "sha256": "6eb807f7c246a9f92b6e18b8579e71a447a4d28ad2a5cfeddc0874e9e5b8aa8f",
+        "origin": "verified-installed-RECORD"
+      },
+      "myst-parser": {
+        "version": "5.1.0",
+        "path": ".local/toolchains/wheels/db7174f78a624bb9ae470e4dbe8eb89307e355fbec216e5dcb35a5e4db6425af/myst_parser-5.1.0-py3-none-any.whl",
+        "sha256": "db7174f78a624bb9ae470e4dbe8eb89307e355fbec216e5dcb35a5e4db6425af",
+        "origin": "verified-installed-RECORD"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pydata-sphinx-theme": {
+        "version": "0.24.0",
+        "path": ".local/toolchains/wheels/ba0536509afa523b72070183cb9a0b524aa67ccb842553cba7bd021a1977f556/pydata_sphinx_theme-0.24.0-py3-none-any.whl",
+        "sha256": "ba0536509afa523b72070183cb9a0b524aa67ccb842553cba7bd021a1977f556",
+        "origin": "verified-installed-RECORD"
+      },
+      "Pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "PyYAML": {
+        "version": "6.0.3",
+        "path": ".local/toolchains/wheels/9922570e5adb2a704d4b9b1cfbf6d2cdc7f76478201acce30402fc8ddf3034be/pyyaml-6.0.3-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "9922570e5adb2a704d4b9b1cfbf6d2cdc7f76478201acce30402fc8ddf3034be",
+        "origin": "verified-installed-RECORD"
+      },
+      "requests": {
+        "version": "2.34.2",
+        "path": ".local/toolchains/wheels/e0247b7e10f63ee2c049936961eb4c626d47e77fe1b21636ba62745a780d480b/requests-2.34.2-py3-none-any.whl",
+        "sha256": "e0247b7e10f63ee2c049936961eb4c626d47e77fe1b21636ba62745a780d480b",
+        "origin": "verified-installed-RECORD"
+      },
+      "roman-numerals": {
+        "version": "4.1.0",
+        "path": ".local/toolchains/wheels/6256b5981c018cb9e395c772c8fef5d7b24e7a00b8b2e4776a14884ac69ea8c6/roman_numerals-4.1.0-py3-none-any.whl",
+        "sha256": "6256b5981c018cb9e395c772c8fef5d7b24e7a00b8b2e4776a14884ac69ea8c6",
+        "origin": "verified-installed-RECORD"
+      },
+      "snowballstemmer": {
+        "version": "3.1.1",
+        "path": ".local/toolchains/wheels/eb1fbfc492f1b6d4f8cba9b89b406680a9404137b59a04dbd2e2769a0bae9f82/snowballstemmer-3.1.1-py3-none-any.whl",
+        "sha256": "eb1fbfc492f1b6d4f8cba9b89b406680a9404137b59a04dbd2e2769a0bae9f82",
+        "origin": "verified-installed-RECORD"
+      },
+      "soupsieve": {
+        "version": "4.0.1",
+        "path": ".local/toolchains/wheels/a9903328173a460b57d591f1426534217b9503254e26f12b033e5706eaaca413/soupsieve-4.0.1-py3-none-any.whl",
+        "sha256": "a9903328173a460b57d591f1426534217b9503254e26f12b033e5706eaaca413",
+        "origin": "verified-installed-RECORD"
+      },
+      "Sphinx": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/81cfffd329d1c65298ff72a33dd807e53b4f3190e573521e1f33f38cd23ad87e/sphinx-9.2.0-py3-none-any.whl",
+        "sha256": "81cfffd329d1c65298ff72a33dd807e53b4f3190e573521e1f33f38cd23ad87e",
+        "origin": "verified-installed-RECORD"
+      },
+      "sphinx-autoapi": {
+        "version": "3.9.0",
+        "path": ".local/toolchains/wheels/68bf1ad24f61c57327ca7a60a5f0145d6cbe36604de844544c3bf49463c8d511/sphinx_autoapi-3.9.0-py3-none-any.whl",
+        "sha256": "68bf1ad24f61c57327ca7a60a5f0145d6cbe36604de844544c3bf49463c8d511",
+        "origin": "verified-installed-RECORD"
+      },
+      "sphinx-copybutton": {
+        "version": "0.5.2",
+        "path": ".local/toolchains/wheels/1fa9906750d676df4bcb25ce7fb767567fbe451d3975ea58cd91f8087c9153d8/sphinx_copybutton-0.5.2-py3-none-any.whl",
+        "sha256": "1fa9906750d676df4bcb25ce7fb767567fbe451d3975ea58cd91f8087c9153d8",
+        "origin": "verified-installed-RECORD"
+      },
+      "sphinxcontrib-applehelp": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/deb88b61299ad0ca6df586ab2cce6a21ff582fd1ef2e4856ec5d09ef36922db5/sphinxcontrib_applehelp-2.0.0-py3-none-any.whl",
+        "sha256": "deb88b61299ad0ca6df586ab2cce6a21ff582fd1ef2e4856ec5d09ef36922db5",
+        "origin": "verified-installed-RECORD"
+      },
+      "sphinxcontrib-devhelp": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/82d1947e43edef10b0c6cdefdee1f0d1fbccbd3f7701434255dfda2bf6f33885/sphinxcontrib_devhelp-2.0.0-py3-none-any.whl",
+        "sha256": "82d1947e43edef10b0c6cdefdee1f0d1fbccbd3f7701434255dfda2bf6f33885",
+        "origin": "verified-installed-RECORD"
+      },
+      "sphinxcontrib-htmlhelp": {
+        "version": "2.1.0",
+        "path": ".local/toolchains/wheels/022254fabd9fc824426d9c61c73cfcb973e244fe0af5828b2f9a9c518fc9bbd6/sphinxcontrib_htmlhelp-2.1.0-py3-none-any.whl",
+        "sha256": "022254fabd9fc824426d9c61c73cfcb973e244fe0af5828b2f9a9c518fc9bbd6",
+        "origin": "verified-installed-RECORD"
+      },
+      "sphinxcontrib-jsmath": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/77a7c577c3fdde7d72e55543a091d631e93a9df62e1829e42f45efe11f6115ab/sphinxcontrib_jsmath-2.0.0-py3-none-any.whl",
+        "sha256": "77a7c577c3fdde7d72e55543a091d631e93a9df62e1829e42f45efe11f6115ab",
+        "origin": "verified-installed-RECORD"
+      },
+      "sphinxcontrib-qthelp": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/ae55249286f507e7a287b9f239257fd6b24f2b85941e90d4ea2a4b44cf63522c/sphinxcontrib_qthelp-2.0.0-py3-none-any.whl",
+        "sha256": "ae55249286f507e7a287b9f239257fd6b24f2b85941e90d4ea2a4b44cf63522c",
+        "origin": "verified-installed-RECORD"
+      },
+      "sphinxcontrib-serializinghtml": {
+        "version": "2.0.0",
+        "path": ".local/toolchains/wheels/7bcd23edea9dda434b299201d727343a5b839dc4cdaf4b3260f85aaec01d4c10/sphinxcontrib_serializinghtml-2.0.0-py3-none-any.whl",
+        "sha256": "7bcd23edea9dda434b299201d727343a5b839dc4cdaf4b3260f85aaec01d4c10",
+        "origin": "verified-installed-RECORD"
+      },
+      "typing_extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      },
+      "urllib3": {
+        "version": "2.8.0",
+        "path": ".local/toolchains/wheels/16278bac70b36d1bcacdd0237bcd1f71c8d27faebf4c75b27d192a68e4a3f13c/urllib3-2.8.0-py3-none-any.whl",
+        "sha256": "16278bac70b36d1bcacdd0237bcd1f71c8d27faebf4c75b27d192a68e4a3f13c",
+        "origin": "verified-installed-RECORD"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  },
+  "core-tests": {
+    "environment": ".local/dev/1.1.1/core-tests",
+    "framework": null,
+    "interpreter": "/Users/jef/.pyenv/versions/3.13.3/bin/python3.13",
+    "wheels": {
+      "iniconfig": {
+        "version": "2.3.1",
+        "path": ".local/toolchains/wheels/9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7/iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "origin": "original-wheel"
+      },
+      "numpy": {
+        "version": "2.5.3",
+        "path": ".local/toolchains/wheels/f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09/numpy-2.5.3-cp313-cp313-macosx_14_0_arm64.whl",
+        "sha256": "f9a2353b37a1a9e78fd82b27ad7e2a32a2d036604d18f02b05e3136c62ca3b09",
+        "origin": "original-wheel"
+      },
+      "packaging": {
+        "version": "26.3",
+        "path": ".local/toolchains/wheels/d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c/packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "origin": "original-wheel"
+      },
+      "pluggy": {
+        "version": "1.7.0",
+        "path": ".local/toolchains/wheels/42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6/pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "42f35af578cd07c9dc803b6333fc08f54a4cccb634fbc34f7fb4b97833e065b6",
+        "origin": "original-wheel"
+      },
+      "pygments": {
+        "version": "2.21.0",
+        "path": ".local/toolchains/wheels/2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9/pygments-2.21.0-py3-none-any.whl",
+        "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "origin": "original-wheel"
+      },
+      "pytest": {
+        "version": "9.2.0",
+        "path": ".local/toolchains/wheels/07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588/pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "origin": "original-wheel"
+      },
+      "python-dateutil": {
+        "version": "2.9.0.post0",
+        "path": ".local/toolchains/wheels/a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427/python_dateutil-2.9.0.post0-py3-none-any.whl",
+        "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+        "origin": "original-wheel"
+      },
+      "pytz": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03/pytz-2026.5-py3-none-any.whl",
+        "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+        "origin": "original-wheel"
+      },
+      "six": {
+        "version": "1.17.0",
+        "path": ".local/toolchains/wheels/4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274/six-1.17.0-py3-none-any.whl",
+        "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "origin": "original-wheel"
+      },
+      "typing-extensions": {
+        "version": "4.16.0",
+        "path": ".local/toolchains/wheels/481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "origin": "original-wheel"
+      },
+      "tzdata": {
+        "version": "2026.5",
+        "path": ".local/toolchains/wheels/b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac/tzdata-2026.5-py3-none-any.whl",
+        "sha256": "b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac",
+        "origin": "original-wheel"
+      },
+      "rsTimes": {
+        "version": "1.1.1",
+        "path": ".local/releases/1.1.1/dist/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
+        "origin": "formal-pypi-wheel"
+      }
+    },
+    "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+  }
+}

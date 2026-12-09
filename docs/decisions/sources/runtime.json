@@ -1,0 +1,8 @@
+{
+  "environment": ".local/release-1.0.0-48h-20261120/public-oracle",
+  "version": "1.0.0",
+  "release_manifest": ".local/release-1.0.0-48h-20261120/public-release-manifest.json",
+  "environments": {
+    "pddt": ".local/release-1.0.0-48h-20261120/public-main"
+  }
+}
