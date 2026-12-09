@@ -8,7 +8,8 @@ rsTimes 是 Python（`src/rstimes/`）与 Rust（`rust/lib.rs`）混合日期库
 - **确认当前实物**：
   - 维护者本机：读 [demo/runtime.json](demo/runtime.json) → `local_adoption` 清单，从源码外用所选解释器 `-I -B` 核实包路径、wheel 与 native SHA-256。实物缺失直接报错，禁止静默换包。
   - 全新克隆／验收候选：隔离环境用 `maturin build --release --locked` 构建安装，按 SHA-256 区分同版本实物，源码外 `-I -B` 验导入。
-- **改源码后必走闭环**：默认环境只加载上次安装的包。改 Python 或 Rust 后，须用 `--locked` 重新构建并装入 `.local/runs/` 隔离环境（**禁止直接覆写 `.local/dev/` 正式环境**），源码外核新 native SHA 后再验证：
+- **改源码后必走闭环**：默认环境只加载上次安装的包。改 Python 或 Rust 后，须用 `--locked` 重新构建（本机锁定工具链与离线命令见 [docs/development.md](docs/development.md)）并装入 `.local/runs/` 隔离环境（同任务优先复用，结项列出可清理路径待授权；**禁止直接覆写 `.local/dev/` 正式环境**），源码外 `-I -B`（勿设 `PYTHONPATH=src`）核新 native SHA 后再验证：
+  - Rust 质量：`cargo fmt --all -- --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo test --locked --lib`（及 `--release`）
   - 功能回归：[tools/run_release_tests.py](tools/run_release_tests.py)（对照档加 `--with-oracle`）
   - 静态类型：[tools/check_typing.py](tools/check_typing.py)（唯一检查器为锁版 Pyright，详见 [docs/type-checking.md](docs/type-checking.md)）
   - Polars Expr：同时核创建、`collect_schema()`、`select`、lazy `collect`（必要时 `streaming`），选回目标列核值、dtype、名称与有效位
@@ -18,20 +19,19 @@ rsTimes 是 Python（`src/rstimes/`）与 Rust（`rust/lib.rs`）混合日期库
 ## 2. 工作区边界与授权红线
 
 - **目录归属**：临时试验放 `.local/runs/`，计划与证据放 `tasks/`，已采用与回退工件在 `.local/adopted/` 与 `.local/dev/`。新建独立隔离根须登记（[docs/隔离目录登记.md](docs/隔离目录登记.md)）。
-- **必须先获用户明确授权**：清理／删除目录（按精确路径操作并删后读回）、回退采用版、Git 写入（提交／还原／切分支／推送）、切换正式采用版、公开发布，以及修改独立 Pages 工作树 `.local/worktrees/pages/`（主仓改动默认只在交付时列出受影响的 Pages 项）。
+- **必须先获用户明确授权**：清理／删除目录（按精确路径操作并删后读回）、增升依赖、回退采用版、Git 写入（提交／还原／切分支／推送／打 tag）、切换正式采用版、公开发布，以及修改独立 Pages 工作树 `.local/worktrees/pages/`（主仓改动默认只在交付时列出受影响的 Pages 项）。
 - **公开契约变更须先拍板**：涉及公开签名、返回类型/dtype、异常类型、默认参数或缺失/时区语义变化时，先对齐方案获批准再改代码与契约文档。
 
 ## 3. 核心架构红线
 
 - **真容器与原生读取**：`Pydt`/`Pddt`/`Pldt` 分别真继承 `datetime`/`pandas.DatetimeIndex`/`polars.Series`。按真实类身份、dtype/unit/tz 与原生存储（含 `str`/`int` 子类）分流，不按类型名猜；保护外部真实协议、回调与原异常（含 `take`/`repeat` 完整委托宿主）。
-- **Python／Rust 分层与 Expr 隔离**：共同日历、解析与单位走最小共享 Rust 内核；批量运算保持原生缓冲，不逐行调公开标量类。Polars Expr 创建时固定配置快照，**worker 只处理 Rust 字段与 typed buffers，严禁接触 Python 对象或重新 attach**；改 Polars 公开签名须同步 `pldt.pyi` 三处存根块与 `_native.pyi`。
+- **Python／Rust 分层与 Expr 隔离**：共同日历、解析与单位走最小共享 Rust 内核，禁 panic 跨 FFI；批量运算保持原生缓冲，不逐行调公开标量类。Polars Expr 创建时固定配置快照，**worker 只处理 Rust 字段与 typed buffers，严禁接触 Python 对象或重新 attach**。
 - **单位、真纳秒与有效位**：已有对象固定 `unit`，不静默升降、截尾或变 NaT。`Pddt` 支持 `s/ms/us/ns`（`i64::MIN` 为 NaT）；`Pldt` 支持 `ms/us/ns`（独立 validity，可保留有效 `i64::MIN`）。保留真实 ns 至各自出口；数值参数拒 `bool` 混入；失败必须原子，不修改源、不交付半结果。
 - **核心语义与错误契约**：严格区分日历移动、固定经过时长与单位边界计数；区分 naive 本地化与 aware 时刻转换，集中处理 DST 策略。新日期子类构造与浅/深复制/pickle 恢复职责分离。自有错误遵循 E01–E32（真实公开入口、阶段、可靠位置、安全预览，仅在失败冷路构造）。核心仅依赖 `NumPy`/`packaging`（Windows 加 `tzdata`），`pandas`/`Polars`/`dateutil` 按需加载并守版本警告与自由线程无 GIL 资格。
-- **1.1.1 覆盖决定**：`Pddt`/`Pldt`/`Series.pldt`/`Expr.pldt` 的 `isocalendar()` 按 `year/week/day` 返回 `Int64/UInt32/UInt32`（可表示当地日期时 `0000-01-01` → `(-1, 52, 6)`），覆盖旧决定中的 `UInt32` 年份限制。
 
 ## 4. 契约、代码与证据索引
 
-改动具体模块前，按需查阅对应现行契约；行为、签名改动同步源码、`.pyi`、docstring、文档与 demo：
+改动具体模块前，按需查阅对应现行契约；行为、签名改动同步源码、`.pyi`（改 Polars 公开签名同步 `pldt.pyi` 三处存根块与 `_native.pyi`）、docstring、文档与 demo：
 
 | 需要什么 | 去哪里查 |
 | --- | --- |
@@ -40,4 +40,4 @@ rsTimes 是 Python（`src/rstimes/`）与 Rust（`rust/lib.rs`）混合日期库
 | 模块基础决定与覆盖 | [Pddt 最终决定](docs/Pddt重写最终讨论决定-20261026.md) · [PLDT/Delta 纳秒决定](docs/PLDT与Delta纳秒升级最终讨论决定-20261030.md) · [NumericParsing.md](docs/NumericParsing.md) · [isocalendar Int64 决定](docs/decisions/isocalendar-year-int64-20261123.md) |
 | 依赖、类型、无 GIL 与发行 | [pyproject.toml](pyproject.toml) · [docs/type-checking.md](docs/type-checking.md) · [docs/free-threaded-python.md](docs/free-threaded-python.md) · [docs/RELEASING.md](docs/RELEASING.md) |
 
-**证据归属**：用独立预期验证结果，区分实跑、源码可证与未验证；所有功能／性能结论严格绑定确切产物 SHA、ABI 与依赖视图，引用历史报告或 A/B/C 代号时注明产品树与比较基线，不把旧工件或未合入候选成绩套给当前版。
+**证据归属**：用独立预期验证结果，区分实跑、源码可证与未验证，不得绕过编译／Pyright 门禁，不得未实跑宣称通过或隐瞒失败；所有功能／性能结论严格绑定确切产物 SHA、ABI 与依赖视图，引用历史报告或 A/B/C 代号时注明产品树与比较基线，不把旧工件或未合入候选成绩套给当前版。
