@@ -81,8 +81,8 @@ def owner(node):
     return ""
 
 
-def method_description(main, entry):
-    head = main.find(id=entry)
+def method_description(find_id, entry):
+    head = find_id(entry)
     return head.find_next_sibling("dd") if head else None
 
 
@@ -107,6 +107,19 @@ def check(html):
         if main is None:
             fail(path, "", "", "Missing main content")
             continue
+        relative = path.relative_to(html).as_posix()
+        type_links = main.select('a[href^="#type-"]')
+        if len(type_links) > 1 or relative in REGIONAL["API_PAGES"] or path in (
+            root / "pydt/index.html", root / "parser/index.html"
+        ):
+            anchors = {}
+            for node in main.find_all(id=True):
+                # Preserve the parser's first descendant when IDs repeat.
+                anchors.setdefault(node["id"], node)
+            find_id = anchors.get
+        else:
+            def find_id(entry):
+                return main.find(id=entry)
         signatures = main.select("dt.sig")
         for tag in [*signatures, *main.select("dl.field-list")]:
             body = visible(tag)
@@ -114,8 +127,8 @@ def check(html):
                 fail(path, tag.get("id", "") or owner(tag), "type", f"Private type {private[0]}")
             if BACKTICKS in body:
                 fail(path, tag.get("id", "") or owner(tag), "parameter or return", "Unrendered backticks")
-        for ref in main.select('a[href^="#type-"]'):
-            if main.find(id=ref["href"][1:]) is None:
+        for ref in type_links:
+            if find_id(ref["href"][1:]) is None:
                 fail(path, owner(ref), "type", "Missing same-page definition for " + visible(ref))
         for tag in main.find_all(["p", "li"]):
             if tag.find_parent(["pre", "code"]) is not None:
@@ -130,8 +143,7 @@ def check(html):
         if path == root / "pydt/index.html":
             for method, expected in CHOICES.items():
                 entry = f"rstimes.pydt.Pydt.{method}"
-                head = main.find(id=entry)
-                description = head.find_next_sibling("dd") if head else None
+                description = method_description(find_id, entry)
                 actual = dict(parameters(description)) if description else {}
                 for field, choices in expected.items():
                     tag = actual.get(field)
@@ -141,15 +153,14 @@ def check(html):
                     else:
                         fields.append([entry, field, choices.split()])
             entry = "rstimes.pydt.Pydt.fromisoformat"
-            head = main.find(id=entry)
-            description = head.find_next_sibling("dd") if head else None
+            description = method_description(find_id, entry)
             literal = dict(parameters(description)).get("dtstr") if description else None
             if literal is None or literal.find("dl") or "stored text" not in visible(literal):
                 fail(path, entry, "dtstr", "Expected one plain parameter description")
         if path == root / "parser/index.html":
             for name in CONFIG_INDEX_SETTERS:
                 entry = "rstimes.parser.Configs." + name
-                description = method_description(main, entry)
+                description = method_description(find_id, entry)
                 field = dict(parameters(description)).get("mapping") if description else None
                 text = visible(field) if field else ""
                 if NARROW_DICT.search(text) or not all(word in text for word in ("string keys", "integer values")):
@@ -158,8 +169,7 @@ def check(html):
                     dict_fields[entry] = text
             for name in ("parse", "parse_str", "parse_to_epoch"):
                 entry = "rstimes.parser." + name
-                head = main.find(id=entry)
-                description = head.find_next_sibling("dd") if head else None
+                description = method_description(find_id, entry)
                 headings = [] if not description else [
                     tag for tag in description.find_all("p", class_="rubric", recursive=False)
                     if visible(tag) == "Notes"
@@ -169,21 +179,20 @@ def check(html):
                     fail(path, entry, "Notes", "Expected one Boolean options paragraph under Notes")
                 else:
                     notes_seen.append(entry)
-        if namespace := PLDT_QUERY_PAGES.get(path.relative_to(html).as_posix()):
+        if namespace := PLDT_QUERY_PAGES.get(relative):
             entry = namespace + ".timedf"
-            description = method_description(main, entry)
+            description = method_description(find_id, entry)
             text = visible(description) if description else ""
             if (not TIMEDF_FIELDS <= set(re.findall(r"\btm_[a-z]+\b", text))
                     or "whole second" not in text or "including fractional seconds and fold" in text):
                 fail(path, entry, "time fields", "Expected nine named fields with tm_sec as a whole second")
             else:
                 query_fields[entry] = text
-        relative = path.relative_to(html).as_posix()
         for receiver, route in REGIONAL["ISO_GUIDES"].items():
             page, anchor = route.split("#")
             if page != relative:
                 continue
-            example = main.find(id=anchor)
+            example = find_id(anchor)
             expected = {"year": {"Int64"}, "week": {"UInt32"}, "day": {"UInt32"}}
             if example is None or REGIONAL["iso_fields"](visible(main)) != expected:
                 fail(path, REGIONAL["NAMESPACES"][receiver] + ".isocalendar", "guide",
@@ -198,14 +207,14 @@ def check(html):
                 fail(path, "isocalendar", "upgrade", "Explain changing only the year field to Int64")
             else:
                 guide_contracts["upgrade"] = note
-        for row in REGIONAL["check_api_page"](main, path.relative_to(html).as_posix()):
+        for row in REGIONAL["check_api_page"](main, relative, find_id=find_id):
             regional_raises.append(row)
             for reason in row["problems"]:
                 fail(path, row["entry"], "Returns" if reason.startswith("Returns ") else "description", reason)
                 problems[-1].update(receiver=row["receiver"], carrier=row["carrier"], line=row["line"])
-        page_records[path.relative_to(html).as_posix()] = {
+        page_records[relative] = {
             "signatures": len(signatures),
-            "type_links": len(main.select('a[href^="#type-"]')),
+            "type_links": len(type_links),
         }
     return dict(status="fail" if problems else "pass", pages=page_records,
                 api_pages=len(pages), literal_fields=fields, parser_notes=notes_seen,

@@ -298,7 +298,7 @@ def html_raises(description):
     return errors
 
 
-def check_api_page(main, relative):
+def check_api_page(main, relative, *, find_id=None):
     receiver = API_PAGES.get(relative)
     if not receiver:
         return []
@@ -306,7 +306,7 @@ def check_api_page(main, relative):
     names = REGIONAL_METHODS | CONTROLS if receiver in EAGER else {"isocalendar", "isoyear"}
     for name in sorted(names):
         entry = NAMESPACES[receiver] + "." + name
-        anchor = main.find(id=entry)
+        anchor = main.find(id=entry) if find_id is None else find_id(entry)
         description = anchor.find_next_sibling("dd") if anchor else None
         raises = html_raises(description) if description else {}
         returns = html_section(description, "Returns") if description else None
