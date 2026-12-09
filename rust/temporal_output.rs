@@ -1,4 +1,19 @@
 //! Pure numeric and ISO output shared by typed date containers.
+use std::fmt::Write as _;
+
+pub(crate) fn iso_precision(timespec: &str) -> Option<u8> {
+    Some(match timespec {
+        "auto" => 0,
+        "hours" | "h" => 1,
+        "minutes" | "m" | "min" => 2,
+        "seconds" | "s" => 3,
+        "milliseconds" | "ms" => 4,
+        "microseconds" | "us" => 5,
+        "nanoseconds" | "ns" => 6,
+        _ => return None,
+    })
+}
+
 /// Exact integer ratio, rounded once to binary64, retaining the reference algorithm.
 /// Source ticks plus a legal offset fit 95 bits; the scaled significand fits u128.
 pub(crate) fn seconds_float(tick: i128, denominator: u64) -> f64 {
@@ -36,44 +51,106 @@ pub(crate) fn seconds_float(tick: i128, denominator: u64) -> f64 {
     )
 }
 
-pub(crate) fn offset_text(offset: i64) -> String {
+pub(crate) fn ctime_text(fields: &[i64; 8], weekday: usize) -> String {
+    const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let [year, month, day, hour, minute, second, ..] = *fields;
+    let day_name = DAYS[weekday];
+    let month_name = MONTHS[(month - 1) as usize];
+    let mut output = String::with_capacity(36);
+    let _ = write!(
+        output,
+        "{day_name} {month_name} {day:2} {hour:02}:{minute:02}:{second:02} {year:04}"
+    );
+    output
+}
+
+fn write_offset(result: &mut String, offset: i64) {
     let sign = if offset < 0 { '-' } else { '+' };
     let offset = offset.unsigned_abs();
     let second = offset / 1_000_000;
     let micros = offset % 1_000_000;
-    let mut result = format!("{sign}{:02}:{:02}", second / 3600, second / 60 % 60);
+    let _ = write!(result, "{sign}{:02}:{:02}", second / 3600, second / 60 % 60);
     if !second.is_multiple_of(60) || micros != 0 {
-        result.push_str(&format!(":{:02}", second % 60));
+        let _ = write!(result, ":{:02}", second % 60);
     }
     if micros != 0 {
-        result.push_str(&format!(".{micros:06}"));
+        let _ = write!(result, ".{micros:06}");
     }
-    result
 }
-pub(crate) fn iso_text(fields: [i64; 8], sep: &str, precision: u8, offset: Option<i64>) -> String {
-    let f = fields;
-    let mut result = format!("{:04}-{:02}-{:02}{sep}{:02}", f[0], f[1], f[2], f[3]);
+// Only validated calendar fields (0..=60) and already-truncated fractional
+// seconds reach this writer. Require the whole number to fit its width.
+fn push_padded_digits<const WIDTH: usize>(result: &mut String, mut number: u64) {
+    let mut digits = [b'0'; WIDTH];
+    for digit in digits.iter_mut().rev() {
+        *digit += (number % 10) as u8;
+        number /= 10;
+    }
+    assert_eq!(number, 0, "ISO component exceeds its digit width");
+    result.extend(digits.into_iter().map(char::from));
+}
+
+pub(crate) fn iso_text(
+    result: &mut String,
+    fields: [i64; 8],
+    sep: &str,
+    precision: u8,
+    offset: Option<i64>,
+) {
+    let [
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        microsecond,
+        nanosecond,
+    ] = fields;
+    result.clear();
+    result.reserve(40);
+    let _ = write!(result, "{year:04}-");
+    push_padded_digits::<2>(result, month as u64);
+    result.push('-');
+    push_padded_digits::<2>(result, day as u64);
+    result.push_str(sep);
+    push_padded_digits::<2>(result, hour as u64);
     if precision != 1 {
-        result.push_str(&format!(":{:02}", f[4]));
+        result.push(':');
+        push_padded_digits::<2>(result, minute as u64);
     }
     if precision != 1 && precision != 2 {
-        result.push_str(&format!(":{:02}", f[5]));
+        result.push(':');
+        push_padded_digits::<2>(result, second as u64);
     }
-    let digits = match precision {
-        0 if f[7] != 0 => 9,
-        0 if f[6] != 0 => 6,
-        4 => 3,
-        5 => 6,
-        6 => 9,
-        _ => 0,
-    };
-    if digits != 0 {
-        let fraction = f[6] * 1000 + f[7];
-        result.push('.');
-        result.push_str(&format!("{fraction:09}")[..digits]);
+
+    let fraction = (microsecond * 1_000 + nanosecond) as u64;
+    match precision {
+        4 => {
+            result.push('.');
+            push_padded_digits::<3>(result, fraction / 1_000_000);
+        }
+        5 => {
+            result.push('.');
+            push_padded_digits::<6>(result, fraction / 1_000);
+        }
+        6 => {
+            result.push('.');
+            push_padded_digits::<9>(result, fraction);
+        }
+        0 if nanosecond != 0 => {
+            result.push('.');
+            push_padded_digits::<9>(result, fraction);
+        }
+        0 if microsecond != 0 => {
+            result.push('.');
+            push_padded_digits::<6>(result, fraction / 1_000);
+        }
+        _ => {}
     }
     if let Some(offset) = offset {
-        result.push_str(&offset_text(offset));
+        write_offset(result, offset);
     }
-    result
 }

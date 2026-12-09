@@ -1,0 +1,112 @@
+{
+  "rows": [
+    {
+      "id": "RF01",
+      "family": "workday-forward",
+      "setup": "Pddt=rstimes.Pddt; Pldt=rstimes.Pldt\nfreq=pd.offsets.BusinessDay(offset=timedelta(hours=2),normalize=True)\nkwargs=dict(start='2024-01-13 10:00',periods=1,freq=freq,unit='us',name='stamp')",
+      "expression": "Pddt.date_range(**kwargs)",
+      "expected": {
+        "unit": "us",
+        "name": "stamp",
+        "ticks": [
+          1705276800000000
+        ],
+        "freq": "BusinessDay"
+      },
+      "preparation": "same_n_then_cpu20ms",
+      "model": "retained-single-thread-wall-v1",
+      "initial_target_ms": 20,
+      "boundary": "whole date_range call and output release",
+      "required": true
+    },
+    {
+      "id": "RF02",
+      "family": "workday-forward",
+      "setup": "Pddt=rstimes.Pddt; Pldt=rstimes.Pldt\nfreq=pd.offsets.CustomBusinessDay(offset=timedelta(hours=2),normalize=True)\nkwargs=dict(start='2024-01-13 10:00',periods=1,freq=freq,unit='us',name='stamp')",
+      "expression": "Pddt.date_range(**kwargs)",
+      "expected": {
+        "unit": "us",
+        "name": "stamp",
+        "ticks": [
+          1705276800000000
+        ],
+        "freq": "CustomBusinessDay"
+      },
+      "preparation": "same_n_then_cpu20ms",
+      "model": "retained-single-thread-wall-v1",
+      "initial_target_ms": 20,
+      "boundary": "whole date_range call and output release",
+      "required": true
+    },
+    {
+      "id": "RF03",
+      "family": "workday-forward",
+      "setup": "Pddt=rstimes.Pddt; Pldt=rstimes.Pldt\nfreq=pd.offsets.BusinessDay(offset=timedelta(hours=2),normalize=True)\nkwargs=dict(start='2024-01-13 10:00',periods=1,freq=freq,unit='us',name='stamp')",
+      "expression": "Pldt.date_range(**kwargs)",
+      "expected": {
+        "unit": "us",
+        "name": "stamp",
+        "ticks": [
+          1705276800000000
+        ],
+        "freq": "BusinessDay"
+      },
+      "preparation": "same_n_then_cpu20ms",
+      "model": "retained-single-thread-wall-v1",
+      "initial_target_ms": 20,
+      "boundary": "whole date_range call and output release",
+      "required": true
+    },
+    {
+      "id": "RF04",
+      "family": "workday-forward",
+      "setup": "Pddt=rstimes.Pddt; Pldt=rstimes.Pldt\nfreq=pd.offsets.CustomBusinessDay(offset=timedelta(hours=2),normalize=True)\nkwargs=dict(start='2024-01-13 10:00',periods=1,freq=freq,unit='us',name='stamp')",
+      "expression": "Pldt.date_range(**kwargs)",
+      "expected": {
+        "unit": "us",
+        "name": "stamp",
+        "ticks": [
+          1705276800000000
+        ],
+        "freq": "CustomBusinessDay"
+      },
+      "preparation": "same_n_then_cpu20ms",
+      "model": "retained-single-thread-wall-v1",
+      "initial_target_ms": 20,
+      "boundary": "whole date_range call and output release",
+      "required": true
+    },
+    {
+      "id": "BF03",
+      "family": "range",
+      "setup": "Pddt=rstimes.Pddt; Pldt=rstimes.Pldt\nfreq=pd.offsets.BusinessDay(offset=timedelta(microseconds=1))\nkwargs=dict(start='2024-01-08',periods=2048,freq=freq,unit='us',name='stamp')\noracle=pd.date_range(**kwargs)",
+      "expression": "Pddt.date_range(**kwargs)",
+      "expected": {
+        "name": "stamp",
+        "unit": "us",
+        "oracle": "oracle"
+      },
+      "preparation": "same_n",
+      "model": "retained-single-thread-wall-v1",
+      "initial_target_ms": 20,
+      "boundary": "complete public factory and output release",
+      "required": true
+    },
+    {
+      "id": "BF04",
+      "family": "range",
+      "setup": "Pddt=rstimes.Pddt; Pldt=rstimes.Pldt\nfreq=pd.offsets.CustomBusinessDay(offset=timedelta(microseconds=0))\nkwargs=dict(start='2024-01-08',periods=2048,freq=freq,unit='us',name='stamp')\noracle=pd.date_range(**kwargs)",
+      "expression": "Pldt.date_range(**kwargs)",
+      "expected": {
+        "name": "stamp",
+        "unit": "us",
+        "oracle": "oracle"
+      },
+      "preparation": "same_n_then_cpu20ms",
+      "model": "retained-single-thread-wall-v1",
+      "initial_target_ms": 20,
+      "boundary": "complete public factory and output release",
+      "required": true
+    }
+  ]
+}

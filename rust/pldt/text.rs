@@ -3,7 +3,7 @@ use super::finish::{Failure, Kind, Rows, fields_nanos};
 use super::zones::{Context, Policies, PolicyContext};
 use crate::epoch::Unit;
 use crate::parser::config::{Configs, NativeRegion, NativeRules};
-use crate::parser::fields::{Lenient, Nano, Policy, Precision, Strict};
+use crate::parser::fields::{Lenient, Nano, Policy, Strict};
 use crate::parser::formatted::{self, Format, FormatError, FormattedZone};
 use crate::parser::native;
 use crate::parser::prepared::{TextContext, TextData};
@@ -204,19 +204,10 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
                 } else {
                     0
                 };
-                let unit = if parsed.fields.fraction.has_nanos() {
-                    Unit::Nanosecond
-                } else {
-                    Unit::Microsecond
-                };
-                Ok((
-                    fields_nanos(
-                        parsed.completed.map(i64::from),
-                        i64::from(parsed.fields.fraction.tail()),
-                    )?,
-                    zone,
-                    unit,
-                ))
+                let (nanos, unit) =
+                    crate::date_input::text_coordinates(parsed.completed, &parsed.fields)
+                        .map_err(|message| Failure::new(Kind::Capacity, message))?;
+                Ok((nanos, zone, unit))
             }
         };
         let (nanos, zone, unit) = read().map_err(|mut failure| {

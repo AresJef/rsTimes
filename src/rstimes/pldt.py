@@ -66,6 +66,9 @@ from collections.abc import Iterable
 from types import MethodType, NotImplementedType
 import datetime as _dt
 
+if TYPE_CHECKING:
+    from ._native import _PldtField
+
 _Unit: TypeAlias = Literal["ms", "us", "ns"]
 _Boolean: TypeAlias = bool | np.bool_
 _Zone: TypeAlias = str | _dt.tzinfo | None
@@ -277,7 +280,10 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
         source_name = data.name
         kind = data.dtype.base_type()
         if kind not in (pl.String, pl.Object) and (kind in (pl.Date, pl.Datetime, pl.Null) or data.dtype.is_numeric()):
-            return _pldt_native(data, pl.Series, unit, copy, tz=tz, policy=policy).rename(name if name is not None else source_name)
+            result = _pldt_native(data, pl.Series, unit, copy, tz=tz, policy=policy)
+            if name is None or name == source_name:
+                return result
+            return result.rename(name)
         if kind is pl.String:
             return _text_eager(data, unit, tz, policy, default, yearfirst, dayfirst, isoformat, strict, cfg).rename(name if name is not None else source_name)
         if kind not in (pl.String, pl.Object):
@@ -1072,12 +1078,29 @@ def _tz_expr(source, operation, tz, base_tz=None, naive: _Boolean=False, ambiguo
 
 
 _UNCHANGED_ZONE = object()
-_FIELD_NAMES = ("year", "month", "day", "hour", "minute", "second", "microsecond", "nanosecond")
 _INCREMENT_NAMES = ("years", "quarters", "months", "weeks", "days", "hours", "minutes", "seconds", "milliseconds", "microseconds", "nanoseconds")
-_FIELD_RANGES: tuple[tuple[int | None, int | None], ...] = ((None, None), (1, 12), (1, 31), (0, 23), (0, 59), (0, 59), (0, 999999), (0, 999))
+_FIELD_ROLES = (
+    ("year", True, 0, None, None), ("month", True, 0, 1, 12), ("day", True, 0, 1, 31),
+    ("hour", True, 0, 0, 23), ("minute", True, 0, 0, 59), ("second", True, 0, 0, 59),
+    ("microsecond", True, 0, 0, 999999), ("nanosecond", True, 0, 0, 999),
+)
+_INCREMENT_ROLES = tuple((label, False, 0, None, None) for label in _INCREMENT_NAMES)
+_OFFSET = ("offset", False, 0, None, None)
+_DAY_SELECTION = ("day", True, 0, 1, 31)
+_TRANSFORM_ROLES = {
+    "replace": _FIELD_ROLES,
+    "adjust": _FIELD_ROLES,
+    "add": _INCREMENT_ROLES,
+    "sub": _INCREMENT_ROLES,
+    "year": (_OFFSET, ("month", True, 1, 1, 12), _DAY_SELECTION),
+    "quarter": (_OFFSET, ("month", True, 0, 1, 3), _DAY_SELECTION),
+    "month": (_OFFSET, _DAY_SELECTION),
+    "weekday": (_OFFSET, ("weekday", True, 2, 0, 6)),
+}
+_OFFSET_ROLES = (_OFFSET,)
 
 
-def _component(value, entry, parameter, optional, names, low, high) -> tuple[pl.Series, bool]:
+def _component(value, entry, parameter, optional, names, low, high, *, eager=False) -> tuple[pl.Series | _PldtField, bool]:
     """Read a modification parameter once, preserving None and owning literals."""
     source_type = type(value)
     if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + _PD_TABLE):
@@ -1101,23 +1124,8 @@ def _component(value, entry, parameter, optional, names, low, high) -> tuple[pl.
         value = _plain_series(value)
         column = True
         if value.dtype.base_type() is not pl.Object:
-            return _pldt_component_column(value, (optional, names, low, high), entry, parameter), False
-    return _pldt_component_objects(value, column, (optional, names, low, high), entry, parameter)
-
-
-def _transform_roles(kind) -> list[tuple[str, bool, int, int | None, int | None]]:
-    if kind in ("replace", "adjust"):
-        return [(label, True, 0, *bounds) for label, bounds in zip(_FIELD_NAMES, _FIELD_RANGES)]
-    if kind in ("add", "sub"):
-        return [(label, False, 0, None, None) for label in _INCREMENT_NAMES]
-    required = ("offset", False, 0, None, None)
-    if kind in ("year", "quarter"):
-        return [required, ("month", True, 1 if kind == "year" else 0, 1, 12 if kind == "year" else 3), ("day", True, 0, 1, 31)]
-    if kind == "month":
-        return [required, ("day", True, 0, 1, 31)]
-    if kind == "weekday":
-        return [required, ("weekday", True, 2, 0, 6)]
-    return [required]
+            return _pldt_component_column(value, (optional, names, low, high), entry, parameter, eager), False
+    return _pldt_component_objects(value, column, (optional, names, low, high), entry, parameter, eager)
 
 
 @overload
@@ -1147,16 +1155,25 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
             policy, mask, mask_scalar = None, None, False
         args, scalars = [], []
         has_expr_component = False
-        for value, role in zip(components, _transform_roles(kind)):
-            if issubclass(type(value), pl.Expr):
+        increment = kind in ("add", "sub")
+        zero = None
+        for value, role in zip(components, _TRANSFORM_ROLES.get(kind, _OFFSET_ROLES)):
+            if increment and type(value) is int and value == 0:
+                if zero is None:
+                    # Every increment role accepts the same required integer.
+                    zero = pl.lit(0, dtype=pl.Int64) if expression else _component(value, entry, *role, eager=True)[0]
+                argument, scalar = zero, True
+            elif issubclass(type(value), pl.Expr):
                 has_expr_component = True
                 if not expression:
                     raise _own_error(TypeError("Expr fields require the Expr namespace"), role[0], value)
-                argument, scalar = value, value.meta.is_scalar()
+                argument = cast(pl.Expr, value)
+                scalar = argument.meta.is_scalar()
             else:
-                argument, scalar = _component(value, entry, *role)
+                argument, scalar = _component(value, entry, *role, eager=not expression)
                 if expression:
-                    argument = pl.lit(argument[0], dtype=pl.Int64) if scalar else pl.lit(argument)
+                    series = cast(pl.Series, argument)
+                    argument = pl.lit(series[0], dtype=pl.Int64) if scalar else pl.lit(series)
             args.append(argument)
             scalars.append(scalar)
         if expression:
@@ -1174,8 +1191,8 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
                                             and mask is None and (options["policy"] is None or options["policy"]["ambiguous"] not in ("infer", "mask"))
                                             and cast(pl.Expr, source).meta.is_column())
         cls = type(owner._series) if isinstance(owner, _SeriesNamespace) and isinstance(owner._series, Pldt) else type(owner) if isinstance(owner, Pldt) else Pldt
-        result = _pldt_transform(cast(pl.Series, source), args, scalars, Pldt if cls is Pldt else pl.Series,
-                                kind, entry, target, replace_zone, policy)
+        result = _pldt_transform(cast(pl.Series, source), cast("list[_PldtField]", args),
+                                Pldt if cls is Pldt else pl.Series, kind, entry, target, replace_zone, policy)
         return result if cls is Pldt else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
@@ -1430,7 +1447,8 @@ def _query_operation(owner, code, method, value=_NO_QUERY_TARGET, names=0, param
                 target = cast(pl.Expr, value)
                 scalar = target.meta.is_scalar()
             else:
-                target, scalar = _component(value, entry, parameter, False, names, None, None)
+                argument, scalar = _component(value, entry, parameter, False, names, None, None)
+                target = cast(pl.Series, argument)
                 if expression:
                     target = pl.lit(target[0], dtype=pl.Int64) if scalar else pl.lit(target)
         reference = _pldt_query_clock() if code in (107, 108) and (expression or cast(pl.Series, source).len() != cast(pl.Series, source).null_count()) else None

@@ -29,8 +29,22 @@ if TYPE_CHECKING:
         kwds: dict[str, object]
         n: int
 
+    class _BusinessDayOffset(_NativeOffset, Protocol):
+        offset: timedelta
+
 _INVALID_METADATA=(ValueError,)
 _ARRAY_HAS_FREQ = pd is not None and hasattr(pd.arrays.DatetimeArray, "freq")
+_PINNED_ARRAY_VALIDATORS = (
+    _ARRAY_HAS_FREQ and pd.__version__ in {"2.3.3", "3.0.6"}
+)
+# These pandas releases build their own DatetimeArray with the same factory
+# once the dates and frequency are prepared. Other releases keep validation.
+_PREPARED_RANGE_ARRAY = (
+    getattr(pd.arrays.DatetimeArray, "_simple_new", None)
+    if _PINNED_ARRAY_VALIDATORS else None
+)
+_ZERO_DURATION = timedelta(0)
+_ONE_SECOND = timedelta(seconds=1)
 if pd is not None:
     # pandas2 already owns these actual optional backend exception types.
     # Do not import or require pytz in a pandas3 environment.
@@ -254,8 +268,64 @@ def attach_frequency(array, metadata):
         raise _external_error(error)
 
 
+def prepared_utc_array(values, unit: Literal["s", "ms", "us", "ns"]):
+    if _PREPARED_RANGE_ARRAY is None:
+        return None
+    dtype = pd.DatetimeTZDtype(unit=unit, tz=timezone.utc)
+    return _PREPARED_RANGE_ARRAY(values, freq=None, dtype=dtype)
+
+
+def prepared_range_array(values, metadata):
+    if (
+        _PREPARED_RANGE_ARRAY is None
+        or type(metadata) not in (_o.Day, _o.Hour, _o.BQuarterEnd, _o.SemiMonthEnd)
+        or metadata.n not in (-1, 1)
+        or cast("_NativeOffset", metadata).normalize
+        or not len(values)
+    ):
+        return None
+    ticks = values.view("int64")
+    # The caller proved regularity using the native fixed/calendar generator.
+    # Limit this shortcut to common microsecond coordinates where pandas can
+    # validate the same lattice, including its exclusive terminal bound.
+    if max(abs(int(ticks[0])), abs(int(ticks[-1]))) >= 8_000_000_000_000_000:
+        return None
+    return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
+
+
+def attach_generated_frequency(array, metadata):
+    """Avoid regenerating a known-invalid forward, naive business range."""
+    if (
+        _PINNED_ARRAY_VALIDATORS
+        and type(metadata) is _o.BusinessDay
+        and metadata.n == 1
+        and not cast("_NativeOffset", metadata).normalize
+        and array.tz is None
+        and array.unit in ("us", "ns")
+        and len(array) >= 3
+    ):
+        offset = cast("_BusinessDayOffset", metadata).offset
+        if type(offset) is not timedelta or not _ZERO_DURATION < offset < _ONE_SECOND:
+            return attach_frequency(array, metadata)
+        try:
+            first, last = array[0], array[-1]
+            # These validators generate from the first row to the endpoint
+            # implied by the actual length. A tick beyond that endpoint
+            # cannot occur in the regenerated range. Retain their separate
+            # inferred-frequency shortcut and the validator for all other cases.
+            if 1 <= first.year <= last.year < 9999:
+                end = first + (len(array) - 1) * metadata
+                if last > end and array.inferred_freq != metadata.freqstr:
+                    return None
+        except (OverflowError, ValueError):
+            pass
+    return attach_frequency(array, metadata)
+
+
 def rounding_step(value):
     """Read a positive fixed rounding grid, retaining the current vocabulary."""
+    if type(value) is str and value == "h":
+        return _SCALES["h"]
     plan, metadata, delegated = frequency(value)
     if type(metadata) is _o.Day:
         step=metadata.n*_SCALES["D"]

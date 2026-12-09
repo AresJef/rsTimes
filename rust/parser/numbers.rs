@@ -279,8 +279,12 @@ struct FloatSpan {
     short: bool,
 }
 
-fn float_span(input: &impl CharacterRead, strict: bool, grouping: bool) -> Result<FloatSpan> {
-    let start = start(input, strict, true)?;
+fn float_span(
+    input: &impl CharacterRead,
+    start: usize,
+    strict: bool,
+    grouping: bool,
+) -> Result<FloatSpan> {
     let (body, _) = body(input, start);
     let mut end = body;
     let (mut dots, mut commas) = (0_usize, 0_usize);
@@ -353,12 +357,10 @@ fn float_span(input: &impl CharacterRead, strict: bool, grouping: bool) -> Resul
     })
 }
 
-/// Both operands are exact binary64 integers: at most 15 mantissa digits and
-/// a denominator no larger than 10^15. One hardware division therefore rounds
-/// the exact decimal rational once. Exponents/long mantissas use std conversion.
-#[inline(never)]
-fn short_decimal(input: &impl CharacterRead, span: &FloatSpan) -> f64 {
-    debug_assert!(span.short);
+/// The scanned mantissa and power of ten are exact binary64 integers. A
+/// hardware division rounds the original decimal rational exactly once.
+#[inline]
+fn short_decimal_value(mantissa: u64, places: usize, negative: bool) -> f64 {
     const POW10: [f64; 16] = [
         1.0,
         10.0,
@@ -377,6 +379,17 @@ fn short_decimal(input: &impl CharacterRead, span: &FloatSpan) -> f64 {
         100_000_000_000_000.0,
         1_000_000_000_000_000.0,
     ];
+    let value = if places == 0 {
+        mantissa as f64
+    } else {
+        (mantissa as f64) / POW10[places]
+    };
+    if negative { -value } else { value }
+}
+
+#[inline(never)]
+fn short_decimal(input: &impl CharacterRead, span: &FloatSpan) -> f64 {
+    debug_assert!(span.short);
     let (body, negative) = body(input, span.start);
     let mut mantissa = 0_u64;
     if span.group.is_none() {
@@ -404,8 +417,35 @@ fn short_decimal(input: &impl CharacterRead, span: &FloatSpan) -> f64 {
         }
     }
     let places = span.decimal.map_or(0, |pos| span.end - pos - 1);
-    let value = (mantissa as f64) / POW10[places];
-    if negative { -value } else { value }
+    short_decimal_value(mantissa, places, negative)
+}
+
+/// Validate and accumulate a complete short ungrouped decimal in one pass.
+/// Leave exponents, suffixes, long tokens and invalid input to the old grammar.
+fn compact_decimal(bytes: &[u8]) -> Option<f64> {
+    let negative = bytes.first() == Some(&b'-');
+    let body = &bytes[usize::from(matches!(bytes.first(), Some(b'+' | b'-')))..];
+    if body.is_empty() || body.len() > 16 {
+        return None;
+    }
+    let (mut mantissa, mut mark) = (0_u64, None);
+    for (index, &byte) in body.iter().enumerate() {
+        let digit = byte.wrapping_sub(b'0');
+        if digit < 10 {
+            // At most sixteen digits fit u64; only at most fifteen are returned.
+            mantissa = mantissa * 10 + u64::from(digit);
+        } else if matches!(byte, b'.' | b',') && mark.is_none() {
+            mark = Some(index);
+        } else {
+            return None;
+        }
+    }
+    let digits = body.len() - usize::from(mark.is_some());
+    if !(1..=15).contains(&digits) {
+        return None;
+    }
+    let places = mark.map_or(0, |position| body.len() - position - 1);
+    Some(short_decimal_value(mantissa, places, negative))
 }
 
 fn converted_float(bytes: &[u8], position: usize) -> Result<f64> {
@@ -422,7 +462,15 @@ fn converted_float(bytes: &[u8], position: usize) -> Result<f64> {
 }
 
 fn floating(input: &impl CharacterRead, strict: bool, grouping: bool) -> Result<f64> {
-    let span = float_span(input, strict, grouping)?;
+    let start = start(input, strict, true)?;
+    if !strict
+        && !grouping
+        && let Some(bytes) = input.byte_slice()
+        && let Some(value) = compact_decimal(&bytes[start..])
+    {
+        return Ok(value);
+    }
+    let span = float_span(input, start, strict, grouping)?;
     if span.short {
         return Ok(short_decimal(input, &span));
     }
@@ -465,6 +513,9 @@ fn floating(input: &impl CharacterRead, strict: bool, grouping: bool) -> Result<
 /// The mature parser already validates the entire ordinary ASCII token. Avoid
 /// first scanning the same common dot-decimal token with another grammar.
 fn direct_float(bytes: &[u8]) -> Option<Result<f64>> {
+    if let Some(value) = compact_decimal(bytes) {
+        return Some(Ok(value));
+    }
     let body = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
     let first = bytes.get(body).copied()?;
     if !first.is_ascii_digit()
@@ -558,6 +609,21 @@ fn parse_to_integer<'py>(
     let input = text(py, token, "parse_to_integer")?;
     let view = TextView::new(input);
     let value = if let Some(bytes) = view.byte_slice() {
+        if strict.0 && !allow_grouping.0 {
+            let sign = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+            let digits = bytes.len() - sign;
+            if (1..=9).contains(&digits) {
+                let value = Bytes(bytes).number(sign, digits, 0, 999_999_999);
+                if value >= 0 {
+                    let signed = if bytes.first() == Some(&b'-') {
+                        -value
+                    } else {
+                        value
+                    };
+                    return Ok(signed.into_pyobject(py)?);
+                }
+            }
+        }
         integer(&Bytes(bytes), strict.0, allow_grouping.0)
     } else {
         integer(&view, strict.0, allow_grouping.0)

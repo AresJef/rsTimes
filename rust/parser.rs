@@ -19,7 +19,7 @@ use fields::{Fields, Lenient, ParseError, Policy, Strict};
 
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyAny, PyInt, PyString, PyTuple};
+use pyo3::types::{PyAny, PyString, PyTuple};
 use pyo3::{Borrowed, ffi};
 use std::sync::Arc;
 use text::TextView;
@@ -236,58 +236,14 @@ fn construct<'py>(
                 (*ffi::PyDateTimeAPI()).DateTimeType.cast()
             })
     }) {
-        let zone = tz.clone().unwrap_or_else(|| py.None().into_bound(py));
-        if let Some(value) = crate::pydt::try_from_fields(
-            cls,
+        let zone = tz.unwrap_or_else(|| py.None().into_bound(py));
+        return objects::construct_custom(
+            py,
             [yy, mm, dd, h, m, s, us].map(i64::from),
             &zone,
             output_fold,
-        )? {
-            return Ok(value.unbind());
-        }
-        let integers = [yy, mm, dd, h, m, s, us].map(|value| PyInt::new(py, value));
-        let mut arguments = [std::ptr::null_mut(); 9];
-        for (slot, value) in arguments.iter_mut().zip(integers.iter()) {
-            *slot = value.as_ptr();
-        }
-        arguments[7] = tz
-            .as_ref()
-            .map_or(unsafe { ffi::Py_None() }, |value| value.as_ptr());
-        let fold = PyInt::new(py, output_fold);
-        arguments[8] = fold.as_ptr();
-        let keywords = DATETIME_KEYWORDS.get(py).ok_or_else(|| {
-            crate::error_context::runtime("datetime keyword names not initialized")
-        })?;
-        // SAFETY: the callable, keyword tuple and every argument remain owned
-        // throughout this synchronous call. There are zero positional arguments
-        // and nine keyword values in the official insertion order.
-        let result = unsafe {
-            Bound::from_owned_ptr_or_err(
-                py,
-                ffi::PyObject_Vectorcall(
-                    cls.as_ptr(),
-                    arguments.as_ptr(),
-                    0,
-                    keywords.bind(py).as_ptr(),
-                ),
-            )
-        }
-        .map_err(crate::error_context::external)
-        .and_then(|result| {
-            // The reference accepts None, but checks other constructor results.
-            // SAFETY: the imported datetime predicate checks a live object.
-            if !result.is_none() && unsafe { ffi::PyDateTime_Check(result.as_ptr()) } == 0 {
-                Err(crate::error_context::expected_type(
-                    &result,
-                    "",
-                    "dtclass result",
-                    "a datetime or None",
-                ))
-            } else {
-                Ok(result.unbind())
-            }
-        });
-        return result;
+            cls,
+        );
     }
     // SAFETY: all integer fields are passed to CPython's checked constructor;
     // tz is owned until it returns. The imported API yields a new reference.

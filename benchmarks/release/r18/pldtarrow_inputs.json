@@ -1,0 +1,60 @@
+{
+  "rows": [
+    {
+      "id": "A01",
+      "group": "pldtarrow",
+      "family": "construct",
+      "api": "construct:arrow-explicit",
+      "expression": "Pldt(src,unit=\"ns\",tz=\"UTC\",name=\"time\")",
+      "reference": "Pldt(src,unit=\"ns\",tz=\"UTC\",name=\"time\")",
+      "setup": "raw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})\nimport pyarrow as pa\na=pa.array([int(v) for v in raw],type=pa.timestamp('ns',tz='UTC')); src=pd.Series(a,dtype=pd.ArrowDtype(a.type))",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded"
+    },
+    {
+      "id": "A02",
+      "group": "pldtarrow",
+      "family": "parse",
+      "api": "parse:arrow-explicit",
+      "expression": "Pldt.parse(src,unit=\"ns\",tz=\"UTC\",name=\"time\")",
+      "reference": "Pldt.parse(src,unit=\"ns\",tz=\"UTC\",name=\"time\")",
+      "setup": "raw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})\nimport pyarrow as pa\na=pa.array([int(v) for v in raw],type=pa.timestamp('ns',tz='UTC')); src=pd.Series(a,dtype=pd.ArrowDtype(a.type))",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded"
+    },
+    {
+      "id": "A03",
+      "group": "pldtarrow",
+      "family": "factory",
+      "api": "factory:arrow-fromdatetime",
+      "expression": "Pldt.fromdatetime(src,unit=\"ns\",tz=\"UTC\",name=\"time\")",
+      "reference": "Pldt.fromdatetime(src,unit=\"ns\",tz=\"UTC\",name=\"time\")",
+      "setup": "raw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})\nimport pyarrow as pa\na=pa.array([int(v) for v in raw],type=pa.timestamp('ns',tz='UTC')); src=pd.Series(a,dtype=pd.ArrowDtype(a.type))",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded"
+    },
+    {
+      "id": "A04",
+      "group": "pldtarrow",
+      "family": "construct",
+      "api": "construct:arrow-seconds",
+      "expression": "Pldt(src,unit=\"ms\",tz=\"UTC\",name=\"time\")",
+      "reference": "Pldt(src,unit=\"ms\",tz=\"UTC\",name=\"time\")",
+      "setup": "raw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})\nimport pyarrow as pa\na=pa.array([int(v) for v in raw],type=pa.timestamp('ns',tz='UTC')); src=pd.Series(a,dtype=pd.ArrowDtype(a.type)); a=pa.array([1700000000+i for i in range(1024)],type=pa.timestamp('s',tz='UTC')); src=pd.Series(a,dtype=pd.ArrowDtype(a.type))",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded"
+    }
+  ]
+}

@@ -11,6 +11,7 @@
     "tools/download_public.py",
     "tools/prepare_polars_ci.py",
     "tools/release_candidate.py",
+    "tools/release_records.py",
     "tools/github_release.py",
     "tools/run_release_tests.py",
     "tools/verify_wheel.py",

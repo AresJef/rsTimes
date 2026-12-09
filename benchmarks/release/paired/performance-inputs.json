@@ -1,0 +1,465 @@
+{
+  "scope": "Original44 unchanged; C17/C18 added before formal sampling to protect the changed two-keyword constructor. Extra cost estimate under one minute, total budget unchanged.",
+  "rows": [
+    {
+      "id": "C01",
+      "api": "C01",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta()",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C02",
+      "api": "C02",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(days=1)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C03",
+      "api": "C03",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(microseconds=1)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C04",
+      "api": "C04",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(years=1,months=2,days=3,hours=4,minutes=5,seconds=6,microseconds=7)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C05",
+      "api": "C05",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(days=-1,hours=-2,microseconds=-3)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C06",
+      "api": "C06",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(milliseconds=2**63-1)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C07",
+      "api": "C07",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(year=2024,month=5,day=7,hour=0)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C08",
+      "api": "C08",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(weeks=1.5)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C09",
+      "api": "C09",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(days=1.5)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C10",
+      "api": "C10",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(hours=1.5)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C11",
+      "api": "C11",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(minutes=1.5)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C12",
+      "api": "C12",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(seconds=1.5)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C13",
+      "api": "C13",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(milliseconds=1.5)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C14",
+      "api": "C14",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(microseconds=1.5)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C15",
+      "api": "C15",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(days=1.5,hours=1.25,seconds=2.5,microseconds=2)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C16",
+      "api": "C16",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(days=1.5,year=2024,month=5,day=7)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "I01",
+      "api": "I01",
+      "module": "Delta",
+      "family": "IMPORT",
+      "expression": "Delta.from_relativedelta(rd)",
+      "setup": "rd=relativedelta()",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "I02",
+      "api": "I02",
+      "module": "Delta",
+      "family": "IMPORT",
+      "expression": "Delta.from_relativedelta(rd)",
+      "setup": "rd=relativedelta(years=2,months=3,days=4,hours=5,minutes=6,seconds=7,microseconds=8)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "I03",
+      "api": "I03",
+      "module": "Delta",
+      "family": "IMPORT",
+      "expression": "Delta.from_relativedelta(rd)",
+      "setup": "rd=relativedelta(days=1.5)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "I04",
+      "api": "I04",
+      "module": "Delta",
+      "family": "IMPORT",
+      "expression": "Delta.from_relativedelta(rd)",
+      "setup": "rd=relativedelta(days=1.5,hours=1.25,seconds=2.5,microseconds=2)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "I05",
+      "api": "I05",
+      "module": "Delta",
+      "family": "IMPORT",
+      "expression": "Delta.from_relativedelta(rd)",
+      "setup": "rd=relativedelta(days=-1.5,hours=-1.25,seconds=-2.5)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "I06",
+      "api": "I06",
+      "module": "Delta",
+      "family": "IMPORT",
+      "expression": "Delta.from_relativedelta(rd)",
+      "setup": "rd=relativedelta(year=2024,month=5,day=7,hour=0,minute=0,second=0,microsecond=0)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "I07",
+      "api": "I07",
+      "module": "Delta",
+      "family": "IMPORT",
+      "expression": "Delta.from_relativedelta(rd)",
+      "setup": "rd=relativedelta(month=13,months=-1)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "I08",
+      "api": "I08",
+      "module": "Delta",
+      "family": "IMPORT",
+      "expression": "Delta.from_relativedelta(rd)",
+      "setup": "class ChildRD(relativedelta): pass\nrd=ChildRD(days=1,hours=2)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "M01",
+      "api": "M01",
+      "module": "Delta",
+      "family": "MIXED",
+      "expression": "delta+rd",
+      "setup": "rd=relativedelta(months=1,days=2,hours=3)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "M02",
+      "api": "M02",
+      "module": "Delta",
+      "family": "MIXED",
+      "expression": "delta-rd",
+      "setup": "rd=relativedelta(months=1,days=2,hours=3)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "M03",
+      "api": "M03",
+      "module": "Delta",
+      "family": "MIXED",
+      "expression": "rd+delta",
+      "setup": "rd=relativedelta(months=1,days=2,hours=3)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "M04",
+      "api": "M04",
+      "module": "Delta",
+      "family": "MIXED",
+      "expression": "rd-delta",
+      "setup": "rd=relativedelta(months=1,days=2,hours=3)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "O01",
+      "api": "O01",
+      "module": "Delta",
+      "family": "OWN",
+      "expression": "delta+delta2",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "O02",
+      "api": "O02",
+      "module": "Delta",
+      "family": "OWN",
+      "expression": "delta-delta2",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "O03",
+      "api": "O03",
+      "module": "Delta",
+      "family": "OWN",
+      "expression": "dt+delta",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "O04",
+      "api": "O04",
+      "module": "Delta",
+      "family": "OWN",
+      "expression": "day+delta",
+      "setup": "day=date(2024,5,7)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "O05",
+      "api": "O05",
+      "module": "Delta",
+      "family": "OWN",
+      "expression": "delta+span",
+      "setup": "span=timedelta(days=1,seconds=2)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "O06",
+      "api": "O06",
+      "module": "Delta",
+      "family": "OWN",
+      "expression": "delta+stamp",
+      "setup": "stamp=np.datetime64(\"2024-05-07T15:30:01.123456\",\"us\")",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "O07",
+      "api": "O07",
+      "module": "Delta",
+      "family": "OWN",
+      "expression": "fixed.to_timedelta()",
+      "setup": "fixed=Delta(days=3,hours=2)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "B01",
+      "api": "B01",
+      "module": "Delta",
+      "family": "BULK",
+      "expression": "delta.apply_many(items)",
+      "setup": "items=[date(2024,5,7)]*1024",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "B02",
+      "api": "B02",
+      "module": "Delta",
+      "family": "BULK",
+      "expression": "delta.apply_many(items)",
+      "setup": "items=values",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "B03",
+      "api": "B03",
+      "module": "Delta",
+      "family": "BULK",
+      "expression": "delta.apply_many(items)",
+      "setup": "items=[Delta(days=1,hours=2)]*1024",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "B04",
+      "api": "B04",
+      "module": "Delta",
+      "family": "BULK",
+      "expression": "delta.apply_many(items)",
+      "setup": "items=[timedelta(days=1,seconds=2)]*1024",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "B05",
+      "api": "B05",
+      "module": "Delta",
+      "family": "BULK",
+      "expression": "delta.apply_many(items)",
+      "setup": "items=[relativedelta(months=1,days=2,hours=3)]*1024",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "G01",
+      "api": "G01",
+      "module": "shared",
+      "family": "GUARD",
+      "expression": "parse_str(\"2024-05-07T15:30:01.123456\")",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "G02",
+      "api": "G02",
+      "module": "shared",
+      "family": "GUARD",
+      "expression": "parse_epoch(\"2024-05-07T15:30:01.123456789\",unit=\"ns\")",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "G03",
+      "api": "G03",
+      "module": "shared",
+      "family": "GUARD",
+      "expression": "p+delta",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "G04",
+      "api": "G04",
+      "module": "shared",
+      "family": "GUARD",
+      "expression": "p+rd",
+      "setup": "rd=relativedelta(days=1,weekday=None)",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C17",
+      "api": "C17",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(days=1,hours=2)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    },
+    {
+      "id": "C18",
+      "api": "C18",
+      "module": "Delta",
+      "family": "CONSTRUCT",
+      "expression": "Delta(days=1.5,hours=1.25)",
+      "setup": "",
+      "output": "normal",
+      "required": true
+    }
+  ]
+}

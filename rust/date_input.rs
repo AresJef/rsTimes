@@ -44,6 +44,22 @@ pub(crate) fn text_fields<P: Policy>(
     finish_text(py, parsed, opts.ignoretz)
 }
 
+/// Project completed parser fields, keeping any real digits beyond microseconds.
+#[inline]
+pub(crate) fn text_coordinates<P: Policy>(
+    completed: [i32; 7],
+    fields: &crate::parser::fields::Fields<P>,
+) -> Result<(i128, Unit), &'static str> {
+    let nanos =
+        crate::civil::fields_nanos(completed.map(i64::from), i64::from(fields.fraction.tail()))?;
+    let unit = if fields.fraction.has_nanos() {
+        Unit::Nanosecond
+    } else {
+        Unit::Microsecond
+    };
+    Ok((nanos, unit))
+}
+
 /// Finish shared parsed fields without repeating recognition or building a date.
 #[inline]
 pub(crate) fn finish_text<P: Policy>(
@@ -51,12 +67,9 @@ pub(crate) fn finish_text<P: Policy>(
     parsed: crate::parser::ParsedFields<P>,
     ignoretz: bool,
 ) -> PyResult<Parsed> {
-    let [y, m, d, h, minute, s, us] = crate::parser::complete(&parsed.fields, parsed.default_date)?;
-    let nanos = crate::civil::fields_nanos(
-        [y, m, d, h, minute, s, us].map(i64::from),
-        i64::from(parsed.fields.fraction.tail()),
-    )
-    .map_err(crate::error_context::overflow)?;
+    let completed = crate::parser::complete(&parsed.fields, parsed.default_date)?;
+    let (nanos, unit) =
+        text_coordinates(completed, &parsed.fields).map_err(crate::error_context::overflow)?;
     let zone = if ignoretz {
         Zone::Naive
     } else if let Some(region) = parsed.region {
@@ -75,15 +88,7 @@ pub(crate) fn finish_text<P: Policy>(
     } else {
         Zone::Naive
     };
-    Ok(Parsed {
-        nanos,
-        unit: if parsed.fields.fraction.has_nanos() {
-            Unit::Nanosecond
-        } else {
-            Unit::Microsecond
-        },
-        zone,
-    })
+    Ok(Parsed { nanos, unit, zone })
 }
 
 /// Check only the tiny ASCII missing literals without UTF8-encoding date text.

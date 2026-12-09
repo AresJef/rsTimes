@@ -252,10 +252,36 @@ impl Zone {
     /// Read the offset once when the same instant needs both projections.
     pub(crate) fn wall_and_offset(&self, instant: i128) -> Result<(i128, i32), ZoneError> {
         let offset = self.offset_seconds(instant)?;
+        Ok((Self::apply_offset(instant, offset)?, offset))
+    }
+    fn apply_offset(instant: i128, offset: i32) -> Result<i128, ZoneError> {
         instant
             .checked_add(i128::from(offset) * NS_SECOND)
-            .map(|wall| (wall, offset))
             .ok_or(ZoneError::Capacity("timezone offset arithmetic overflow"))
+    }
+    /// Formatting may need a wall coordinate, numeric offset and name together.
+    pub(crate) fn wall_offset_name(&self, instant: i128) -> Result<(i128, i32, String), ZoneError> {
+        let (offset, name) = match &self.rules {
+            Rules::Fixed(offset) => (*offset, self.abbreviation(instant)?),
+            Rules::Region(zone) => {
+                let info =
+                    zone.to_offset_info(timestamp(instant.div_euclid(NS_SECOND) * NS_SECOND)?);
+                (info.offset().seconds(), info.abbreviation().to_owned())
+            }
+        };
+        Ok((Self::apply_offset(instant, offset)?, offset, name))
+    }
+    /// The local time table uses its original UTC/offset daylight marker.
+    pub(crate) fn wall_daylight(&self, instant: i128) -> Result<(i128, i64), ZoneError> {
+        let (offset, daylight) = match &self.rules {
+            Rules::Fixed(offset) => (*offset, if *offset == 0 { -1 } else { 0 }),
+            Rules::Region(zone) => {
+                let info =
+                    zone.to_offset_info(timestamp(instant.div_euclid(NS_SECOND) * NS_SECOND)?);
+                (info.offset().seconds(), i64::from(info.dst().is_dst()))
+            }
+        };
+        Ok((Self::apply_offset(instant, offset)?, daylight))
     }
     pub(crate) fn offset_seconds(&self, instant: i128) -> Result<i32, ZoneError> {
         Ok(match &self.rules {

@@ -1,0 +1,23 @@
+{
+  "rows": [
+    {
+      "id": "RF04",
+      "family": "workday-forward",
+      "setup": "Pddt=rstimes.Pddt; Pldt=rstimes.Pldt\nfreq=pd.offsets.CustomBusinessDay(offset=timedelta(hours=2),normalize=True)\nkwargs=dict(start='2024-01-13 10:00',periods=1,freq=freq,unit='us',name='stamp')",
+      "expression": "Pldt.date_range(**kwargs)",
+      "expected": {
+        "unit": "us",
+        "name": "stamp",
+        "ticks": [
+          1705276800000000
+        ],
+        "freq": "CustomBusinessDay"
+      },
+      "preparation": "same_n_then_cpu20ms",
+      "model": "retained-single-thread-wall-v1",
+      "initial_target_ms": 20,
+      "boundary": "whole date_range call and output release",
+      "required": true
+    }
+  ]
+}

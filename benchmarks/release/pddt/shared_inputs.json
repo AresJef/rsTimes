@@ -1,0 +1,1694 @@
+{
+  "authority": "tasks/plan.md section3; W00/performance-cost-families.json; final P01-P18 decisions",
+  "frozen_before_timing": false,
+  "classification": "Shared equivalent normal calls protected vs S0; Configs independent settings observed. All Pddt rows protected vs B0 and immediate verified predecessor after B0; S0/R0 Pddt speeds are not substitutes.",
+  "timing": "Entire public call and normal result destruction, input setup and independent output fingerprinting outside timing. CPU warmup/clock/statistics are unchanged existing tools.",
+  "rows": [
+    {
+      "id": "S001",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "construct:integer",
+      "expression": "Delta(years=1,months=2,days=3,hours=4)",
+      "reference": "Delta(years=1,months=2,days=3,hours=4)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S002",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "construct:fraction",
+      "expression": "Delta(days=1.5,seconds=2.25)",
+      "reference": "Delta(days=1.5,seconds=2.25)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S003",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "construct:absolute",
+      "expression": "Delta(year=2025,month=2,day=28,hour=9)",
+      "reference": "Delta(year=2025,month=2,day=28,hour=9)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S004",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "fields",
+      "expression": "(delta.years,delta.months,delta.days,delta.hours,delta.minutes,delta.seconds,delta.microseconds)",
+      "reference": "(delta.years,delta.months,delta.days,delta.hours,delta.minutes,delta.seconds,delta.microseconds)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S005",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "rd:import",
+      "expression": "Delta.from_relativedelta(rd)",
+      "reference": "Delta.from_relativedelta(rd)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S006",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "rd:add",
+      "expression": "delta+rd",
+      "reference": "delta+rd",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S007",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "rd:radd",
+      "expression": "rd+delta",
+      "reference": "rd+delta",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S008",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "rd:sub",
+      "expression": "delta-rd",
+      "reference": "delta-rd",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S009",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "rd:rsub",
+      "expression": "rd-delta",
+      "reference": "rd-delta",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S010",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "datetime:add",
+      "expression": "dt+delta",
+      "reference": "dt+delta",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S011",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "datetime:sub",
+      "expression": "dt-delta",
+      "reference": "dt-delta",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S012",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "date:add",
+      "expression": "date(2024,5,7)+delta",
+      "reference": "date(2024,5,7)+delta",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S013",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "timedelta:add",
+      "expression": "delta+timedelta(days=2)",
+      "reference": "delta+timedelta(days=2)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S014",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "delta:add",
+      "expression": "delta+delta2",
+      "reference": "delta+delta2",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S015",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "delta:sub",
+      "expression": "delta-delta2",
+      "reference": "delta-delta2",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S016",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "delta:equal",
+      "expression": "delta==delta2",
+      "reference": "delta==delta2",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S017",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "copy",
+      "expression": "copy.copy(delta)",
+      "reference": "copy.copy(delta)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S018",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "pickle",
+      "expression": "pickle.dumps(delta,protocol=5)",
+      "reference": "pickle.dumps(delta,protocol=5)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S019",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "to_timedelta:relative",
+      "expression": "Delta(days=2,seconds=3).to_timedelta()",
+      "reference": "Delta(days=2,seconds=3).to_timedelta()",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S020",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "to_timedelta:anchor",
+      "expression": "delta.to_timedelta(dt)",
+      "reference": "delta.to_timedelta(dt)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S021",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "bulk:1024",
+      "expression": "delta.apply_many(values)",
+      "reference": "delta.apply_many(values)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S022",
+      "group": "shared",
+      "module": "Delta",
+      "family": "B01",
+      "api": "bulk:10000",
+      "expression": "delta.apply_many(values10k)",
+      "reference": "delta.apply_many(values10k)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P04",
+        "P12",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S023",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "str:ISO",
+      "expression": "parse_str('2024-05-07T15:30:01.123456',cfg=cfg,ignoretz=False)",
+      "reference": "parse_str('2024-05-07T15:30:01.123456',cfg=cfg,ignoretz=False)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S024",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "str:ISO:offset",
+      "expression": "parse_str('2024-05-07T15:30:01.123456+08:00',cfg=cfg,ignoretz=False)",
+      "reference": "parse_str('2024-05-07T15:30:01.123456+08:00',cfg=cfg,ignoretz=False)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S025",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "str:named",
+      "expression": "parse_str('7 May 2024 15:30:01',cfg=cfg,ignoretz=False)",
+      "reference": "parse_str('7 May 2024 15:30:01',cfg=cfg,ignoretz=False)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S026",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "str:HMS",
+      "expression": "parse_str('2024-05-07 15 h 30 m 1 s',cfg=cfg,ignoretz=False)",
+      "reference": "parse_str('2024-05-07 15 h 30 m 1 s',cfg=cfg,ignoretz=False)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S027",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "str:numeric",
+      "expression": "parse_str('2024/05/07 15:30:01',cfg=cfg,ignoretz=False)",
+      "reference": "parse_str('2024/05/07 15:30:01',cfg=cfg,ignoretz=False)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S028",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "str:weekday",
+      "expression": "parse_str('Tue 2024-05-07 15:30',cfg=cfg,ignoretz=False)",
+      "reference": "parse_str('Tue 2024-05-07 15:30',cfg=cfg,ignoretz=False)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S029",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "str:region",
+      "expression": "parse_str('2024-05-07 15:30 America/New_York',cfg=cfg,ignoretz=False)",
+      "reference": "parse_str('2024-05-07 15:30 America/New_York',cfg=cfg,ignoretz=False)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S030",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "str:AMPM",
+      "expression": "parse_str('May 7 2024 3:30 PM',cfg=cfg,ignoretz=False)",
+      "reference": "parse_str('May 7 2024 3:30 PM',cfg=cfg,ignoretz=False)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S031",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "datetime",
+      "expression": "parse(dt)",
+      "reference": "parse(dt)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S032",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "date",
+      "expression": "parse(date(2024,5,7))",
+      "reference": "parse(date(2024,5,7))",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S033",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "Timestamp",
+      "expression": "parse(pd.Timestamp(dt))",
+      "reference": "parse(pd.Timestamp(dt))",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S034",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "numeric",
+      "expression": "parse(1715095801.125)",
+      "reference": "parse(1715095801.125)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S035",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "default:used",
+      "expression": "parse_str('May 7',default=dt)",
+      "reference": "parse_str('May 7',default=dt)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S036",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "default:unused",
+      "expression": "parse(dt,default=dt)",
+      "reference": "parse(dt,default=dt)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S037",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "epoch:naive",
+      "expression": "parse_epoch('2024-05-07 15:30:01.123456',unit='us')",
+      "reference": "parse_epoch('2024-05-07 15:30:01.123456',unit='us')",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S038",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "epoch:UTC",
+      "expression": "parse_epoch('2024-05-07 15:30:01.123456Z',unit='ns',ignoretz=False)",
+      "reference": "parse_epoch('2024-05-07 15:30:01.123456Z',unit='ns',ignoretz=False)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S039",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "epoch:region",
+      "expression": "parse_epoch('2024-05-07 15:30 America/New_York',cfg=cfg,unit='ns',ignoretz=False)",
+      "reference": "parse_epoch('2024-05-07 15:30 America/New_York',cfg=cfg,unit='ns',ignoretz=False)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S040",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "epoch:integer",
+      "expression": "parse_epoch(1715095801,unit='ns')",
+      "reference": "parse_epoch(1715095801,unit='ns')",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S041",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "numpy:Y",
+      "expression": "parse(nv)",
+      "reference": "parse(nv)",
+      "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[Y]')",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S042",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "numpy:M",
+      "expression": "parse(nv)",
+      "reference": "parse(nv)",
+      "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[M]')",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S043",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "numpy:W",
+      "expression": "parse(nv)",
+      "reference": "parse(nv)",
+      "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[W]')",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S044",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "numpy:D",
+      "expression": "parse(nv)",
+      "reference": "parse(nv)",
+      "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[D]')",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S045",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "numpy:h",
+      "expression": "parse(nv)",
+      "reference": "parse(nv)",
+      "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[h]')",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S046",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "numpy:m",
+      "expression": "parse(nv)",
+      "reference": "parse(nv)",
+      "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[m]')",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S047",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "numpy:s",
+      "expression": "parse(nv)",
+      "reference": "parse(nv)",
+      "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[s]')",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S048",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "numpy:ms",
+      "expression": "parse(nv)",
+      "reference": "parse(nv)",
+      "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[ms]')",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S049",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "numpy:us",
+      "expression": "parse(nv)",
+      "reference": "parse(nv)",
+      "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[us]')",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S050",
+      "group": "shared",
+      "module": "Parser",
+      "family": "B02",
+      "api": "numpy:ns",
+      "expression": "parse(nv)",
+      "reference": "parse(nv)",
+      "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[ns]')",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P05",
+        "P06",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S051",
+      "group": "shared",
+      "module": "Configs",
+      "family": "B03",
+      "api": "settings:parserinfo",
+      "expression": "Configs.from_parserinfo(info).yearfirst",
+      "reference": "Configs.from_parserinfo(info).yearfirst",
+      "setup": "",
+      "output": "normal",
+      "required": false,
+      "decision_refs": [
+        "P06",
+        "P17"
+      ],
+      "classification": "independent settings observation"
+    },
+    {
+      "id": "S052",
+      "group": "shared",
+      "module": "Configs",
+      "family": "B03",
+      "api": "settings:repr",
+      "expression": "repr(cfg)",
+      "reference": "repr(cfg)",
+      "setup": "",
+      "output": "normal",
+      "required": false,
+      "decision_refs": [
+        "P06",
+        "P17"
+      ],
+      "classification": "independent settings observation"
+    },
+    {
+      "id": "S053",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "construct",
+      "expression": "P(2024,5,7,15,30,1,123456)",
+      "reference": "P(2024,5,7,15,30,1,123456)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S054",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "fromseconds",
+      "expression": "P.fromseconds(1715095801.125)",
+      "reference": "P.fromseconds(1715095801.125)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S055",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "frommicroseconds",
+      "expression": "P.frommicroseconds(1715095801123456)",
+      "reference": "P.frommicroseconds(1715095801123456)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S056",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "fromdatetime",
+      "expression": "P.fromdatetime(dt)",
+      "reference": "P.fromdatetime(dt)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S057",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "fromdate",
+      "expression": "P.fromdate(date(2024,5,7))",
+      "reference": "P.fromdate(date(2024,5,7))",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S058",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "fromdatetime64",
+      "expression": "P.fromdatetime64(np.datetime64('2024-05-07T15:30:01.123456','us'))",
+      "reference": "P.fromdatetime64(np.datetime64('2024-05-07T15:30:01.123456','us'))",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S059",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "fromisocalendar",
+      "expression": "P.fromisocalendar(2024,19,2)",
+      "reference": "P.fromisocalendar(2024,19,2)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S060",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "fromdayofyear",
+      "expression": "P.fromdayofyear(2024,128)",
+      "reference": "P.fromdayofyear(2024,128)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S061",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "strptime",
+      "expression": "P.strptime('2024-05-07 15:30:01.123456','%Y-%m-%d %H:%M:%S.%f')",
+      "reference": "P.strptime('2024-05-07 15:30:01.123456','%Y-%m-%d %H:%M:%S.%f')",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S062",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "combine",
+      "expression": "P.combine(date(2024,5,7),clock(15,30,1,123456))",
+      "reference": "P.combine(date(2024,5,7),clock(15,30,1,123456))",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S063",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "weekday",
+      "expression": "p.weekday()",
+      "reference": "p.weekday()",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S064",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "add",
+      "expression": "p.add(months=1,days=3,hours=2)",
+      "reference": "p.add(months=1,days=3,hours=2)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S065",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "to_month",
+      "expression": "p.to_month(1,day=28)",
+      "reference": "p.to_month(1,day=28)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S066",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "to_date",
+      "expression": "p.to_date(month=2,day=28)",
+      "reference": "p.to_date(month=2,day=28)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S067",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "to_start",
+      "expression": "p.to_start_of(\"M\")",
+      "reference": "p.to_start_of(\"M\")",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S068",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "is_end",
+      "expression": "p.is_end_of(\"Y\")",
+      "reference": "p.is_end_of(\"Y\")",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S069",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "round",
+      "expression": "p.round(\"s\")",
+      "reference": "p.round(\"s\")",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S070",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "snap",
+      "expression": "p.snap(\"Monday\")",
+      "reference": "p.snap(\"Monday\")",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S071",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "fsp",
+      "expression": "p.fsp(3)",
+      "reference": "p.fsp(3)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S072",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "tz_convert",
+      "expression": "aware.tz_convert(NY)",
+      "reference": "aware.tz_convert(NY)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S073",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "tz_convert:none",
+      "expression": "aware.tz_convert(None)",
+      "reference": "aware.tz_convert(None)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S074",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "subtract",
+      "expression": "p-dt",
+      "reference": "p-dt",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S075",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "diff:day",
+      "expression": "p.diff(dt,\"D\")",
+      "reference": "p.diff(dt,\"D\")",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S076",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "diff:year",
+      "expression": "p.diff(dt,\"Y\")",
+      "reference": "p.diff(dt,\"Y\")",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S077",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "isoformat",
+      "expression": "p.isoformat()",
+      "reference": "p.isoformat()",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S078",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "ctime",
+      "expression": "p.ctime()",
+      "reference": "p.ctime()",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S079",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "month_name",
+      "expression": "p.month_name(\"fr_FR\")",
+      "reference": "p.month_name(\"fr_FR\")",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S080",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "copy",
+      "expression": "copy.copy(p)",
+      "reference": "copy.copy(p)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S081",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "hash",
+      "expression": "hash(p)",
+      "reference": "hash(p)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S082",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "query:future",
+      "expression": "aware.is_future()",
+      "reference": "aware.is_future()",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S083",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "property:day_of_year",
+      "expression": "p.day_of_year",
+      "reference": "p.day_of_year()",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S084",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "property:days_in_month",
+      "expression": "p.days_in_month",
+      "reference": "p.days_in_month()",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S085",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "property:is_leap_year",
+      "expression": "p.is_leap_year",
+      "reference": "p.is_leap_year()",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P07",
+        "P10",
+        "P13",
+        "P14",
+        "P15",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S086",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "query:integer",
+      "expression": "p.is_year(2024)",
+      "reference": "p.is_year(2024)",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P02",
+        "P04",
+        "P14",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S087",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "query:name",
+      "expression": "p.is_month(\"May\")",
+      "reference": "p.is_month(\"May\")",
+      "setup": "",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P02",
+        "P04",
+        "P14",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    },
+    {
+      "id": "S088",
+      "group": "shared",
+      "module": "Pydt",
+      "family": "B04",
+      "api": "fromseconds:subclass",
+      "expression": "C.fromseconds(1715095801.125)",
+      "reference": "C.fromseconds(1715095801.125)",
+      "setup": "C=type('PerfChild',(P,),{})",
+      "output": "normal",
+      "required": true,
+      "decision_refs": [
+        "P02",
+        "P04",
+        "P14",
+        "P17"
+      ],
+      "classification": "same complete normal workload"
+    }
+  ],
+  "preflight_corrections": "Own native calendar-query timing uses days_in_year()/isoyear(); all scope changes occur before formal freezing.",
+  "scope_completion_before_formal": "Three already-planned integer-query/name and true-subclass cost representatives were missing in first cost-family inventory; added before any formal pair. Prior85IDs/inputs/code unchanged; +3 costs <1minute estimated formal overhead. First85 control/pretrial originals retained."
+}

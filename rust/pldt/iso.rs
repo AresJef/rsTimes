@@ -1,5 +1,6 @@
 //! Strict ISO text shares the scalar grammar and native final assembly.
 use super::finish::{Failure, Kind, Rows};
+use super::input::optional_factory_unit as selected;
 use super::zones::{Context, Policies, PolicyContext};
 use crate::epoch::Unit;
 use crate::parser::iso_factory;
@@ -18,16 +19,6 @@ struct Options {
     target: Option<ZoneData>,
     policy: Policies,
     mask_scalar: bool,
-}
-fn selected(value: Option<&str>) -> Result<Option<Unit>, Failure> {
-    value
-        .map(|value| match value {
-            "ms" => Ok(Unit::Millisecond),
-            "us" => Ok(Unit::Microsecond),
-            "ns" => Ok(Unit::Nanosecond),
-            _ => Err(Failure::new(Kind::Value, "unit must be ms/us/ns")),
-        })
-        .transpose()
 }
 fn read(
     rows: &mut Rows,

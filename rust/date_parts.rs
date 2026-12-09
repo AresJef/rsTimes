@@ -92,10 +92,7 @@ impl<'a, 'py> Reader<'a, 'py> {
             input_unit: Unit::Second,
         };
         let mut parsed = if let Ok(text) = value.cast::<PyString>() {
-            if matches!(
-                text.to_str()?,
-                "" | "NaT" | "NAT" | "nat" | "NaN" | "NAN" | "nan"
-            ) {
+            if crate::date_input::missing_utf8(text.to_str()?) {
                 return Ok(None);
             }
             let mut text_opts = opts;

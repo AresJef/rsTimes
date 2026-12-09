@@ -1,0 +1,814 @@
+{
+  "rows": [
+    {
+      "id": "F1-valid-SMS",
+      "family": "F1",
+      "api": "protection",
+      "rows": 32,
+      "setup": "Pddt = rstimes.Pddt\n",
+      "expression": "Pldt.date_range('2024-01-01', periods=32, freq='SMS-2', unit='us', name='event')",
+      "reference": "Pldt.date_range('2024-01-01', periods=32, freq='SMS-2', unit='us', name='event')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "us",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "[int(np.datetime64(f'{2024 + i//12:04}-{i%12+1:02}-{d:02}', 'us').astype('int64')) for i in range(16) for d in (1,2)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "RF03",
+      "family": "workday-forward",
+      "setup": "Pddt=rstimes.Pddt; Pldt=rstimes.Pldt\nfreq=pd.offsets.BusinessDay(offset=timedelta(hours=2),normalize=True)\nkwargs=dict(start='2024-01-13 10:00',periods=1,freq=freq,unit='us',name='stamp')",
+      "expression": "Pldt.date_range(**kwargs)",
+      "expected": {
+        "unit": "us",
+        "name": "stamp",
+        "ticks": [
+          1705276800000000
+        ],
+        "freq": "BusinessDay",
+        "container": "Pldt"
+      },
+      "preparation": "same_n_then_cpu20ms",
+      "model": "retained-single-thread-wall-v1",
+      "initial_target_ms": 20,
+      "boundary": "whole date_range call and output release",
+      "required": true,
+      "api": "protection",
+      "rows": 1
+    },
+    {
+      "id": "RF04",
+      "family": "workday-forward",
+      "setup": "Pddt=rstimes.Pddt; Pldt=rstimes.Pldt\nfreq=pd.offsets.CustomBusinessDay(offset=timedelta(hours=2),normalize=True)\nkwargs=dict(start='2024-01-13 10:00',periods=1,freq=freq,unit='us',name='stamp')",
+      "expression": "Pldt.date_range(**kwargs)",
+      "expected": {
+        "unit": "us",
+        "name": "stamp",
+        "ticks": [
+          1705276800000000
+        ],
+        "freq": "CustomBusinessDay",
+        "container": "Pldt"
+      },
+      "preparation": "same_n_then_cpu20ms",
+      "model": "retained-single-thread-wall-v1",
+      "initial_target_ms": 20,
+      "boundary": "whole date_range call and output release",
+      "required": true,
+      "api": "protection",
+      "rows": 1
+    },
+    {
+      "id": "F2-wide",
+      "family": "F2",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\nexpected_ticks = list(range(n))\ns = pl.Series('event', expected_ticks, dtype=pl.UInt64)",
+      "expression": "Pldt(s, unit='ns')",
+      "reference": "Pldt(s, unit='ns')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "expected_ticks"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "F2-nullable",
+      "family": "F2",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\nexpected_ticks = [None if i % 31 == 0 else i for i in range(n)]\ns = pl.Series('event', expected_ticks, dtype=pl.UInt64)",
+      "expression": "Pldt(s, unit='ns')",
+      "reference": "Pldt(s, unit='ns')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "expected_ticks"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "F2-u128",
+      "family": "F2",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\nexpected_ticks = list(range(n))\ns = pl.Series('event', expected_ticks, dtype=pl.UInt128)",
+      "expression": "Pldt(s, unit='ns')",
+      "reference": "Pldt(s, unit='ns')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "expected_ticks"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "F2-i128",
+      "family": "F2",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\nexpected_ticks = [i - n // 2 for i in range(n)]\ns = pl.Series('event', expected_ticks, dtype=pl.Int128)",
+      "expression": "Pldt(s, unit='ns')",
+      "reference": "Pldt(s, unit='ns')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "expected_ticks"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O1-main",
+      "family": "O1",
+      "api": "primary",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\nsource = pl.Series('event', np.arange(n, dtype='int64') * 1000).cast(pl.Datetime('ns', None))",
+      "expression": "source.pldt.as_unit('us')",
+      "reference": "source.pldt.as_unit('us')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "us",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "list(range(n))"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O1-1",
+      "family": "O1",
+      "api": "protection",
+      "rows": 1,
+      "setup": "Pddt = rstimes.Pddt\nn = 1\nsource = pl.Series('event', np.arange(n, dtype='int64') * 1000).cast(pl.Datetime('ns', None))",
+      "expression": "source.pldt.as_unit('us')",
+      "reference": "source.pldt.as_unit('us')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "us",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "list(range(n))"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O1-1024",
+      "family": "O1",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nn = 1024\nsource = pl.Series('event', np.arange(n, dtype='int64') * 1000).cast(pl.Datetime('ns', None))",
+      "expression": "source.pldt.as_unit('us')",
+      "reference": "source.pldt.as_unit('us')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "us",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "list(range(n))"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O1-class",
+      "family": "O1",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\nsource = pl.Series('event', np.arange(n, dtype='int64') * 1000).cast(pl.Datetime('ns', None))\nx = Pldt(source)",
+      "expression": "x.as_unit('us')",
+      "reference": "x.as_unit('us')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "us",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "list(range(n))"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O1-UTC",
+      "family": "O1",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\nsource = pl.Series('event', np.arange(n, dtype='int64') * 1000).cast(pl.Datetime('ns', 'UTC'))",
+      "expression": "source.pldt.as_unit('us')",
+      "reference": "source.pldt.as_unit('us')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "us",
+        "name": "event",
+        "zone": "UTC",
+        "ticks_expression": "list(range(n))"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O1-same",
+      "family": "O1",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nn = 1024\nsource = pl.Series('event', np.arange(n, dtype='int64') * 1000).cast(pl.Datetime('ns', None))",
+      "expression": "source.pldt.as_unit('ns')",
+      "reference": "source.pldt.as_unit('ns')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "[1000*i for i in range(n)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O1-select",
+      "family": "O1",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\nsource = pl.Series('event', np.arange(n, dtype='int64') * 1000).cast(pl.Datetime('ns', None))\ndf = source.to_frame()\nexpr = pl.col('event').pldt.as_unit('us')",
+      "expression": "df.select(expr)",
+      "reference": "df.select(expr)",
+      "expected": {
+        "container": "DataFrame",
+        "unit": "us",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "list(range(n))"
+      },
+      "model": "polars-parallel-end-to-end-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O1-collect",
+      "family": "O1",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\nsource = pl.Series('event', np.arange(n, dtype='int64') * 1000).cast(pl.Datetime('ns', None))\ndf = source.to_frame()\nexpr = pl.col('event').pldt.as_unit('us')",
+      "expression": "df.lazy().select(expr).collect()",
+      "reference": "df.lazy().select(expr).collect()",
+      "expected": {
+        "container": "DataFrame",
+        "unit": "us",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "list(range(n))"
+      },
+      "model": "polars-parallel-end-to-end-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O1-attach",
+      "family": "O1",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nsource = pl.Series('event', np.arange(1024, dtype='int64')*1000).cast(pl.Datetime('ns'))",
+      "expression": "Pldt(source, tz='Asia/Tokyo', unit='us')",
+      "reference": "Pldt(source, tz='Asia/Tokyo', unit='us')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "us",
+        "name": "event",
+        "zone": "Asia/Tokyo",
+        "ticks_expression": "[i - 32400000000 for i in range(1024)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O2-main",
+      "family": "O2",
+      "api": "primary",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\nraw = [1234567*i - 1001 for i in range(n)]\nx = Pddt(raw, unit='us', name='event')",
+      "expression": "x.fsp(6)",
+      "reference": "x.fsp(6)",
+      "expected": {
+        "container": "Pddt",
+        "unit": "us",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "raw"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O2-1",
+      "family": "O2",
+      "api": "protection",
+      "rows": 1,
+      "setup": "Pddt = rstimes.Pddt\nn = 1\nraw = [1234567*i - 1001 for i in range(n)]\nx = Pddt(raw, unit='us', name='event')",
+      "expression": "x.fsp(6)",
+      "reference": "x.fsp(6)",
+      "expected": {
+        "container": "Pddt",
+        "unit": "us",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "raw"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O2-1024",
+      "family": "O2",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nn = 1024\nraw = [1234567*i - 1001 for i in range(n)]\nx = Pddt(raw, unit='us', name='event')",
+      "expression": "x.fsp(6)",
+      "reference": "x.fsp(6)",
+      "expected": {
+        "container": "Pddt",
+        "unit": "us",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "raw"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O2-change",
+      "family": "O2",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nn = 1024\nraw = [1234567*i - 1001 for i in range(n)]\nx = Pddt(raw, unit='ns', name='event')",
+      "expression": "x.fsp(6)",
+      "reference": "x.fsp(6)",
+      "expected": {
+        "container": "Pddt",
+        "unit": "ns",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "[tick//1000*1000 for tick in raw]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O3-main",
+      "family": "O3",
+      "api": "primary",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\ntexts = ['1970-01-01T00:00:00.000000007', None, '1969-12-31T23:59:59.999999999']\nsource = pl.Series('stamp', [texts[i%3] for i in range(n)], dtype=pl.String)",
+      "expression": "source.pldt.fromisoformat(unit='ns')",
+      "reference": "source.pldt.fromisoformat(unit='ns')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "stamp",
+        "zone": null,
+        "ticks_expression": "[[7+0, None, -1+0][i%3] for i in range(n)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O3-1",
+      "family": "O3",
+      "api": "protection",
+      "rows": 1,
+      "setup": "Pddt = rstimes.Pddt\nn = 1\ntexts = ['1970-01-01T00:00:00.000000007', None, '1969-12-31T23:59:59.999999999']\nsource = pl.Series('stamp', [texts[i%3] for i in range(n)], dtype=pl.String)",
+      "expression": "source.pldt.fromisoformat(unit='ns')",
+      "reference": "source.pldt.fromisoformat(unit='ns')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "stamp",
+        "zone": null,
+        "ticks_expression": "[[7+0, None, -1+0][i%3] for i in range(n)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O3-1024",
+      "family": "O3",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nn = 1024\ntexts = ['1970-01-01T00:00:00.000000007', None, '1969-12-31T23:59:59.999999999']\nsource = pl.Series('stamp', [texts[i%3] for i in range(n)], dtype=pl.String)",
+      "expression": "source.pldt.fromisoformat(unit='ns')",
+      "reference": "source.pldt.fromisoformat(unit='ns')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "stamp",
+        "zone": null,
+        "ticks_expression": "[[7+0, None, -1+0][i%3] for i in range(n)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O3-parse",
+      "family": "O3",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\ntexts = ['1970-01-01T00:00:00.000000007', None, '1969-12-31T23:59:59.999999999']\nsource = pl.Series('stamp', [texts[i%3] for i in range(n)], dtype=pl.String)",
+      "expression": "source.pldt.parse(unit='ns')",
+      "reference": "source.pldt.parse(unit='ns')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "stamp",
+        "zone": null,
+        "ticks_expression": "[[7+0, None, -1+0][i%3] for i in range(n)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O3-region",
+      "family": "O3",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nn = 1024\ntexts = ['1970-01-01T00:00:00.000000007', None, '1969-12-31T23:59:59.999999999']\nsource = pl.Series('stamp', [texts[i%3] for i in range(n)], dtype=pl.String)",
+      "expression": "source.pldt.fromisoformat(unit='ns', tz='America/New_York')",
+      "reference": "source.pldt.fromisoformat(unit='ns', tz='America/New_York')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "stamp",
+        "zone": "America/New_York",
+        "ticks_expression": "[[7+18000000000000, None, -1+18000000000000][i%3] for i in range(n)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O3-select",
+      "family": "O3",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\ntexts = ['1970-01-01T00:00:00.000000007', None, '1969-12-31T23:59:59.999999999']\nsource = pl.Series('stamp', [texts[i%3] for i in range(n)], dtype=pl.String)\ndf = source.to_frame()\nexpr = pl.col('stamp').pldt.fromisoformat(unit='ns')",
+      "expression": "df.select(expr)",
+      "reference": "df.select(expr)",
+      "expected": {
+        "container": "DataFrame",
+        "unit": "ns",
+        "name": "stamp",
+        "zone": null,
+        "ticks_expression": "[[7+0, None, -1+0][i%3] for i in range(n)]"
+      },
+      "model": "polars-parallel-end-to-end-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O3-collect",
+      "family": "O3",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\ntexts = ['1970-01-01T00:00:00.000000007', None, '1969-12-31T23:59:59.999999999']\nsource = pl.Series('stamp', [texts[i%3] for i in range(n)], dtype=pl.String)\ndf = source.to_frame()\nexpr = pl.col('stamp').pldt.fromisoformat(unit='ns')",
+      "expression": "df.lazy().select(expr).collect()",
+      "reference": "df.lazy().select(expr).collect()",
+      "expected": {
+        "container": "DataFrame",
+        "unit": "ns",
+        "name": "stamp",
+        "zone": null,
+        "ticks_expression": "[[7+0, None, -1+0][i%3] for i in range(n)]"
+      },
+      "model": "polars-parallel-end-to-end-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O3-varied",
+      "family": "O3",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\ntexts = [(datetime(2000, 1, 1) + timedelta(seconds=i)).isoformat() + '.123456789' for i in range(n)]\norigin = (date(2000, 1, 1) - date(1970, 1, 1)).days * 86400 * 10**9\nsource = pl.Series('stamp', [None if False else text for i, text in enumerate(texts)], dtype=pl.String)",
+      "expression": "source.pldt.fromisoformat(unit='ns')",
+      "reference": "source.pldt.fromisoformat(unit='ns')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "stamp",
+        "zone": null,
+        "ticks_expression": "[None if False else origin+i*10**9+123456789 for i in range(n)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "O3-sparse",
+      "family": "O3",
+      "api": "protection",
+      "rows": 16384,
+      "setup": "Pddt = rstimes.Pddt\nn = 16384\ntexts = [(datetime(2000, 1, 1) + timedelta(seconds=i)).isoformat() + '.123456789' for i in range(n)]\norigin = (date(2000, 1, 1) - date(1970, 1, 1)).days * 86400 * 10**9\nsource = pl.Series('stamp', [None if i % 8 != 0 else text for i, text in enumerate(texts)], dtype=pl.String)",
+      "expression": "source.pldt.fromisoformat(unit='ns')",
+      "reference": "source.pldt.fromisoformat(unit='ns')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "stamp",
+        "zone": null,
+        "ticks_expression": "[None if i % 8 != 0 else origin+i*10**9+123456789 for i in range(n)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "M1-pddt-default",
+      "family": "M1",
+      "api": "protection",
+      "rows": 2,
+      "setup": "Pddt = rstimes.Pddt\nx = Pddt([0, 2000], unit='ns', name='event')",
+      "expression": "x.copy(deep=True)",
+      "reference": "x.copy(deep=True)",
+      "expected": {
+        "container": "Pddt",
+        "unit": "ns",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "[0, 2000]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "M1-pddt-recipe",
+      "family": "M1",
+      "api": "protection",
+      "rows": 2,
+      "setup": "Pddt = rstimes.Pddt\nclass Recipe(Pddt):\n    def __reduce_ex__(self, protocol):\n        return restore, ([0, 2000],), {\"recipe_value\": [7]}\n    def __setstate__(self, state):\n        self.recipe_value = state[\"recipe_value\"]\ndef restore(values):\n    return Recipe(values, unit=\"ns\", name=\"event\")\nx = restore([0, 2000])",
+      "expression": "x.copy(deep=True)",
+      "reference": "x.copy(deep=True)",
+      "expected": {
+        "container": "Recipe",
+        "unit": "ns",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "[0, 2000]",
+        "recipe_value": [
+          7
+        ]
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "M1-pldt-default",
+      "family": "M1",
+      "api": "protection",
+      "rows": 2,
+      "setup": "Pddt = rstimes.Pddt\nx = Pldt([0, 2000], unit='ns', name='event')",
+      "expression": "x.copy(deep=True)",
+      "reference": "x.copy(deep=True)",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "[0, 2000]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "M1-pldt-recipe",
+      "family": "M1",
+      "api": "protection",
+      "rows": 2,
+      "setup": "Pddt = rstimes.Pddt\nclass Recipe(Pldt):\n    def __reduce_ex__(self, protocol):\n        return restore, ([0, 2000],), {\"recipe_value\": [7]}\n    def __setstate__(self, state):\n        self.recipe_value = state[\"recipe_value\"]\ndef restore(values):\n    return Recipe(values, unit=\"ns\", name=\"event\")\nx = restore([0, 2000])",
+      "expression": "x.copy(deep=True)",
+      "reference": "x.copy(deep=True)",
+      "expected": {
+        "container": "Recipe",
+        "unit": "ns",
+        "name": "event",
+        "zone": null,
+        "ticks_expression": "[0, 2000]",
+        "recipe_value": [
+          7
+        ]
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "M2-localize",
+      "family": "M2-localize",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nx = Pldt(np.arange(1024, dtype='int64'), unit='us', name='event')",
+      "expression": "x.tz_localize('America/New_York')",
+      "reference": "x.tz_localize('America/New_York')",
+      "expected": {
+        "container": "Pldt",
+        "unit": "us",
+        "name": "event",
+        "zone": "America/New_York",
+        "ticks_expression": "[i + 18000000000 for i in range(1024)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "R03",
+      "family": "release-protection",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nraw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x}); src=pl.Series('time',[None if i%31==0 else int(v) for i,v in enumerate(raw)],dtype=pl.Datetime('ns'))",
+      "expression": "Pldt(src)",
+      "reference": "Pldt(src)",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "time",
+        "zone": null,
+        "ticks_expression": "[None if i%31==0 else 1700000000000000000+1000*i for i in range(1024)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "R06",
+      "family": "release-protection",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nraw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})",
+      "expression": "Pldt.parse(source)",
+      "reference": "Pldt.parse(source)",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "time",
+        "zone": null,
+        "ticks_expression": "[1700000000000000000+1000*i for i in range(1024)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "R07",
+      "family": "release-protection",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nraw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x}); src=source.dt.tz_localize('UTC')",
+      "expression": "Pldt.fromdatetime(src)",
+      "reference": "Pldt.fromdatetime(src)",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "time",
+        "zone": "UTC",
+        "ticks_expression": "[1700000000000000000+1000*i for i in range(1024)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "B04",
+      "family": "release-protection",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nPldt=rstimes.Pldt\nz=rstimes.Pddt(arrays['us'][:1024])",
+      "expression": "z.to_next_month()",
+      "reference": "z.to_next_month()",
+      "expected": {
+        "container": "Pddt",
+        "unit": "us",
+        "name": null,
+        "zone": null,
+        "ticks_expression": "[int(np.datetime64('2024-06-07T15:30:01','us').astype('int64'))+i*10**6 for i in range(1024)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "B05",
+      "family": "release-protection",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nPldt=rstimes.Pldt\nraw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})",
+      "expression": "Pldt(source)",
+      "reference": "Pldt(source)",
+      "expected": {
+        "container": "Pldt",
+        "unit": "ns",
+        "name": "time",
+        "zone": null,
+        "ticks_expression": "[1700000000000000000+1000*i for i in range(1024)]"
+      },
+      "model": "retained-single-thread-wall-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    },
+    {
+      "id": "B06",
+      "family": "release-protection",
+      "api": "protection",
+      "rows": 1024,
+      "setup": "Pddt = rstimes.Pddt\nPldt=rstimes.Pldt\nraw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})",
+      "expression": "df.select(pl.col(\"time\").pldt.to_next_month())",
+      "reference": "df.select(pl.col(\"time\").pldt.to_next_month())",
+      "expected": {
+        "container": "DataFrame",
+        "unit": "ns",
+        "name": "time",
+        "zone": null,
+        "ticks_expression": "[1700000000000000000+30*86400*10**9+1000*i for i in range(1024)]"
+      },
+      "model": "polars-parallel-end-to-end-v1",
+      "preparation": "same_n",
+      "required": true,
+      "boundary": "Prebuild source and reusable Expr outside timer. Whole public call, materialization and result release inside."
+    }
+  ]
+}

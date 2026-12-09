@@ -326,18 +326,7 @@ pub(crate) fn datetime_operation_ticks(
             timestamp_ticks(value.as_any())?.nanos.rem_euclid(1000),
         )
     } else {
-        (
-            [
-                i64::from(value.get_year()),
-                i64::from(value.get_month()),
-                i64::from(value.get_day()),
-                i64::from(value.get_hour()),
-                i64::from(value.get_minute()),
-                i64::from(value.get_second()),
-                i64::from(value.get_microsecond()),
-            ],
-            0,
-        )
+        (crate::pydt::parts(value), 0)
     };
     let [year, month, day, hour, minute, second, microsecond] = fields;
     let days = crate::calendar::ordinal(year, month, day) - 719_163;

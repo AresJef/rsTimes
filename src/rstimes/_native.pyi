@@ -569,7 +569,7 @@ def _pddt_prepare(data: object, policy: _PddtPolicies, unit: str | None = None, 
     :returns: tuple[bytes, _Unit, tzinfo | None]; errors preserve the native or external exception contract.
     """
 
-def _pddt_query(data: _InputBytes, unit: str, zone: object | None, query: int, entry: str, target: _PddtIntegers | None = None) -> tuple[bytes, bytes | None]:
+def _pddt_query(data: _InputBytes, unit: str, zone: object | None, query: int, entry: str, target: _PddtIntegers | None = None) -> tuple[bytes | bytearray, bytes | None]:
     """Execute the checked private native boundary for _pddt_query.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -839,17 +839,23 @@ def _pldt_combine(date: _PldtParts, time: _PldtParts, target: type[_SeriesT], lo
     :returns: _SeriesT; errors preserve the native or external exception contract.
     """
 
-def _pldt_component_column(source: pl.Series, role: tuple[bool, int, int | None, int | None], entry: str, parameter: str) -> pl.Series:
+@type_check_only
+class _PldtField:
+    """An owned eager date field with its scalar or positional shape."""
+
+
+def _pldt_component_column(source: pl.Series, role: tuple[bool, int, int | None, int | None], entry: str, parameter: str, eager: bool = False) -> pl.Series | _PldtField:
     """Execute the checked private native boundary for _pldt_component_column.
 
     :param source: Prepared source input; native validation and ownership rules apply.
     :param role: Prepared role input; native validation and ownership rules apply.
     :param entry: Prepared entry input; native validation and ownership rules apply.
     :param parameter: Prepared parameter input; native validation and ownership rules apply.
-    :returns: pl.Series; errors preserve the native or external exception contract.
+    :param eager: Use an owned native field instead of constructing a Series.
+    :returns: The prepared field or a Series; errors keep the original context.
     """
 
-def _pldt_component_objects(data: object, column: bool, role: tuple[bool, int, int | None, int | None], entry: str, parameter: str) -> tuple[pl.Series, bool]:
+def _pldt_component_objects(data: object, column: bool, role: tuple[bool, int, int | None, int | None], entry: str, parameter: str, eager: bool = False) -> tuple[pl.Series | _PldtField, bool]:
     """Execute the checked private native boundary for _pldt_component_objects.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -857,7 +863,8 @@ def _pldt_component_objects(data: object, column: bool, role: tuple[bool, int, i
     :param role: Prepared role input; native validation and ownership rules apply.
     :param entry: Prepared entry input; native validation and ownership rules apply.
     :param parameter: Prepared parameter input; native validation and ownership rules apply.
-    :returns: tuple[pl.Series, bool]; errors preserve the native or external exception contract.
+    :param eager: Use an owned native field instead of constructing a Series.
+    :returns: The prepared value and its scalar flag.
     """
 
 def _pldt_copy_core(source: pl.Series, deep: bool | np.bool_, sorted: int, target: type[_SeriesT]) -> tuple[_SeriesT, int]:
@@ -1426,12 +1433,11 @@ def _pldt_timezone(source: pl.Series, target_type: type[_SeriesT], operation: st
     :returns: _SeriesT; errors preserve the native or external exception contract.
     """
 
-def _pldt_transform(source: pl.Series, components: list[pl.Series], scalars: list[bool], target: type[_SeriesT], kind: str, entry: str, tz: _PldtZoneContext | None, replace_zone: bool, policy: _PldtPolicyContext | None) -> _SeriesT:
+def _pldt_transform(source: pl.Series, components: list[_PldtField], target: type[_SeriesT], kind: str, entry: str, tz: _PldtZoneContext | None, replace_zone: bool, policy: _PldtPolicyContext | None) -> _SeriesT:
     """Execute the checked private native boundary for _pldt_transform.
 
     :param source: Prepared source input; native validation and ownership rules apply.
     :param components: Prepared components input; native validation and ownership rules apply.
-    :param scalars: Prepared scalars input; native validation and ownership rules apply.
     :param target: Prepared target input; native validation and ownership rules apply.
     :param kind: Prepared kind input; native validation and ownership rules apply.
     :param entry: Prepared entry input; native validation and ownership rules apply.

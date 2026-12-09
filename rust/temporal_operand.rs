@@ -3,7 +3,6 @@ use crate::delta::Delta;
 use crate::epoch::{Options, Unit, Zone};
 use pyo3::prelude::*;
 use pyo3::types::{PyDate, PyDelta, PyDeltaAccess};
-const NS_DAY: i128 = 86_400_000_000_000;
 #[derive(Clone, Copy)]
 pub(crate) enum Value {
     Delta(crate::delta::value::DeltaValue),
@@ -26,21 +25,8 @@ pub(crate) fn has_row_protocol(data: &Bound<'_, PyAny>) -> bool {
 }
 
 pub(crate) fn numpy_code(name: &str) -> PyResult<i32> {
-    match name {
-        "Y" => Ok(0),
-        "M" => Ok(1),
-        "W" => Ok(2),
-        "D" => Ok(4),
-        "h" => Ok(5),
-        "m" => Ok(6),
-        "s" => Ok(7),
-        "ms" => Ok(8),
-        "us" => Ok(9),
-        "ns" => Ok(10),
-        _ => Err(crate::error_context::type_error(
-            "unsupported native temporal unit",
-        )),
-    }
+    crate::numpy_scalar::unit_code(name)
+        .ok_or_else(|| crate::error_context::type_error("unsupported native temporal unit"))
 }
 pub(crate) fn span(ticks: i64, code: i32, multiplier: i32) -> PyResult<Value> {
     let scale = span_scale(code, multiplier)?;
@@ -57,21 +43,9 @@ pub(crate) fn span_scale(code: i32, multiplier: i32) -> PyResult<i128> {
             "invalid temporal unit multiplier",
         ));
     }
-    let scale = match code {
-        2 => 7 * NS_DAY,
-        4 => NS_DAY,
-        5 => 3_600_000_000_000,
-        6 => 60_000_000_000,
-        7 => 1_000_000_000,
-        8 => 1_000_000,
-        9 => 1000,
-        10 => 1,
-        _ => {
-            return Err(crate::error_context::type_error(
-                "fixed durations support W, D, h, m, s, ms, us and ns",
-            ));
-        }
-    };
+    let scale = crate::numpy_scalar::duration_scale(code).ok_or_else(|| {
+        crate::error_context::type_error("fixed durations support W, D, h, m, s, ms, us and ns")
+    })?;
     Ok(i128::from(multiplier) * scale)
 }
 

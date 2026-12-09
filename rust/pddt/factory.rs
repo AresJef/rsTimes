@@ -1,8 +1,9 @@
 //! Named factories share native calendar fields and a single final byte buffer.
+use super::common::{Rows, broadcast_tick, finish};
 use crate::clock::system_nanos;
 use crate::epoch::{Unit, Zone};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyTzInfo};
 use std::time::SystemTime;
 #[cfg(test)]
 use std::time::UNIX_EPOCH;
@@ -195,6 +196,21 @@ fn _pddt_numbers<'py>(
         })?;
         let value = read_number(data, kind)
             .map_err(|e| crate::error_context::argument(py, e, entry, parameter, data))?;
+        // Normalizing one real value suffices in the absence of per-row policy
+        // and regional rules. The UTC identity check does not call user code.
+        let repeat = count > 1
+            && policy.is_scalar()
+            && match target {
+                None => !matches!(kind, Numeric::LocalTimestamp),
+                Some(zone) => kind.instant() && zone.as_ptr() == PyTzInfo::utc(py)?.as_ptr(),
+            };
+        if repeat {
+            Rows::check_capacity(count)?;
+            output.rows.reserve(1)?;
+            output.push(py, value)?;
+            let (packed, unit, zone) = finish(py, output.rows, requested, target, entry, &policy)?;
+            return Ok((broadcast_tick(py, &packed, count)?, unit, zone));
+        }
         // Normalize a scalar once, including its possible local-zone protocol.
         output.rows.reserve(count)?;
         if count != 0 {

@@ -1,0 +1,39 @@
+{
+  "approved_by": "user-delegated gpt-6-astra/xhigh",
+  "version": 1,
+  "rule": "Only W05 at its fixed input may differ in inactive fold. Both results must use the actual datetime.timezone.utc singleton. Preserve full raw encoding.",
+  "W05": {
+    "A": {
+      "fields": [
+        2024,
+        5,
+        7,
+        4,
+        0,
+        0,
+        0
+      ],
+      "fold": 1,
+      "tz": "UTC",
+      "offset_us": 0,
+      "tz_identity_utc": true
+    },
+    "B": {
+      "fields": [
+        2024,
+        5,
+        7,
+        4,
+        0,
+        0,
+        0
+      ],
+      "fold": 0,
+      "tz": "UTC",
+      "offset_us": 0,
+      "tz_identity_utc": true
+    }
+  },
+  "no_other_equivalence_exceptions": true,
+  "performance_targets_unchanged": true
+}

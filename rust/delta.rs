@@ -355,25 +355,7 @@ fn uncached_representation<'py>(
     let py = slf.py();
     let exact = cached_exact || slf.is_exact_instance_of::<Delta>();
     let fields = slf.get().snapshot();
-    let names = [
-        "years",
-        "months",
-        "days",
-        "hours",
-        "minutes",
-        "seconds",
-        "microseconds",
-        "nanoseconds",
-        "year",
-        "month",
-        "day",
-        "weekday",
-        "hour",
-        "minute",
-        "second",
-        "microsecond",
-        "nanosecond",
-    ];
+    let names = &value::FIELD_NAMES;
     if exact {
         // Only the immutable base caches its own display. Subclasses keep
         // their observable name lookups. A Python string has no back-edge
@@ -382,7 +364,7 @@ fn uncached_representation<'py>(
         // for uncontended first formatting and permits safe reentrant lookup.
         // A reentrant winner has the same immutable fields; set() then drops
         // the unused owned string without replacing the saved one.
-        let text = exact_representation(py, &fields, &names)?.unbind();
+        let text = exact_representation(py, &fields, names)?.unbind();
         // Formatting can reenter or destroy the cache owner. Recheck its
         // GIL qualification before touching the cell; otherwise return the
         // complete string through the standard SDK ownership path.

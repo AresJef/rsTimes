@@ -21,6 +21,7 @@ from packaging.markers import Marker, default_environment
 from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[1]
+MATRIX_FILE = Path(".github/native-matrix.json")
 LICENSES = ("LICENSE", "NOTICE", "NOTICE-RUST-STDLIB.html", "NOTICE-CPYTHON.txt",
             "NOTICE-UNICODE.txt", "NOTICE-IANA-TIME-ZONE.txt", "NOTICE-PLDT-DEPENDENCIES.txt")
 PLATFORM_IDS = {
@@ -31,7 +32,11 @@ PLATFORM_IDS = {
 
 def release_matrix(profile="full"):
     """Select the approved32 ordinary plus16t ABI positions, or eight pilots."""
-    config = json.loads((ROOT / ".github/native-matrix.json").read_text())
+    return _release_matrix(profile, (ROOT / MATRIX_FILE).read_bytes())
+
+
+def _release_matrix(profile, source):
+    config = json.loads(source.decode("utf-8"))
     assert [row["minor"] for row in config["pythons"]] == ["3.12", "3.13", "3.14", "3.15"]
     assert [row["minor"] for row in config["free_threaded_pythons"]] == ["3.14", "3.15"]
     assert len(config["platforms"]) == 8
@@ -95,7 +100,7 @@ def marker_environment(row, extra=""):
     return environment
 
 
-def validate_requirements(project, metadata):
+def validate_requirements(project, metadata, *, matrix=None):
     """Compare actual dependency meaning across every supported install environment.
 
     Maturin normalizes Boolean markers into disjunctive normal form and may use
@@ -112,7 +117,8 @@ def validate_requirements(project, metadata):
     assert {key(item) for item in actual} == {key(item) for item in expected}
     extras = set(project.get("optional-dependencies", {}))
     assert set(metadata.get_all("Provides-Extra", [])) == extras
-    for row, extra in itertools.product(release_matrix()["include"], ["", *sorted(extras), "unknown"]):
+    rows = (release_matrix() if matrix is None else matrix)["include"]
+    for row, extra in itertools.product(rows, ["", *sorted(extras), "unknown"]):
         environment = marker_environment(row, extra)
         selected = lambda values: {key(item) for item in values
                                    if item.marker is None or item.marker.evaluate(environment)}
@@ -140,7 +146,7 @@ def archive_paths(names):
         assert not any(part == ".env" or part.startswith(".env.") for part in parts), name
 
 
-def check_wheel(path, expected_version):
+def check_wheel(path, expected_version, *, matrix=None):
     """Check native tags, installed Python payload, metadata and license bytes."""
     name, version, _, tags = parse_wheel_filename(path.name)
     assert name == "rstimes" and version == expected_version, path.name
@@ -156,7 +162,7 @@ def check_wheel(path, expected_version):
         description = metadata_bytes.replace(b"\r\n", b"\n").split(b"\n\n", 1)[1].decode("utf-8")
         assert description.strip() == (ROOT / "README.md").read_text(encoding='utf-8').strip()
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding='utf-8'))["project"]
-        validate_requirements(project, metadata)
+        validate_requirements(project, metadata, matrix=matrix)
         for source in (ROOT / "src/rstimes").iterdir():
             if source.is_file() and source.suffix not in (".so", ".pyd", ".pyc"):
                 assert archive.read("rstimes/" + source.name) == source.read_bytes(), source.name
@@ -188,12 +194,20 @@ def check_sdist(path, sources):
 
 def matrix_key(tag):
     """Reduce a supported native wheel tag to its single approved matrix position."""
-    interpreter, abi, platform = tag.split("-", 2)
+    return _matrix_key(tag, *_matrix_indexes(release_matrix()))
+
+
+def _matrix_indexes(matrix):
+    rows = matrix["include"]
     allowed = {(row["python"]["interpreter_tag"], row["python"]["abi_tag"])
-               for row in release_matrix()["include"]}
+               for row in rows}
+    platforms = [row["platform"] for row in rows if row["python"]["minor"] == "3.13"]
+    return allowed, platforms
+
+
+def _matrix_key(tag, allowed, platforms):
+    interpreter, abi, platform = tag.split("-", 2)
     assert (interpreter, abi) in allowed, tag
-    platforms = [row["platform"] for row in release_matrix()["include"]
-                 if row["python"]["minor"] == "3.13"]
     for row in platforms:
         if row.get("wheel_platform") == platform:
             return abi, row["id"]
@@ -205,17 +219,20 @@ def matrix_key(tag):
     raise AssertionError("Unsupported wheel tag: " + tag)
 
 
-def validate_matrix(wheel_rows, complete=False):
+def validate_matrix(wheel_rows, complete=False, *, matrix=None):
     """Reject unsupported/duplicate wheels and any incomplete release collection."""
+    if matrix is None:
+        matrix = release_matrix()
+    allowed, platforms = _matrix_indexes(matrix)
     actual = []
     for wheel in wheel_rows:
-        keys = {matrix_key(tag) for tag in wheel["tags"]}
+        keys = {_matrix_key(tag, allowed, platforms) for tag in wheel["tags"]}
         key, = keys
         actual.append(key)
     assert len(actual) == len(set(actual)), "Duplicate native matrix position"
     if complete or len(actual) != 1:
         expected = {(row["python"]["abi_tag"], row["platform"]["id"])
-                    for row in release_matrix()["include"]}
+                    for row in matrix["include"]}
         assert len(actual) == 48 and set(actual) == expected, (actual, expected)
 
 
@@ -243,8 +260,11 @@ def main():
     assert len(wheels) == args.wheels and len(sdists) == args.sdists, (wheels, sdists)
     assert set(args.directory.iterdir()) == set(wheels + sdists), "Unexpected file in upload directory"
     sources = production_files()
-    wheel_rows = [check_wheel(path, version) for path in wheels]
-    validate_matrix(wheel_rows, args.complete)
+    matrix_path = ROOT / MATRIX_FILE
+    matrix_source = matrix_path.read_bytes()
+    matrix = _release_matrix("full", matrix_source)
+    wheel_rows = [check_wheel(path, version, matrix=matrix) for path in wheels]
+    validate_matrix(wheel_rows, args.complete, matrix=matrix)
     result = {"version": str(version), "cargo_version": cargo["version"],
               "is_prerelease": version.is_prerelease,
               "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
@@ -252,6 +272,7 @@ def main():
               "sources_sha256": {path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                                  for path in sources},
               "wheels": wheel_rows, "sdists": [check_sdist(path, sources) for path in sdists]}
+    assert matrix_path.read_bytes() == matrix_source, "Native matrix changed during verification"
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     checksums = "".join(row["sha256"] + "  dist/" + row["filename"] + "\n"

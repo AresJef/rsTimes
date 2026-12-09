@@ -444,7 +444,7 @@ fn construct(
 
 /// Retain dynamic constructors without their temporary arrays on builtin conversions.
 #[inline(never)]
-fn construct_custom(
+pub(super) fn construct_custom(
     py: Python<'_>,
     fields: [i64; 7],
     timezone: &Bound<'_, PyAny>,

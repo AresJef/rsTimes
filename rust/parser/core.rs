@@ -137,8 +137,11 @@ pub(super) fn read<P: Policy, T: CharacterRead, R: Recognition>(
             text::tokenize_into(input, start, tokens);
         }
         if configured || tokens.region_candidate {
+            let original_end = input.len();
             region = suffix(input, rules, ignoretz, fields.strict())?;
-            text::tokenize_into(input, start, tokens);
+            if configured || input.len() != original_end {
+                text::tokenize_into(input, start, tokens);
+            }
         }
         scan::process_tokens(
             tokens,

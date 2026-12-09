@@ -58,20 +58,11 @@ fn _pldt_output_prepare(
             .cast::<PyString>()
             .map_err(|_| crate::error_context::type_error("timespec must be a string"))?
             .to_str()?;
-        let precision = match spec {
-            "auto" => 0,
-            "hours" | "h" => 1,
-            "minutes" | "m" | "min" => 2,
-            "seconds" | "s" => 3,
-            "milliseconds" | "ms" => 4,
-            "microseconds" | "us" => 5,
-            "nanoseconds" | "ns" => 6,
-            _ => {
-                return Err(crate::error_context::value_error(
-                    "timespec must be auto/hours/minutes/seconds/milliseconds/microseconds/nanoseconds or h/m/min/s/ms/us/ns",
-                ));
-            }
-        };
+        let precision = crate::temporal_output::iso_precision(spec).ok_or_else(|| {
+            crate::error_context::value_error(
+                "timespec must be auto/hours/minutes/seconds/milliseconds/microseconds/nanoseconds or h/m/min/s/ms/us/ns",
+            )
+        })?;
         (sep, precision)
     } else {
         ("T".into(), 0)
@@ -195,6 +186,7 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
         if K >= 10 { source.len() } else { 0 },
     );
     let mut cached = None;
+    let mut iso_buffer = String::new();
     super::input::visit_nanos(source, |row, value| {
         let result = (|| {
             let Some(instant) = value else {
@@ -254,8 +246,15 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
                 },
                 10|11=>{
                     let f=crate::date_transform::fields(wall).map_err(|e|Failure::from(crate::period::Error::from(e)))?;
-                    if K==10{strings.append_value(crate::temporal_output::iso_text(f,&options.sep,options.precision,iso_offset));}
-                    else{let day=crate::calendar_query::fact::<28>(wall,None,&mut cached)? as usize;const DAYS:[&str;7]=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];const MONTHS:[&str;12]=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];strings.append_value(format!("{} {} {:2} {:02}:{:02}:{:02} {:04}",DAYS[day],MONTHS[(f[1]-1)as usize],f[2],f[3],f[4],f[5],f[0]));}
+                    if K == 10 {
+                        crate::temporal_output::iso_text(
+                            &mut iso_buffer, f, &options.sep, options.precision, iso_offset,
+                        );
+                        strings.append_value(iso_buffer.as_str());
+                    } else {
+                        let day = crate::calendar_query::fact::<28>(wall, None, &mut cached)? as usize;
+                        strings.append_value(crate::temporal_output::ctime_text(&f, day));
+                    }
                 },
                 _=>return Err(Failure::new(Kind::Runtime,"unknown output code")),
             }

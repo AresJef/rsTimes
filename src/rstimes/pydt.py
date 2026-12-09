@@ -41,9 +41,19 @@ def _restore_pydt(cls, version, fields, tz, fold):
             raise _own_error(ValueError("unsupported version; only version 1 is supported"), "state.version", version)
         if type(fields) is not tuple or len(fields) != 7:
             raise _own_error(TypeError("must be a tuple of seven integer date/time fields"), "state.fields", fields)
-        for name, number in zip(("year", "month", "day", "hour", "minute", "second", "microsecond"), fields):
-            if type(number) is not int:
-                raise _own_error(TypeError("must be an exact int"), "state.fields." + name, number)
+        year, month, day, hour, minute, second, microsecond = fields
+        if not (
+            type(year) is int
+            and type(month) is int
+            and type(day) is int
+            and type(hour) is int
+            and type(minute) is int
+            and type(second) is int
+            and type(microsecond) is int
+        ):
+            for name, number in zip(("year", "month", "day", "hour", "minute", "second", "microsecond"), fields):
+                if type(number) is not int:
+                    raise _own_error(TypeError("must be an exact int"), "state.fields." + name, number)
         if type(fold) is not int:
             raise _own_error(TypeError("must be an exact int"), "state.fold", fold)
         if fold not in (0, 1):
@@ -166,12 +176,8 @@ class Pydt(_PydtBase):
         """
         try:
             zone = None if tzinfo is None else _timezone(tzinfo, "tzinfo")
-            try:
-                value = _pydt_create(cls, year, month, day, hour, minute, second,
-                                     microsecond, zone, fold)
-            except Exception as error:
-                raise _external_error(error)
-            return _pydt_normalize(value) if zone is not None and type(zone) is not timezone and issubclass(type(zone), ZoneInfo) else value
+            return _pydt_create(cls, year, month, day, hour, minute, second,
+                                microsecond, zone, fold)
         except Exception as error:
             _raise_argument_context(error, "Pydt", "arguments", None)
 
@@ -3017,6 +3023,11 @@ class Pydt(_PydtBase):
             if tz is None:
                 return self if _pydt_stored_timezone(self) is None else datetime.replace(self, tzinfo=None)
             zone = _timezone(tz)
+            if (type(self) is Pydt and type(zone) is ZoneInfo
+                    and datetime.tzinfo.__get__(self) is None
+                    and Pydt.__new__ is _DEFAULT_PYDT_NEW
+                    and Pydt.__init__ is datetime.__init__):
+                return _pydt_copy_datetime(Pydt, self, zone)
             try:
                 offset = datetime.utcoffset(self)
             except Exception as error:
@@ -3125,7 +3136,7 @@ class Pydt(_PydtBase):
                 if base is None:
                     raise _own_error(ValueError("a naive value requires base_tz before timezone conversion"))
                 value = self.tz_localize(base)
-                result = Pydt.astimezone(value, target)  # pyright: ignore[reportArgumentType] -- TY043; see tests/typing/pyright_exceptions.json.
+                result = Pydt.astimezone(value, target)
             else:
                 result = _pydt_convert(value, target, offset)
                 if result is None:
@@ -3577,4 +3588,5 @@ class Pydt(_PydtBase):
             _raise_argument_context(error, "Pydt.__setstate__", "arguments", None)
 
 
+_DEFAULT_PYDT_NEW = Pydt.__new__
 _pydt_register(Pydt, _timezone)

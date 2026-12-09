@@ -19,3 +19,16 @@ htmlcov/
 /sdist-wheels/
 /sdist-source/
 /tools/typing/node_modules/
+/tasks/
+/reference/
+/docs/rsTimes-*.md
+/docs/隔离目录登记.md
+/docs/releases/*/records/origins/
+/docs/releases/1.1.1/records/local-environments.json
+/docs/decisions/origins/
+/docs/decisions/sources/
+/tools/provision_local.py
+/tools/replay_pages_build.py
+/tools/replay_release_performance.py
+/tools/_release_performance_stats.py
+/tools/parser_threeway_compare.py

@@ -5,7 +5,7 @@ their native stored content, without calling __str__ or overridden sequence
 methods. Call str(value) explicitly when conversion is intended.
 """
 from datetime import datetime, date, timezone, timedelta
-from zoneinfo import available_timezones
+from zoneinfo import ZoneInfo, available_timezones
 from typing import Literal, TypeVar, TypedDict, TYPE_CHECKING, cast, overload
 
 import numpy as np
@@ -25,7 +25,9 @@ from ._native import (_bool_option, _pddt_result_type, _pddt_rescale, _pddt_data
 from ._formatting import prepare_format as _prepare_format
 from ._native import _strftime_prepare, _pddt_strftime
 from ._range import frequency as _range_frequency, attach_frequency as _range_attach_frequency, rounding_step as _rounding_step, mature_units as _range_mature_units
-from ._range import _ARRAY_HAS_FREQ
+from ._range import _ARRAY_HAS_FREQ, _PREPARED_RANGE_ARRAY
+from ._range import attach_generated_frequency as _range_attach_generated_frequency
+from ._range import prepared_range_array as _range_prepared_array, prepared_utc_array as _factory_utc_array
 from .parser import Configs
 from .delta import Delta
 from .pydt import Pydt
@@ -34,6 +36,7 @@ from ._localization import resolve_timezone as _timezone, local_timezone as _loc
 
 _UNITS = ("s", "ms", "us", "ns")
 _STORAGE_FRACTION_DIGITS = {"s": 0, "ms": 3, "us": 6, "ns": 9}
+_NAIVE_DATETIME_UNITS = {np.dtype(f"datetime64[{unit}]"): unit for unit in _UNITS}
 _Unit = Literal["s", "ms", "us", "ns"]
 _NumericLayout = tuple[bytes, str, bytes | None]
 _PddtT = TypeVar("_PddtT", bound="Pddt")
@@ -68,9 +71,9 @@ def _unit(value: object, *, optional: Literal[True]) -> _Unit | None: ...
 def _unit(value, *, optional=False):
     if value is None and optional:
         return None
-    if not isinstance(value, str):
-        raise _own_error(TypeError("must be a string unit"), "unit", value)
     if type(value) is not str:
+        if not isinstance(value, str):
+            raise _own_error(TypeError("must be a string unit"), "unit", value)
         value = str.__str__(value)
     valid = value in _UNITS
     if not valid:
@@ -173,7 +176,15 @@ def _wrap(cls, values, *, zone=None, name=None, freq=None):
     try:
         if type(freq) is not str and issubclass(type(freq), str):
             freq = str.__str__(cast(str, freq))
-        array = _date_array(values, zone)
+        if freq is None and cls is Pddt and type(values) is np.ndarray:
+            # Pandas can construct the naive array directly. An aware array
+            # already represents UTC ticks; its view drops preparation caches.
+            prepared = values if zone is None else _date_array(values, zone).view()
+            return pd.DatetimeIndex.__new__(cls, prepared, name=name, copy=False)
+        if _ARRAY_HAS_FREQ and zone is None and type(values) is pd.arrays.DatetimeArray:
+            array = values
+        else:
+            array = _date_array(values, zone)
         if not _ARRAY_HAS_FREQ and freq is not None:
             # pandas3.1 validates on the Index and invokes its tz_localize.
             # Validate using the standard Index, then inherit that metadata so
@@ -204,7 +215,12 @@ def _finish(cls, values, *, zone=None, name=None, freq=None):
 
 def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
              isoformat, strict, cfg, policy, entry):
-    values, source_zone, name, hint, validity = _outer(data)
+    if type(data) is np.ndarray and data.dtype.kind == "M" and data.ndim == 1:
+        # An exact one-dimensional datetime ndarray already has the shape
+        # and owner that _outer would return from np.asarray.
+        values, source_zone, name, hint, validity = data, None, None, None, None
+    else:
+        values, source_zone, name, hint, validity = _outer(data)
     if issubclass(type(values), (np.ndarray, pd.api.extensions.ExtensionArray)):
         kind = getattr(values.dtype, "kind", None)
         if kind not in ("i", "u", "f", "M", "O", "U"):
@@ -252,6 +268,25 @@ def _wall_values(array, entry):
     return np.frombuffer(packed, dtype=f"datetime64[{array.unit}]")
 
 
+def _convert_aware_index(index, array, target):
+    """Reuse prepared UTC ticks for a standard timezone-only conversion."""
+    target_type = type(target)
+    if type(index) is not Pddt or (target_type is not ZoneInfo and target_type is not timezone):
+        return None
+    if type(array) is not pd.arrays.DatetimeArray:
+        return None
+    source_type = type(array.tz)
+    if (source_type is not ZoneInfo and source_type is not timezone) or index.freq is not None:
+        return None
+    name = index.name
+    if name is not None and type(name) is not str:
+        return None
+    try:
+        return pd.DatetimeIndex.__new__(Pddt, array.tz_convert(target), name=name, copy=False)
+    except Exception as error:
+        raise _external_error(error)
+
+
 def _localize_values(values, target, policy, entry):
     source, multiplier = np.datetime_data(values.dtype)
     packed, unit, _ = _pddt_dates(values.tobytes(), policy, source,
@@ -266,6 +301,19 @@ def _size(value, entry):
     return value
 
 
+def _new_factory_index(cls, packed, unit, zone, name):
+    values = np.frombuffer(packed, dtype=f"datetime64[{unit}]")
+    if cls is Pddt:
+        data = _factory_utc_array(values, unit) if zone is timezone.utc else None
+        if data is None:
+            data = values if zone is None else _date_array(values, zone)
+        try:
+            return pd.DatetimeIndex.__new__(Pddt, data, copy=False, name=name)
+        except Exception as error:
+            raise _external_error(error)
+    return _finish(cls, values, zone=zone, name=name)
+
+
 def _now(cls, size, tz, unit, name, kind):
     count = _size(size, "Pddt." + kind)
     unit = _unit(unit, optional=True) or "us"
@@ -276,8 +324,7 @@ def _now(cls, size, tz, unit, name, kind):
     else:
         zone, naive = (_local_timezone() if count else None), True
     packed = _pddt_now(count, unit, zone, naive)
-    values = np.frombuffer(packed, dtype=f"datetime64[{unit}]")
-    return _finish(cls, values, zone=None if naive else zone, name=name)
+    return _new_factory_index(cls, packed, unit, None if naive else zone, name)
 
 
 def _numeric_source(value, parameter="data", integer=False) -> tuple[object, bool, object, _NumericLayout | None]:
@@ -323,7 +370,10 @@ def _from_numeric(cls, value, size, tz, unit, name, ambiguous, nonexistent, kind
     unit = _unit(unit, optional=True)
     count = None if size is None else _size(size, entry)
     policy = _policies(ambiguous, nonexistent)
-    source, column, source_name, native = _numeric_source(value, parameter, kind == "us")
+    if type(value) is int or type(value) is float:
+        source, column, source_name, native = value, False, None, None
+    else:
+        source, column, source_name, native = _numeric_source(value, parameter, kind == "us")
     if column and count is not None:
         raise _own_error(ValueError("omit size for a collection; it is used only with a scalar"), "size", size)
     local = None
@@ -337,8 +387,7 @@ def _from_numeric(cls, value, size, tz, unit, name, ambiguous, nonexistent, kind
     else:
         packed, selected, zone = _pddt_numbers(source, policy, kind, count,
             column, unit, target, local, entry, parameter)
-    values = np.frombuffer(packed, dtype=f"datetime64[{selected}]")
-    return _finish(cls, values, zone=zone, name=source_name if name is None else name)
+    return _new_factory_index(cls, packed, selected, zone, source_name if name is None else name)
 
 
 def _from_dates(cls, data, size, tz, unit, name, ambiguous, nonexistent, kind, entry):
@@ -384,6 +433,8 @@ def _from_dates(cls, data, size, tz, unit, name, ambiguous, nonexistent, kind, e
 
 
 def _integer_component(value, entry, parameter):
+    if type(value) is int:
+        return _pddt_integers(value, False, entry, parameter), None
     source, column, name, native = _numeric_source(value, parameter, True)
     if native is None:
         return _pddt_integers(source, column, entry, parameter), name
@@ -407,8 +458,7 @@ def _from_calendar(cls, components, kind, size, tz, unit, name, ambiguous, nonex
     third = remaining[1] if len(remaining) > 1 else None
     packed, selected, zone = _pddt_calendar(first, policy, kind, second, third,
         count, unit, target, entry)
-    return _finish(cls, np.frombuffer(packed, dtype=f"datetime64[{selected}]"),
-        zone=zone, name=source_name if name is None else name)
+    return _new_factory_index(cls, packed, selected, zone, source_name if name is None else name)
 
 
 def _combine_part(value, clock):
@@ -446,8 +496,10 @@ _UNSET = object()
 def _component(value, length, entry, parameter, optional=False, names=0, low=None, high=None):
     if value is None and optional:
         return _KEEP
-    if type(value) is int and value == 0 and (low is None or low <= 0) and (high is None or high >= 0):
-        return _ZERO
+    if type(value) is int:
+        if value == 0 and (low is None or low <= 0) and (high is None or high >= 0):
+            return _ZERO
+        return _pddt_component(value, False, length, entry, parameter, optional, names, low, high)
     data, column, _, native = _numeric_source(value, parameter, True)
     dtype = getattr(data, "dtype", None)
     if column and getattr(dtype, "kind", None) in ("M", "m", "b", "c", "f", "S", "V"):
@@ -467,9 +519,22 @@ def _transformed(self, kind, specifications, entry, policy=None, target=None, re
         self.unit, self.tz, kind, components, entry, policy, target, replace_zone)
     if not changed:
         return self
-    array = _date_array(np.frombuffer(packed, dtype=f"datetime64[{selected}]"), zone)
-    validated_freq = _range_attach_frequency(array, self.freq)
-    return _finish(type(self), array, name=self.name, freq=validated_freq)
+    values = np.frombuffer(packed, dtype=f"datetime64[{selected}]")
+    cls = type(self)
+    if _ARRAY_HAS_FREQ and cls is Pddt and zone is None:
+        freq = self.freq
+        if freq is None:
+            # The immutable Rust buffer already contains the final naive ticks.
+            try:
+                return pd.DatetimeIndex.__new__(Pddt, values, name=self.name, copy=False)
+            except Exception as error:
+                raise _external_error(error)
+        array = _date_array(values, None)
+    else:
+        array = _date_array(values, zone)
+        freq = self.freq
+    validated_freq = _range_attach_frequency(array, freq)
+    return _finish(cls, array, name=self.name, freq=validated_freq)
 
 
 def _fields(self, values, entry, strict=False, tzinfo=_UNSET, ambiguous="raise", nonexistent="raise"):
@@ -556,7 +621,12 @@ def _binary(self, other, subtract=False, reflected=False):
         return pd.TimedeltaIndex(np.frombuffer(packed, dtype=f"timedelta64[{unit}]"), name=self.name)
     if not changed:
         return self
-    array = _date_array(np.frombuffer(packed, dtype=f"datetime64[{unit}]"), self.tz)
+    values = np.frombuffer(packed, dtype=f"datetime64[{unit}]")
+    zone = self.tz
+    if (type(self) is Pddt and type(other) is Delta and zone is None
+            and type(self._data) is pd.arrays.DatetimeArray and self.freq is None):
+        return _finish(Pddt, values, name=self.name)
+    array = _date_array(values, zone)
     validated_freq = _range_attach_frequency(array, self.freq)
     return _finish(type(self), array, name=self.name, freq=validated_freq)
 
@@ -572,21 +642,29 @@ def _period(self, unit, mode, query, entry):
         unit, mode, query, entry)
     if query:
         return pd.Index(np.frombuffer(packed,dtype="bool"),name=entry.rsplit(".",1)[-1])
-    if not changed:
-        return self
-    array = _date_array(np.frombuffer(packed,dtype=f"datetime64[{self.unit}]"), self.tz)
-    validated_freq=_range_attach_frequency(array,self.freq)
-    return _finish(type(self),array,name=self.name,freq=validated_freq)
+    return _finish_period_values(self, packed) if changed else self
+
+
+def _finish_period_values(self, packed):
+    values = np.frombuffer(packed, dtype=f"datetime64[{self.unit}]")
+    zone = self.tz
+    cls = type(self)
+    if cls is Pddt and zone is None:
+        freq = self.freq
+        if freq is None:
+            return _wrap(Pddt, values, name=self.name)
+        array = _date_array(values, zone)
+    else:
+        array = _date_array(values, zone)
+        freq = self.freq
+    validated_freq = _range_attach_frequency(array, freq)
+    return _finish(cls, array, name=self.name, freq=validated_freq)
 
 
 def _rounded(self, freq, mode, entry):
     step=_rounding_step(freq)
     packed,changed=_pddt_round(self.asi8.tobytes(),self.unit,self.tz,step,mode,entry)
-    if not changed:
-        return self
-    array=_date_array(np.frombuffer(packed,dtype=f"datetime64[{self.unit}]"),self.tz)
-    validated_freq=_range_attach_frequency(array,self.freq)
-    return _finish(type(self),array,name=self.name,freq=validated_freq)
+    return _finish_period_values(self, packed) if changed else self
 
 
 @overload
@@ -604,6 +682,8 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, names=0):
     source=data.tobytes() if type(data) is np.ndarray and data.size<=8 else _pddt_data(data)
     unit=self.unit
     packed,mask=_pddt_query(source,unit,self.tz,code,entry,prepared)
+    if type(packed) is bytearray:
+        return pd.Index(np.frombuffer(packed,dtype="int32"),name=self.name)
     if 100<=code<200:
         return pd.Index(np.frombuffer(packed,dtype="bool"),name=entry.rsplit(".",1)[-1])
     values=np.frombuffer(packed,dtype="int64")
@@ -612,11 +692,8 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, names=0):
         values=values.reshape((-1,3))
         columns={}
         for i,name in enumerate(("year","week","day")):
-            column=pd.array(values[:,i],dtype="Int64" if i == 0 else "UInt32",copy=True)
-            if missing is not None:
-                column[missing]=pd.NA
-            columns[name]=column
-        return pd.DataFrame(columns,index=self)
+            columns[name] = _native_integer_array(values[:, i], "int64" if i == 0 else "uint32", missing)
+        return pd.DataFrame(columns, index=self, copy=False)
     if code==200:
         if missing is not None:
             values=values.astype("float64");values[missing]=np.nan
@@ -626,9 +703,7 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, names=0):
             # still chooses standard float64/NaN results.
             values=values.astype("int32")
         return pd.Index(values,name=self.name)
-    array=pd.array(values,dtype="Int64",copy=True)
-    if missing is not None:
-        array[missing]=pd.NA
+    array = _native_integer_array(values, "int64", missing)
     return pd.Index(array,name=entry.rsplit(".",1)[-1])
 
 
@@ -644,7 +719,15 @@ def _difference(self,dtobj,unit,absolute,inclusive):
         known=known or issubclass(type(dtobj), (pl.Series,pl.DataFrame,pl.LazyFrame))
     values,zone=(dtobj,None)
     metadata: _DiffLayout = {}
-    if known:
+    if (
+        type(dtobj) is Pddt
+        and type(other := dtobj._data) is pd.arrays.DatetimeArray
+        and other.tz is None
+        and type(other._ndarray) is np.ndarray
+    ):
+        # The original role is a same-unit NumPy view of these exact ticks.
+        metadata = {"buffer":other.asi8.tobytes(), "storage":"M", "date_unit":other.unit, "multiplier":1}
+    elif known:
         try:
             prepared=_outer(dtobj,"dtobj")
             values,zone,_,_,validity=prepared
@@ -663,13 +746,19 @@ def _difference(self,dtobj,unit,absolute,inclusive):
     packed,mask=_pddt_diff(source,self.unit,self.tz is not None,values,known,unit,absolute,inclusive,**metadata)
     values=np.frombuffer(packed,dtype="int64")
     if mask is not None:
-        values=pd.array(values,dtype="Int64",copy=True)
-        values[np.frombuffer(mask,dtype="bool")]=pd.NA
+        values = _native_integer_array(values, "int64", np.frombuffer(mask, dtype="bool"))
     return pd.Index(values,name="diff")
 
 
 _TM_KEYS=("tm_year","tm_mon","tm_mday","tm_hour","tm_min","tm_sec","tm_wday","tm_yday","tm_isdst")
-_TM_DTYPES=("Int64","Int8","Int8","Int8","Int8","Int8","Int8","Int16","Int8")
+_TM_DTYPES=("int64","int8","int8","int8","int8","int8","int8","int16","int8")
+
+
+def _native_integer_array(values, dtype, missing):
+    """Use the final dtype and one writable, private mask for each output."""
+    data = np.array(values, dtype=dtype, copy=True, order="C")
+    validity = np.zeros(data.size, dtype="bool") if missing is None else missing.copy()
+    return pd.arrays.IntegerArray(data, validity, copy=False)
 
 
 def _numeric_export(self,kind,entry,utc=False):
@@ -680,16 +769,11 @@ def _numeric_export(self,kind,entry,utc=False):
         values=values.reshape((-1,9))
         columns={}
         for i,(name,dtype) in enumerate(zip(_TM_KEYS,_TM_DTYPES)):
-            column=pd.array(values[:,i],dtype=dtype,copy=True)
-            if missing is not None:
-                column[missing]=pd.NA
-            columns[name]=column
-        return pd.DataFrame(columns,index=pd.RangeIndex(len(self)))
+            columns[name] = _native_integer_array(values[:, i], dtype, missing)
+        return pd.DataFrame(columns, index=pd.RangeIndex(len(self)), copy=False)
     name=("seconds","microseconds","ordinal","timestamp")[kind]
     if kind not in (0,3):
-        values=pd.array(values,dtype="Int64",copy=True)
-        if missing is not None:
-            values[missing]=pd.NA
+        values = _native_integer_array(values, "int64", missing)
     return pd.Index(values,name=name)
 
 
@@ -884,6 +968,46 @@ class Pddt(pd.DatetimeIndex):
                 raise _own_error(TypeError("must be a Configs instance or None"), "cfg", cfg)
             policy = _policies(ambiguous, nonexistent)
             target = None if tz is None else _timezone(tz, "tz")
+            input_type = type(data)
+            if (_PREPARED_RANGE_ARRAY is not None
+                    and input_type is np.ndarray and cls is Pddt and target is None and freq is None
+                    and data.ndim == 1):
+                dtype = data.dtype
+                source_unit = _NAIVE_DATETIME_UNITS.get(dtype)
+                if (source_unit is not None and dtype.metadata is None
+                        and (unit is None or unit == source_unit)):
+                    _pddt_check_policies(policy, len(data))
+                    # The source is already in its final unit. Keep a separate
+                    # ndarray header, with private ticks only for copy=True.
+                    values = data.copy() if copy else data.view()
+                    try:
+                        array = _PREPARED_RANGE_ARRAY(values, dtype=dtype)
+                        return pd.DatetimeIndex.__new__(cls, array, name=name, copy=False)
+                    except Exception as error:
+                        raise _external_error(error)
+            if input_type is pd.DatetimeIndex and cls is Pddt and target is None and freq is None and not copy:
+                array = data.array
+                if (
+                    type(array) is pd.arrays.DatetimeArray
+                    and (
+                        type(array_zone := array.tz) is ZoneInfo
+                        or (array_zone is None and type(array._ndarray) is np.ndarray
+                            and array.dtype in _NAIVE_DATETIME_UNITS)
+                    )
+                    and data.freq is None
+                    and (unit is None or unit == array.unit)
+                ):
+                    source_name = data.name
+                    selected_name = source_name if name is None else name
+                    if ((source_name is None or type(source_name) is str)
+                            and (selected_name is None or type(selected_name) is str)):
+                        _pddt_check_policies(policy, len(array))
+                        # Match the no-frequency ndarray exit's omitted freq.
+                        # Passing None explicitly mutates the fresh array metadata.
+                        try:
+                            return pd.DatetimeIndex.__new__(cls, array.view(), name=selected_name, copy=False)
+                        except Exception as error:
+                            raise _external_error(error)
             values, zone, source_name = _prepare(data, unit, target, copy, default,
                 yearfirst, dayfirst, isoformat, strict, cfg, policy, "Pddt")
             if name is None:
@@ -993,12 +1117,15 @@ class Pddt(pd.DatetimeIndex):
         [-2]
         """
         try:
-            unit = _unit(unit)
-            round_ok = _boolean(round_ok, "Pddt.as_unit", "round_ok")
+            if type(unit) is not str or unit not in _UNITS:
+                unit = _unit(unit)
+            if type(round_ok) is not bool:
+                round_ok = _boolean(round_ok, "Pddt.as_unit", "round_ok")
             array = self._data
-            if unit == array.unit:
+            source_unit = array.unit
+            if unit == source_unit:
                 return self
-            packed = _pddt_rescale(_pddt_data(array.asi8), array.unit, unit,
+            packed = _pddt_rescale(_pddt_data(array.asi8), source_unit, unit,
                                   round_ok, "Pddt.as_unit")
             values = np.frombuffer(packed, dtype=f"datetime64[{unit}]")
             return _finish(type(self), values, zone=array.tz, name=self.name)
@@ -1090,6 +1217,9 @@ class Pddt(pd.DatetimeIndex):
             target = None if tz is None else _timezone(tz, "tz")
             if target is array.tz:
                 return self
+            converted = _convert_aware_index(self, array, target)
+            if converted is not None:
+                return converted
             return _finish(type(self), _utc_values(array), zone=target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.tz_convert", "arguments", None)
@@ -1181,6 +1311,9 @@ class Pddt(pd.DatetimeIndex):
             target = _local_timezone() if tz is None else _timezone(tz, "tz")
             if array.tz is target:
                 return self
+            converted = _convert_aware_index(self, array, target)
+            if converted is not None:
+                return converted
             values = _utc_values(array)
             if array.tz is None:
                 values = _localize_values(values, _local_timezone(), policy, "Pddt.astimezone")
@@ -1233,6 +1366,10 @@ class Pddt(pd.DatetimeIndex):
                 values = _wall_values(array, "Pddt.tz_switch")
                 return _finish(type(self), values, name=self.name)
             target = _timezone(targ_tz, "targ_tz")
+            if not naive:
+                converted = _convert_aware_index(self, array, target)
+                if converted is not None:
+                    return converted
             values = _utc_values(array)
             if array.tz is None:
                 if base_tz is None:
@@ -1801,10 +1938,9 @@ class Pddt(pd.DatetimeIndex):
             clocks, time_name = _combine_part(time, True)
             packed, selected, zone = _pddt_combine(dates, clocks, policy,
                 _local_timezone, count, selected, target)
-            values = np.frombuffer(packed, dtype=f"datetime64[{selected}]")
             if name is None:
                 name = date_name if date_name is not None else time_name
-            return _finish(cls, values, zone=zone, name=name)
+            return _new_factory_index(cls, packed, selected, zone, name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.combine", "arguments", None)
 
@@ -1971,8 +2107,24 @@ class Pddt(pd.DatetimeIndex):
             values = np.frombuffer(packed, dtype=f"datetime64[{selected}]")
             if left or right:
                 values = values[left:len(values)-right]
+            if cls is Pddt and zone is None:
+                if metadata is None:
+                    return _wrap(Pddt, values, name=name)
+                if not delegate and start is not None and end is None and periods is not None and selected == "us":
+                    prepared = _range_prepared_array(values, metadata)
+                    if prepared is not None:
+                        try:
+                            return pd.DatetimeIndex.__new__(Pddt, prepared, name=name, copy=False)
+                        except Exception as error:
+                            raise _external_error(error)
             array = _date_array(values, zone)
-            validated_freq = _range_attach_frequency(array, metadata)
+            validated_freq = _range_attach_generated_frequency(array, metadata)
+            if cls is Pddt and _ARRAY_HAS_FREQ and validated_freq is not None:
+                # The same DatetimeArray holds the frequency validated above.
+                try:
+                    return pd.DatetimeIndex.__new__(Pddt, array, name=name, copy=False)
+                except Exception as error:
+                    raise _external_error(error)
             return _finish(cls, array, name=name, freq=validated_freq)
         except Exception as error:
             _raise_argument_context(error, "Pddt.date_range", "arguments", None)
@@ -2880,11 +3032,7 @@ class Pddt(pd.DatetimeIndex):
             if type(self) is Pddt and self.tz is None and precision>=_STORAGE_FRACTION_DIGITS[self.unit]:
                 return self
             packed,changed=_pddt_fsp(self.asi8.tobytes(),self.unit,self.tz,precision,"Pddt.fsp")
-            if not changed:
-                return self
-            array=_date_array(np.frombuffer(packed,dtype=f"datetime64[{self.unit}]"),self.tz)
-            validated_freq=_range_attach_frequency(array,self.freq)
-            return _finish(type(self),array,name=self.name,freq=validated_freq)
+            return _finish_period_values(self, packed) if changed else self
         except Exception as error:
             _raise_argument_context(error,"Pddt.fsp","precision",precision)
 
@@ -3447,7 +3595,15 @@ class Pddt(pd.DatetimeIndex):
             An unrepresentable local clock requires an explicit as_unit().
         """
         try:
-            return _wall_values(self.array,"Pddt.values_naive")
+            array = self.array
+            if (
+                type(self) is Pddt and type(array) is pd.arrays.DatetimeArray
+                and array.tz is None and type(data := array._ndarray) is np.ndarray
+                and data.dtype in _NAIVE_DATETIME_UNITS
+            ):
+                # Return a separate NumPy header over the same native ticks.
+                return data.view()
+            return _wall_values(array,"Pddt.values_naive")
         except Exception as error:
             _raise_argument_context(error,"Pddt.values_naive","data",self)
 

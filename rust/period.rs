@@ -1,5 +1,12 @@
 //! Common pure calendar periods, output-lattice alignment and Snap geometry.
 const NS_DAY: i128 = 86_400_000_000_000;
+
+/// Snap compares real coordinates and chooses the later start on a tie.
+pub(crate) fn preferred_start(source: i128, value: i128, previous: i128) -> bool {
+    let distance = value.abs_diff(source);
+    let previous_distance = previous.abs_diff(source);
+    distance < previous_distance || (distance == previous_distance && value > previous)
+}
 #[derive(Debug)]
 pub(crate) enum Error {
     Value(String),

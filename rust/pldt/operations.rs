@@ -2,14 +2,23 @@
 use super::finish::{Failure, Kind, Rows};
 use super::zones::{Context, Policies, PolicyContext};
 use crate::batch_shape::Column;
+use crate::date_transform;
 use crate::temporal_zone::{Candidates, Zone, ZoneData};
 use polars::prelude::*;
 use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyBytes, PyString};
 use pyo3_polars::{PySeries, derive::polars_expr};
 use serde::Deserialize;
+use std::borrow::Borrow;
 
-#[derive(Clone, Copy)]
+/// Eager preparation owns the same checked values that the native call reads.
+#[pyclass(frozen, skip_from_py_object, name = "_PldtField")]
+struct PreparedField {
+    values: Column<Option<i64>>,
+    role: Role,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Role {
     optional: bool,
     names: u8,
@@ -54,52 +63,47 @@ impl Role {
         }
     }
 }
-fn roles(kind: &str) -> Result<Vec<Role>, Failure> {
-    let required = Role {
-        optional: false,
-        names: 0,
-        low: None,
-        high: None,
-    };
-    let optional = Role {
-        optional: true,
-        ..required
-    };
-    let bounded = |low, high| Role {
+const REQUIRED: Role = Role {
+    optional: false,
+    names: 0,
+    low: None,
+    high: None,
+};
+const OPTIONAL: Role = Role {
+    optional: true,
+    ..REQUIRED
+};
+const fn bounded(low: i64, high: i64, names: u8) -> Role {
+    Role {
         low: Some(low),
         high: Some(high),
-        ..optional
-    };
+        names,
+        ..OPTIONAL
+    }
+}
+
+fn roles(kind: &str) -> Result<&'static [Role], Failure> {
     Ok(match kind {
-        "replace" | "adjust" => vec![
-            optional,
-            bounded(1, 12),
-            bounded(1, 31),
-            bounded(0, 23),
-            bounded(0, 59),
-            bounded(0, 59),
-            bounded(0, 999_999),
-            bounded(0, 999),
-        ],
-        "add" | "sub" => vec![required; 11],
-        "year" => vec![
-            required,
-            Role {
-                names: 1,
-                ..bounded(1, 12)
-            },
-            bounded(1, 31),
-        ],
-        "quarter" => vec![required, bounded(1, 3), bounded(1, 31)],
-        "month" => vec![required, bounded(1, 31)],
-        "weekday" => vec![
-            required,
-            Role {
-                names: 2,
-                ..bounded(0, 6)
-            },
-        ],
-        "day" => vec![required],
+        "replace" | "adjust" => {
+            const {
+                &[
+                    OPTIONAL,
+                    bounded(1, 12, 0),
+                    bounded(1, 31, 0),
+                    bounded(0, 23, 0),
+                    bounded(0, 59, 0),
+                    bounded(0, 59, 0),
+                    bounded(0, 999_999, 0),
+                    bounded(0, 999, 0),
+                ]
+            }
+        }
+        "add" | "sub" => &[REQUIRED; 11],
+        "year" => const { &[REQUIRED, bounded(1, 12, 1), bounded(1, 31, 0)] },
+        "quarter" => const { &[REQUIRED, bounded(1, 3, 0), bounded(1, 31, 0)] },
+        "month" => const { &[REQUIRED, bounded(1, 31, 0)] },
+        "weekday" => const { &[REQUIRED, bounded(0, 6, 2)] },
+        "day" => &[REQUIRED],
         _ => return Err(Failure::new(Kind::Runtime, "unknown calendar transform")),
     })
 }
@@ -250,12 +254,12 @@ pub(super) fn automatic(
         "the selected calendar day has no valid local result; choose another date",
     ))
 }
-fn transform(
+fn transform<C: Borrow<Column<Option<i64>>>>(
     source: &Series,
-    components: &[Series],
     options: &Options,
     target: Option<&Zone>,
     policy: Option<&Policies>,
+    prepare: impl FnOnce() -> Result<Vec<C>, Failure>,
 ) -> Result<Series, Failure> {
     let (unit, source_name) = match source.dtype() {
         DataType::Datetime(resolution, zone) => {
@@ -271,25 +275,21 @@ fn transform(
             ));
         }
     };
-    let roles = roles(&options.kind)?;
-    if components.len() != roles.len() || options.scalars.len() != roles.len() {
-        return Err(Failure::new(Kind::Runtime, "invalid field preparation"));
-    }
-    let values = components
-        .iter()
-        .zip(&options.scalars)
-        .zip(roles)
-        .map(|((source, scalar), role)| values(source, *scalar, role))
-        .collect::<Result<Vec<_>, _>>()?;
+    let values = prepare()?;
     if values
         .iter()
-        .any(|value| value.len().is_some_and(|len| len != source.len()))
+        .any(|value| value.borrow().len().is_some_and(|len| len != source.len()))
     {
         return Err(Failure::new(
             Kind::Value,
             "every field collection must equal the source length; length-one collections are not scalar",
         ));
     }
+    let increment =
+        date_transform::scalar_increment(&options.kind, |i| values[i].borrow().scalar().flatten());
+    let shift = date_transform::short_wall_shift(&options.kind, increment.as_ref(), || {
+        values[0].borrow().scalar().flatten()
+    });
     let source_zone = source_name
         .map(|key| Zone::named(key.as_str()))
         .transpose()
@@ -303,18 +303,25 @@ fn transform(
         policy.check_len(source.len())?;
     }
     let same = source_name.map(|v| v.as_str()) == output.map(Zone::key);
-    let transform_row =
-        |row: usize, value: Option<i128>| -> Result<Option<(i128, bool)>, Failure> {
-            let Some(instant) = value else {
-                return Ok(None);
-            };
-            let wall = source_zone
-                .as_ref()
-                .map_or(Ok(instant), |zone| zone.wall(instant))
-                .map_err(|e| Failure::from(e).at(row))?;
-            let changed = crate::date_transform::transform(wall, &options.kind, |index| {
-                values[index].get(row)
-            })
+    let transform_row = |row: usize,
+                         value: Option<i128>|
+     -> Result<Option<(i128, bool)>, Failure> {
+        let Some(instant) = value else {
+            return Ok(None);
+        };
+        let wall = source_zone
+            .as_ref()
+            .map_or(Ok(instant), |zone| zone.wall(instant))
+            .map_err(|e| Failure::from(e).at(row))?;
+        let changed = shift
+            .map_or_else(
+                || {
+                    date_transform::transform(wall, &options.kind, increment.as_ref(), |index| {
+                        values[index].borrow().get(row)
+                    })
+                },
+                |delta| date_transform::shift_wall(wall, delta),
+            )
             .map_err(|error| match error {
                 crate::date_transform::Error::Value(message) => Failure::new(Kind::Value, message),
                 crate::date_transform::Error::Capacity(message) => {
@@ -322,26 +329,26 @@ fn transform(
                 }
             })
             .map_err(|e| e.at(row))?;
-            let unchanged = changed == wall && same;
-            let known = unchanged || policy.is_none();
-            let value = if unchanged {
-                instant
-            } else if policy.is_some() {
-                changed
-            } else {
-                match output {
-                    None => changed,
-                    Some(zone) => {
-                        if let Some(offset) = zone.fixed_seconds() {
-                            changed - i128::from(offset) * 1_000_000_000
-                        } else {
-                            automatic(changed, instant, wall, zone).map_err(|e| e.at(row))?
-                        }
+        let unchanged = changed == wall && same;
+        let known = unchanged || policy.is_none();
+        let value = if unchanged {
+            instant
+        } else if policy.is_some() {
+            changed
+        } else {
+            match output {
+                None => changed,
+                Some(zone) => {
+                    if let Some(offset) = zone.fixed_seconds() {
+                        changed - i128::from(offset) * 1_000_000_000
+                    } else {
+                        automatic(changed, instant, wall, zone).map_err(|e| e.at(row))?
                     }
                 }
-            };
-            Ok(Some((value, known)))
+            }
         };
+        Ok(Some((value, known)))
+    };
     if policy.is_none() {
         let mut output_ticks =
             PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
@@ -431,23 +438,33 @@ fn pldt_transform(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
     };
     transform(
         &inputs[0],
-        &inputs[1..=arity],
         &kwargs,
         target.as_ref(),
         policy.as_ref(),
+        || {
+            let roles = roles(&kwargs.kind)?;
+            if arity != roles.len() {
+                return Err(Failure::new(Kind::Runtime, "invalid field preparation"));
+            }
+            inputs[1..=arity]
+                .iter()
+                .zip(&kwargs.scalars)
+                .zip(roles.iter().copied())
+                .map(|((source, scalar), role)| values(source, *scalar, role))
+                .collect()
+        },
     )
     .map_err(|e| e.polars(&kwargs.entry))
 }
 #[pyfunction]
-#[pyo3(signature=(source,components,scalars,target,kind,entry,tz,replace_zone,policy))]
+#[pyo3(signature=(source,components,target,kind,entry,tz,replace_zone,policy))]
 #[expect(
     clippy::too_many_arguments,
     reason = "One prepared native transform with independent source, roles, target and explicit policy"
 )]
 fn _pldt_transform<'py>(
     source: PySeries,
-    components: Vec<PySeries>,
-    scalars: Vec<bool>,
+    components: Vec<Py<PreparedField>>,
     target: &Bound<'py, PyAny>,
     kind: String,
     entry: String,
@@ -462,36 +479,65 @@ fn _pldt_transform<'py>(
         version: 1,
         kind,
         entry,
-        scalars,
+        scalars: Vec::new(),
         target: None,
         replace_zone,
         policy: None,
         mask_scalar: false,
     };
-    let components: Vec<_> = components.into_iter().map(|v| v.0).collect();
     let result = py
         .detach(|| {
-            transform(
-                &source.0,
-                &components,
-                &options,
-                zone.as_ref(),
-                policy.as_ref(),
-            )
+            transform(&source.0, &options, zone.as_ref(), policy.as_ref(), || {
+                let roles = roles(&options.kind)?;
+                if components.len() != roles.len()
+                    || components
+                        .iter()
+                        .zip(roles)
+                        .any(|(field, role)| field.get().role != *role)
+                {
+                    return Err(Failure::new(Kind::Runtime, "invalid field preparation"));
+                }
+                Ok(components.iter().map(|field| &field.get().values).collect())
+            })
         })
         .map_err(|e| e.python(py, &options.entry))?;
     super::export(py, &result, target)
 }
 
+fn export_field<'py>(
+    py: Python<'py>,
+    name: PlSmallStr,
+    column: Column<Option<i64>>,
+    role: Role,
+    eager: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    if eager {
+        return Bound::new(
+            py,
+            PreparedField {
+                values: column,
+                role,
+            },
+        )
+        .map(Bound::into_any);
+    }
+    let series = match column {
+        Column::Scalar(value) => Series::new(name, [value]),
+        Column::Values(values) => Series::new(name, values),
+    };
+    PySeries(series).into_pyobject(py).map(Bound::into_any)
+}
+
 #[pyfunction]
-#[pyo3(signature=(source,role,entry,parameter))]
-fn _pldt_component_column(
-    py: Python<'_>,
+#[pyo3(signature=(source,role,entry,parameter,eager=false))]
+fn _pldt_component_column<'py>(
+    py: Python<'py>,
     source: PySeries,
     role: (bool, u8, Option<i64>, Option<i64>),
     entry: &str,
     parameter: &str,
-) -> PyResult<PySeries> {
+    eager: bool,
+) -> PyResult<Bound<'py, PyAny>> {
     let (optional, names, low, high) = role;
     let role = Role {
         optional,
@@ -499,24 +545,20 @@ fn _pldt_component_column(
         low,
         high,
     };
-    let Column::Values(values) = values(&source.0, false, role)
-        .map_err(|e| crate::error_context::location(py, e.python(py, entry), entry, parameter))?
-    else {
-        return Err(crate::error_context::runtime(
-            "expected a prepared field collection",
-        ));
-    };
-    Ok(PySeries(Series::new(source.0.name().clone(), values)))
+    let column = values(&source.0, false, role)
+        .map_err(|e| crate::error_context::location(py, e.python(py, entry), entry, parameter))?;
+    export_field(py, source.0.name().clone(), column, role, eager)
 }
 #[pyfunction]
-#[pyo3(signature=(data,column,role,entry,parameter))]
-fn _pldt_component_objects(
-    data: &Bound<'_, PyAny>,
+#[pyo3(signature=(data,column,role,entry,parameter,eager=false))]
+fn _pldt_component_objects<'py>(
+    data: &Bound<'py, PyAny>,
     column: bool,
     role: (bool, u8, Option<i64>, Option<i64>),
     entry: &str,
     parameter: &str,
-) -> PyResult<(PySeries, bool)> {
+    eager: bool,
+) -> PyResult<(Bound<'py, PyAny>, bool)> {
     let py = data.py();
     let (optional, names, low, high) = role;
     let role = Role {
@@ -545,11 +587,11 @@ fn _pldt_component_objects(
             || data.is_instance_of::<PyString>()
             || data.is_instance_of::<PyBytes>()
             || data.is_instance_of::<PyByteArray>());
-    let values = if scalar {
-        vec![
+    let prepared = if scalar {
+        Column::Scalar(
             convert(data)
                 .map_err(|e| crate::error_context::argument(py, e, entry, parameter, data))?,
-        ]
+        )
     } else {
         let mut values = Vec::new();
         for (row, value) in data
@@ -564,11 +606,15 @@ fn _pldt_component_objects(
                 crate::error_context::item(py, e, entry, parameter, row, Some(&value), false)
             })?);
         }
-        values
+        Column::Values(values)
     };
-    Ok((PySeries(Series::new(parameter.into(), values)), scalar))
+    Ok((
+        export_field(py, parameter.into(), prepared, role, eager)?,
+        scalar,
+    ))
 }
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<PreparedField>()?;
     module.add_function(wrap_pyfunction!(_pldt_transform, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_component_column, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_component_objects, module)?)

@@ -1,0 +1,14 @@
+# Orca repository defaults for local Git worktrees.
+scripts:
+  setup: |
+    mkdir -p .local/runs .local/cache/target
+    if [ -n "${ORCA_ROOT_PATH:-}" ]; then
+      for rel in .local/toolchains .local/cache/cargo .local/adopted .local/releases tools/typing/node_modules; do
+        if [ -d "$ORCA_ROOT_PATH/$rel" ] && [ ! -e "$rel" ]; then
+          mkdir -p "$(dirname "$rel")"
+          ln -s "$ORCA_ROOT_PATH/$rel" "$rel"
+        fi
+      done
+    fi
+
+setupAgentStartupPolicy: wait-for-setup

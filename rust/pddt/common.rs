@@ -69,7 +69,7 @@ impl Rows {
             aliases: Vec::new(),
         }
     }
-    pub fn reserve(&mut self, count: usize) -> PyResult<()> {
+    pub fn check_capacity(count: usize) -> PyResult<()> {
         if count
             .checked_mul(std::mem::size_of::<Option<i128>>())
             .is_none_or(|n| n > isize::MAX as usize)
@@ -78,6 +78,10 @@ impl Rows {
                 "requested date array is too large",
             ));
         }
+        Ok(())
+    }
+    pub fn reserve(&mut self, count: usize) -> PyResult<()> {
+        Self::check_capacity(count)?;
         self.values
             .try_reserve_exact(count)
             .map_err(|_| pyo3::exceptions::PyMemoryError::new_err("cannot allocate date values"))?;
@@ -249,6 +253,26 @@ pub(super) fn finish<'py>(
     finalize::<true>(py, rows, requested, target, entry, policy)
 }
 
+/// Expand one already validated tick directly into an independently owned buffer.
+pub(super) fn broadcast_tick<'py>(
+    py: Python<'py>,
+    tick: &Bound<'py, PyBytes>,
+    length: usize,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let tick: &[u8; 8] = tick.as_bytes().try_into().map_err(|_| {
+        crate::error_context::runtime("calendar broadcast requires one prepared tick")
+    })?;
+    let size = length
+        .checked_mul(8)
+        .ok_or_else(|| crate::error_context::overflow("date array is too large"))?;
+    PyBytes::new_with(py, size, |bytes| {
+        for row in bytes.as_chunks_mut::<8>().0 {
+            row.copy_from_slice(tick);
+        }
+        Ok(())
+    })
+}
+
 /// Formatted fractional precision is intentionally reduced only at final output.
 pub(super) fn finish_truncated<'py>(
     py: Python<'py>,
@@ -295,6 +319,8 @@ fn finalize<'py, const LOSSLESS: bool>(
     let length = rows.values.len();
     let mut offsets = vec![None; rows.zones.len()];
     let mut pending = Vec::new();
+    let reuse_forward = policy.reuses_forward_localization();
+    let mut previous_forward = None;
     for (i, (value, source)) in rows.values.iter_mut().zip(&rows.sources).enumerate() {
         let Some(ns) = value else {
             continue;
@@ -327,11 +353,24 @@ fn finalize<'py, const LOSSLESS: bool>(
                     "missing regional timezone object",
                 ));
             };
-            *value =
-                super::zones::localize(*ns, object.bind(py), policy, unit, i, zone, &mut pending)
-                    .map_err(|error| {
-                    crate::error_context::location(py, error, entry, &format!("result[{i}]"))
-                })?;
+            let wall = *ns;
+            let tz = object.bind(py);
+            if let Some((previous_zone, previous_wall, localized)) = previous_forward
+                && (previous_zone, previous_wall) == (zone, wall)
+            {
+                *value = localized;
+                continue;
+            }
+            let localized = super::zones::localize(wall, tz, policy, unit, i, zone, &mut pending)
+                .map_err(|error| {
+                crate::error_context::location(py, error, entry, &format!("result[{i}]"))
+            })?;
+            // The exact ZoneInfo instance has immutable rules. A policy with a
+            // mask or inference depends on the row, so its results stay local.
+            if reuse_forward && crate::pydt::is_exact_zoneinfo(tz) {
+                previous_forward = Some((zone, wall, localized));
+            }
+            *value = localized;
         }
     }
     if !pending.is_empty() {
