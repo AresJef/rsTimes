@@ -5,7 +5,7 @@ on:
     branches: [main]
     # Only records outside the distribution inputs are excluded here.
     # The root README is package metadata and must run the full CI profile.
-    paths-ignore: ["docs/**", "AGENTS.md", "demo/README.md", "demo/runtime.json", "tasks/**"]
+    paths-ignore: ["docs/**", "AGENTS.md", "orca.yaml", ".worktreeinclude", "demo/README.md", "demo/runtime.json", "tasks/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:

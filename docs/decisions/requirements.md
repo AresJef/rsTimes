@@ -8,16 +8,16 @@
 
 | 决定时间 | 留到今天的要求 | 后来如何限定或补充 |
 |---|---|---|
-| 10-09 至 10-15 | Delta 以冻结的 cyTimes 3.1.0 对照起步。Parser/Configs 明确 strict、冲突字段、独立 default、两位年、词表及注册地区。 | 参考包用于迁移对照。今天 Delta 按纳秒决定；日期语法及地区识别按随后确认的规则。Configs 的编辑、清空、重置各有独立含义。[Delta 起点](sources/Delta迁移规划.md) · [Parser 行为决定](sources/Parser与Configs行为修订决定-20261015.md) · [地区与配置](sources/Parser地区时区与Configs接口决定-20261015.md) |
-| 10-17 至 10-22 | 时区按用途解释，真实 pytz 按有效地区名适配。Parser/Pydt 统一共同字段含义；E01–E32 分配公共错误、协议传播、位置、恢复与失败冷路责任。 | Parser 解释字段，目标对象决定可表示范围与本地时间存在性。真实外部错误和完整宿主委托保留。[时区决定](sources/时区输入与错误处理统一决定-20261017.md) · [标量统一入口](sources/Parser与Pydt最新统一方案-20261019.md) · [十项补充](sources/Delta-Parser-Pydt-unified7十项问题讨论决定-20261022.md) · [错误决定](sources/全库错误处理重构讨论决定-20261022.md) |
+| 10-09 至 10-15 | Delta 以冻结的 cyTimes 3.1.0 对照起步。Parser/Configs 明确 strict、冲突字段、独立 default、两位年、词表及注册地区。 | 参考包用于迁移对照。今天 Delta 按纳秒决定；日期语法及地区识别按随后确认的规则。Configs 的编辑、清空、重置各有独立含义。（历史来源：Delta 迁移规划、Parser 行为修订决定、地区与配置接口决定） |
+| 10-17 至 10-22 | 时区按用途解释，真实 pytz 按有效地区名适配。Parser/Pydt 统一共同字段含义；E01–E32 分配公共错误、协议传播、位置、恢复与失败冷路责任。 | Parser 解释字段，目标对象决定可表示范围与本地时间存在性。真实外部错误和完整宿主委托保留。（历史来源：时区输入与错误处理统一决定、标量统一入口、十项补充、全库错误处理重构讨论决定） |
 | 10-26 | P01–P18 定下新版 Pddt 的真实 Index、批量容器、单位、解析、日历、时区、结果及状态；P17 点名可改的共同入口。 | 旧 Pddt 的参数、别名、旧 pickle 不自动迁移。Pydt 保留标量范围，后来 Pldt 的宿主差异仅覆盖 Pldt。[Pddt 最终决定及入口附录](../Pddt重写最终讨论决定-20261026.md) |
 | 10-28 | NumPy 为核心依赖，dateutil/pandas 可选，区分 pandas 支持线、平台组合与源发行。 | 后续加入 Polars 可选能力与两个 t ABI。早期的 32 个位置不能说明当前包的覆盖。[依赖与跨平台决定](../依赖与跨平台发行最终讨论决定-20261028.md) · [当前依赖声明](../../pyproject.toml) |
 | 10-30 | PL01/PL02、A–N 共 60 主项确定 Pldt、Series/Expr、单位与 validity、工厂、算术、输出、生态。GN01–GN13 和 U1–U3 定下 Delta 纳秒值、逐字段合并、NumPy 左侧及回调。 | PLDT D01 是共享 Parser，D01.O1–O4 是相关优化边界；PLDT D02 是 Expr 资料快照。后文的“审查修复 D01/D02”属于另外两项决定。按对应入口查附录中的 126 个参照入口。[PLDT/Delta 最终决定](../PLDT与Delta纳秒升级最终讨论决定-20261030.md) |
-| 11-02 至 11-05 | 普通 CPython 3.12–3.15、3.14t/3.15t 的真正无 GIL 路径；Configs 成功读取一致、编辑冲突、Pyright、Polars 正式 SDK/插件及上游供应职责确定。Arrow 时间戳输入与主动 NumPy 导出各有独立边界。 | 32 普通＋16 t 是平台目标；本地六 ABI、远端矩阵、用户可获得的依赖分层取证。公开 b3 的证据已单独冻结。[原生内核、类型与线程决定](../rsTimes原生内核-Pyright-NoGIL统一项目最终讨论决定-20261102.md) · [RV01/RV02](sources/RV01-RV02修复与验收-20261104.md) · [矩阵配置](../../.github/native-matrix.json) |
-| 11-06 至 11-07 | 数值文本两个函数独立；Configs 的公开构造、复制协议、有限错误预览、Pldt 时区来源与目标资格明确。 | 业务时区来源保真实时刻/亚秒，目标要能编码为 Polars 规则；`ZoneInfo.from_file` 的目标不能靠相同 key 冒认。F001/F015 和 R18-P3 各守原范围。[数值文本规范](../NumericParsing.md) · [RV03–RV05](sources/RV03-RV05与Configs构造整理修复验收-20261106.md) · [IR01/IR02](sources/IR01-IR02时区资格与错误角色修复验收-20261107.md) |
-| 11-08 至 11-12 | 先统一日期文本和字符串 default，再明确格式、频率、Configs 导入词条等按真实文本存储。恢复单次格式化缓冲和名称字符长度索引。审查修复 D01 限定两种原生 Polars 输入，D02 限定 Pddt/Pldt 默认业务状态的同批条目。 | 真实迭代、主动数组导出、DateOffset、自定义状态协议继续承担各自职责。11-12 更新了 9 个子款的措辞，C 与子款编号保持。[STR 决定](sources/STR原生读取与防御性代码简化讨论报告-20261110.md) · [names01](sources/日期格式化与名称解析优化恢复验收-20261111.md) · [D01/D02 批准记录](origins/review-triage-fix-30h-20261111/P00/approved-decisions.json) · [断言同步说明](sources/rsTimes断言同步与原生读取边界整理-20261112.md) |
-| 11-13 至 11-15 | ProductReady 将 45 个产品编号和 5 个工具编号的 304 条逐项批准归并为 Q01–Q08、A–J 十组。各项的对象、职责、首错和验收条件继续适用。 | `costfinal02` 采用记录中 PR-004 评估后保留，PR-020 按自身增量判定采用。T-002/T-005 为历史勘误。旧报告中的每个建议均须回到最终条款核对。[最终讨论决定](sources/rsTimes-ProductReady最终讨论决定-20261113.md) · [逐条批准原件](origins/product-ready-final-decisions-20261113/discussion-approved-50.md) · [采用记录](sources/ProductReady五十项修复与验收-20261115.md) |
-| 11-15 最后采用 | ICR-001 明确 Delta 复制的 getter、结果侧 setter、回调后构造和 memo。ICR-002 明确 Pddt.strftime 的真实字符串门禁和两个出口。ICR-T01 要求两处测量元数据出口写齐精度字段。 | 前两项只细化 PR-008.02/.04/.05/.06、PR-016.02。工具修正涉及 N009/M006 两个适配，普通配对的 `length_control` 另有职责。最终 76 个比较的对象、协议和本地采用范围见各自原件。[残余修复计划](sources/ProductReady审计残余修复与验收执行计划-20261115.md) · [采用记录](sources/ProductReady审计残余修复与验收-20261115.md) · [冻结性能协议](origins/product-ready-icr-fix-20261115/P06/frozen-protocol.json) |
+| 11-02 至 11-05 | 普通 CPython 3.12–3.15、3.14t/3.15t 的真正无 GIL 路径；Configs 成功读取一致、编辑冲突、Pyright、Polars 正式 SDK/插件及上游供应职责确定。Arrow 时间戳输入与主动 NumPy 导出各有独立边界。 | 32 普通＋16 t 是平台目标；本地六 ABI、远端矩阵、用户可获得的依赖分层取证。公开 b3 的证据已单独冻结。[原生内核、类型与线程决定](../rsTimes原生内核-Pyright-NoGIL统一项目最终讨论决定-20261102.md) · [矩阵配置](../../.github/native-matrix.json) |
+| 11-06 至 11-07 | 数值文本两个函数独立；Configs 的公开构造、复制协议、有限错误预览、Pldt 时区来源与目标资格明确。 | 业务时区来源保真实时刻/亚秒，目标要能编码为 Polars 规则；`ZoneInfo.from_file` 的目标不能靠相同 key 冒认。F001/F015 和 R18-P3 各守原范围。[数值文本规范](../NumericParsing.md)（历史来源：RV03–RV05、IR01/IR02 验收） |
+| 11-08 至 11-12 | 先统一日期文本和字符串 default，再明确格式、频率、Configs 导入词条等按真实文本存储。恢复单次格式化缓冲和名称字符长度索引。审查修复 D01 限定两种原生 Polars 输入，D02 限定 Pddt/Pldt 默认业务状态的同批条目。 | 真实迭代、主动数组导出、DateOffset、自定义状态协议继续承担各自职责。11-12 更新了 9 个子款的措辞，C 与子款编号保持。（历史来源：STR 讨论报告、names01 恢复验收、D01/D02 批准记录、断言同步说明） |
+| 11-13 至 11-15 | ProductReady 将 45 个产品编号和 5 个工具编号的 304 条逐项批准归并为 Q01–Q08、A–J 十组。各项的对象、职责、首错和验收条件继续适用。 | `costfinal02` 采用记录中 PR-004 评估后保留，PR-020 按自身增量判定采用。T-002/T-005 为历史勘误。旧报告中的每个建议均须回到最终条款核对。（历史来源：ProductReady 最终讨论决定、逐条批准原件与采用记录） |
+| 11-15 最后采用 | ICR-001 明确 Delta 复制的 getter、结果侧 setter、回调后构造和 memo。ICR-002 明确 Pddt.strftime 的真实字符串门禁和两个出口。ICR-T01 要求两处测量元数据出口写齐精度字段。 | 前两项只细化 PR-008.02/.04/.05/.06、PR-016.02。工具修正涉及 N009/M006 两个适配，普通配对的 `length_control` 另有职责。最终 76 个比较的对象、协议和本地采用范围见各自本机归档原件。 |
 
 ## 3. 产品行为与可判定的验收标准
 
@@ -26,7 +26,7 @@
 | 编号与现行条款 | 用户可以依赖的行为 | 可观察的验收条件 |
 |---|---|---|
 | R01　公开接口与生态。C01、C02、C03，P01/P16，PL01/PL02、A/L/M | Delta 是时长值；Configs 和五个解析函数通过 parser/根包导出；Pydt 是 datetime，Pddt 是 DatetimeIndex，Pldt 是 Series。Series 与 Expr 的 `.pldt` 保宿主的返回职责。根包另有 Unix 毫秒双向函数。 | 独立核对根导出、子模块、MRO、签名与实际调用。Pddt 做 DataFrame 日期索引、单元素为 Timestamp；日期变换/查询/时长/表格各得约定类型；Expr 可直接传入 select。字段替换走 `.pddt.replace` / `.pldt.replace`，宿主原有 replace 按自身接口。 |
-| R02　原生数据与协议。C05、C07、C09.1/.3/.4 | 本库解释真实 str 及子类、np.str_ 的存储字符，缓存或哈希前取原文；自有整数角色读取真实 Python int 存储。NumPy 整数及其它合法 index 来源按角色调用一次；真布尔、fold、裸刻度、小数秒、外部来源字段各自分流。 | 真实 str 子类存有 `D`，即使覆盖相等比较也不能把 Pddt 构造或 parse 的 freq 变成 `infer`。同一错误间距按普通 `D` 的规则失败。int 子类的 `__int__` 不能重写存值；仅实现 `__int__` 的对象不能通过整数协议。空输入也拒非法开关。显式先转换和真实外部协议保原返回或异常。[原生读取分界](sources/rsTimes断言同步与原生读取边界整理-20261112.md) |
+| R02　原生数据与协议。C05、C07、C09.1/.3/.4 | 本库解释真实 str 及子类、np.str_ 的存储字符，缓存或哈希前取原文；自有整数角色读取真实 Python int 存储。NumPy 整数及其它合法 index 来源按角色调用一次；真布尔、fold、裸刻度、小数秒、外部来源字段各自分流。 | 真实 str 子类存有 `D`，即使覆盖相等比较也不能把 Pddt 构造或 parse 的 freq 变成 `infer`。同一错误间距按普通 `D` 的规则失败。int 子类的 `__int__` 不能重写存值；仅实现 `__int__` 的对象不能通过整数协议。空输入也拒非法开关。显式先转换和真实外部协议保原返回或异常。 |
 | R03　批量准入与配对。C06、C08，P03/P04，PLDT B/M | Pddt 接受指定一维来源，Mapping 取键、set 按实际迭代；Pldt 自有输入拒 Mapping/set/frozenset。日期构造、带 size 的标量工厂、标量广播与等长行目标分别处理。 | 用普通列表、单遍生成器、非连续一维视图、二维输入、长度一目标对长度二、空源配坏选项逐个核值或首错。按位置配对；源不改，失败不交付半列。完整委托的 pandas take/repeat 另按宿主广播和异常。 |
 | R04　单位、精度、有效位。C08、C10–C13，P05，PLDT C/K | Pydt 出口为 us、年份 1–9999。Pddt 支持 s/ms/us/ns，以 int64 MIN 表 NaT；Pldt 支持 ms/us/ns，有独立 validity，MIN 可为真值。计算先保留精度和宽中间值，再检查最终目标。 | `Pddt([1], unit="ms")` 是 1 ms；`parse_to_epoch(1, unit="ms")` 是 1000。已有对象不自换 unit。显式允许降精度时 −1500 ns → −2 us。Pldt 的 [MIN, null] 应可区分；输出到哨兵表示默认拒实际碰撞，明确允许碰撞只放开这项损失。Pddt 原生数值空列与无 dtype 空列表的默认单位分别为 ns 与 s。 |
 | R05　Delta 值、运算与比较。C07.3、C09.2/.4、C11、C17、C22，GN01–GN13、U1–U3 | 年/季/月走整数；周到纳秒的允许浮点分量按真实二进制值合并，最终 ns 一次取偶。绝对 microsecond/nanosecond 各自记录是否设置。标量/整列、正反运算及 eq/ne 遵守各自协商。 | 用整数及 `Fraction.from_float` 分别算抵消、半纳秒、负数及边界。到 datetime/Pydt/timedelta 再按目标 us 取偶，日期按午夜精确算再选日，列保 ns 及固定 unit。分别调用 eq、ne 并核 `NotImplemented`、反向结果及回调次数；relativedelta 原字段的合法 bool 和回调后 weekday/leapdays 活状态按来源验证。 |
@@ -48,11 +48,11 @@
 
 - **同一天在标量、列和表格有不同出口。** 以 2024-01-31 和一个缺失位置为例，Pddt/Pldt 的自有月份布尔查询应分别得到 True、False；无效查询目标即使只遇到缺失行也应报错。Pldt 日期字段查询用可空整数，ISO 表的 year 是可表示负年的 Int64，week 和 day 为 UInt32；只读年份也可以调用 isoyear()。[有符号 ISO 日历决定](isocalendar-year-int64-20261123.md)。Python 日期对象导出只在最终 us 出口截取，列内日期运算须保留 ns。[Pddt 结果合同](../Pddt重写最终讨论决定-20261026.md) · [Pldt 查询和输出](../Pldt使用说明.md)
 - **日期坐标、时间点和时长须有不同的验收例。** 裸数据 `Pddt([0], unit="s", tz="Asia/Shanghai")` 表示纪元时刻，当地显示 08:00。无区字符串附同一时区保输入钟表；`fromseconds` 使用日历坐标。纽约 2024-03-09 正午到次日当地正午相隔 23 小时；对 Pddt，命名日历加一天和加固定 24 小时时长应分别到次日 12:00 和 13:00。三条路径应以已知瞬间、时区偏移和原始刻度逐项验收。[Pddt 单位与时间点](../Pddt重写最终讨论决定-20261026.md) · [日期运算](../Pddt重写最终讨论决定-20261026.md)
-- **同一个字面输入有多种角色。** 两天间隔的 Pddt 显式 `freq="D"` 应由 pandas 验证失败；同样的 `"D"` 在 date_range 表示生成规则。构造的 metadata、range 的频率语法、业务 DateOffset 分别验收。旧 STR 材料中 `"1h\t30min"` 的 Pddt/Pldt 宿主差异没有由“统一读取文本”这一决定消除。[STR 决定](sources/STR原生读取与防御性代码简化讨论报告-20261110.md) · [Pddt 构造出口](../../src/rstimes/pddt.py)
+- **同一个字面输入有多种角色。** 两天间隔的 Pddt 显式 `freq="D"` 应由 pandas 验证失败；同样的 `"D"` 在 date_range 表示生成规则。构造的 metadata、range 的频率语法、业务 DateOffset 分别验收。旧 STR 材料中 `"1h\t30min"` 的 Pddt/Pldt 宿主差异没有由“统一读取文本”这一决定消除。[Pddt 构造出口](../../src/rstimes/pddt.py)
 - **入口同名，读取时点可能不同。** Pldt 立即执行的文本准备允许真实 default 回调先影响活 cfg；Expr 先固定 cfg，再以该快照解析 default。此处统一应共享日期含义，同时保留两个可区分的调用次序。[PLDT D02](../PLDT与Delta纳秒升级最终讨论决定-20261030.md#pldt-d02) · [实际准备边界](../../rust/parser/prepared.rs)
 - **错误状态有多种来源。** Pddt 日期 NaT、Pldt null、有效 MIN 和默认业务状态 None 各有含义。插件/reducer 的独立入参可绕过公开构造，已验证的内部数据则有机会省去重复准备。验收须记录输入来自哪里。[源有效位](../../rust/pddt/validity.rs) · [Pldt 恢复](../../rust/pldt/state.rs) · [Delta 复制](../../rust/state.rs)
 - **允许共享与要求零复制是两种承诺。** 构造的 `copy=False` 允许为安全、布局或目标 dtype 做必要复制；`np.asarray(x, copy=False)` / `x.__array__(copy=False)` 或 `to_numpy(allow_copy=False)` 在确实需要复制时须失败。验收前者要看来源/结果壳、生命周期及改变来源后的可观察值；后者应核实际共享和不可零复制时的异常。[Pldt 导出合同](../Pldt使用说明.md)
-- **明确接受与尚待选择的事项。** F001 保留 Pydt 日历加法及直接调用某些外部时区描述符的已知限制；F015 保留 HMS 格式中已排除的跨空格语法；R18-P3“消除临时目标 Series”是保留的优化候选。L011 中 U+001C–U+001F 在自有 strptime 的空白集合尚无产品取舍。若它影响新的用户场景，正式报告列可区分的输入和两种语义，单列待决定。[F001/F015 原范围](sources/文档项目八项发现定向复核与修复价值评估-20261106.md) · [R18-P3](sources/R18导出检查成本调查-20261105.md) · [L011 边界](sources/rsTimes-ProductReady最终讨论决定-20261113.md)
+- **明确接受与尚待选择的事项。** F001 保留 Pydt 日历加法及直接调用某些外部时区描述符的已知限制；F015 保留 HMS 格式中已排除的跨空格语法；R18-P3“消除临时目标 Series”是保留的优化候选。L011 中 U+001C–U+001F 在自有 strptime 的空白集合尚无产品取舍。若它影响新的用户场景，正式报告列可区分的输入和两种语义，单列待决定。
 
 ## 4. 严格验收与证据归属
 
@@ -64,7 +64,7 @@
 
 ## 5. 已批准条款如何接入全库审查
 
-基础合同按 P01–P18、PLDT A01–N04 的 60 主项、PL01/02、GN01–GN13、D01.O1–O4、U1–U3、E01–E32 及 NoGIL Q01–Q07/D01 检索。下表是后加的一层索引。按批准原件的编号计数，每个原项只入一组，条款总和为 **304**。这些数字说明决定的覆盖边界；报告发现数量不限。[基础合同索引](core-assertions.md) · [逐项明文](sources/rsTimes-ProductReady逐项讨论决定-20261113.md) · [条款级映射](origins/product-ready-final-decisions-20261113/coverage-map.json)
+基础合同按 P01–P18、PLDT A01–N04 的 60 主项、PL01/02、GN01–GN13、D01.O1–O4、U1–U3、E01–E32 及 NoGIL Q01–Q07/D01 检索。下表是后加的一层索引。按批准原件的编号计数，每个原项只入一组，条款总和为 **304**。这些数字说明决定的覆盖边界；报告发现数量不限。[基础合同索引](core-assertions.md)
 
 | 决定组 | 原编号（数字为 PR 编号，T 单列） | 原项/条款 | 本文要求 |
 |---|---|---:|---|
