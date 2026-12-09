@@ -1908,28 +1908,7 @@ pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
             unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyDescr_NewMethod(class_ptr, method)) }?;
         dictionary.set_item(name, descriptor)?;
     }
-    for (index, name) in [
-        "years",
-        "months",
-        "days",
-        "hours",
-        "minutes",
-        "seconds",
-        "microseconds",
-        "nanoseconds",
-        "year",
-        "month",
-        "day",
-        "weekday",
-        "hour",
-        "minute",
-        "second",
-        "microsecond",
-        "nanosecond",
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (index, name) in crate::delta::value::FIELD_NAMES.into_iter().enumerate() {
         let definition = ptr::addr_of!(GETTERS.0[index]).cast_mut();
         let descriptor = unsafe {
             Bound::from_owned_ptr_or_err(py, ffi::PyDescr_NewGetSet(class_ptr, definition))

@@ -19,3 +19,8 @@ htmlcov/
 /sdist-wheels/
 /sdist-source/
 /tools/typing/node_modules/
+/tasks/
+/reference/
+/docs/rsTimes-*.md
+/docs/releases/*/records/origins/
+/docs/decisions/origins/

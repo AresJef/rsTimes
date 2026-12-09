@@ -167,7 +167,13 @@ fn decode_fields(data: &Bound<'_, PyAny>) -> PyResult<[i64; 17]> {
     let mut fields = [0; 17];
     for (index, value) in data.iter_borrowed().enumerate() {
         fields[index] = integer(&value).map_err(|error| {
-            crate::error_context::argument(data.py(), error, "", FIELD_NAMES[index], &value)
+            crate::error_context::argument(
+                data.py(),
+                error,
+                "",
+                crate::delta::value::FIELD_NAMES[index],
+                &value,
+            )
         })?;
     }
     validate_fields(&fields)?;
@@ -188,7 +194,8 @@ fn validate_fields(fields: &[i64; 17]) -> PyResult<()> {
         if !(0..=maximum).contains(&fields[index]) {
             return Err(crate::error_context::value_error(format!(
                 "state.fields.{}={} must be from 0 through {maximum}, inclusive, in normalized state",
-                FIELD_NAMES[index], fields[index]
+                crate::delta::value::FIELD_NAMES[index],
+                fields[index]
             )));
         }
     }
@@ -201,32 +208,13 @@ fn validate_fields(fields: &[i64; 17]) -> PyResult<()> {
         if value != -1 && !(minimum..=maximum).contains(&value) {
             return Err(crate::error_context::value_error(format!(
                 "state.fields.{}={value} must be -1 (unset) or from {minimum} through {maximum}, inclusive",
-                FIELD_NAMES[8 + offset]
+                crate::delta::value::FIELD_NAMES[8 + offset]
             )));
         }
     }
     Ok(())
 }
 
-const FIELD_NAMES: [&str; 17] = [
-    "years",
-    "months",
-    "days",
-    "hours",
-    "minutes",
-    "seconds",
-    "microseconds",
-    "nanoseconds",
-    "year",
-    "month",
-    "day",
-    "weekday",
-    "hour",
-    "minute",
-    "second",
-    "microsecond",
-    "nanosecond",
-];
 const PAYLOAD_MARKER: &[u8; 8] = b"rstDlt\0\x02";
 
 /// Encode only the new17-field core, in fixed little-endian order.

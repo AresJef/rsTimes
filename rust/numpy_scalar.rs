@@ -493,6 +493,38 @@ pub(crate) fn duration_ticks(value: &Bound<'_, PyAny>) -> PyResult<Option<(i64, 
     )))
 }
 
+/// The supported names and NumPy's native dtype identifiers.
+pub(crate) fn unit_code(name: &str) -> Option<i32> {
+    Some(match name {
+        "Y" => 0,
+        "M" => 1,
+        "W" => 2,
+        "D" => 4,
+        "h" => 5,
+        "m" => 6,
+        "s" => 7,
+        "ms" => 8,
+        "us" => 9,
+        "ns" => 10,
+        _ => return None,
+    })
+}
+
+/// Number of nanos in a fixed unit. Years and months have no fixed duration.
+pub(crate) fn duration_scale(code: i32) -> Option<i128> {
+    Some(match code {
+        2 => 604_800_000_000_000,
+        4 => 86_400_000_000_000,
+        5 => 3_600_000_000_000,
+        6 => 60_000_000_000,
+        7 => 1_000_000_000,
+        8 => 1_000_000,
+        9 => 1000,
+        10 => 1,
+        _ => return None,
+    })
+}
+
 /// Decode a genuine timedelta64 exported by pandas without an i64 microsecond limit.
 pub(crate) fn duration_nanoseconds(value: &Bound<'_, PyAny>) -> PyResult<Option<i128>> {
     let (_, duration) = scalar_types(value.py())?;
@@ -507,21 +539,11 @@ pub(crate) fn duration_nanoseconds(value: &Bound<'_, PyAny>) -> PyResult<Option<
         ));
     }
     let ticks = scaled_ticks(scalar.value, scalar.metadata.multiplier)?;
-    let scale: i128 = match scalar.metadata.unit {
-        2 => 604_800_000_000_000,
-        4 => 86_400_000_000_000,
-        5 => 3_600_000_000_000,
-        6 => 60_000_000_000,
-        7 => 1_000_000_000,
-        8 => 1_000_000,
-        9 => 1000,
-        10 => 1,
-        _ => {
-            return Err(crate::error_context::value_error(
-                "pandas duration requires a fixed unit from weeks through nanoseconds",
-            ));
-        }
-    };
+    let scale = duration_scale(scalar.metadata.unit).ok_or_else(|| {
+        crate::error_context::value_error(
+            "pandas duration requires a fixed unit from weeks through nanoseconds",
+        )
+    })?;
     ticks.checked_mul(scale).map(Some).ok_or_else(overflow)
 }
 

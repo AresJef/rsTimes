@@ -200,15 +200,7 @@ impl Rows {
                 "a scalar factory requires exactly one prepared row",
             ));
         }
-        if size
-            .checked_mul(std::mem::size_of::<Option<i128>>())
-            .is_none_or(|bytes| bytes > isize::MAX as usize)
-        {
-            return Err(Failure::new(
-                Kind::Capacity,
-                "requested size exceeds the native column allocation range",
-            ));
-        }
+        Self::check_repeat_size(size)?;
         self.values
             .try_reserve(size.saturating_sub(1))
             .map_err(|_| Failure::new(Kind::Memory, "cannot reserve the requested date column"))?;
@@ -223,6 +215,56 @@ impl Rows {
         self.values.resize(size, self.values[0]);
         self.sources.resize(size, self.sources[0]);
         Ok(())
+    }
+    fn check_repeat_size(size: usize) -> Result<(), Failure> {
+        if size
+            .checked_mul(std::mem::size_of::<Option<i128>>())
+            .is_none_or(|bytes| bytes > isize::MAX as usize)
+        {
+            return Err(Failure::new(
+                Kind::Capacity,
+                "requested size exceeds the native column allocation range",
+            ));
+        }
+        Ok(())
+    }
+    /// Broadcast a calendar factory's one prepared, naive row at final resolution.
+    pub(super) fn finish_calendar_repeat(
+        mut self,
+        size: usize,
+        name: PlSmallStr,
+        unit: Unit,
+        target: Option<&Zone>,
+        policy: &Policies,
+    ) -> Result<Series, Failure> {
+        if size > 1
+            && policy.is_scalar()
+            && let [Some(wall)] = self.values.as_slice()
+            && let [
+                Source {
+                    zone: 0,
+                    instant: false,
+                },
+            ] = self.sources.as_slice()
+            && let Some(offset) = target.map_or(Some(0), Zone::fixed_seconds)
+        {
+            Self::check_repeat_size(size)?;
+            let mut values = Vec::new();
+            values.try_reserve_exact(size).map_err(|_| {
+                Failure::new(Kind::Memory, "cannot reserve the requested date column")
+            })?;
+            let instant = *wall - i128::from(offset) * 1_000_000_000;
+            let tick = crate::precision::epoch_tick(instant, unit.nanos(), false)
+                .map_err(|error| tick_error(error, 0))?;
+            values.resize(size, tick);
+            let zone = TimeZone::opt_try_new(target.map(Zone::key))
+                .map_err(|error| Failure::new(Kind::Value, error.to_string()))?;
+            return Ok(Int64Chunked::from_vec(name, values)
+                .into_datetime(super::input::resolution(unit), zone)
+                .into_series());
+        }
+        self.repeat(size)?;
+        self.finish(name, Some(unit), target, policy, false)
     }
     pub(super) fn offset(&mut self, offset_us: i64) -> Result<usize, Failure> {
         if !crate::precision::valid_offset_us(offset_us) {

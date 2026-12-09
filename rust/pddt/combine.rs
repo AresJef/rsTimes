@@ -1,6 +1,6 @@
 //! Prepare separate date/clock sources once and assemble one final native column.
 use super::arguments::{Column, date_missing, length};
-use super::common::{NS_DAY, Rows, finish};
+use super::common::{NS_DAY, Rows, broadcast_tick, finish};
 use crate::date_parts::{Piece, Reader};
 use crate::epoch::{self, Parsed, Unit, Zone};
 use pyo3::ffi;
@@ -184,9 +184,19 @@ fn _pddt_combine<'py>(
     let length = length([date.values.len(), time.values.len()], size)?;
     let requested = unit.map(Unit::parse).transpose()?;
     let replace = target.is_some_and(|t| !t.is_none());
+    let repeat = length > 1
+        && !date.today
+        && date.values.len().is_none()
+        && matches!(time.values.scalar(), Some(Some(clock)) if clock.zone == 0)
+        && !replace
+        && policy.is_scalar();
+    let count = if repeat { 1 } else { length };
     let mut today = None;
     let mut rows = Rows::new(Unit::Microsecond);
-    rows.reserve(length)?;
+    if repeat {
+        Rows::check_capacity(length)?;
+    }
+    rows.reserve(count)?;
     if length == 0
         && let Column::Scalar(Some(clock)) = &time.values
     {
@@ -198,7 +208,7 @@ fn _pddt_combine<'py>(
             rows.unit = Unit::Nanosecond;
         }
     }
-    for i in 0..length {
+    for i in 0..count {
         let (Some(day), Some(clock)) = (date.values.get(i), time.values.get(i)) else {
             rows.missing();
             continue;
@@ -254,7 +264,13 @@ fn _pddt_combine<'py>(
         rows.zones.push(clone_zone(py, &time.zones[id]));
         rows.empty_zone = rows.zones.len() - 1;
     }
-    finish(py, rows, requested, target, entry, &policy)
+    let (packed, unit, zone) = finish(py, rows, requested, target, entry, &policy)?;
+    let packed = if repeat {
+        broadcast_tick(py, &packed, length)?
+    } else {
+        packed
+    };
+    Ok((packed, unit, zone))
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {

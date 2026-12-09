@@ -1,0 +1,88 @@
+{
+  "rows": [
+    {
+      "id": "B01",
+      "group": "shared",
+      "family": "guard",
+      "api": "guard:Delta",
+      "expression": "Delta(seconds=1,nanoseconds=7)+Delta(microseconds=3)",
+      "reference": "Delta(seconds=1,nanoseconds=7)+Delta(microseconds=3)",
+      "setup": "Pldt=rstimes.Pldt\n",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded"
+    },
+    {
+      "id": "B02",
+      "group": "shared",
+      "family": "guard",
+      "api": "guard:Parser",
+      "expression": "parse_str(\"2024-05-07T15:30:01.123456\")",
+      "reference": "parse_str(\"2024-05-07T15:30:01.123456\")",
+      "setup": "Pldt=rstimes.Pldt\n",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded"
+    },
+    {
+      "id": "B03",
+      "group": "shared",
+      "family": "guard",
+      "api": "guard:Pydt",
+      "expression": "p.to_next_month()",
+      "reference": "p.to_next_month()",
+      "setup": "Pldt=rstimes.Pldt\n",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded"
+    },
+    {
+      "id": "B04",
+      "group": "shared",
+      "family": "guard",
+      "api": "guard:Pddt",
+      "expression": "z.to_next_month()",
+      "reference": "z.to_next_month()",
+      "setup": "Pldt=rstimes.Pldt\nz=rstimes.Pddt(arrays['us'][:1024])",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded"
+    },
+    {
+      "id": "B05",
+      "group": "shared",
+      "family": "guard",
+      "api": "guard:Pldt",
+      "expression": "Pldt(source)",
+      "reference": "Pldt(source)",
+      "setup": "Pldt=rstimes.Pldt\nraw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded"
+    },
+    {
+      "id": "B06",
+      "group": "shared",
+      "family": "guard",
+      "api": "guard:Pldt-Expr",
+      "expression": "df.select(pl.col(\"time\").pldt.to_next_month())",
+      "reference": "df.select(pl.col(\"time\").pldt.to_next_month())",
+      "setup": "Pldt=rstimes.Pldt\nraw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})",
+      "output": "plain",
+      "required": true,
+      "model": "polars-parallel-end-to-end-v1",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded"
+    }
+  ]
+}

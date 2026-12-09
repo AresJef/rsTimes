@@ -117,6 +117,32 @@ fn _pddt_diff<'py>(
             if storage == "M" { target_mask } else { None },
             count,
         )?;
+        if multiplier == 1
+            && target_mask.is_none()
+            && matches!(code, Some(7..=10))
+            && matches!(plan, Bucket::Fixed(_))
+        {
+            // Both columns are length-checked immutable snapshots. Every
+            // valid s/ms/us/ns int64 tick fits in i128 nanoseconds, so there
+            // is no right-column preparation error to defer into this loop.
+            let scale = Unit::parse(date_unit.unwrap_or(""))?.nanos();
+            let raw = bytes.as_chunks::<8>().0;
+            return pack_diff(
+                py,
+                data,
+                |i| {
+                    let tick = i64::from_ne_bytes(raw[i]);
+                    (tick != i64::MIN).then(|| i128::from(tick) * scale)
+                },
+                FixedIndex {
+                    source: TickBucket::new(plan, source_unit),
+                    target: plan,
+                },
+                None,
+                absolute,
+                adjustment,
+            );
+        }
         let mut values = vector(count)?;
         for (i, bytes) in bytes.as_chunks::<8>().0.iter().enumerate() {
             if storage != "M" && target_mask.is_some_and(|m| m[i] != 0) {
@@ -209,11 +235,12 @@ fn _pddt_diff<'py>(
         Column::Scalar(Some(d)) => Some(plan.index(d.nanos)?),
         _ => None,
     };
+    let target_at = |i| targets.get(i).map(|date| date.nanos);
     match plan {
         Bucket::Calendar(kind) => pack_diff(
             py,
             data,
-            &targets,
+            target_at,
             CalendarIndex::new(kind, source_unit),
             scalar_bucket,
             absolute,
@@ -222,7 +249,7 @@ fn _pddt_diff<'py>(
         _ => pack_diff(
             py,
             data,
-            &targets,
+            target_at,
             FixedIndex {
                 source: TickBucket::new(plan, source_unit),
                 target: plan,
@@ -237,7 +264,7 @@ fn _pddt_diff<'py>(
 fn pack_diff<'py, I: BoundaryIndex>(
     py: Python<'py>,
     data: &[u8],
-    targets: &Column<Option<Date>>,
+    target_at: impl Fn(usize) -> Option<i128>,
     mut indexer: I,
     scalar_bucket: Option<i128>,
     absolute: bool,
@@ -255,18 +282,14 @@ fn pack_diff<'py, I: BoundaryIndex>(
             .enumerate()
         {
             let tick = i64::from_ne_bytes(*bytes);
-            let target = targets.get(i);
-            let result = if tick == i64::MIN || target.is_none() {
-                missing_mask(&mut mask, count, i)?;
-                0
-            } else {
-                let target =
-                    target.ok_or_else(|| crate::error_context::runtime("missing target"))?;
+            let result = if tick != i64::MIN
+                && let Some(target) = target_at(i)
+            {
                 let left = indexer.source(tick)?;
                 let right = if let Some(value) = scalar_bucket {
                     value
                 } else {
-                    indexer.target(target.nanos)?
+                    indexer.target(target)?
                 };
                 crate::boundary_count::finish(left, right, absolute, adjustment).map_err(
                     |error| {
@@ -278,6 +301,9 @@ fn pack_diff<'py, I: BoundaryIndex>(
                         )
                     },
                 )?
+            } else {
+                missing_mask(&mut mask, count, i)?;
+                0
             };
             out.copy_from_slice(&result.to_ne_bytes());
         }

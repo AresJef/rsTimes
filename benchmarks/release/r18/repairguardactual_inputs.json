@@ -1,0 +1,64 @@
+{
+  "rows": [
+    {
+      "id": "X01",
+      "group": "repairguardactual",
+      "family": "new",
+      "api": "new:arrow-empty",
+      "expression": "Pldt(src)",
+      "reference": "Pldt(src)",
+      "setup": "Pldt=rstimes.Pldt\nraw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})\nimport pyarrow as pa\na=pa.array([int(v) for v in raw],type=pa.timestamp('ns',tz='UTC')); src=pd.Series(a,dtype=pd.ArrowDtype(a.type)); src=src.iloc[:0]",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded",
+      "role_reason": "Nowbothcurrentfinal05andcandidatearecorrect; protectpreviousrepairoutput, not compareoldwrongresults."
+    },
+    {
+      "id": "X02",
+      "group": "repairguardactual",
+      "family": "new",
+      "api": "new:arrow-diff",
+      "expression": "x.pldt.diff(src,\"ns\")",
+      "reference": "x.pldt.diff(src,\"ns\")",
+      "setup": "Pldt=rstimes.Pldt\nraw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})\nimport pyarrow as pa\na=pa.array([int(v) for v in raw],type=pa.timestamp('ns',tz='UTC')); src=pd.Series(a,dtype=pd.ArrowDtype(a.type)); src=src.dt.tz_localize(None)",
+      "output": "plain",
+      "required": true,
+      "model": "polars-parallel-end-to-end-v1",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded",
+      "role_reason": "Nowbothcurrentfinal05andcandidatearecorrect; protectpreviousrepairoutput, not compareoldwrongresults."
+    },
+    {
+      "id": "X03",
+      "group": "repairguardactual",
+      "family": "new",
+      "api": "new:arrow-factory-empty",
+      "expression": "Pldt.fromdatetime(src)",
+      "reference": "Pldt.fromdatetime(src)",
+      "setup": "Pldt=rstimes.Pldt\nraw=np.arange(1024,dtype='i8')*1000+1700000000000000000; source=pd.Series(raw.view('datetime64[ns]'),name='time'); x=Pldt(raw,unit='ns',name='time'); target=pd.DatetimeIndex((raw-1000).view('datetime64[ns]')); df=pl.DataFrame({'time':x})\nimport pyarrow as pa\na=pa.array([int(v) for v in raw],type=pa.timestamp('ns',tz='UTC')); src=pd.Series(a,dtype=pd.ArrowDtype(a.type)); src=src.iloc[:0]",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded",
+      "role_reason": "Nowbothcurrentfinal05andcandidatearecorrect; protectpreviousrepairoutput, not compareoldwrongresults."
+    },
+    {
+      "id": "X04",
+      "group": "repairguardactual",
+      "family": "new",
+      "api": "new:neutral-required-rejection",
+      "expression": "attempt(y)",
+      "reference": "attempt(y)",
+      "setup": "Pldt=rstimes.Pldt\nx=Pldt([1],unit=\"ns\")\nclass Neutral(Pldt):\n    def __getattribute__(self,name):\n        return super().__getattribute__(name)\ny=Neutral([1],unit=\"ns\")\ndef attempt(v):\n    try:\n        np.asarray(v,dtype=\"datetime64[us]\")\n    except ValueError:\n        return \"ValueError\"\n    raise AssertionError(\"lossy export accepted\")",
+      "output": "plain",
+      "required": true,
+      "model": "single-thread",
+      "contract": "R18P1/P2 currentfinal05 protection, exactfullpubliccall; original3%/5%/5%,216pairs/36workers",
+      "timing_boundary": "prebuiltinputexcluded; completepublicentryandresultreleaseincluded",
+      "role_reason": "Nowbothcurrentfinal05andcandidatearecorrect; protectpreviousrepairoutput, not compareoldwrongresults."
+    }
+  ]
+}

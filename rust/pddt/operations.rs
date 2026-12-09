@@ -1,7 +1,8 @@
 //! Native field/relative transforms over one immutable date-buffer snapshot.
 use super::arguments::Integers;
-use super::common::{Rows, finish, pack, pack_error, pack_tick};
+use super::common::{NS_DAY, Rows, finish, pack, pack_error, pack_tick};
 use super::zones::{Candidates, Policies};
+use crate::date_transform::{self, Increment};
 use crate::epoch::{Parsed, Unit, Zone};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -71,8 +72,14 @@ pub(super) fn automatic(
     ))
 }
 
-fn transformed(wall: i128, kind: &str, args: &[PyRef<'_, Integers>], row: usize) -> PyResult<i128> {
-    crate::date_transform::transform(wall, kind, |index| args[index].0.get(row))
+fn transformed(
+    wall: i128,
+    kind: &str,
+    args: &[PyRef<'_, Integers>],
+    row: usize,
+    increment: Option<&Increment>,
+) -> PyResult<i128> {
+    date_transform::transform(wall, kind, increment, |index| args[index].0.get(row))
         .map_err(transform_error)
 }
 
@@ -89,8 +96,7 @@ fn fill_fixed(
     unit: Unit,
     offsets: (i64, i64),
     same: bool,
-    kind: &str,
-    get: impl Fn(usize, usize) -> Option<i64>,
+    mut transform: impl FnMut(i128, usize) -> Result<i128, date_transform::Error>,
 ) -> Result<bool, FillError> {
     let mut changed_any = false;
     let mut first_output_error = None;
@@ -108,8 +114,7 @@ fn fill_fixed(
         }
         let instant = i128::from(tick) * unit.nanos();
         let wall = instant + i128::from(offsets.0) * 1000;
-        let changed = crate::date_transform::transform(wall, kind, |index| get(index, row))
-            .map_err(|error| FillError::Transform(row, error))?;
+        let changed = transform(wall, row).map_err(|error| FillError::Transform(row, error))?;
         let value = if changed == wall && same {
             instant
         } else {
@@ -179,6 +184,17 @@ fn _pddt_transform<'py>(
             "every target column must match source length",
         ));
     }
+    let increment = date_transform::scalar_increment(kind, |i| args[i].0.scalar().flatten());
+    if source.is_none()
+        && output.is_none()
+        && policy.is_none()
+        && increment.as_ref().is_some_and(Increment::is_zero)
+    {
+        // The caller ignores packed data when the original object is unchanged.
+        return Ok((PyBytes::new(py, b""), unit.name(), py.None(), false));
+    }
+    let shift =
+        date_transform::short_wall_shift(kind, increment.as_ref(), || args[0].0.scalar().flatten());
     let source_zone = source.map_or(Zone::Naive, |v| Zone::Object(v.clone().unbind()));
     let output_zone = output.map_or(Zone::Naive, |v| Zone::Object(v.clone().unbind()));
     let source_fixed = super::common::fixed_offset(py, &source_zone)?;
@@ -189,35 +205,70 @@ fn _pddt_transform<'py>(
         && let (Some(source_offset), Some(output_offset)) = (source_fixed, output_fixed)
     {
         let packed = PyBytes::new_with(py, data.len(), |output| {
-            let changed = if count >= 16_384 {
-                // PyRef guards and their owners remain outside detach. Only
-                // native frozen column references enter the pure fill closure.
-                let mut columns = [&args[0].0; 11];
-                for (column, arg) in columns.iter_mut().zip(&args) {
-                    *column = &arg.0;
+            // Both routes read the same prepared native columns. Their PyRef
+            // guards and owners remain attached for the duration of the fill.
+            let mut columns = [&args[0].0; 11];
+            for (column, arg) in columns.iter_mut().zip(&args) {
+                *column = &arg.0;
+            }
+            let columns = &columns[..args.len()];
+            let offsets = (source_offset, output_offset);
+            // An already adjacent pair provides a bounded check for the
+            // same-day runs this cache serves. Other inputs keep their loop.
+            let cache_month_days = source.is_none()
+                && increment
+                    .as_ref()
+                    .is_some_and(Increment::shifts_months_and_days)
+                && if let [first, second, ..] = data.as_chunks::<8>().0 {
+                    let first = i64::from_ne_bytes(*first);
+                    let second = i64::from_ne_bytes(*second);
+                    let ticks_per_day = (NS_DAY / unit.nanos()) as i64;
+                    first != i64::MIN
+                        && second != i64::MIN
+                        && first.div_euclid(ticks_per_day) == second.div_euclid(ticks_per_day)
+                        && [0, 1, 3]
+                            .into_iter()
+                            .all(|index| columns[index].scalar().flatten() == Some(0))
+                } else {
+                    false
+                };
+            let fill = |output: &mut [u8]| match shift {
+                Some(delta) => fill_fixed(data, output, unit, offsets, same, |wall, _| {
+                    date_transform::shift_wall(wall, delta)
+                }),
+                None if cache_month_days
+                    || matches!(kind, "year" | "quarter" | "month" | "weekday")
+                        && columns.iter().all(|column| column.scalar().is_some()) =>
+                {
+                    let mut previous_day = None;
+                    fill_fixed(data, output, unit, offsets, same, |wall, _| {
+                        if let Some((day_begin, day_end, shift)) = previous_day
+                            && day_begin <= wall
+                            && wall < day_end
+                        {
+                            return Ok(wall + shift);
+                        }
+                        // The normal move has already split the original
+                        // clock from its day. Keep that same split on a miss.
+                        let (target, clock) =
+                            date_transform::moved_wall(wall, kind, increment.as_ref(), |i| {
+                                columns[i].scalar().flatten()
+                            })?;
+                        let day_begin = wall - clock;
+                        previous_day = Some((day_begin, day_begin + NS_DAY, target - wall));
+                        Ok(target)
+                    })
                 }
-                let columns = &columns[..args.len()];
-                py.detach(|| {
-                    fill_fixed(
-                        data,
-                        output,
-                        unit,
-                        (source_offset, output_offset),
-                        same,
-                        kind,
-                        |index, row| columns[index].get(row),
-                    )
-                })
+                None => fill_fixed(data, output, unit, offsets, same, |wall, row| {
+                    date_transform::transform(wall, kind, increment.as_ref(), |i| {
+                        columns[i].get(row)
+                    })
+                }),
+            };
+            let changed = if count >= 16_384 {
+                py.detach(|| fill(output))
             } else {
-                fill_fixed(
-                    data,
-                    output,
-                    unit,
-                    (source_offset, output_offset),
-                    same,
-                    kind,
-                    |index, row| args[index].0.get(row),
-                )
+                fill(output)
             };
             changed_any |= changed.map_err(|error| match error {
                 FillError::Transform(row, error) => crate::error_context::location(
@@ -268,7 +319,11 @@ fn _pddt_transform<'py>(
                 None,
             )?
         };
-        let changed = transformed(wall, kind, &args, i)
+        let changed = shift
+            .map_or_else(
+                || transformed(wall, kind, &args, i, increment.as_ref()),
+                |delta| date_transform::shift_wall(wall, delta).map_err(transform_error),
+            )
             .map_err(|e| crate::error_context::location(py, e, entry, &format!("result[{i}]")))?;
         if policy.is_some() {
             let unchanged = changed == wall && same;
@@ -336,8 +391,7 @@ mod tests {
                 Unit::Second,
                 (0, 0),
                 true,
-                "add",
-                |index, _| Some(i64::from(index == 2)),
+                |wall, _| date_transform::transform(wall, "add", None, |i| Some(i64::from(i == 2))),
             )
             .unwrap();
             let ticks: Vec<_> = output
@@ -362,12 +416,13 @@ mod tests {
             Unit::Microsecond,
             (0, 0),
             true,
-            "add",
-            |index, row| {
-                Some(match (index, row) {
-                    (0, 1) => i64::MAX,
-                    (10, 0) => 1,
-                    _ => 0,
+            |wall, row| {
+                date_transform::transform(wall, "add", None, |index| {
+                    Some(match (index, row) {
+                        (0, 1) => i64::MAX,
+                        (10, 0) => 1,
+                        _ => 0,
+                    })
                 })
             },
         );
@@ -383,8 +438,11 @@ mod tests {
             Unit::Microsecond,
             (0, 0),
             true,
-            "add",
-            |index, row| Some(i64::from(index == 10 && row != 0)),
+            |wall, row| {
+                date_transform::transform(wall, "add", None, |index| {
+                    Some(i64::from(index == 10 && row != 0))
+                })
+            },
         );
         assert!(matches!(
             result,

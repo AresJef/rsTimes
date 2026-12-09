@@ -51,6 +51,12 @@ impl Policies {
     pub fn infers(&self) -> bool {
         matches!(self.ambiguous, Ambiguous::Infer)
     }
+    pub fn is_scalar(&self) -> bool {
+        !matches!(self.ambiguous, Ambiguous::Infer | Ambiguous::Mask)
+    }
+    pub fn reuses_forward_localization(&self) -> bool {
+        matches!(self.nonexistent, Nonexistent::Forward) && self.is_scalar()
+    }
     pub fn check_len(&self, length: usize) -> PyResult<()> {
         if matches!(self.ambiguous, Ambiguous::Mask) && self.mask.len() != length {
             return Err(crate::error_context::value_error(format!(

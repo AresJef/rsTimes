@@ -1,6 +1,6 @@
 //! Native current-time and numerical factories; one final date column only.
 use super::finish::{Failure, Kind, Rows};
-use super::input::{resolution, selected};
+use super::input::{optional_factory_unit as output_unit, resolution, selected};
 use super::zones::{Context, Policies, PolicyContext, prepare_host_zone};
 use crate::epoch::Unit;
 use crate::numeric_epoch::Quantity;
@@ -54,17 +54,6 @@ fn operation(value: &str) -> PyResult<Operation> {
         _ => Err(crate::error_context::runtime("unknown numerical factory")),
     }
 }
-fn output_unit(value: Option<&str>) -> Result<Option<Unit>, Failure> {
-    value
-        .map(|value| match value {
-            "ms" => Ok(Unit::Millisecond),
-            "us" => Ok(Unit::Microsecond),
-            "ns" => Ok(Unit::Nanosecond),
-            _ => Err(Failure::new(Kind::Value, "unit must be ms/us/ns")),
-        })
-        .transpose()
-}
-
 fn current<F: FnOnce() -> i128>(
     count: usize,
     unit: Unit,
@@ -300,14 +289,10 @@ fn pldt_numbers(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
         .map(Zone::from_data)
         .transpose()
         .map_err(|message| polars_err!(ComputeError:"{}: {}",entry,message))?;
-    let policy = if let Some(mask) = inputs.get(1) {
-        kwargs
-            .policy
-            .with_expression_mask(mask, kwargs.mask_scalar)
-            .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?
-    } else {
-        kwargs.policy
-    };
+    let policy = kwargs
+        .policy
+        .with_optional_expression_mask(inputs.get(1), kwargs.mask_scalar)
+        .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?;
     let values =
         native_values(&inputs[0], kwargs.operation).map_err(|error| error.polars(entry))?;
     finish(

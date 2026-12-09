@@ -716,22 +716,6 @@
     },
     {
       "file": "src/rstimes/pydt.py",
-      "line_at_review": 3047,
-      "symbol": "tz_switch",
-      "statement": "result = Pydt.astimezone(value, target)",
-      "rules": [
-        "reportArgumentType"
-      ],
-      "reason": "This actual unbound Python method intentionally accepts the already-created datetime carrier; it is not a native Pydt-only descriptor or a second construction.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pydt/test_timezone_protocols.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY043"
-    },
-    {
-      "file": "src/rstimes/pydt.py",
       "line_at_review": 3226,
       "symbol": "__add__",
       "statement": "def __add__(self, other):",

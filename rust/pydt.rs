@@ -1105,41 +1105,49 @@ fn _pydt_create<'py>(
     zone: &Bound<'py, PyAny>,
     fold: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let py = class.py();
-    let mut fields = [0_i64; 7];
-    for (i, item) in [year, month, day, hour, minute, second, microsecond]
-        .iter()
-        .enumerate()
-    {
-        // Read protocols inside this boundary: generic argument extraction would
-        // add its own note to a callback exception before our public context.
-        fields[i] = Integer::extract(item.as_borrowed())?.0;
-    }
-    let fold = if crate::numeric::is_bool(fold) {
-        i64::from(crate::numeric::boolean(fold)?)
+    let value = (|| {
+        let py = class.py();
+        let mut fields = [0_i64; 7];
+        for (i, item) in [year, month, day, hour, minute, second, microsecond]
+            .iter()
+            .enumerate()
+        {
+            // Read protocols inside this boundary: generic argument extraction would
+            // add its own note to a callback exception before our public context.
+            fields[i] = Integer::extract(item.as_borrowed())?.0;
+        }
+        let fold = if crate::numeric::is_bool(fold) {
+            i64::from(crate::numeric::boolean(fold)?)
+        } else {
+            crate::numeric::index_i64(fold)?
+        };
+        if !(0..=1).contains(&fold) {
+            return Err(crate::error_context::value_error("fold must be 0 or 1"));
+        }
+        if CLASS.get(py).is_some_and(|base| class.is(base.bind(py))) {
+            return allocate(class, fields, zone, fold as i32);
+        }
+        let kwargs = pyo3::types::PyDict::new(py);
+        kwargs.set_item("fold", fold)?;
+        DATETIME_NEW
+            .get(py)
+            .ok_or_else(|| crate::error_context::runtime("datetime allocator is unavailable"))?
+            .bind(py)
+            .call(
+                (
+                    class, fields[0], fields[1], fields[2], fields[3], fields[4], fields[5],
+                    fields[6], zone,
+                ),
+                Some(&kwargs),
+            )
+            .map_err(crate::error_context::external)
+    })()
+    .map_err(crate::error_context::external)?;
+    if is_zoneinfo_instance(zone) {
+        normalize_local(value)
     } else {
-        crate::numeric::index_i64(fold)?
-    };
-    if !(0..=1).contains(&fold) {
-        return Err(crate::error_context::value_error("fold must be 0 or 1"));
+        Ok(value)
     }
-    if CLASS.get(py).is_some_and(|base| class.is(base.bind(py))) {
-        return allocate(class, fields, zone, fold as i32);
-    }
-    let kwargs = pyo3::types::PyDict::new(py);
-    kwargs.set_item("fold", fold)?;
-    DATETIME_NEW
-        .get(py)
-        .ok_or_else(|| crate::error_context::runtime("datetime allocator is unavailable"))?
-        .bind(py)
-        .call(
-            (
-                class, fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6],
-                zone,
-            ),
-            Some(&kwargs),
-        )
-        .map_err(crate::error_context::external)
 }
 
 /// Construct one validated result with a live timezone and class.
@@ -1937,12 +1945,7 @@ fn _pydt_from_us<'py>(
 
 /// Compute native epoch microseconds after the public bool conversion is complete.
 fn epoch_microseconds(value: &Bound<'_, PyDateTime>, utc: bool) -> PyResult<i64> {
-    let f = parts(value);
-    let mut us = (crate::calendar::ordinal(f[0], f[1], f[2]) - 719_163) * 86_400_000_000
-        + f[3] * 3_600_000_000
-        + f[4] * 60_000_000
-        + f[5] * 1_000_000
-        + f[6];
+    let mut us = wall_us(parts(value));
     if utc && let Some(offset) = offset_us(&utc_offset(value)?)? {
         us -= offset;
     }
@@ -2340,11 +2343,14 @@ fn _pydt_is_dst(value: &Bound<'_, PyDateTime>) -> PyResult<bool> {
 
 /// Assemble the nine standard fields directly, calling DST only for local output.
 fn tuple_fields(value: &Bound<'_, PyDateTime>, utc: bool) -> PyResult<[i64; 9]> {
-    let zone = _pydt_stored_timezone(value);
-    let [y, m, d, h, minute, second, _] = if utc && !zone.is_none() {
-        from_us(epoch_microseconds(value, true)?)?
+    let fields = parts(value);
+    let [y, m, d, h, minute, second, _] = if utc
+        && let Some(offset) = offset_us(&utc_offset(value)?)?
+        && offset != 0
+    {
+        from_us(wall_us(fields) - offset)?
     } else {
-        parts(value)
+        fields
     };
     let ordinal = crate::calendar::ordinal(y, m, d);
     Ok([
@@ -3418,11 +3424,11 @@ fn _pydt_binary<'py>(
     operand: &Bound<'py, PyAny>,
     subtract: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    if let Ok(duration) = operand.cast::<PyDelta>() {
-        return _pydt_timedelta(value, duration, subtract);
-    }
     if subtract && let Ok(other) = operand.cast::<PyDateTime>() {
         return crate::pydt_compare::_pydt_datetime_sub(value, other);
+    }
+    if let Ok(duration) = operand.cast::<PyDelta>() {
+        return _pydt_timedelta(value, duration, subtract);
     }
     if crate::interop::is_relativedelta(operand)? {
         let carrier = _pydt_carrier(value)?;

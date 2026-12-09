@@ -72,6 +72,42 @@ impl<'a, 'py> View<'a, 'py> {
 
 use crate::temporal_output::{iso_text, seconds_float};
 
+fn write_zero_offset_seconds(data: &[u8], out: &mut [u8], unit: Unit) {
+    if matches!(unit, Unit::Microsecond) {
+        write_seconds(data, out, |tick| {
+            // A correctly rounded division suffices when both inputs are exact.
+            const EXACT: i64 = 1 << 53;
+            if (-EXACT..=EXACT).contains(&tick) {
+                tick as f64 / 1_000_000.0
+            } else {
+                seconds_float(i128::from(tick) * 1000, 1_000_000_000)
+            }
+        });
+    } else {
+        let scale = unit.nanos();
+        write_seconds(data, out, |tick| {
+            seconds_float(i128::from(tick) * scale, 1_000_000_000)
+        });
+    }
+}
+
+fn write_seconds(data: &[u8], out: &mut [u8], convert: impl Fn(i64) -> f64) {
+    for (raw, slot) in data
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .zip(out.as_chunks_mut::<8>().0)
+    {
+        let tick = i64::from_ne_bytes(*raw);
+        let value = if tick == i64::MIN {
+            f64::NAN
+        } else {
+            convert(tick)
+        };
+        *slot = value.to_ne_bytes();
+    }
+}
+
 type Output<'py> = (Bound<'py, PyBytes>, Option<Bound<'py, PyBytes>>);
 #[pyfunction]
 #[pyo3(signature=(data,unit,zone,kind,entry,utc=false))]
@@ -90,17 +126,49 @@ fn _pddt_export<'py>(
     let unit = Unit::parse(unit)?;
     let count = data.len() / 8;
     let aware = zone.is_some_and(|z| !z.is_none());
-    let utc_only = kind == 5
-        || (kind == 0 || kind == 1) && utc
-        || kind == 3 && zone.is_some_and(|z| !z.is_none());
+    let utc_only = kind == 5 || (kind == 0 || kind == 1) && utc || kind == 3 && aware;
     let view = View::new(py, if utc_only { None } else { zone })?;
     let size = count
         .checked_mul(if kind >= 4 { 72 } else { 8 })
         .ok_or_else(|| crate::error_context::overflow("export array is too large"))?;
     let mut mask = None;
     let mut fixed_dst = None;
-    let mut local_zone = None;
     let packed = PyBytes::new_with(py, size, |out| {
+        let local_zone = if kind == 3 {
+            if aware {
+                // The source already stores actual UTC instants.
+                write_zero_offset_seconds(data, out, unit);
+                return Ok(());
+            }
+            let Some(first) = data
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .position(|raw| i64::from_ne_bytes(*raw) != i64::MIN)
+            else {
+                out.as_chunks_mut::<8>().0.fill(f64::NAN.to_ne_bytes());
+                return Ok(());
+            };
+            // Resolve the local zone only if an actual date needs it. Keep
+            // allocation and the first valid row's error location unchanged.
+            let (zone, fixed) = (|| {
+                let zone = super::common::local_zone(py)?;
+                let fixed = super::common::fixed_offset(py, &Zone::Object(zone.clone().unbind()))?;
+                Ok((zone, fixed))
+            })()
+            .map_err(|error| {
+                crate::error_context::item(py, error, entry, "result", first, None, false)
+            })?;
+            if fixed == Some(0) {
+                let (missing, remaining) = out.split_at_mut(first * 8);
+                missing.as_chunks_mut::<8>().0.fill(f64::NAN.to_ne_bytes());
+                write_zero_offset_seconds(&data[first * 8..], remaining, unit);
+                return Ok(());
+            }
+            Some((zone, fixed))
+        } else {
+            None
+        };
         for (i, (raw, out)) in data
             .as_chunks::<8>()
             .0
@@ -130,16 +198,7 @@ fn _pddt_export<'py>(
                 } else {
                     view.local(ns)?
                 };
-                let ns = if kind == 3 && !aware {
-                    if local_zone.is_none() {
-                        let zone = super::common::local_zone(py)?;
-                        let fixed =
-                            super::common::fixed_offset(py, &Zone::Object(zone.clone().unbind()))?;
-                        local_zone = Some((zone, fixed));
-                    }
-                    let (zone, fixed) = local_zone
-                        .as_ref()
-                        .ok_or_else(|| crate::error_context::runtime("missing local timezone"))?;
+                let ns = if let Some((zone, fixed)) = &local_zone {
                     if let Some(offset) = fixed {
                         local.nanos - i128::from(*offset) * 1000
                     } else {
@@ -224,6 +283,7 @@ fn objects<'py, const K: u8>(
 ) -> PyResult<Bound<'py, PyList>> {
     let out = PyList::empty(py);
     let mut fixed_name = None;
+    let mut iso_buffer = String::new();
     for (i, raw) in data.as_chunks::<8>().0.iter().enumerate() {
         let tick = i64::from_ne_bytes(*raw);
         if tick == i64::MIN {
@@ -308,35 +368,22 @@ fn objects<'py, const K: u8>(
                 .map(Bound::into_any);
             }
             if K == 5 {
-                return Ok(PyString::new(
-                    py,
-                    &iso_text(f, options.sep, options.precision, local.offset),
-                )
-                .into_any());
+                iso_text(
+                    &mut iso_buffer,
+                    f,
+                    options.sep,
+                    options.precision,
+                    local.offset,
+                );
+                return Ok(PyString::new(py, &iso_buffer).into_any());
             }
             let ordinal = crate::calendar::checked_ordinal(f[0], f[1], f[2])
                 .map_err(crate::error_context::overflow)?;
             let weekday = (ordinal - 1).rem_euclid(7) as usize;
             if K == 6 {
-                const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-                const MONTHS: [&str; 12] = [
-                    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
-                    "Dec",
-                ];
-                return Ok(PyString::new(
-                    py,
-                    &format!(
-                        "{} {} {:2} {:02}:{:02}:{:02} {:04}",
-                        DAYS[weekday],
-                        MONTHS[(f[1] - 1) as usize],
-                        f[2],
-                        f[3],
-                        f[4],
-                        f[5],
-                        f[0]
-                    ),
-                )
-                .into_any());
+                return Ok(
+                    PyString::new(py, &crate::temporal_output::ctime_text(&f, weekday)).into_any(),
+                );
             }
             let position = if K == 7 {
                 (f[1] - 1) as usize
@@ -403,20 +450,11 @@ fn _pddt_objects<'py>(
         } else {
             "auto"
         };
-        options.precision = match spec {
-            "auto" => 0,
-            "hours" | "h" => 1,
-            "minutes" | "m" | "min" => 2,
-            "seconds" | "s" => 3,
-            "milliseconds" | "ms" => 4,
-            "microseconds" | "us" => 5,
-            "nanoseconds" | "ns" => 6,
-            _ => {
-                return Err(crate::error_context::value_error(
-                    "unknown ISO timespec; use auto, hours, minutes, seconds, milliseconds, microseconds or nanoseconds",
-                ));
-            }
-        };
+        options.precision = crate::temporal_output::iso_precision(spec).ok_or_else(|| {
+            crate::error_context::value_error(
+                "unknown ISO timespec; use auto, hours, minutes, seconds, milliseconds, microseconds or nanoseconds",
+            )
+        })?;
     } else if kind == 7 || kind == 8 {
         options.group = crate::localization::name_group(py, option)?;
     }

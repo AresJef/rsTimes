@@ -6,6 +6,27 @@
 /// Nanoseconds in one civil day.
 pub(crate) const NS_PER_DAY: i128 = 86_400_000_000_000;
 
+/// Public and serialized field order for the 17 normalized Delta values.
+pub(crate) const FIELD_NAMES: [&str; 17] = [
+    "years",
+    "months",
+    "days",
+    "hours",
+    "minutes",
+    "seconds",
+    "microseconds",
+    "nanoseconds",
+    "year",
+    "month",
+    "day",
+    "weekday",
+    "hour",
+    "minute",
+    "second",
+    "microsecond",
+    "nanosecond",
+];
+
 /// An absolute field in canonical, serialized order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]

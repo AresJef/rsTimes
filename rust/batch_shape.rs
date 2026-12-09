@@ -4,6 +4,13 @@ pub(crate) enum Column<T> {
     Values(Vec<T>),
 }
 impl<T: Copy> Column<T> {
+    pub(crate) fn scalar(&self) -> Option<T> {
+        match self {
+            Self::Scalar(value) => Some(*value),
+            Self::Values(_) => None,
+        }
+    }
+
     pub(crate) fn get(&self, row: usize) -> T {
         match self {
             Self::Scalar(value) => *value,

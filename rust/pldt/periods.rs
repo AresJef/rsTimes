@@ -370,10 +370,7 @@ fn snapped(
             if value == source {
                 return Ok(source);
             }
-            if best.is_none_or(|previous: i128| {
-                (value - source).abs() < (previous - source).abs()
-                    || ((value - source).abs() == (previous - source).abs() && value > previous)
-            }) {
+            if best.is_none_or(|previous| crate::period::preferred_start(source, value, previous)) {
                 best = Some(value)
             }
         }

@@ -29,6 +29,23 @@ pub(super) fn epoch_unit(unit: TimeUnit) -> Unit {
     }
 }
 
+fn storage_unit(value: &str) -> Option<Unit> {
+    match value {
+        "ms" => Some(Unit::Millisecond),
+        "us" => Some(Unit::Microsecond),
+        "ns" => Some(Unit::Nanosecond),
+        _ => None,
+    }
+}
+
+pub(super) fn factory_unit(value: &str) -> Result<Unit, Failure> {
+    storage_unit(value).ok_or_else(|| Failure::new(Kind::Value, "unit must be ms/us/ns"))
+}
+
+pub(super) fn optional_factory_unit(value: Option<&str>) -> Result<Option<Unit>, Failure> {
+    value.map(factory_unit).transpose()
+}
+
 pub(super) fn selected(unit: Option<&str>) -> PyResult<Option<Unit>> {
     unit.map(|value| {
         let unit = Unit::parse(value)?;
@@ -589,12 +606,9 @@ struct ConvertOptions {
 
 fn convert_field(fields: &[Field], options: ConvertOptions) -> PolarsResult<Field> {
     polars_ensure!(options.version==1,InvalidOperation:"unsupported rstimes kwargs version");
-    let unit = match options.unit.as_str() {
-        "ms" => TimeUnit::Milliseconds,
-        "us" => TimeUnit::Microseconds,
-        "ns" => TimeUnit::Nanoseconds,
-        _ => polars_bail!(InvalidOperation:"Pldt.as_unit: unit must be ms/us/ns"),
-    };
+    let unit = storage_unit(&options.unit)
+        .map(resolution)
+        .ok_or_else(|| polars_err!(InvalidOperation:"Pldt.as_unit: unit must be ms/us/ns"))?;
     let source = fields
         .first()
         .ok_or_else(|| polars_err!(InvalidOperation:"Pldt.as_unit requires one source"))?;

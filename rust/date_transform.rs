@@ -39,9 +39,84 @@ pub(crate) fn nanos(f: [i64; 8]) -> Result<i128, Error> {
     compose_wall([f[0], f[1], f[2]], clock)
 }
 
+pub(crate) struct Increment {
+    months: i128,
+    days: i128,
+    clock: i128,
+}
+
+impl Increment {
+    pub(crate) fn is_zero(&self) -> bool {
+        self.months == 0 && self.days == 0 && self.clock == 0
+    }
+
+    pub(crate) fn shifts_months_and_days(&self) -> bool {
+        // The prepared clock delta belongs to the same calendar shift
+        // from each time on a given source day, even across midnight.
+        self.months != 0 && self.days != 0
+    }
+}
+
+fn read_increment(subtract: bool, get: impl Fn(usize) -> Option<i64>) -> Result<Increment, Error> {
+    let required = |i| get(i).ok_or(Error::Capacity("required component was not prepared"));
+    let sign = if subtract { -1 } else { 1 };
+    let months =
+        (i128::from(required(0)?) * 12 + i128::from(required(1)?) * 3 + i128::from(required(2)?))
+            * sign;
+    let days = (i128::from(required(3)?) * 7 + i128::from(required(4)?)) * sign;
+    let clock = ((((i128::from(required(5)?) * 60 + i128::from(required(6)?)) * 60
+        + i128::from(required(7)?))
+        * 1000
+        + i128::from(required(8)?))
+        * 1000
+        + i128::from(required(9)?))
+        * 1000
+        + i128::from(required(10)?);
+    Ok(Increment {
+        months,
+        days,
+        clock: clock * sign,
+    })
+}
+
+pub(crate) fn scalar_increment(
+    kind: &str,
+    get: impl Fn(usize) -> Option<i64>,
+) -> Option<Increment> {
+    match kind {
+        "add" | "sub" => read_increment(kind == "sub", get).ok(),
+        _ => None,
+    }
+}
+
+/// Fold a short, purely relative local move once for the whole column.
+pub(crate) fn short_wall_shift(
+    kind: &str,
+    increment: Option<&Increment>,
+    scalar_day: impl FnOnce() -> Option<i64>,
+) -> Option<i128> {
+    let (days, clock) = if let Some(increment) = increment.filter(|value| value.months == 0) {
+        (increment.days, increment.clock)
+    } else if kind == "day" {
+        (i128::from(scalar_day()?), 0)
+    } else {
+        return None;
+    };
+    (-27..=27).contains(&days).then_some(days * NS_DAY + clock)
+}
+
+/// A source in either host is at most an i64 second coordinate with a
+/// subday offset. A short shift preserves the old intermediate day capacity.
+#[inline(always)]
+pub(crate) fn shift_wall(wall: i128, delta: i128) -> Result<i128, Error> {
+    wall.checked_add(delta)
+        .ok_or(Error::Capacity("calendar clock increment overflow"))
+}
+
 pub(crate) fn transform(
     wall: i128,
     kind: &str,
+    increment: Option<&Increment>,
     get: impl Fn(usize) -> Option<i64>,
 ) -> Result<i128, Error> {
     if matches!(kind, "replace" | "adjust") {
@@ -66,24 +141,29 @@ pub(crate) fn transform(
         }
         return nanos(f);
     }
+    moved_wall(wall, kind, increment, get).map(|(value, _)| value)
+}
+
+/// Calendar movement and its established source time within the day.
+/// A caller with immutable scalar arguments may reuse this split for its run.
+pub(crate) fn moved_wall(
+    wall: i128,
+    kind: &str,
+    increment: Option<&Increment>,
+    get: impl Fn(usize) -> Option<i64>,
+) -> Result<(i128, i128), Error> {
     let (date, source_clock) = split_wall(wall)?;
     let required = |i| get(i).ok_or(Error::Capacity("required component was not prepared"));
     let (months, days, clock_delta, month, day) = if matches!(kind, "add" | "sub") {
-        let sign = if kind == "sub" { -1 } else { 1 };
-        let months = (i128::from(required(0)?) * 12
-            + i128::from(required(1)?) * 3
-            + i128::from(required(2)?))
-            * sign;
-        let days = (i128::from(required(3)?) * 7 + i128::from(required(4)?)) * sign;
-        let clock = ((((i128::from(required(5)?) * 60 + i128::from(required(6)?)) * 60
-            + i128::from(required(7)?))
-            * 1000
-            + i128::from(required(8)?))
-            * 1000
-            + i128::from(required(9)?))
-            * 1000
-            + i128::from(required(10)?);
-        (months, days, clock * sign, None, None)
+        let row;
+        let prepared = match increment {
+            Some(prepared) => prepared,
+            None => {
+                row = read_increment(kind == "sub", &get)?;
+                &row
+            }
+        };
+        (prepared.months, prepared.days, prepared.clock, None, None)
     } else {
         let offset = i128::from(required(0)?);
         match kind {
@@ -113,9 +193,10 @@ pub(crate) fn transform(
     };
     let moved =
         crate::calendar::move_date(date, months, days, month, day).map_err(Error::Capacity)?;
-    compose_wall(moved, source_clock)?
+    let value = compose_wall(moved, source_clock)?
         .checked_add(clock_delta)
-        .ok_or(Error::Capacity("calendar clock increment overflow"))
+        .ok_or(Error::Capacity("calendar clock increment overflow"))?;
+    Ok((value, source_clock))
 }
 
 #[cfg(test)]
@@ -124,7 +205,7 @@ mod tests {
     fn local_field_math_is_native_and_keeps_exact_nanoseconds() {
         std::thread::spawn(|| {
             let source = super::nanos([2024, 1, 31, 12, 0, 0, 123456, 789]).unwrap();
-            let shifted = super::transform(source, "month", |i| [Some(1), None][i]).unwrap();
+            let shifted = super::transform(source, "month", None, |i| [Some(1), None][i]).unwrap();
             assert_eq!(
                 super::fields(shifted).unwrap(),
                 [2024, 2, 29, 12, 0, 0, 123456, 789]
@@ -132,7 +213,7 @@ mod tests {
             let leap = super::nanos([2024, 2, 29, 12, 0, 0, 0, 0]).unwrap();
             let args = [1, 0, -12, 0, 0, 0, 0, 0, 0, 1, -1000];
             assert_eq!(
-                super::transform(leap, "add", |i| Some(args[i])).unwrap(),
+                super::transform(leap, "add", None, |i| Some(args[i])).unwrap(),
                 leap
             );
         })

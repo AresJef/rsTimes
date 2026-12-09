@@ -1,0 +1,184 @@
+{
+  "fixed_before_performance": true,
+  "input_p": [
+    2024,
+    5,
+    7,
+    15,
+    30,
+    1,
+    123456
+  ],
+  "fold": 0,
+  "aware_rows": [
+    "W05",
+    "P12"
+  ],
+  "aware_timezone": "UTC",
+  "NY": "America/New_York",
+  "delta": {
+    "months": 1,
+    "days": 3,
+    "hours": 2
+  },
+  "delta2": {
+    "years": 1,
+    "days": 2
+  },
+  "dt": "2024-05-07T15:30:01.123456",
+  "values_count": 1024,
+  "values_rule": "dt+timedelta(days=i) for i in range(1024)",
+  "output_encoding": "datetime fields, fold, tzinfo str, exact offset microseconds; scalar type and value",
+  "rows": [
+    {
+      "id": "W01",
+      "expression": "p.to_month(1).to_end_of(\"M\")",
+      "required": true
+    },
+    {
+      "id": "W02",
+      "expression": "p.to_curr_weekday(0).to_start_of(\"D\")",
+      "required": true
+    },
+    {
+      "id": "W03",
+      "expression": "p.add(months=2,days=3,hours=4).sub(days=2,minutes=15)",
+      "required": true
+    },
+    {
+      "id": "W04",
+      "expression": "p.fsp(3).tomicroseconds()",
+      "required": true
+    },
+    {
+      "id": "W05",
+      "expression": "p.tz_convert(NY).to_start_of(\"D\").tz_convert(UTC)",
+      "required": true
+    },
+    {
+      "id": "W06",
+      "expression": "p.to_next_quarter(month=1,day=1).to_end_of(\"Q\")",
+      "required": true
+    },
+    {
+      "id": "P01",
+      "expression": "p.add(months=1,days=7)",
+      "required": true
+    },
+    {
+      "id": "P02",
+      "expression": "p.to_year(1,2,29)",
+      "required": true
+    },
+    {
+      "id": "P03",
+      "expression": "p.to_quarter(1,2,31)",
+      "required": true
+    },
+    {
+      "id": "P04",
+      "expression": "p.to_month(-2)",
+      "required": true
+    },
+    {
+      "id": "P05",
+      "expression": "p.to_weekday(1,0)",
+      "required": true
+    },
+    {
+      "id": "P06",
+      "expression": "p.to_day(40)",
+      "required": true
+    },
+    {
+      "id": "P07",
+      "expression": "p.to_start_of(\"M\")",
+      "required": true
+    },
+    {
+      "id": "P08",
+      "expression": "p.to_end_of(\"Q\")",
+      "required": true
+    },
+    {
+      "id": "P09",
+      "expression": "p.round(\"m\")",
+      "required": true
+    },
+    {
+      "id": "P10",
+      "expression": "p.floor(\"s\")",
+      "required": true
+    },
+    {
+      "id": "P11",
+      "expression": "p.fsp(3)",
+      "required": true
+    },
+    {
+      "id": "P12",
+      "expression": "p.tz_convert(NY)",
+      "required": true
+    },
+    {
+      "id": "X01",
+      "expression": "Pydt(2024,5,7,15,30,1,123456,fold=0)",
+      "required": false
+    },
+    {
+      "id": "X02",
+      "expression": "p.year",
+      "required": false
+    },
+    {
+      "id": "X03",
+      "expression": "p.toordinal()",
+      "required": false
+    },
+    {
+      "id": "X04",
+      "expression": "p.isoformat()",
+      "required": false
+    },
+    {
+      "id": "X05",
+      "expression": "p.month_name(\"en_US\")",
+      "required": false
+    },
+    {
+      "id": "X06",
+      "expression": "child.to_month(1)",
+      "required": false
+    },
+    {
+      "id": "G01",
+      "expression": "dt+delta",
+      "required": true
+    },
+    {
+      "id": "G02",
+      "expression": "delta+delta2",
+      "required": true
+    },
+    {
+      "id": "G03",
+      "expression": "delta.apply_many(values)",
+      "required": true
+    },
+    {
+      "id": "G04",
+      "expression": "parse_str(\"2024-05-07T15:30:01.123456\")",
+      "required": true
+    },
+    {
+      "id": "G05",
+      "expression": "parse(\"May 7, 2024 15:30:01.123456\")",
+      "required": true
+    },
+    {
+      "id": "G06",
+      "expression": "parse(np.datetime64(\"2024-05-07T15:30:01.123456789\",\"ns\"))",
+      "required": true
+    }
+  ]
+}

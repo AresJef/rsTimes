@@ -3,7 +3,7 @@ use super::arguments::Integers;
 use super::common::NS_DAY;
 use crate::epoch::{Unit, Zone};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyByteArray, PyBytes};
 
 use crate::calendar_query::{fact, iso_at};
 impl From<crate::calendar_query::Error> for PyErr {
@@ -233,6 +233,28 @@ fn iso_table<'py>(
     })?;
     Ok((packed, mask.map(|m| PyBytes::new(py, &m))))
 }
+fn dense_years<'py>(
+    py: Python<'py>,
+    ticks: &[[u8; 8]],
+    unit: Unit,
+    entry: &str,
+) -> PyResult<Bound<'py, PyByteArray>> {
+    let mut cached = None;
+    let scale = unit.nanos();
+    PyByteArray::new_with(py, ticks.len() * 4, |out| {
+        for (i, (tick, out)) in ticks.iter().zip(out.as_chunks_mut::<4>().0).enumerate() {
+            let wall = i128::from(i64::from_ne_bytes(*tick)) * scale;
+            let year = fact::<200>(wall, None, &mut cached).map_err(|error| {
+                crate::error_context::item(py, PyErr::from(error), entry, "result", i, None, false)
+            })?;
+            // At most i64 milliseconds from the epoch, within about 293M
+            // Gregorian years. The signed 32-bit year is always sufficient.
+            *out = (year as i32).to_ne_bytes();
+        }
+        Ok(())
+    })
+}
+
 #[pyfunction]
 #[pyo3(signature=(data,unit,zone,query,entry,target=None))]
 fn _pddt_query<'py>(
@@ -243,7 +265,7 @@ fn _pddt_query<'py>(
     query: u8,
     entry: &str,
     target: Option<PyRef<'_, Integers>>,
-) -> PyResult<Output<'py>> {
+) -> PyResult<(Bound<'py, PyAny>, Option<Bound<'py, PyBytes>>)> {
     let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid query source buffer"));
@@ -251,7 +273,8 @@ fn _pddt_query<'py>(
     let unit = Unit::parse(unit)?;
     let zone = zone.filter(|v| !v.is_none());
     if query == 201 {
-        return iso_table(py, data, unit, zone, entry);
+        let (data, mask) = iso_table(py, data, unit, zone, entry)?;
+        return Ok((data.into_any(), mask));
     }
     if let Some(target) = &target
         && target.0.len().is_some_and(|n| n != data.len() / 8)
@@ -261,10 +284,20 @@ fn _pddt_query<'py>(
         ));
     }
     let target = target.as_deref();
+    let ticks = data.as_chunks::<8>().0;
+    if query == 200
+        && target.is_none()
+        && zone.is_none()
+        && !matches!(unit, Unit::Second)
+        && ticks.iter().all(|raw| i64::from_ne_bytes(*raw) != i64::MIN)
+    {
+        return Ok((dense_years(py, ticks, unit, entry)?.into_any(), None));
+    }
     macro_rules! dispatch {($($id:literal),*)=>{match query {$($id=>loop_query::<$id>(py,data,unit,zone,target,entry),)*_=>Err(crate::error_context::runtime("unknown native query"))}};}
-    dispatch!(
+    let (bytes, mask) = dispatch!(
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 100, 101, 102, 103, 104, 105, 106, 107, 108, 200
-    )
+    )?;
+    Ok((bytes.into_any(), mask))
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {

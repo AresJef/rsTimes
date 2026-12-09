@@ -61,6 +61,25 @@ fn _pddt_strptime<'py>(
             crate::error_context::value_error("a scalar strptime input requires size")
         })?;
         read(data).map_err(|e| crate::error_context::argument(py, e, entry, "dtstr", data))?;
+        if size > 1
+            && policy.is_scalar()
+            && target.is_none_or(|zone| zone.is_none())
+            && rows.sources[0].zone == 0
+            && let Some(wall) = rows.values[0]
+        {
+            Rows::check_capacity(size)?;
+            let unit = requested.unwrap_or(rows.unit);
+            let packed = PyBytes::new_with(py, size * 8, |out| {
+                let tick = super::common::pack_tick(wall, unit, false)
+                    .map_err(|error| super::common::pack_error(py, error, entry, 0))?;
+                let bytes = tick.to_ne_bytes();
+                for cell in out.as_chunks_mut::<8>().0 {
+                    *cell = bytes;
+                }
+                Ok(())
+            })?;
+            return Ok((packed, unit.name(), py.None()));
+        }
         rows.reserve(size)?;
         rows.empty_zone = rows.sources[0].zone;
         rows.values.resize(size, rows.values[0]);

@@ -7,6 +7,7 @@ use pyo3::ffi;
 use pyo3::prelude::*;
 #[cfg(Py_GIL_DISABLED)]
 use pyo3::sync::MutexExt;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyDict, PyInt, PySet, PyString, PyTuple};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
@@ -17,6 +18,8 @@ use std::sync::{
     atomic::{AtomicPtr, Ordering},
 };
 type Token = Vec<u32>;
+const ORDER_HINTS: [&str; 4] = ["M/D/Y", "D/M/Y", "Y/M/D", "Y/D/M"];
+static ORDER_HINT_STRINGS: [PyOnceLock<Py<PyString>>; 4] = [const { PyOnceLock::new() }; 4];
 #[derive(Default, Clone)]
 struct Rules {
     base: HashMap<Token, i32>,
@@ -275,17 +278,21 @@ fn longest_word(owners: &[Owner; 8], rule: Rule, input: &[u32]) -> Option<(i32, 
         })
 }
 
+fn longest_region<T>(regions: &HashMap<Token, Arc<T>>, input: &[u32]) -> Option<(Arc<T>, usize)> {
+    regions
+        .iter()
+        .filter(|(key, _)| input.starts_with(key.as_slice()))
+        .max_by_key(|(key, _)| key.len())
+        .map(|(key, value)| (value.clone(), key.len()))
+}
+
 impl FormattedRules for NativeRules {
     type Region = Arc<NativeRegion>;
     fn word(&self, rule: Rule, input: &[u32]) -> Option<(i32, usize)> {
         longest_word(&self.owners, rule, input)
     }
     fn region(&self, input: &[u32]) -> Option<(Self::Region, usize)> {
-        self.regions
-            .iter()
-            .filter(|(key, _)| input.starts_with(key.as_slice()))
-            .max_by_key(|(key, _)| key.len())
-            .map(|(key, value)| (value.clone(), key.len()))
+        longest_region(&self.regions, input)
     }
     fn available(region: &Self::Region) -> bool {
         region.available
@@ -353,12 +360,7 @@ impl FormattedRules for FormatRules {
         longest_word(self.owners(), rule, input)
     }
     fn region(&self, input: &[u32]) -> Option<(Self::Region, usize)> {
-        self.zones
-            .as_ref()?
-            .iter()
-            .filter(|(key, _)| input.starts_with(key.as_slice()))
-            .max_by_key(|(key, _)| key.len())
-            .map(|(key, value)| (value.clone(), key.len()))
+        longest_region(self.zones.as_ref()?.as_ref(), input)
     }
     fn available(region: &Self::Region) -> bool {
         region.object.is_some()
@@ -1222,6 +1224,10 @@ fn _restore_configs(args: &Bound<'_, PyTuple>) -> PyResult<Configs> {
 }
 
 impl Configs {
+    fn order_hint_index(&self) -> usize {
+        usize::from(self.yearfirst) * 2 + usize::from(self.dayfirst)
+    }
+
     fn empty() -> Self {
         Self {
             owners: empty_owners(),
@@ -1823,7 +1829,7 @@ impl Configs {
             self.owners.each_ref().map(|owner| owner.base.len());
         format!(
             "<'Configs' ({}: yearfirst={} dayfirst={} | sizes: jump={} pertain={} utc={} tzoffset={} month={} weekday={} hms={} ampm={})>",
-            self.order_hint(),
+            ORDER_HINTS[self.order_hint_index()],
             if self.yearfirst { "True" } else { "False" },
             if self.dayfirst { "True" } else { "False" },
             jump,
@@ -1841,13 +1847,12 @@ impl Configs {
     ///
     /// The result is "Y/D/M", "Y/M/D", "D/M/Y", or "M/D/Y", according to the
     /// current yearfirst and dayfirst flags.
-    fn order_hint(&self) -> &'static str {
-        match (self.yearfirst, self.dayfirst) {
-            (true, true) => "Y/D/M",
-            (true, false) => "Y/M/D",
-            (false, true) => "D/M/Y",
-            _ => "M/D/Y",
-        }
+    fn order_hint<'py>(&self, py: Python<'py>) -> PyResult<&'py Bound<'py, PyString>> {
+        let index = self.order_hint_index();
+        let hint = crate::python_cache::get_or_prepare(&ORDER_HINT_STRINGS[index], py, || {
+            Ok(PyString::new(py, ORDER_HINTS[index]).unbind())
+        })?;
+        Ok(hint.bind(py))
     }
 
     /// Return an independent set of tokens the parser may skip.

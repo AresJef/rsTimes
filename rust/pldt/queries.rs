@@ -272,9 +272,11 @@ fn table(source: &Series, options: &Options) -> Result<Series, Failure> {
             return Ok(());
         };
         let result = (|| {
-            let wall = zone
-                .as_ref()
-                .map_or(Ok(instant), |zone| zone.wall(instant))?;
+            let (wall, daylight) = match &zone {
+                Some(zone) if iso => (zone.wall(instant)?, -1),
+                Some(zone) => zone.wall_daylight(instant)?,
+                None => (instant, if utc { 0 } else { -1 }),
+            };
             let ordinal = i64::try_from(wall.div_euclid(DAY) + 719_163)
                 .map_err(|_| Failure::new(Kind::Capacity, "calendar day overflow"))?;
             let (day_fields, first) = match cached_day {
@@ -299,17 +301,6 @@ fn table(source: &Series, options: &Options) -> Result<Series, Failure> {
                 }
             } else {
                 let clock = wall.rem_euclid(DAY);
-                let dst = if utc {
-                    0
-                } else if let Some(zone) = &zone {
-                    if zone.fixed_seconds() == Some(0) {
-                        -1
-                    } else {
-                        i64::from(zone.is_dst(instant)?)
-                    }
-                } else {
-                    -1
-                };
                 let values = [
                     day_fields[0],
                     day_fields[1],
@@ -319,7 +310,7 @@ fn table(source: &Series, options: &Options) -> Result<Series, Failure> {
                     (clock / 1_000_000_000 % 60) as i64,
                     (ordinal - 1).rem_euclid(7),
                     ordinal - first + 1,
-                    dst,
+                    daylight,
                 ];
                 for (builder, value) in builders.iter_mut().zip(values) {
                     builder.append_value(value);

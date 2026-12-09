@@ -1,5 +1,5 @@
 //! Prepared static frequency plans and native range generation.
-use super::common::{Rows, finish};
+use super::common::{Rows, finish, pack_error, pack_tick};
 use crate::epoch::{Parsed, Unit, Zone};
 use crate::range_calendar::{Business, Frequency, Kind, Plan};
 use pyo3::prelude::*;
@@ -178,6 +178,95 @@ fn append(rows: &mut Rows, py: Python<'_>, value: i128, unit: Unit, instant: boo
         },
         instant,
     )
+}
+
+/// Write an exact positive one-endpoint range after proving its full lattice.
+fn pack_linear_naive_range<'py>(
+    py: Python<'py>,
+    input: &crate::range_generate::Input<'_>,
+    length: usize,
+) -> PyResult<Option<RangeOutput<'py>>> {
+    let (Some(first), None, Some(frequency)) = (input.start, input.end, input.frequency) else {
+        return Ok(None);
+    };
+    if input.inclusive != (true, true) || length < 2 {
+        return Ok(None);
+    }
+    let nanos = match frequency.kind {
+        Kind::Fixed(3_600_000_000_000) => 3_600_000_000_000,
+        Kind::Days if frequency.n == 1 => super::common::NS_DAY,
+        _ => return Ok(None),
+    };
+    let Some((first, last)) = frequency.roll(first, 1).ok().and_then(|first| {
+        let offset = i64::try_from(length - 1).ok()?;
+        let last = frequency.apply(first, offset).ok()?;
+        Some((
+            pack_tick(first, input.unit, true).ok()?,
+            pack_tick(last, input.unit, true).ok()?,
+        ))
+    }) else {
+        // An invalid endpoint stays with generate, which owns the original
+        // error ordering and location of the first unrepresentable row.
+        return Ok(None);
+    };
+    // The selected hour or day is an exact multiple of every supported
+    // storage unit. A monotone sequence between these two valid ticks
+    // cannot overflow or collide with the reserved missing value.
+    let step = (nanos / input.unit.nanos()) as i64;
+    let bytes = PyBytes::new_with(py, length * 8, |bytes| {
+        let Some((final_slot, preceding)) = bytes.as_chunks_mut::<8>().0.split_last_mut() else {
+            return Err(crate::error_context::runtime("missing linear range output"));
+        };
+        let mut tick = first;
+        for slot in preceding {
+            *slot = tick.to_ne_bytes();
+            tick += step;
+        }
+        *final_slot = last.to_ne_bytes();
+        Ok(())
+    })?;
+    Ok(Some((bytes, input.unit.name(), py.None(), 0, 0)))
+}
+
+fn pack_naive_range<'py>(
+    py: Python<'py>,
+    input: crate::range_generate::Input<'_>,
+    length: usize,
+) -> PyResult<RangeOutput<'py>> {
+    // Keep the range's original capacity check before running the generator.
+    Rows::check_capacity(length)?;
+    if let Some(output) = pack_linear_naive_range(py, &input, length)? {
+        return Ok(output);
+    }
+    let unit = input.unit;
+    let mut trim = crate::range_generate::Trim { left: 0, right: 0 };
+    let data = PyBytes::new_with(py, length * 8, |bytes| {
+        let mut slots = bytes.as_chunks_mut::<8>().0.iter_mut();
+        let mut failure = None;
+        trim = crate::range_generate::generate::<PyErr>(input, |value, _| {
+            let slot = slots.next().ok_or_else(|| {
+                crate::error_context::runtime("fixed range exceeded its requested length")
+            })?;
+            match pack_tick(value, unit, true) {
+                Ok(tick) => *slot = tick.to_ne_bytes(),
+                Err(error) => {
+                    // A generation failure still takes priority over a bad output tick.
+                    failure.get_or_insert((length - slots.len() - 1, error));
+                }
+            }
+            Ok(())
+        })?;
+        if slots.len() != 0 {
+            return Err(crate::error_context::runtime(
+                "fixed range did not reach its requested length",
+            ));
+        }
+        if let Some((row, error)) = failure {
+            return Err(pack_error(py, error, "Pddt.date_range", row));
+        }
+        Ok(())
+    })?;
+    Ok((data, unit.name(), py.None(), trim.left, trim.right))
 }
 
 fn endpoint_utc(
@@ -541,23 +630,38 @@ fn _pddt_range_sequence<'py>(
         Unit::Microsecond
     };
     let unit = unit.map(Unit::parse).transpose()?.unwrap_or(finest);
+    let input = crate::range_generate::Input {
+        start,
+        end,
+        periods,
+        frequency: plan.as_ref().map(|plan| &plan.frequency),
+        unit,
+        inclusive: (left, right),
+        known_start,
+        known_end,
+    };
+    // A plain fixed step with exactly one endpoint emits exactly length rows.
+    // Localized dates, masks and calendar-driven lengths still need Rows.
+    if let Some(length) = periods
+        && target.is_none()
+        && known_start.is_none()
+        && known_end.is_none()
+        && policy.is_scalar()
+        && input.frequency.is_some_and(|frequency| {
+            !frequency.normalize
+                && frequency.offset == 0
+                && matches!(frequency.kind, Kind::Fixed(_) | Kind::Days)
+        })
+    {
+        return pack_naive_range(py, input, length);
+    }
     let mut rows = Rows::new(unit);
     if let Some(length) = periods {
         rows.reserve(length)?;
     }
-    let trim = crate::range_generate::generate(
-        crate::range_generate::Input {
-            start,
-            end,
-            periods,
-            frequency: plan.as_ref().map(|plan| &plan.frequency),
-            unit,
-            inclusive: (left, right),
-            known_start,
-            known_end,
-        },
-        |value, instant| append(&mut rows, py, value, unit, instant),
-    )?;
+    let trim = crate::range_generate::generate(input, |value, instant| {
+        append(&mut rows, py, value, unit, instant)
+    })?;
     let (data, unit, zone) = finish(py, rows, Some(unit), target, "Pddt.date_range", &policy)?;
     Ok((data, unit, zone, trim.left, trim.right))
 }

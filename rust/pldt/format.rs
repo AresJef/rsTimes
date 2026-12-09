@@ -2,7 +2,7 @@
 use super::finish::{Failure, Kind};
 use crate::strftime_output::Context;
 use crate::strftime_plan::Plan;
-use crate::temporal_zone::Zone;
+use crate::temporal_zone::{Zone, ZoneError};
 use polars::prelude::*;
 use pyo3::prelude::*;
 use pyo3::types::PyDateTime;
@@ -55,6 +55,46 @@ fn execute(source: &Series, plan: &Plan) -> Result<Series, Failure> {
     } else {
         None
     };
+    if let Some(zone) = &zone
+        && needs_name
+        && (needs_wall || needs_offset)
+    {
+        return render_native(source, plan, digits, |instant| {
+            let (wall, offset, name) = zone.wall_offset_name(instant)?;
+            Ok((
+                if needs_wall { wall } else { instant },
+                needs_offset.then_some(offset),
+                Some(name),
+            ))
+        });
+    }
+    render_native(source, plan, digits, |instant| {
+        let (wall, offset) = match &zone {
+            Some(zone) if needs_wall && needs_offset => {
+                let (wall, offset) = zone.wall_and_offset(instant)?;
+                (wall, Some(offset))
+            }
+            Some(zone) if needs_wall => (zone.wall(instant)?, None),
+            Some(zone) if needs_offset => (instant, Some(zone.offset_seconds(instant)?)),
+            _ => (instant, None),
+        };
+        let name = if needs_name {
+            zone.as_ref()
+                .map(|zone| zone.abbreviation(instant))
+                .transpose()?
+        } else {
+            None
+        };
+        Ok((wall, offset, name))
+    })
+}
+
+fn render_native(
+    source: &Series,
+    plan: &Plan,
+    digits: u8,
+    fields: impl Fn(i128) -> Result<(i128, Option<i32>, Option<String>), ZoneError>,
+) -> Result<Series, Failure> {
     let mut output = StringChunkedBuilder::new(source.name().clone(), source.len());
     let mut text = String::new();
     super::input::visit_nanos(source, |row, value| {
@@ -63,22 +103,7 @@ fn execute(source: &Series, plan: &Plan) -> Result<Series, Failure> {
                 output.append_null();
                 return Ok(());
             };
-            let (wall, offset) = match &zone {
-                Some(zone) if needs_wall && needs_offset => {
-                    let (wall, offset) = zone.wall_and_offset(instant)?;
-                    (wall, Some(offset))
-                }
-                Some(zone) if needs_wall => (zone.wall(instant)?, None),
-                Some(zone) if needs_offset => (instant, Some(zone.offset_seconds(instant)?)),
-                _ => (instant, None),
-            };
-            let name = if needs_name {
-                zone.as_ref()
-                    .map(|zone| zone.abbreviation(instant))
-                    .transpose()?
-            } else {
-                None
-            };
+            let (wall, offset, name) = fields(instant)?;
             plan.render_into(wall, digits, offset, name.as_deref(), &mut text)?;
             // The builder copies the bytes before the call-local scratch is reused.
             output.append_value(text.as_str());

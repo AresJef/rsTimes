@@ -2,7 +2,7 @@
 use super::common::{Rows, Source, finish};
 use crate::epoch::{self, Options, Unit, Zone};
 use crate::parser::config::{Configs, FormatRules};
-use crate::parser::fields::{Lenient, Nano, Policy, Precision, Strict};
+use crate::parser::fields::{Lenient, Nano, Policy, Strict};
 use polars::prelude::Series;
 use pyo3::prelude::*;
 use pyo3::types::{
@@ -109,19 +109,10 @@ fn native_strings<'py, P: Policy>(
             } else {
                 Zone::Naive
             };
-            Ok(epoch::Parsed {
-                nanos: crate::civil::fields_nanos(
-                    parsed.completed.map(i64::from),
-                    i64::from(parsed.fields.fraction.tail()),
-                )
-                .map_err(crate::error_context::overflow)?,
-                unit: if parsed.fields.fraction.has_nanos() {
-                    Unit::Nanosecond
-                } else {
-                    Unit::Microsecond
-                },
-                zone,
-            })
+            let (nanos, unit) =
+                crate::date_input::text_coordinates(parsed.completed, &parsed.fields)
+                    .map_err(crate::error_context::overflow)?;
+            Ok(epoch::Parsed { nanos, unit, zone })
         };
         let parsed = read()
             .map_err(|error| crate::error_context::text_item(py, error, entry, index, value))?;

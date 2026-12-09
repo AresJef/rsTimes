@@ -1,8 +1,6 @@
 """Fixed inputs and oracle serializers for the Config/parse acceptance suite."""
 from datetime import date, datetime
 import importlib
-from pathlib import Path
-EVIDENCE = Path(__file__).resolve().parents[1] / 'tasks/evidence/parser-function-rewrite/correctness'
 NAMES = ('jump', 'pertain', 'utc', 'tz', 'month', 'weekday', 'hms', 'ampm')
 TZ = {'AKDT': -8, 'AKST': -9, 'EST': -5, 'HST': -10, 'MST': -7, 'PST': -8, 'CDT': -5, 'EDT': -4, 'MDT': -6, 'PDT': -7}
 
@@ -122,19 +120,6 @@ def config_transcript(cls, include_queries=True):
         records.append({'id': 'parserinfo:' + attr, 'result': outcome(lambda: config_state(cls.from_parserinfo(info)))})
     records.append({'id': 'parserinfo:invalid', 'result': outcome(lambda: cls.from_parserinfo('bad'))})
     return records
-
-def copy_classes():
-    """Load stable, importable class identities required by the pickle protocol."""
-    import importlib.util
-    import sys
-    name = 'cytimes_config_copy_fixture'
-    if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, EVIDENCE / 'config_copy_fixture.py')
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
-    module = sys.modules[name]
-    return module
 
 def config_copy_scenario(cls, operation, kind):
     import copy

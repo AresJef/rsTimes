@@ -1,4 +1,4 @@
-"""Select a demo environment and verify its actual installed release once."""
+"""Select a demo environment and verify its actual installed distribution once."""
 
 from hashlib import sha256
 from importlib.metadata import version
@@ -41,10 +41,11 @@ def use_demo_runtime(script: str, *, direct: bool) -> None:
         )
     import rstimes._native as native
 
-    manifest = json.loads((root / config["release_manifest"]).read_text(encoding="utf-8"))
+    manifest_path = config["local_adoption"] if "local_adoption" in config else config["release_manifest"]
+    manifest = json.loads((root / manifest_path).read_text(encoding="utf-8"))
     if manifest["version"] != installed:
         raise RuntimeError("Demo manifest version does not match the installed package.")
     binary = Path(native.__file__).resolve()
     expected = {wheel["native_sha256"] for wheel in manifest["wheels"]}
     if not binary.is_relative_to(environment) or sha256(binary.read_bytes()).hexdigest() not in expected:
-        raise RuntimeError("Demo native differs from the verified distribution manifest.")
+        raise RuntimeError("Demo native differs from the selected distribution manifest.")

@@ -92,6 +92,17 @@ impl Policies {
             shift_ns: 0,
         }
     }
+    /// A factory worker separately validates arity and supplies its mask slot.
+    pub(super) fn with_optional_expression_mask(
+        self,
+        mask: Option<&polars::prelude::Series>,
+        scalar: bool,
+    ) -> Result<Self, ZoneError> {
+        match mask {
+            Some(mask) => self.with_expression_mask(mask, scalar),
+            None => Ok(self),
+        }
+    }
     /// Respect the expression's logical scalar/vector role, never its length.
     pub(super) fn with_expression_mask(
         &self,
@@ -149,6 +160,9 @@ impl Policies {
     }
     pub(super) fn infer(&self) -> bool {
         matches!(self.ambiguous, Ambiguous::Infer)
+    }
+    pub(super) fn is_scalar(&self) -> bool {
+        !matches!(self.ambiguous, Ambiguous::Infer | Ambiguous::Mask)
     }
     pub(super) fn check_len(&self, len: usize) -> Result<(), ZoneError> {
         if matches!(self.ambiguous, Ambiguous::Mask) && self.mask.len() != len {

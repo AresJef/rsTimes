@@ -1,5 +1,5 @@
 //! Actual date roles and scalar/column calendar factories before final wrapping.
-use super::common::{NS_DAY, Rows, finish};
+use super::common::{NS_DAY, Rows, broadcast_tick, finish};
 use crate::epoch::{self, Parsed, Unit, Zone};
 use pyo3::ffi;
 use pyo3::prelude::*;
@@ -171,21 +171,11 @@ fn _pddt_date_objects<'py>(
 }
 
 pub(super) fn numpy_code(source: &str) -> PyResult<i32> {
-    match source {
-        "Y" => Ok(0),
-        "M" => Ok(1),
-        "W" => Ok(2),
-        "D" => Ok(4),
-        "h" => Ok(5),
-        "m" => Ok(6),
-        "s" => Ok(7),
-        "ms" => Ok(8),
-        "us" => Ok(9),
-        "ns" => Ok(10),
-        _ => Err(crate::error_context::value_error(
+    crate::numpy_scalar::unit_code(source).ok_or_else(|| {
+        crate::error_context::value_error(
             "unsupported NumPy datetime unit; use years through nanoseconds",
-        )),
-    }
+        )
+    })
 }
 
 #[pyfunction]
@@ -283,8 +273,18 @@ fn _pddt_calendar<'py>(
         ],
         size,
     )?;
+    let repeat = length > 1
+        && first.0.len().is_none()
+        && second.as_ref().is_none_or(|c| c.0.len().is_none())
+        && third.as_ref().is_none_or(|c| c.0.len().is_none())
+        && target.is_none()
+        && policy.is_scalar();
+    let count = if repeat { 1 } else { length };
     let mut rows = Rows::new(Unit::Microsecond);
-    rows.reserve(length)?;
+    if repeat {
+        Rows::check_capacity(length)?;
+    }
+    rows.reserve(count)?;
     let requested = unit.map(Unit::parse).transpose()?;
     for (component, label) in [
         (
@@ -308,7 +308,7 @@ fn _pddt_calendar<'py>(
             }
         }
     }
-    for i in 0..length {
+    for i in 0..count {
         let Some(a) = first.0.get(i) else {
             rows.missing();
             continue;
@@ -338,7 +338,13 @@ fn _pddt_calendar<'py>(
             false,
         )?;
     }
-    finish(py, rows, requested, target, entry, &policy)
+    let (packed, unit, zone) = finish(py, rows, requested, target, entry, &policy)?;
+    let packed = if repeat {
+        broadcast_tick(py, &packed, length)?
+    } else {
+        packed
+    };
+    Ok((packed, unit, zone))
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {

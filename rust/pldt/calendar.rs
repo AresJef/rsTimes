@@ -1,5 +1,6 @@
 //! Scalar/positional integer calendar factories with a single native exit.
 use super::finish::{Failure, Kind, Rows};
+use super::input::factory_unit as selected;
 use super::zones::{Context, Policies, PolicyContext};
 use crate::batch_shape::{Column, length};
 use crate::epoch::Unit;
@@ -45,14 +46,6 @@ struct Options {
     policy: Policies,
     scalars: Vec<bool>,
     mask_scalar: bool,
-}
-fn selected(unit: &str) -> Result<Unit, Failure> {
-    match unit {
-        "ms" => Ok(Unit::Millisecond),
-        "us" => Ok(Unit::Microsecond),
-        "ns" => Ok(Unit::Nanosecond),
-        _ => Err(Failure::new(Kind::Value, "unit must be ms/us/ns")),
-    }
 }
 fn integer_dtype(dtype: &DataType) -> bool {
     dtype.is_integer()
@@ -254,7 +247,9 @@ fn calculate(
     let mut rows = Rows::new(Unit::Microsecond);
     if scalars.iter().all(|value| *value) {
         push(&mut rows, &values, 0, operation).map_err(|failure| (failure, None))?;
-        rows.repeat(size).map_err(|failure| (failure, None))?;
+        return rows
+            .finish_calendar_repeat(size, sources[0].name().clone(), unit, target, policy)
+            .map_err(|failure| (failure, None));
     } else {
         for row in 0..size {
             push(&mut rows, &values, row, operation).map_err(|failure| (failure, None))?;
@@ -307,14 +302,10 @@ fn pldt_calendar(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
         .map(Zone::from_data)
         .transpose()
         .map_err(|message| polars_err!(ComputeError:"{}: {}",entry,message))?;
-    let policy = if let Some(mask) = inputs.get(arity) {
-        kwargs
-            .policy
-            .with_expression_mask(mask, kwargs.mask_scalar)
-            .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?
-    } else {
-        kwargs.policy
-    };
+    let policy = kwargs
+        .policy
+        .with_optional_expression_mask(inputs.get(arity), kwargs.mask_scalar)
+        .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?;
     // Scalar Exprs evaluate as one logical row and can be broadcast by Polars.
     let size = kwargs.scalars.iter().all(|value| *value).then_some(1);
     calculate(
