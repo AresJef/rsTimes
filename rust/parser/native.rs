@@ -4,7 +4,7 @@ use super::{
     fields::{ParseResult, Policy},
     zones::RegisteredZone,
 };
-pub(crate) use rstimes_core::parser::native::{Options, Scratch, parse};
+pub(crate) use rstimes_core::parser::native::{Options, Scratch};
 use rstimes_core::parser::native::{Parsed, parse_inner};
 use std::sync::Arc;
 

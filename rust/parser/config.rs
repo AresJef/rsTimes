@@ -339,7 +339,7 @@ impl Configs {
         }
     }
     /// Freeze only native recognition data; never retain a ZoneInfo in workers.
-    pub(crate) fn native_snapshot(&self) -> NativeRules {
+    fn native_snapshot(&self) -> NativeRules {
         let regions = self
             .zones
             .iter()

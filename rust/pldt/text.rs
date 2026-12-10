@@ -66,7 +66,7 @@ fn _pldt_prepare_format(
                     "a Configs instance or None",
                 )
             })?;
-            crate::parser::config::read(configs)?.native_snapshot()
+            crate::parser::config::read_rules(configs)?
         }
         None => NativeRules::library(),
     };

@@ -27,7 +27,7 @@ pub(crate) fn unicode<'py>(py: Python<'py>, points: &[u32]) -> PyResult<Bound<'p
 }
 
 pub(crate) use rstimes_core::parser::text_utf8::{
-    CharacterRead, Utf8View, ascii_letter, digit, space, tokenize,
+    CharacterRead, ascii_letter, digit, space, tokenize,
 };
 
 use rstimes_core::parser::text_utf8::UnicodeVersion;

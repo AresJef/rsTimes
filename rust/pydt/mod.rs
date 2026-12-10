@@ -20,7 +20,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDateTime, PyType};
 use state::{DATETIME_NEW, REGION_OFFSET, SUB, UTC_REGIONS, ZONEINFO, ZONEINFO_KEY};
 
-pub(crate) use calendar::{lookup_default_name, lookup_selector};
+pub(crate) use calendar::lookup_selector;
 pub(crate) use create::{_pydt_from_instant, try_from_fields, try_pytz_copy};
 pub(crate) use fields::parts;
 pub(crate) use movement::delta_calendar_fields;

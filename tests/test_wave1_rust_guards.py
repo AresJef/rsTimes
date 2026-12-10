@@ -22,7 +22,7 @@ from rstimes import Configs, Pddt, Pldt, Pydt, _native
 from rstimes.errors import _own_error
 from rstimes.pldt import _PLUGIN_PATH
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 CARGO = ROOT / ".local/toolchains/rust-1.99.0/bin/cargo"
 
 _RUST_TOKEN = re.compile(
@@ -432,7 +432,9 @@ def test_w1_02_nogil_configs_concurrent_edit_strptime(entry, editing):
 
 
 @pytest.mark.parametrize("text", [[], ["2024-01-02"]], ids=["empty-string-column", "matching-row"])
-def test_w1_03_standalone_expr_format_payload_validation(text):
+@pytest.mark.parametrize("wire", ["typed-dict", "legacy-json-bytes"])
+@pytest.mark.parametrize("code", ["K", "\0"], ids=["unknown-directive", "nul-directive"])
+def test_w1_03_standalone_expr_format_payload_validation(text, wire, code):
     compiled = _native._strptime_compile("%Y-%m-%d")
     kwargs = {"version": 1, "unit": "us", **_native._pldt_prepare_format(compiled).plugin_kwargs()}
     frame = pl.LazyFrame({"text": pl.Series("text", text, dtype=pl.String)})
@@ -447,28 +449,25 @@ def test_w1_03_standalone_expr_format_payload_validation(text):
         )
         return frame.select(expr)
 
-    valid = query(kwargs)
+    def encode(payload):
+        return payload if wire == "typed-dict" else json.dumps(payload).encode("utf-8")
+
+    payload = kwargs["format"]
+    assert isinstance(payload, dict)
+    valid = query({**kwargs, "format": encode(payload)})
     assert valid.collect_schema()["text"] == pl.Datetime("us")
     assert valid.collect()["text"].to_list() == [datetime(2024, 1, 2)] * len(text)
 
-    payload = json.loads(kwargs["format"])
-    # An extra unknown directive used to be silently ignored without consuming input.
-    payload["steps"].append({"Field": {"code": "K", "system": False, "tail": 0}})
-    invalid = query({**kwargs, "format": json.dumps(payload).encode("utf-8")})
-    format_error = r"(?i)(?:invalid prepared format|(?:unknown|unsupported|invalid).*(?:directive|field))"
-    try:
-        schema = invalid.collect_schema()
-    except pl.exceptions.PolarsError as error:
-        schema_error = str(error)
-    else:
-        schema_error = None
-
-    with pytest.raises(pl.exceptions.PolarsError, match=format_error):
-        invalid.collect()
-    if schema_error is None:
-        assert schema["text"] == pl.Datetime("us")
-    else:
-        assert re.search(format_error, schema_error), schema_error
+    # A trailing field tests validation even when the preceding format matches.
+    field = {"Field": {"code": code, "system": False, "tail": 0}}
+    invalid_payload = {**payload, "steps": [*payload["steps"], field]}
+    invalid_options = {**kwargs, "format": encode(invalid_payload)}
+    directive = r"\0" if code == "\0" else code
+    format_error = re.escape(f"invalid prepared format: unsupported strptime directive %{directive}")
+    for stage in ("collect_schema", "collect"):
+        with pytest.raises(pl.exceptions.PolarsError, match=format_error) as error:
+            getattr(query(invalid_options), stage)()
+        assert "\0" not in str(error.value)
 
 
 @pytest.mark.parametrize(

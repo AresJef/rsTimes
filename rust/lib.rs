@@ -39,12 +39,6 @@ mod numeric;
 mod numeric_epoch;
 mod numpy_scalar;
 mod parser;
-// The sibling parser extraction owns this bridge. Check its native signature
-// against the current core grammar while both branches share the S1a adapter.
-const _: () = {
-    let _ = parser::native::parse::<parser::fields::Nano<parser::fields::Lenient>>;
-    let _ = parser::text::Utf8View::new;
-};
 mod pddt;
 use rstimes_core::period;
 mod pldt;

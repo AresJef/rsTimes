@@ -1,9 +1,9 @@
 # Wave 1 和 Wave 2 验收护栏
 
-使用对应波次的已安装 wheel 从源码目录外运行。两份文件由命令显式收集，主回归仍按 pytest 默认文件名发现测试。
+使用对应波次的已安装 wheel 从源码目录外运行。主回归自动发现 `tests/test_wave1_rust_guards.py`。Wave 2 护栏由命令显式收集，留待 S2a 验收后晋升。
 
 ```sh
-"$RSTIMES_TEST_PYTHON" -I -B -m pytest -v -o addopts= -p no:cacheprovider "$RSTIMES_ROOT/tests/guards/wave1_rust_guards.py"
+"$RSTIMES_TEST_PYTHON" -I -B -m pytest -v -o addopts= -p no:cacheprovider "$RSTIMES_ROOT/tests/test_wave1_rust_guards.py"
 "$RSTIMES_TEST_PYTHON" -I -B -m pytest -v -o addopts= -p no:cacheprovider "$RSTIMES_ROOT/tests/guards/wave2_python_guards.py"
 ```
 
@@ -24,6 +24,8 @@
 
 W1-01 扫描两个纯 Rust crate 的全部源文件。在根扩展中，按 `#[polars_expr]` 入口追踪 schema 回调及同模块辅助函数，eager PyO3 边界可以继续通过 `error_context` 标记自有异常。
 
+晋升后的 W1-03 用 typed dict 和 legacy JSON bytes 分别传入 `%K` 与 NUL 指令。在空 String 列与匹配列上，`collect_schema()` 和 `collect()` 均须报告预编译格式错误。
+
 基线 Wave 1 在 3.15 为 13 绿、5 红，在 3.15t 为 11 绿、7 红。Wave 2 双 ABI 均为 21 红。
 
-对应波次落地后，在两种目标 ABI 的新 wheel 上重跑该波护栏。全部转绿且主回归通过后，将该波文件晋升为主测试套的自动发现项。
+Wave 2 落地后，在两种目标 ABI 的新 wheel 上重跑 Wave 2 护栏，全部转绿且主回归通过后再晋升。
