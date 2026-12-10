@@ -943,14 +943,14 @@ def _pldt_diff(source: pl.Series, target: pl.Series, unit: str, absolute: bool, 
     :returns: pl.Series; errors preserve the native or external exception contract.
     """
 
-def _pldt_diff_objects(value: object, column: bool, count: int | None = None) -> tuple[pl.Series, bool]:
-    """Execute the checked private native boundary for _pldt_diff_objects.
+def _pldt_diff_objects(value: object, column: bool) -> tuple[pl.Series | bytes | None, bool]:
+    """Prepare a wire scalar or a packed object column for expression execution."""
 
-    :param value: Prepared value input; native validation and ownership rules apply.
-    :param column: Prepared column input; native validation and ownership rules apply.
-    :param count: Prepared count input; native validation and ownership rules apply.
-    :returns: tuple[pl.Series, bool]; errors preserve the native or external exception contract.
-    """
+def _pldt_diff_objects_eager(source: pl.Series, value: object, column: bool, unit: str, absolute: bool, inclusive: str) -> pl.Series:
+    """Read Python targets and execute against their prepared coordinates."""
+
+def _pldt_diff_numpy(source: pl.Series, target: bytes, unit: str, absolute: bool, inclusive: str, numpy: tuple[int, int], aware: bool) -> pl.Series:
+    """Execute against a snapshot of native-endian datetime ticks."""
 
 def _pldt_format_objects(data: object, target: type[_SeriesT], format: _StrptimeFormat, unit: str | None, tz: _PldtZoneContext | None, policy: _PldtPolicyContext, cfg: object | None = None, size: int | None = None, name: str = '') -> _SeriesT:
     """Mixed Python text keeps real str-subclass/iterator protocols at one boundary.

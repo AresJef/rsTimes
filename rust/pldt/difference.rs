@@ -6,14 +6,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyBytes, PyString};
 use pyo3_polars::PySeries;
 use rstimes_polars::difference::*;
-#[pyfunction]
-#[pyo3(signature=(value,column,count=None))]
-fn _pldt_diff_objects(
-    value: &Bound<'_, PyAny>,
-    column: bool,
-    count: Option<usize>,
-) -> PyResult<(PySeries, bool)> {
-    let py = value.py();
+type Epoch = Option<(i128, bool)>;
+
+fn object_is_scalar(value: &Bound<'_, PyAny>, column: bool) -> PyResult<bool> {
     let scalar = !column
         && (crate::date_input::missing(value)
             || value.is_instance_of::<PyString>()
@@ -27,6 +22,10 @@ fn _pldt_diff_objects(
             "byte strings are not date targets",
         ));
     }
+    Ok(scalar)
+}
+
+fn read_object(item: &Bound<'_, PyAny>, row: usize) -> PyResult<Epoch> {
     let options = ReadOptions {
         default: None,
         yearfirst: None,
@@ -38,44 +37,115 @@ fn _pldt_diff_objects(
         cfg: None,
         input_unit: Unit::Second,
     };
-    let mut builder = BinaryChunkedBuilder::new("".into(), if scalar { 1 } else { 0 });
-    let mut read = |item: &Bound<'_, PyAny>, row: usize| -> PyResult<()> {
-        let value = crate::temporal_target::read(item, &options).map_err(|e| {
-            crate::error_context::item(py, e, ENTRY, "dtobj", row, Some(item), false)
-        })?;
-        if let Some(value) = value {
-            builder.append_value(rstimes_polars::wire::pack_date(value.nanos, value.aware));
+    crate::temporal_target::read(item, &options)
+        .map(|value| value.map(|date| (date.nanos, date.aware)))
+        .map_err(|e| {
+            crate::error_context::item(item.py(), e, ENTRY, "dtobj", row, Some(item), false)
+        })
+}
+
+fn read_object_column(
+    value: &Bound<'_, PyAny>,
+    count: Option<usize>,
+    mut push: impl FnMut(Epoch),
+) -> PyResult<()> {
+    let length_error =
+        || crate::error_context::value_error("target length must equal source length");
+    let mut seen = 0;
+    for (row, item) in value
+        .try_iter()
+        .map_err(crate::error_context::external)?
+        .enumerate()
+    {
+        if count.is_some_and(|count| row >= count) {
+            return Err(length_error());
+        }
+        let item = item.map_err(crate::error_context::external)?;
+        push(read_object(&item, row)?);
+        seen = row + 1;
+    }
+    if count.is_some_and(|count| count != seen) {
+        return Err(length_error());
+    }
+    Ok(())
+}
+
+#[pyfunction]
+fn _pldt_diff_objects<'py>(
+    value: &Bound<'py, PyAny>,
+    column: bool,
+) -> PyResult<(Bound<'py, PyAny>, bool)> {
+    let py = value.py();
+    if object_is_scalar(value, column)? {
+        let packed = read_object(value, 0)?
+            .map(|(nanos, aware)| PyBytes::new(py, &rstimes_polars::wire::pack_date(nanos, aware)));
+        return Ok((
+            packed.map_or_else(|| py.None().into_bound(py), Bound::into_any),
+            true,
+        ));
+    }
+    let mut builder = BinaryChunkedBuilder::new("".into(), 0);
+    read_object_column(value, None, |value| {
+        if let Some((nanos, aware)) = value {
+            builder.append_value(rstimes_polars::wire::pack_date(nanos, aware));
         } else {
             builder.append_null();
         }
-        Ok(())
-    };
-    if scalar {
-        read(value, 0)?;
-    } else {
-        let mut seen = 0;
-        for (row, item) in value
-            .try_iter()
-            .map_err(crate::error_context::external)?
-            .enumerate()
-        {
-            if count.is_some_and(|count| row >= count) {
-                return Err(crate::error_context::value_error(
-                    "target length must equal source length",
-                ));
-            }
-            let item = item.map_err(crate::error_context::external)?;
-            read(&item, row)?;
-            seen = row + 1;
-        }
-        if count.is_some_and(|count| count != seen) {
-            return Err(crate::error_context::value_error(
-                "target length must equal source length",
-            ));
-        }
-    }
-    Ok((PySeries(builder.finish().into_series()), scalar))
+    })?;
+    let target = PySeries(builder.finish().into_series());
+    Ok((target.into_pyobject(py)?.into_any(), false))
 }
+
+#[pyfunction]
+fn _pldt_diff_objects_eager(
+    source: PySeries,
+    value: &Bound<'_, PyAny>,
+    column: bool,
+    unit: &str,
+    absolute: bool,
+    inclusive: &str,
+) -> PyResult<PySeries> {
+    let py = value.py();
+    let source = &source.0;
+    let values;
+    let target = if object_is_scalar(value, column)? {
+        EpochTargets::Scalar(read_object(value, 0)?)
+    } else {
+        let mut epochs = Vec::new();
+        read_object_column(value, Some(source.len()), |value| epochs.push(value))?;
+        values = epochs;
+        EpochTargets::Slice(&values)
+    };
+    py.detach(|| execute_epochs(source, target, unit, absolute, inclusive))
+        .map(PySeries)
+        .map_err(|e| e.python(py, ENTRY))
+}
+
+#[pyfunction]
+fn _pldt_diff_numpy(
+    source: PySeries,
+    target: &Bound<'_, PyBytes>,
+    unit: &str,
+    absolute: bool,
+    inclusive: &str,
+    numpy: (i32, i32),
+    aware: bool,
+) -> PyResult<PySeries> {
+    let py = target.py();
+    // The bytes own the snapshot for the entire detach. Decode native-endian
+    // ticks without imposing alignment or borrowing a mutable ndarray.
+    let (values, remainder) = target.as_bytes().as_chunks::<8>();
+    if !remainder.is_empty() {
+        return Err(crate::error_context::value_error(
+            "invalid datetime target buffer",
+        ));
+    }
+    let ticks = values.iter().copied().map(i64::from_ne_bytes);
+    py.detach(|| execute_numpy_ticks(&source.0, ticks, unit, absolute, inclusive, numpy, aware))
+        .map(PySeries)
+        .map_err(|e| e.python(py, ENTRY))
+}
+
 #[pyfunction]
 #[expect(
     clippy::too_many_arguments,
@@ -111,5 +181,7 @@ fn _pldt_diff(
 }
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pldt_diff, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_diff_objects, module)?)
+    module.add_function(wrap_pyfunction!(_pldt_diff_objects, module)?)?;
+    module.add_function(wrap_pyfunction!(_pldt_diff_objects_eager, module)?)?;
+    module.add_function(wrap_pyfunction!(_pldt_diff_numpy, module)?)
 }

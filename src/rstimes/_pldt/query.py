@@ -11,7 +11,10 @@ from .. import pldt as _public
 from typing import TYPE_CHECKING
 from .._core.polars_interop import plain_series as _plain_series
 from .._core.types import is_text
-from .._native import _bool_option, _pldt_diff, _pldt_diff_objects, _pldt_query, _pldt_query_clock
+from .._native import (
+    _bool_option, _pldt_diff, _pldt_diff_numpy, _pldt_diff_objects,
+    _pldt_diff_objects_eager, _pldt_query, _pldt_query_clock,
+)
 from ..errors import _own_error, _raise_argument_context
 from .input import _NUMPY_DATE_CODES, _NUMPY_FLOAT_TYPES, _base_array, _pandas_timestamp_column
 from .pandas_interop import pandas_types as _pandas_types
@@ -25,8 +28,8 @@ else:
 
 _NO_QUERY_TARGET = object()
 
-def _diff_target(value, count=None) -> tuple[pl.Series, bool, int, tuple[int, int] | None, bool]:
-    """Prepare exact date/seconds coordinates, with native dtype metadata."""
+def _diff_target(value, expression: bool) -> tuple[object, bool, int, tuple[int, int] | None, bool]:
+    """Classify targets, snapshotting native ticks with their dtype metadata."""
     pandas = _pandas_types()
     source_type = type(value)
     if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame) + pandas.table):
@@ -40,15 +43,20 @@ def _diff_target(value, count=None) -> tuple[pl.Series, bool, int, tuple[int, in
         unit = array.unit
         if unit not in _NUMPY_DATE_CODES:
             raise _own_error(ValueError("unsupported datetime target unit"), "dtobj", value)
-        return pl.Series("", _base_array(array.asi8, own=True)), False, 1, (_NUMPY_DATE_CODES[unit], 1), getattr(value.dtype, "tz", None) is not None
+        ticks = _base_array(array.asi8, own=expression)
+        target = pl.Series("", ticks) if expression else ticks.tobytes()
+        return target, True, 1, (_NUMPY_DATE_CODES[unit], 1), getattr(value.dtype, "tz", None) is not None
     if issubclass(source_type, np.ndarray):
-        value = _base_array(value, own=True)
+        value = np.asarray(value)
+        value = _base_array(value, own=expression or value.dtype.kind != "M")
         column = True
         if value.dtype.kind == "M":
             unit, multiplier = np.datetime_data(value.dtype)
             if unit not in _NUMPY_DATE_CODES:
                 raise _own_error(ValueError("unsupported NumPy date target unit"), "dtobj", value)
-            return pl.Series("", value.view(np.int64)), False, 1, (_NUMPY_DATE_CODES[unit], multiplier), False
+            ticks = value.view(np.int64)
+            target = pl.Series("", ticks) if expression else ticks.tobytes()
+            return target, True, 1, (_NUMPY_DATE_CODES[unit], multiplier), False
         if value.dtype.kind == "f" and value.dtype.type not in _NUMPY_FLOAT_TYPES:
             raise _own_error(TypeError("extended floating targets are not supported"), "dtobj", value)
         if value.dtype.kind in "iufbU":
@@ -59,8 +67,7 @@ def _diff_target(value, count=None) -> tuple[pl.Series, bool, int, tuple[int, in
         value = _plain_series(value)
         if value.dtype.base_type() is not pl.Object:
             return value, False, 0, None, False
-    target, scalar = _pldt_diff_objects(value, column, count)
-    return target, scalar, 2, None, False
+    return value, column, 2, None, False
 
 def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
     """Count boundaries directly; targets never become an intermediate Pldt."""
@@ -83,9 +90,16 @@ def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
         if expression and issubclass(type(dtobj), pl.Expr):
             target, scalar, storage, numpy, aware = dtobj, dtobj.meta.is_scalar(), 0, None, False
         else:
-            target, scalar, storage, numpy, aware = _diff_target(dtobj, None if expression else source.len())
+            target, column, storage, numpy, aware = _diff_target(dtobj, expression)
+            scalar = False
             if expression:
-                target = pl.lit(target[0], dtype=pl.Binary) if scalar else pl.lit(target)
+                if storage == 2:
+                    target, scalar = _pldt_diff_objects(target, column)
+                target = pl.lit(target, dtype=pl.Binary) if scalar else pl.lit(target)
+            elif storage == 2:
+                return _pldt_diff_objects_eager(cast(pl.Series, source), target, column, unit, absolute, inclusive)
+            elif numpy is not None:
+                return _pldt_diff_numpy(cast(pl.Series, source), cast(bytes, target), unit, absolute, inclusive, numpy, aware)
         if expression:
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_diff",
                                             args=[owner._expr, target], kwargs={"version": 1, "unit": unit,

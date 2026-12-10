@@ -79,13 +79,7 @@ fn target_schema(dtype: &DataType, source_aware: bool, options: &Options) -> Res
     match (options.storage, dtype) {
         (2, DataType::Binary) => Ok(()),
         (1, DataType::Int64) if options.numpy.is_some() => {
-            if options.aware != source_aware {
-                return Err(Failure::new(
-                    Kind::Type,
-                    "cannot mix naive and aware date columns",
-                ));
-            }
-            Ok(())
+            check_column_domain(source_aware, options.aware)
         }
         (0, DataType::Datetime(_, zone)) => {
             if zone.is_some() == source_aware {
@@ -128,6 +122,16 @@ fn check_awareness(
         .at(row));
     }
     Ok(value.map(|(nanos, _)| nanos))
+}
+
+fn check_column_domain(source_aware: bool, target_aware: bool) -> Result<(), Failure> {
+    if target_aware != source_aware {
+        return Err(Failure::new(
+            Kind::Type,
+            "cannot mix naive and aware date columns",
+        ));
+    }
+    Ok(())
 }
 
 fn visit_parsed_targets(
@@ -431,6 +435,51 @@ pub fn execute_epochs(
     }
 }
 
+fn numpy_epochs(
+    values: impl Iterator<Item = Option<i64>>,
+    code: i32,
+    multiplier: i32,
+) -> impl Iterator<Item = Result<Option<i128>, Failure>> {
+    values.enumerate().map(move |(row, value)| {
+        value
+            .filter(|v| *v != i64::MIN)
+            .map(|v| {
+                rstimes_core::epoch::decode_numpy_ticks(v, code, multiplier)
+                    .map(|parsed| parsed.nanos)
+            })
+            .transpose()
+            .map_err(|e| Failure::new(Kind::Capacity, super::input::numpy_epoch_error(e)).at(row))
+    })
+}
+
+/// Count boundaries against one NumPy datetime tick per source row, treating
+/// the reserved minimum tick as missing. The iterator owns or borrows prepared
+/// ticks and requires no target Series or collection of decoded epochs.
+pub fn execute_numpy_ticks(
+    source: &Series,
+    ticks: impl ExactSizeIterator<Item = i64>,
+    unit: &str,
+    absolute: bool,
+    inclusive: &str,
+    numpy: (i32, i32),
+    target_aware: bool,
+) -> Result<Series, Failure> {
+    let plan = plan(unit, absolute, inclusive)?;
+    let (source_unit, source_aware) = source_meta(source.dtype())?;
+    check_length(source, ticks.len(), false)?;
+    check_column_domain(source_aware, target_aware)?;
+    let (code, multiplier) = numpy;
+    let target_unit = rstimes_core::epoch::numpy_date_unit(code)
+        .map_err(|e| Failure::new(Kind::Value, super::input::numpy_epoch_error(e)))?;
+    if matches!(code, 7..=10) && multiplier == 1 {
+        let values = ticks.map(|value| (value != i64::MIN).then_some(value));
+        plan.physical(source, source_unit, values, target_unit, false)
+    } else {
+        let values = numpy_epochs(ticks.map(Some), code, multiplier);
+        plan.epochs(source, source_unit, values, false)
+    }
+}
+
 /// Run the prepared operation on native Series without Python objects.
 pub fn execute(
     inputs: &[Series],
@@ -476,18 +525,7 @@ pub fn execute(
             if matches!(code, 7..=10) && multiplier == 1 {
                 physical_i64(plan, source, unit, values, target_unit, options)
             } else {
-                let values = values.iter().enumerate().map(|(row, value)| {
-                    value
-                        .filter(|v| *v != i64::MIN)
-                        .map(|v| {
-                            rstimes_core::epoch::decode_numpy_ticks(v, code, multiplier)
-                                .map(|parsed| parsed.nanos)
-                        })
-                        .transpose()
-                        .map_err(|e| {
-                            Failure::new(Kind::Capacity, super::input::numpy_epoch_error(e)).at(row)
-                        })
-                });
+                let values = numpy_epochs(values.iter(), code, multiplier);
                 plan.epochs(source, unit, values, scalar)
             }
         }
