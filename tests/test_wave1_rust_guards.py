@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from threading import Barrier, Event
@@ -23,7 +24,7 @@ from rstimes.errors import _own_error
 from rstimes.pldt import _PLUGIN_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
-CARGO = ROOT / ".local/toolchains/rust-1.99.0/bin/cargo"
+_ISOLATED_CRATES = {"rstimes-core": ("pyo3", "polars"), "rstimes-polars": ("pyo3",)}
 
 _RUST_TOKEN = re.compile(
     r'(?P<comment>//[^\n]*|/\*)|(?:[bc]?r(?P<hashes>\#*)".*?"(?P=hashes))'
@@ -62,22 +63,99 @@ def _rust_imports(tokens):
     )
 
 
-def _workspace_packages(root):
-    """Use Cargo's member and dependency identities, including inferred members."""
+def _cargo_executable(root):
+    locked = root / ".local/toolchains/rust-1.99.0/bin/cargo"
+    return str(locked) if locked.is_file() else shutil.which("cargo")
+
+
+def _manifest_paths(root, patterns):
+    paths = set()
+    for pattern in patterns:
+        directories = root.glob(pattern) if any(char in pattern for char in "*?[") else (root / pattern,)
+        paths.update((directory / "Cargo.toml").resolve() for directory in directories)
+    return paths
+
+
+def _manifest_dependencies(manifest, directory, root, inherited):
+    tables = [manifest, *manifest.get("target", {}).values()]
+    kinds = ((None, "dependencies"), ("dev", "dev-dependencies"), ("build", "build-dependencies"))
+    for table in tables:
+        for kind, key in kinds:
+            for alias, spec in table.get(key, {}).items():
+                options = {} if isinstance(spec, str) else spec
+                features = options.get("features", [])
+                origin = directory
+                if options.get("workspace") is True:
+                    spec = inherited[alias]
+                    options = {} if isinstance(spec, str) else spec
+                    features = [*options.get("features", []), *features]
+                    origin = root
+                path = options.get("path")
+                yield {
+                    "name": options.get("package", alias),
+                    "kind": kind,
+                    "path": str((origin / path).resolve()) if path is not None else None,
+                    "features": features,
+                }
+
+
+def _workspace_packages_from_manifests(root):
+    """Discover explicit members and follow in-workspace local path dependencies."""
+    root = root.resolve()
+    root_path = root / "Cargo.toml"
+    root_manifest = tomllib.loads(root_path.read_text(encoding="utf-8"))
+    workspace = root_manifest.get("workspace", {})
+    inherited = workspace.get("dependencies", {})
+    excluded = _manifest_paths(root, workspace.get("exclude", []))
+    explicit = _manifest_paths(root, workspace.get("members", [])) - excluded
+    pending = {
+        path: tomllib.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(explicit - {root_path})
+    }
+    if "package" in root_manifest:
+        pending[root_path] = root_manifest
+
+    members = {}
+    while pending:
+        path, manifest = pending.popitem()
+        package = manifest["package"]
+        version = package.get("version", "0.0.0")
+        if isinstance(version, dict):
+            assert version.get("workspace") is True, (path, version)
+            version = workspace["package"]["version"]
+        dependencies = list(_manifest_dependencies(manifest, path.parent, root, inherited))
+        members[path] = {"name": package["name"], "version": version, "dependencies": dependencies}
+        for dependency in dependencies:
+            if dependency["path"] is None:
+                continue
+            target = Path(dependency["path"]) / "Cargo.toml"
+            if (not target.is_relative_to(root) or target in excluded
+                    or target in members or target in pending):
+                continue
+            candidate = tomllib.loads(target.read_text(encoding="utf-8"))
+            if "workspace" not in candidate:
+                pending[target] = candidate
+    return members
+
+
+def _cargo_output(root, cargo, *args):
     result = subprocess.run(
-        [
-            str(CARGO) if CARGO.is_file() else "cargo",
-            "metadata", "--locked", "--offline", "--no-deps", "--format-version", "1",
-            "--manifest-path", str(root / "Cargo.toml"),
-        ],
+        [cargo, *args, "--manifest-path", str(root / "Cargo.toml")],
         cwd=root,
         capture_output=True,
         text=True,
         timeout=30,
     )
     if result.returncode:
-        pytest.fail(f"Cargo could not inspect the workspace: {result.stderr.strip()}")
-    metadata = json.loads(result.stdout)
+        pytest.fail(f"cargo {' '.join(args)} failed ({result.returncode}): {result.stderr.strip()}")
+    return result.stdout
+
+
+def _workspace_packages_via_cargo(root, cargo):
+    """Read Cargo's member and dependency identities on hosts with Cargo."""
+    metadata = json.loads(_cargo_output(
+        root, cargo, "metadata", "--locked", "--offline", "--no-deps", "--format-version", "1",
+    ))
     assert Path(metadata["workspace_root"]).resolve() == root.resolve()
     members = set(metadata["workspace_members"])
     return {
@@ -85,6 +163,130 @@ def _workspace_packages(root):
         for package in metadata["packages"]
         if package["id"] in members
     }
+
+
+def _workspace_signature(members):
+    return {
+        manifest: (
+            package["name"],
+            {
+                (dep["name"].replace("_", "-"), dep["kind"],
+                 Path(path).resolve() if (path := dep.get("path")) is not None else None)
+                for dep in package["dependencies"]
+            },
+        )
+        for manifest, package in members.items()
+    }
+
+
+def _workspace_packages(root):
+    """Use manifests everywhere and require Cargo to agree whenever available."""
+    members = _workspace_packages_from_manifests(root)
+    cargo = _cargo_executable(root)
+    if cargo is not None:
+        actual = _workspace_signature(_workspace_packages_via_cargo(root, cargo))
+        expected = _workspace_signature(members)
+        assert actual.keys() == expected.keys(), (
+            f"workspace membership differs: Cargo only {actual.keys() - expected.keys()}, "
+            f"manifests only {expected.keys() - actual.keys()}"
+        )
+        for manifest in expected:
+            assert actual[manifest] == expected[manifest], (
+                f"workspace package differs for {manifest}: "
+                f"Cargo {actual[manifest]}, manifests {expected[manifest]}"
+            )
+    return members
+
+
+def _forbidden_dependency(name, prefixes):
+    return name.replace("_", "-").startswith(prefixes)
+
+
+def _python_features(dependency):
+    return {
+        feature for feature in dependency["features"]
+        if any(part == "python" or _forbidden_dependency(part, ("pyo3",))
+               for part in feature.removeprefix("dep:").rstrip("?").split("/"))
+    }
+
+
+def _cargo_tree_violations(root):
+    cargo = _cargo_executable(root)
+    if cargo is None:
+        return []
+    violations = []
+    for crate, forbidden in _ISOLATED_CRATES.items():
+        tree = _cargo_output(
+            root, cargo, "tree", "-p", crate, "--locked", "--offline", "--target", "all",
+            "--prefix", "none", "--format", "{p}",
+        )
+        names = {line.split()[0] for line in tree.splitlines() if line.strip()}
+        for name in sorted(names):
+            if _forbidden_dependency(name, forbidden):
+                violations.append(f"cargo tree for {crate} includes {name}")
+    return violations
+
+
+def _workspace_lock_violations(root, members):
+    """Check local identities and walk lock edges attributable to each crate."""
+    path = root / "Cargo.lock"
+    if not path.is_file():
+        return ["Cargo.lock is missing"]
+    entries = tomllib.loads(path.read_text(encoding="utf-8")).get("package", [])
+    graph = {}
+    by_name = defaultdict(list)
+    violations = []
+    for entry in entries:
+        identity = entry["name"], entry["version"], entry.get("source")
+        if identity in graph:
+            violations.append(f"Cargo.lock has duplicate package {identity}")
+            continue
+        graph[identity] = entry.get("dependencies", [])
+        by_name[identity[0]].append(identity)
+
+    local = {(member["name"], member["version"], None) for member in members.values()}
+    for identity in sorted(local):
+        if identity not in graph:
+            violations.append(f"Cargo.lock has no local package {identity[0]} {identity[1]}")
+
+    reference = re.compile(r"([^\s]+)(?: ([^\s]+)(?: \((.+)\))?)?")
+    for member in members.values():
+        name = member["name"]
+        forbidden = _ISOLATED_CRATES.get(name)
+        identity = name, member["version"], None
+        if forbidden is None or identity not in graph:
+            continue
+        pending: list[tuple[tuple[str, str, str | None], tuple[str, ...]]] = [(identity, (name,))]
+        visited = {identity}
+        while pending:
+            package, chain = pending.pop()
+            for dependency in graph[package]:
+                match = reference.fullmatch(dependency)
+                if match is None:
+                    violations.append(f"Cargo.lock has an invalid dependency {dependency!r} in {package[0]}")
+                    continue
+                dep_name, version, source = match.groups()
+                candidates = [
+                    candidate for candidate in by_name[dep_name]
+                    if (version is None or candidate[1] == version)
+                    and (source is None or candidate[2] == source)
+                ]
+                if len(candidates) != 1:
+                    violations.append(f"Cargo.lock cannot resolve {dependency!r} for {' -> '.join(chain)}")
+                    continue
+                target = candidates[0]
+                if target in visited:
+                    continue
+                visited.add(target)
+                trace = (*chain, dep_name)
+                if _forbidden_dependency(dep_name, forbidden):
+                    violations.append(f"Cargo.lock forbidden dependency: {' -> '.join(trace)}")
+                # Cargo.lock unifies the Polars registry features of the Python
+                # adapter and the native crate. Only the isolated Cargo tree
+                # can attribute that part of the graph to rstimes-polars.
+                if name == "rstimes-core" or target in local:
+                    pending.append((target, trace))
+    return violations
 
 
 def _rust_groups(tokens):
@@ -267,7 +469,7 @@ def test_w1_01_workspace_zero_pyo3_isolation():
     root_package = members.get(root_manifest.resolve())
     if root_package is None:
         violations.append("root extension is not a Cargo workspace member")
-    for crate, forbidden in (("rstimes-core", ("pyo3", "polars")), ("rstimes-polars", ("pyo3",))):
+    for crate in _ISOLATED_CRATES:
         path = ROOT / "crates" / crate / "Cargo.toml"
         member = members.get(path.resolve())
         if member is None or member["name"] != crate:
@@ -278,12 +480,21 @@ def test_w1_01_workspace_zero_pyo3_isolation():
             for dep in root_package["dependencies"]
         ):
             violations.append(f"root extension has no normal path dependency on {crate}")
-        if member is None:
+    for path, member in members.items():
+        if path == root_manifest.resolve():
             continue
-        dependencies = {dep["name"].replace("_", "-") for dep in member["dependencies"]}
-        for name in sorted(dependencies):
-            if any(name == prefix or name.startswith(prefix + "-") for prefix in forbidden):
-                violations.append(f"{path.relative_to(ROOT)} depends on {name}")
+        # The root adapter owns PyO3, including when new members are inferred.
+        forbidden = _ISOLATED_CRATES.get(member["name"], ("pyo3",))
+        relative = path.relative_to(ROOT, walk_up=True)
+        for dependency in member["dependencies"]:
+            name = dependency["name"]
+            if _forbidden_dependency(name, forbidden):
+                violations.append(f"{relative} depends on {name}")
+            if member["name"] == "rstimes-polars":
+                for feature in sorted(_python_features(dependency)):
+                    violations.append(f"{relative} enables Python feature {feature} on {name}")
+    violations.extend(_workspace_lock_violations(ROOT, members))
+    violations.extend(_cargo_tree_violations(ROOT))
 
     root_tokens = {path.relative_to(ROOT): _rust_tokens(path) for path in sorted((ROOT / "rust").rglob("*.rs"))}
     unsafe_allow = r"\b(?:allow|expect)\s*\([^)]*\bunsafe_op_in_unsafe_fn\b"
