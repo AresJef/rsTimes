@@ -81,7 +81,7 @@ impl TextContext {
         let default =
             super::prepare_default(py, default, yearfirst, dayfirst, isoformat, cfg, strict)?;
         let rules = match cfg {
-            Some(value) => super::config::read(value.cast::<Configs>()?)?.native_snapshot(),
+            Some(value) => super::config::read_rules(value.cast::<Configs>()?)?,
             None => NativeRules::library(),
         };
         Ok(Self {
