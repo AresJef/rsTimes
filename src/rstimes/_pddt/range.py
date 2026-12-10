@@ -243,6 +243,9 @@ def _outside_frequency_range(array, metadata):
     kind, _ = _NATIVE.get(type(metadata), (None, None))
     if not _ARRAY_HAS_FREQ or array.tz is not None or kind in ("fixed", "days") or len(array) < 3:
         return False
+    # Discrete native steps without a clock offset compose directly.
+    if kind is not None and not cast("_NativeOffset", metadata).kwds.get("offset"):
+        return False
     # The calendar generator only yields rows inside its directional terminal
     # bound. Check the original start qualifies, since pandas may roll it.
     try:

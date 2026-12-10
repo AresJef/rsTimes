@@ -21,6 +21,7 @@ if pd is None:
 from rstimes import Pddt
 from rstimes._native import _pddt_rescale
 from rstimes._pddt.buffer import pack_ticks, snapshot_ticks
+from rstimes._pddt.range import _outside_frequency_range
 
 
 def test_pddt_snapshot_borrows_only_a_proven_bytes_root():
@@ -126,21 +127,55 @@ def test_iso_columns_preserve_wide_year_and_independent_missing_masks():
 
 @pytest.mark.parametrize("offset_us", [1, 7, 128_000])
 @pytest.mark.parametrize("periods", [1_000, 10_000])
-def test_subsecond_business_range_does_not_regenerate_for_frequency(offset_us, periods):
-    freq = pd.offsets.BusinessDay(offset=timedelta(microseconds=offset_us))
+@pytest.mark.parametrize("direction", [1, -1])
+def test_subsecond_business_range_does_not_regenerate_for_frequency(offset_us, periods, direction):
+    freq = pd.offsets.BusinessDay(direction, offset=timedelta(microseconds=direction * offset_us))
     expected = pd.date_range("2024-01-01", periods=periods, freq=freq, unit="us")
+    Pddt.date_range("2024-01-01", periods=periods, freq=freq)
     with cProfile.Profile() as profile:
         actual = Pddt.date_range("2024-01-01", periods=periods, freq=freq, name="dates")
-    stats = profile.getstats()
-    assert all(getattr(stat.code, "co_name", None) != "_validate_frequency" for stat in stats)
-    # A cold call can run the small capability probe on three requested rows.
-    assert sum(stat.callcount for stat in stats
-               if getattr(stat.code, "co_name", None) == "_generate_range") <= 4
+    assert all(getattr(stat.code, "co_name", None) not in ("_validate_frequency", "_generate_range")
+               for stat in profile.getstats())
     assert type(actual) is Pddt and actual.name == "dates"
     assert actual.unit == "us" and actual.freq is None
     assert len(actual) == len(expected) == periods - 1
     assert actual[0] == expected[0] and actual[-1] == expected[-1]
     np.testing.assert_array_equal(actual.asi8, expected.asi8)
+
+
+@pytest.mark.parametrize("kind,options,reads", [
+    ("BusinessDay", {}, []),
+    ("BusinessDay", {"offset": timedelta(0)}, []),
+    ("CustomBusinessDay", {"offset": timedelta(0)}, []),
+    ("MonthEnd", {}, []),
+    ("Week", {"weekday": 0}, []),
+    ("CustomBusinessDay", {"offset": timedelta(microseconds=1)}, [0, -1]),
+    ("CustomBusinessDay", {"offset": -timedelta(microseconds=1)}, [0, -1]),
+    ("BusinessDay", {"offset": timedelta(milliseconds=1)}, [0, -1]),
+    ("BusinessDay", {"offset": -timedelta(milliseconds=1)}, [0, -1]),
+    ("BusinessDay", {"offset": timedelta(seconds=1)}, [0, -1]),
+    ("BusinessDay", {"offset": -timedelta(seconds=1)}, [0, -1]),
+    ("DateOffset", {"months": 1, "days": 3}, [0, -1]),
+])
+def test_calendar_terminal_check_reads_only_eligible_endpoints(kind, options, reads):
+    class EndpointProbe:
+        tz = None
+
+        def __init__(self):
+            self.reads = []
+
+        def __len__(self):
+            return 50
+
+        def __getitem__(self, item):
+            self.reads.append(item)
+            return pd.NaT
+
+    if not hasattr(pd.arrays.DatetimeArray, "freq"):
+        reads = []
+    array = EndpointProbe()
+    assert _outside_frequency_range(array, getattr(pd.offsets, kind)(**options)) is False
+    assert array.reads == reads
 
 
 @pytest.mark.parametrize("freq,zone", [
