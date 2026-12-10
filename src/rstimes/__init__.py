@@ -9,6 +9,7 @@ settings. See each object's docstring for accepted inputs and errors.
 
 from datetime import datetime, timedelta, timezone
 from .pydt import Pydt
+from ._core.types import is_integer
 from .delta import Delta
 from .parser import Configs, parse_str, parse, parse_to_epoch, parse_to_integer, parse_to_float
 from .errors import _own_error, _external_error, _raise_argument_context
@@ -92,7 +93,7 @@ def from_unix_ms(value: int) -> datetime:
     try:
         kind = type(value)
         if kind is not int:
-            if kind is bool or not issubclass(kind, int):
+            if not is_integer(value):
                 raise _own_error(TypeError("value must be an int; bool is not accepted"))
             prepared = int.__index__(value)
         else:

@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 
 from rstimes import Pldt
-from rstimes import _pldt_state
+from rstimes._pldt import state as _pldt_state
 
 
 def named_copy(source):

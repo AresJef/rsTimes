@@ -61,7 +61,7 @@ def test_optional_pandas_missing_values_keep_independent_validity():
 
 
 def test_zero_size_validates_but_never_loads_local_or_clock(monkeypatch):
-    module=importlib.import_module("rstimes.pldt")
+    module=importlib.import_module("rstimes._pldt.input")
     def forbidden():
         raise AssertionError("empty result must not load a local zone")
     monkeypatch.setattr(module,"_local_zone",forbidden)
@@ -131,7 +131,7 @@ def test_numeric_series_nulls_and_current_unit_full_minimum():
 
 
 def test_local_timestamp_expr_snapshots_zone_but_eager_loads_on_first_value(monkeypatch):
-    module=importlib.import_module("rstimes.pldt")
+    module=importlib.import_module("rstimes._pldt.input")
     calls=[]
     def local():
         calls.append(1)
@@ -148,7 +148,7 @@ def test_local_timestamp_expr_snapshots_zone_but_eager_loads_on_first_value(monk
 
 
 def test_eager_generator_prepares_local_at_first_real_value_before_next_callback(monkeypatch):
-    module=importlib.import_module("rstimes.pldt")
+    module=importlib.import_module("rstimes._pldt.input")
     calls=[]
     def local():
         calls.append("local")

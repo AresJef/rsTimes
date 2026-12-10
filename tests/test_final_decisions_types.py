@@ -90,28 +90,34 @@ def test_dateutil_type_preparation_can_reenter_before_publication():
 
 
 @pytest.mark.parametrize("missing", [[], ["pandas"], ["polars"], ["pandas", "polars"]])
-def test_optional_dependencies_have_the_same_one_time_absence_policy(missing):
+def test_only_requested_adapter_imports_its_dependency(missing):
     result = run_child('''
-        import builtins, json
+        import builtins, json, sys
         missing = MISSING
         original = builtins.__import__
+        attempts = []
         def guarded(name, *args, **kwargs):
-            if name in missing:
-                raise ModuleNotFoundError("test unavailable " + name, name=name)
+            caller = args[0].get("__name__", "") if args and args[0] else ""
+            if name in ("pandas", "polars") and caller.startswith("rstimes"):
+                attempts.append(name)
+                if name in missing:
+                    raise ModuleNotFoundError("test unavailable " + name, name=name)
             return original(name, *args, **kwargs)
         builtins.__import__ = guarded
         import rstimes
-        from rstimes._optional import HAS_PANDAS, HAS_POLARS
         assert rstimes.parse_str("2024-01-02").year == 2024
         assert rstimes.Pydt(2024, 1, 2).year == 2024
-        if "pandas" in missing:
-            try: rstimes.Pddt
-            except ImportError as error: assert "rstimes[pandas]" in str(error)
-            else: raise AssertionError("Pddt silently worked without pandas")
-        print(json.dumps({"pandas": HAS_PANDAS, "polars": HAS_POLARS}))
+        assert attempts == []
+        assert "pandas" not in sys.modules and "polars" not in sys.modules
+        for package, adapter in (("pandas", "Pddt"), ("polars", "Pldt")):
+            try:
+                assert getattr(rstimes, adapter).__name__ == adapter
+                assert package not in missing
+            except ImportError as error:
+                assert package in missing and f"rstimes[{package}]" in str(error)
+        print(json.dumps(attempts))
     '''.replace("MISSING", repr(missing)))
-    assert result == {"pandas": "pandas" not in missing,
-                      "polars": "polars" not in missing}
+    assert result == ["pandas", "polars"]
 
 
 @pytest.mark.parametrize("package", ["pandas", "polars"])
@@ -125,9 +131,13 @@ def test_optional_package_internal_import_errors_are_not_hidden(package):
                 raise ModuleNotFoundError("broken package dependency", name=package + ".broken")
             return original(name, *args, **kwargs)
         builtins.__import__ = guarded
-        try: import rstimes
-        except ModuleNotFoundError as error: print(json.dumps({"name": error.name}))
-        else: raise AssertionError("broken dependency was silently ignored")
+        import rstimes
+        try:
+            getattr(rstimes, "Pddt" if package == "pandas" else "Pldt")
+        except ModuleNotFoundError as error:
+            print(json.dumps({"name": error.name}))
+        else:
+            raise AssertionError("broken dependency was silently ignored")
     '''.replace("PACKAGE", repr(package)))
     assert result == {"name": package + ".broken"}
 
@@ -274,7 +284,8 @@ def test_warm_third_party_dispatch_does_not_repeat_dependency_imports():
     result = run_child('''
         import builtins, json
         import rstimes
-        from rstimes._optional import PANDAS, POLARS
+        import pandas as PANDAS
+        import polars as POLARS
         timestamp = PANDAS.Timestamp("2024-01-01")
         series = POLARS.Series([1704067200000000], dtype=POLARS.Datetime("us"))
         rstimes.parse(timestamp)

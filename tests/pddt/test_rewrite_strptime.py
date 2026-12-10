@@ -170,7 +170,7 @@ def test_scalar_pydt_uses_same_grammar_and_last_microsecond_precision():
 
 
 def test_numeric_formats_never_query_lc_time(monkeypatch):
-    import rstimes._formatting as module
+    import rstimes._core.formatting as module
     def forbidden(*a,**kw):raise AssertionError("numeric format must not probe LC_TIME")
     monkeypatch.setattr(module._locale,"setlocale",forbidden)
     assert Pddt.strptime("2024-05-07","%Y-%m-%d",size=1).day.tolist()==[7]

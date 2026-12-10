@@ -6,7 +6,7 @@ import polars as pl
 from polars.plugins import register_plugin_function
 import pytest
 from rstimes import Pldt, _native
-from rstimes._pldt_timezone import prepare_timezone
+from rstimes._pldt.tz import prepare_timezone
 
 
 def us(text):

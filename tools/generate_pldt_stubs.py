@@ -391,7 +391,8 @@ def check_member(role: str, variants: list[ast.FunctionDef], target: ast.Functio
             raise ValueError(f"{variant}: expected return {expected_result!r}, got {result!r}")
 
 
-def check_surfaces(stub: ast.Module, runtime: ast.Module) -> None:
+def check_surfaces(stub: ast.Module, modules: dict[Path, ast.Module]) -> None:
+    runtime = ast.Module(body=[node for tree in modules.values() for node in tree.body])
     check_aliases(stub, runtime)
     owners = classes(runtime)
     expr_methods = runtime_methods(owners["_ExprNamespace"], owners)
@@ -441,14 +442,25 @@ def ffi_signature(args: ast.arguments) -> Signature:
     return Signature(parameters)
 
 
-def check_native(runtime: ast.Module, native: ast.Module) -> tuple[int, int]:
+# These calls lived in the private timezone and state modules before the
+# split. Their argument shapes are frozen alongside the 52 public boundaries.
+PRIVATE_NATIVE = """
+def _pldt_copy_core(source, deep, sorted, target): ...
+def _pldt_core(source, sorted): ...
+def _pldt_native_zone_rules(value, base, storage_type): ...
+def _pldt_named_zone_context(key): ...
+def _pldt_restore_core(data, validity, unit, zone, name, sorted, target): ...
+def _pldt_zone_context(key, data, fixed_seconds): ...
+"""
+
+
+def check_native(modules: dict[Path, ast.Module], native: ast.Module) -> tuple[int, int, int]:
     boundaries = {node.name: node for node in parse(SPEC / "pldt_native.pyi").body
                   if isinstance(node, ast.FunctionDef)}
+    public_count = len(boundaries)
+    boundaries.update((node.name, node) for node in ast.parse(PRIVATE_NATIVE).body)
     declarations = {node.name: node for node in native.body
                     if isinstance(node, ast.FunctionDef) and node.name in boundaries}
-    imports = {alias.asname or alias.name: alias.name
-               for node in runtime.body if isinstance(node, ast.ImportFrom) and node.level == 1
-               and node.module == "_native" for alias in node.names if alias.name.startswith("_pldt_")}
     if declarations.keys() != boundaries.keys():
         raise ValueError(f"_native.pyi: missing Pldt declarations {sorted(boundaries.keys() - declarations.keys())}")
     signatures = {}
@@ -459,38 +471,43 @@ def check_native(runtime: ast.Module, native: ast.Module) -> tuple[int, int]:
         if not same_ast(args, boundaries[name].args):
             raise ValueError(f"_native.pyi {name}: parameter shape differs from tools/stubs/pldt_native.pyi")
         signatures[name] = ffi_signature(args)
-    used = set(imports.values())
+    used = set()
     count = 0
-    for call in ast.walk(runtime):
-        if not isinstance(call, ast.Call):
-            continue
-        function = call.func
-        if isinstance(function, ast.Name) and function.id in imports:
-            name = imports[function.id]
-        elif (isinstance(function, ast.Attribute) and function.attr.startswith("_pldt_")
-              and isinstance(function.value, ast.Name) and function.value.id == "_native"):
-            name = function.attr
-        else:
-            continue
-        if name not in signatures:
-            raise ValueError(f"pldt.py:{call.lineno}: unreviewed native boundary {name}")
-        if any(isinstance(arg, ast.Starred) for arg in call.args):
-            raise ValueError(f"pldt.py:{call.lineno}: cannot statically bind starred arguments to {name}")
-        kwargs = {}
-        for keyword in call.keywords:
-            if keyword.arg is None or keyword.arg in kwargs:
-                raise ValueError(f"pldt.py:{call.lineno}: cannot statically bind keywords to {name}")
-            kwargs[keyword.arg] = keyword.value
-        try:
-            signatures[name].bind(*call.args, **kwargs)
-        except TypeError as error:
-            raise ValueError(f"pldt.py:{call.lineno}: {name}: {error}") from error
-        used.add(name)
-        count += 1
+    for path, runtime in modules.items():
+        imports = {alias.asname or alias.name: alias.name
+                   for node in runtime.body if isinstance(node, ast.ImportFrom) and node.level in (1, 2)
+                   and node.module == "_native" for alias in node.names if alias.name.startswith("_pldt_")}
+        used.update(imports.values())
+        for call in ast.walk(runtime):
+            if not isinstance(call, ast.Call):
+                continue
+            function = call.func
+            if isinstance(function, ast.Name) and function.id in imports:
+                name = imports[function.id]
+            elif (isinstance(function, ast.Attribute) and function.attr.startswith("_pldt_")
+                  and isinstance(function.value, ast.Name) and function.value.id == "_native"):
+                name = function.attr
+            else:
+                continue
+            if name not in signatures:
+                raise ValueError(f"{path.relative_to(STUB.parent)}:{call.lineno}: unreviewed native boundary {name}")
+            if any(isinstance(arg, ast.Starred) for arg in call.args):
+                raise ValueError(f"{path.relative_to(STUB.parent)}:{call.lineno}: cannot statically bind starred arguments to {name}")
+            kwargs = {}
+            for keyword in call.keywords:
+                if keyword.arg is None or keyword.arg in kwargs:
+                    raise ValueError(f"{path.relative_to(STUB.parent)}:{call.lineno}: cannot statically bind keywords to {name}")
+                kwargs[keyword.arg] = keyword.value
+            try:
+                signatures[name].bind(*call.args, **kwargs)
+            except TypeError as error:
+                raise ValueError(f"{path.relative_to(STUB.parent)}:{call.lineno}: {name}: {error}") from error
+            used.add(name)
+            count += 1
     if used != boundaries.keys():
         raise ValueError(f"pldt.py: stale reviewed boundaries {sorted(boundaries.keys() - used)}; "
                          f"unreviewed imports {sorted(used - boundaries.keys())}")
-    return len(boundaries), count
+    return public_count, len(boundaries) - public_count, count
 
 
 def main() -> int:
@@ -502,13 +519,14 @@ def main() -> int:
         if args.check and STUB.read_bytes() != generated.encode("utf-8"):
             raise ValueError("src/rstimes/pldt.pyi drifted; run python -I -B tools/generate_pldt_stubs.py")
         stub = ast.parse(generated, filename=str(STUB))
-        runtime = parse(STUB.with_suffix(".py"))
-        check_surfaces(stub, runtime)
-        boundaries, calls = check_native(runtime, parse(STUB.with_name("_native.pyi")))
+        sources = [STUB.with_suffix(".py"), *sorted((STUB.parent / "_pldt").glob("*.py"))]
+        modules = {source: parse(source) for source in sources}
+        check_surfaces(stub, modules)
+        boundaries, private, calls = check_native(modules, parse(STUB.with_name("_native.pyi")))
         if not args.check:
             STUB.write_bytes(generated.encode("utf-8"))
         print(f"Pldt stub and runtime agree across three surfaces and {boundaries} native boundaries "
-              f"({calls} call sites).")
+              f"and {private} private boundaries ({calls} call sites).")
     except (OSError, SyntaxError, ValueError, KeyError) as error:
         print(error, file=sys.stderr)
         return 1

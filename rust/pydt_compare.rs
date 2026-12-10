@@ -62,10 +62,10 @@ fn cache_timestamp_type(py: Python<'_>) {
 /// Resolve pandas' original native property and comparison wrappers once.
 fn prepare_timestamp_access(value: &Bound<'_, PyAny>) -> PyResult<()> {
     let py = value.py();
+    let Some(kind) = crate::interop::timestamp_type(py) else {
+        return Ok(());
+    };
     crate::python_cache::get_or_prepare(&TIMESTAMP_ACCESS, py, || -> PyResult<_> {
-        let Some(kind) = crate::interop::timestamp_type(py) else {
-            return Ok(None);
-        };
         // SAFETY: the shared type cache owns this proven Timestamp base type.
         let class =
             unsafe { Bound::<PyAny>::from_borrowed_ptr(py, kind.cast()) }.cast_into::<PyType>()?;

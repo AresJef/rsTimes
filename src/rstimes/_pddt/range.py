@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING, Literal, cast
 import sys
 import re
 import numpy as np
-from ._optional import PANDAS as pd
-from ._native import _pddt_frequency
-from .errors import _own_error, _external_error
+from .compat import pd, _ARRAY_HAS_FREQ, _PREPARED_RANGE_ARRAY, _PINNED_ARRAY_VALIDATORS
+from .._native import _pddt_frequency
+from ..errors import _own_error, _external_error
 
 _MONTHS = {name: i for i, name in enumerate(
     ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), 1)}
@@ -33,16 +33,6 @@ if TYPE_CHECKING:
         offset: timedelta
 
 _INVALID_METADATA=(ValueError,)
-_ARRAY_HAS_FREQ = pd is not None and hasattr(pd.arrays.DatetimeArray, "freq")
-_PINNED_ARRAY_VALIDATORS = (
-    _ARRAY_HAS_FREQ and pd.__version__ in {"2.3.3", "3.0.6"}
-)
-# These pandas releases build their own DatetimeArray with the same factory
-# once the dates and frequency are prepared. Other releases keep validation.
-_PREPARED_RANGE_ARRAY = (
-    getattr(pd.arrays.DatetimeArray, "_simple_new", None)
-    if _PINNED_ARRAY_VALIDATORS else None
-)
 _ZERO_DURATION = timedelta(0)
 _ONE_SECOND = timedelta(seconds=1)
 if pd is not None:

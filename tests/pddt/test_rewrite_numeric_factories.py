@@ -27,7 +27,7 @@ else:
 @pytest.mark.parametrize("factory", [Pddt.now,Pddt.today,Pddt.utcnow])
 @pytest.mark.parametrize("unit", ["s","ms","us","ns"])
 def test_clock_units_repeat_one_value_and_empty_calls_do_not_discover_local(factory,unit,monkeypatch):
-    import rstimes.pddt as module
+    import rstimes._pddt.ops as module
     def forbidden():raise AssertionError("empty factory must not load local timezone")
     monkeypatch.setattr(module,"_local_timezone",forbidden)
     empty=factory(0,unit=unit)
@@ -47,7 +47,7 @@ def test_utc_clock_is_bounded_by_integer_system_reads_and_preserves_unit(unit):
 
 
 def test_now_and_today_keep_local_clock_and_prepare_zone_once(monkeypatch):
-    import rstimes.pddt as module
+    import rstimes._pddt.ops as module
     calls=[]
     def local():calls.append(1);return timezone(timedelta(hours=8))
     monkeypatch.setattr(module,"_local_timezone",local)
@@ -67,7 +67,7 @@ def test_size_is_nonnegative_integer_only(bad):
 
 
 def test_numeric_factory_roles_do_not_mix_clocks_and_actual_instants(monkeypatch):
-    import rstimes.pddt as module
+    import rstimes._pddt.ops as module
     monkeypatch.setattr(module,"_local_timezone",lambda:timezone(timedelta(hours=8)))
     assert Pddt.fromseconds(0,size=1,tz="Asia/Shanghai").hour.tolist()==[0]
     assert Pddt.frommicroseconds(0,size=1,tz="Asia/Shanghai").hour.tolist()==[0]
@@ -143,7 +143,7 @@ def test_native_numeric_strides_endian_and_polars_do_not_change_values():
 
 
 def test_unused_local_zone_is_not_loaded_for_empty_or_all_missing_timestamps(monkeypatch):
-    import rstimes.pddt as module
+    import rstimes._pddt.ops as module
     def forbidden():raise AssertionError("unused local timezone")
     monkeypatch.setattr(module,"_local_timezone",forbidden)
     assert Pddt.fromtimestamp([]).empty

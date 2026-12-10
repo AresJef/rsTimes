@@ -5,7 +5,7 @@ import pickle
 import pytest
 
 from rstimes import Pddt, Pldt
-from rstimes._class_protocol import definition
+from rstimes._core.protocol import definition
 
 
 BASES = (Pddt, Pldt)

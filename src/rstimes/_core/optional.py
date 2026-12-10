@@ -1,39 +1,49 @@
-"""Shared optional dependencies, resolved once when their adapter is loaded."""
+"""Import optional dependencies at their adapter boundary."""
 
 import sys
-from typing import Literal
+from typing import Literal, TYPE_CHECKING
 
-try:
-    import pandas as PANDAS
-except ModuleNotFoundError as error:
-    if error.name != "pandas":
-        raise
-    PANDAS = None
+from .._native import _configure_optional
+from ..errors import _own_error
 
-try:
-    import polars as POLARS
-except ModuleNotFoundError as error:
-    if error.name != "polars":
-        raise
-    POLARS = None
 
-HAS_POLARS = POLARS is not None
-HAS_PANDAS = PANDAS is not None
-PANDAS_TIMESTAMP = PANDAS.Timestamp if PANDAS is not None else None
-PANDAS_TIMEDELTA = PANDAS.Timedelta if PANDAS is not None else None
-PANDAS_NAT_TYPE = type(PANDAS.NaT) if PANDAS is not None else None
-POLARS_SERIES = POLARS.Series if POLARS is not None else None
-# Prepare this upstream compatibility fact once, alongside the real type objects.
-PANDAS_REPLACE_NEEDS_TAIL = PANDAS is not None and PANDAS.__version__.split(".", 1)[0] == "2"
+def require_pandas():
+    try:
+        import pandas
+    except ModuleNotFoundError as error:
+        if error.name != "pandas":
+            raise
+        raise _own_error(ImportError("Pddt requires pandas; install rstimes[pandas]."))
+    return pandas
 
-# Retain the same type objects on both sides of the Python/Rust boundary.
-# This extension has finished initialization before the shared adapter is loaded.
-from ._native import _configure_optional
 
-_configure_optional(
-    PANDAS_TIMESTAMP, PANDAS_TIMEDELTA, PANDAS_NAT_TYPE, POLARS_SERIES,
-    PANDAS_REPLACE_NEEDS_TAIL,
-)
+def require_polars():
+    try:
+        import polars
+    except ModuleNotFoundError as error:
+        if error.name != "polars":
+            raise
+        raise ImportError('Pldt requires Polars; install "rstimes[polars]".')
+    return polars
+
+
+def loaded_pandas():
+    """Return the pandas module already published by Python's import machinery."""
+    if TYPE_CHECKING:
+        return require_pandas() if "pandas" in sys.modules else None
+    return sys.modules.get("pandas")
+
+
+def loaded_polars():
+    """Return the Polars module already published by Python's import machinery."""
+    if TYPE_CHECKING:
+        return require_polars() if "polars" in sys.modules else None
+    return sys.modules.get("polars")
+
+
+def configure_pandas(pd):
+    _configure_optional(pd.Timestamp, pd.Timedelta, type(pd.NaT), None,
+                        pd.__version__.split(".", 1)[0] == "2")
 
 
 def _minimum_dependency_version(
@@ -67,7 +77,7 @@ def _warn_dependency_version(package: Literal["pandas", "polars"], actual: str) 
     from pathlib import Path
     from warnings import warn
 
-    from .errors import DependencyWarning
+    from ..errors import DependencyWarning
 
     adapter, label = ("Pddt", "pandas") if package == "pandas" else ("Pldt", "Polars")
     warn(
@@ -76,5 +86,5 @@ def _warn_dependency_version(package: Literal["pandas", "polars"], actual: str) 
         f'To upgrade, run `python -m pip install "rsTimes[{package}]"`.',
         DependencyWarning,
         # CPython 3.13 excludes the last filename character when matching a prefix.
-        skip_file_prefixes=(str(Path(__file__).parent) + sep, importlib_file[:-1]),
+        skip_file_prefixes=(str(Path(__file__).resolve().parents[1]) + sep, importlib_file[:-1]),
     )

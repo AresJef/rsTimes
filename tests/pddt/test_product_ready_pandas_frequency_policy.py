@@ -30,7 +30,7 @@ def test_real_duration_frequency_does_not_become_displayed_text(mode,operation):
 
 @pytest.mark.parametrize("text", ("D","2h","15min","ME","MS"))
 def test_parsed_string_frequency_uses_new_offset_type_and_stays_native(text,monkeypatch):
-    from rstimes._range import frequency
+    from rstimes._pddt.range import frequency
     class Text(str):
         def __str__(self):raise AssertionError("must read native text")
     plan,metadata,delegated=frequency(Text(text))
@@ -51,7 +51,7 @@ def test_calendar_day_and_elapsed_day_keep_different_dst_meanings():
 
 
 def test_real_business_offset_stays_original_mature_operand():
-    from rstimes._range import frequency
+    from rstimes._pddt.range import frequency
     events=[]
     class Business(pd.DateOffset):
         @property

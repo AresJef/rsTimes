@@ -119,7 +119,7 @@ def test_native_expr_numeric_and_naive_date_target_roles():
 
 
 def test_native_string_constructor_uses_native_column_core(monkeypatch):
-    module = importlib.import_module("rstimes.pldt")
+    module = importlib.import_module("rstimes._pldt.input")
     def forbidden(*args, **kwargs):
         raise AssertionError("native String data must not enter Python-object iteration")
     monkeypatch.setattr(module, "_pldt_objects", forbidden)
@@ -304,7 +304,7 @@ def test_strptime_registered_zone_explicit_target_and_missing_static_target():
 
 
 def test_formatted_snapshot_custom_words_and_ordinary_numeric_no_locale(monkeypatch):
-    module = importlib.import_module("rstimes._formatting")
+    module = importlib.import_module("rstimes._core.formatting")
     def forbidden(*args, **kwargs):
         raise AssertionError("numeric formats must not query locale")
     monkeypatch.setattr(module._locale, "setlocale", forbidden)

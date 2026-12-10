@@ -15,7 +15,7 @@ def wall(text):
 
 
 def zone(key):
-    from rstimes._pldt_timezone import prepare_timezone
+    from rstimes._pldt.tz import prepare_timezone
     return prepare_timezone(key)
 
 
@@ -119,7 +119,7 @@ def test_rule_snapshot_is_native_bytes_and_versioned_by_real_data():
 
 
 def test_native_database_does_not_require_python_resource_lookup(monkeypatch):
-    from rstimes import _pldt_timezone
+    from rstimes._pldt import tz as _pldt_timezone
     fresh = ZoneInfo.no_cache("America/New_York")
     monkeypatch.setattr(_pldt_timezone.zoneinfo, "TZPATH", ())
     context = _pldt_timezone.prepare_timezone(fresh)

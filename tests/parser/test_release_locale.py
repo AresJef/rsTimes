@@ -3,7 +3,7 @@ from datetime import datetime
 import locale
 import pytest
 from rstimes import Pddt, Pydt
-import rstimes._formatting as formatting
+import rstimes._core.formatting as formatting
 
 
 @pytest.mark.parametrize("fmt", ["%c", "%x", "%X"])

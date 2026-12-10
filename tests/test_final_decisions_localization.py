@@ -59,7 +59,7 @@ def checked(name, *args, **kwargs):
 builtins.__import__ = checked
 os.environ["TZ"] = "Unknown/Unavailable"
 import rstimes
-from rstimes._localization import local_timezone
+from rstimes._core.localization import local_timezone
 assert rstimes.Pydt(2024, 5, 7).month_name("zh_CN") == "五月"
 rstimes.Pydt(2024, 1, 1, tzinfo="Asia/Shanghai")
 try:

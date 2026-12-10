@@ -21,7 +21,7 @@ if find_spec("pandas") is not None:
     from rstimes import Pddt
 else:
     Pddt = None
-import rstimes._localization as service
+import rstimes._core.localization as service
 import rstimes._native as native
 
 before = getattr(sys,"_is_gil_enabled",lambda:None)()

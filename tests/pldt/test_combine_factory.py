@@ -114,7 +114,7 @@ def test_valid_minimum_is_not_a_missing_sentinel_and_components_can_cancel():
 
 
 def test_today_is_looked_up_only_for_a_needed_row_and_external_errors_survive(monkeypatch):
-    import rstimes.pldt as module
+    import rstimes._pldt.input as module
     calls=[]
     def local():
         calls.append(1)

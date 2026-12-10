@@ -1,0 +1,541 @@
+"""Apply period boundaries and rounding."""
+
+from __future__ import annotations
+
+from polars.plugins import register_plugin_function
+from typing import Literal, SupportsIndex, overload
+from . import _PLUGIN_PATH, _PldtT, pl
+from .. import pldt as _public
+from typing import TYPE_CHECKING
+from .._core.polars_interop import plain_series as _plain_series
+from .._core.types import is_text
+from .._native import _integer_arg, _pldt_frequency, _pldt_period, _pldt_period_prepare
+from ..errors import _own_error, _raise_argument_context
+from .pandas_interop import pandas_types as _pandas_types
+
+if TYPE_CHECKING:
+    from . import namespaces as _namespaces
+else:
+    _namespaces = _public
+
+if TYPE_CHECKING:
+    from ..pldt import Pldt
+    from .namespaces import _ExprNamespace, _SeriesNamespace
+
+
+@overload
+def _period_operation(owner: _PldtT, kind: object, token: object, value: object, mode: object, query: Literal[False], method: object) -> _PldtT:
+    ...
+
+@overload
+def _period_operation(owner: _SeriesNamespace, kind: object, token: object, value: object, mode: object, query: Literal[False], method: object) -> Pldt:
+    ...
+
+@overload
+def _period_operation(owner: _ExprNamespace, kind: object, token: object, value: object, mode: object, query: bool, method: object) -> pl.Expr:
+    ...
+
+@overload
+def _period_operation(owner: object, kind: object, token: object, value: object, mode: object, query: Literal[False], method: object) -> Pldt | pl.Expr:
+    ...
+
+@overload
+def _period_operation(owner: object, kind: object, token: object, value: object, mode: object, query: Literal[True], method: object) -> pl.Series | pl.Expr:
+    ...
+
+def _period_operation(owner, kind, token, value, mode, query, method):
+    """Prepare a static period/grid once and enter its shared native loop."""
+    pandas = _pandas_types()
+    pd = pandas.module
+    entry = "Pldt." + method
+    try:
+        if kind in ("boundary", "snap") and not is_text(token):
+            raise _own_error(TypeError("requires a period string or a supported saved name"), "unit", token)
+        if kind == "fsp":
+            value = _integer_arg(value, entry, "precision")
+        elif kind == "round":
+            if pd is not None and issubclass(type(value), pd.DateOffset):
+                plan, _, delegated = pandas.frequency(value)
+                if delegated or plan is None:
+                    raise _own_error(ValueError("requires a positive fixed frequency"), "freq", value)
+            else:
+                plan = _pldt_frequency(value)
+            step = None if plan is None else plan.rounding_step
+            if step is None or step <= 0:
+                raise _own_error(ValueError("requires a positive fixed frequency such as '15min', 'h' or 'D'"), "freq", value)
+            value = step
+        context = _pldt_period_prepare(kind, token, value, mode, query, entry)
+        if isinstance(owner, _namespaces._ExprNamespace):
+            return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_period", args=[owner._expr],
+                                            kwargs={"prepared": context.plugin_data()}, is_elementwise=True)
+        actual = owner._series if isinstance(owner, _namespaces._SeriesNamespace) else owner
+        cls = type(actual) if isinstance(actual, _public.Pldt) else _public.Pldt
+        target = pl.Series if query or cls is not _public.Pldt else _public.Pldt
+        result = _pldt_period(_plain_series(actual), context, target)
+        return result if query or cls is _public.Pldt else cls(result)
+    except Exception as error:
+        _raise_argument_context(error, entry, "arguments", None)
+
+class _PeriodMethods:
+    """Shared date boundaries and names, distinct from native numerical methods."""
+    def to_first_of(self, unit: str) -> Pldt | pl.Expr:
+        """Move to the first calendar day of the selected period, keeping the time of day.
+
+        The clock and subsecond digits are carried to the selected calendar day. A regional gap can require a valid clock on that day. If the entire selected day is missing, the operation raises an error.
+
+        Parameters
+        ----------
+        unit : str
+            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+
+        Returns
+        -------
+        Pldt | pl.Expr
+            A date column or query result for direct calls. The Expr accessor returns
+            a native expression to evaluate inside a query.
+
+        Raises
+        ------
+        TypeError
+            A supplied type, integer/bool protocol or parameter role is unsupported.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
+        Notes
+        -----
+        In a Polars query, invalid Python options can fail when the expression is created.
+        Polars checks its input types when planning and evaluates values in select or collect.
+        An execution error can report a position within its input batch.
+
+        Examples
+        --------
+
+        For Expr.pldt.to_first_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+
+        For Series.pldt.to_first_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+
+        For Pldt.to_first_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        """
+        return _period_operation(self, "boundary", unit, 0, 0, False, "to_first_of")
+
+    def is_first_of(self, unit: str) -> pl.Series | pl.Expr:
+        """Test whether each date falls on the first calendar day of the selected period.
+
+        Parameters
+        ----------
+        unit : str
+            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+
+        Returns
+        -------
+        pl.Series | pl.Expr
+            A date column or query result for direct calls. The Expr accessor returns
+            a native expression to evaluate inside a query.
+
+        Raises
+        ------
+        TypeError
+            A supplied type, integer/bool protocol or parameter role is unsupported.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
+        Notes
+        -----
+        In a Polars query, invalid Python options can fail when the expression is created.
+        Polars checks its input types when planning and evaluates values in select or collect.
+        An execution error can report a position within its input batch.
+
+        Examples
+        --------
+
+        For Expr.pldt.is_first_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+
+        For Series.pldt.is_first_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+
+        For Pldt.is_first_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        """
+        return _period_operation(self, "boundary", unit, 0, 0, True, "is_first_of")
+
+    def to_last_of(self, unit: str) -> Pldt | pl.Expr:
+        """Move to the last calendar day of the selected period, keeping the time of day.
+
+        The clock and subsecond digits are carried to the selected calendar day. A regional gap can require a valid clock on that day. If the entire selected day is missing, the operation raises an error.
+
+        Parameters
+        ----------
+        unit : str
+            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+
+        Returns
+        -------
+        Pldt | pl.Expr
+            A date column or query result for direct calls. The Expr accessor returns
+            a native expression to evaluate inside a query.
+
+        Raises
+        ------
+        TypeError
+            A supplied type, integer/bool protocol or parameter role is unsupported.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
+        Notes
+        -----
+        In a Polars query, invalid Python options can fail when the expression is created.
+        Polars checks its input types when planning and evaluates values in select or collect.
+        An execution error can report a position within its input batch.
+
+        Examples
+        --------
+
+        For Expr.pldt.to_last_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+
+        For Series.pldt.to_last_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+
+        For Pldt.to_last_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        """
+        return _period_operation(self, "boundary", unit, 0, 1, False, "to_last_of")
+
+    def is_last_of(self, unit: str) -> pl.Series | pl.Expr:
+        """Test whether each date falls on the last calendar day of the selected period.
+
+        Parameters
+        ----------
+        unit : str
+            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+
+        Returns
+        -------
+        pl.Series | pl.Expr
+            A date column or query result for direct calls. The Expr accessor returns
+            a native expression to evaluate inside a query.
+
+        Raises
+        ------
+        TypeError
+            A supplied type, integer/bool protocol or parameter role is unsupported.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
+        Notes
+        -----
+        In a Polars query, invalid Python options can fail when the expression is created.
+        Polars checks its input types when planning and evaluates values in select or collect.
+        An execution error can report a position within its input batch.
+        """
+        return _period_operation(self, "boundary", unit, 0, 1, True, "is_last_of")
+
+    def to_start_of(self, unit: str) -> Pldt | pl.Expr:
+        """Move to the first valid instant of the selected period.
+
+        Use the first or last valid time in the selected period, at the source precision. For example, a millisecond day ends at 23:59:59.999.
+
+        Parameters
+        ----------
+        unit : str
+            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+
+        Returns
+        -------
+        Pldt | pl.Expr
+            A date column or query result for direct calls. The Expr accessor returns
+            a native expression to evaluate inside a query.
+
+        Raises
+        ------
+        TypeError
+            A supplied type, integer/bool protocol or parameter role is unsupported.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
+        Notes
+        -----
+        In a Polars query, invalid Python options can fail when the expression is created.
+        Polars checks its input types when planning and evaluates values in select or collect.
+        An execution error can report a position within its input batch.
+
+        Examples
+        --------
+
+        For Expr.pldt.to_start_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+
+        For Series.pldt.to_start_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+
+        For Pldt.to_start_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        """
+        return _period_operation(self, "boundary", unit, 0, 2, False, "to_start_of")
+
+    def is_start_of(self, unit: str) -> pl.Series | pl.Expr:
+        """Test whether each time equals the first valid instant of the selected period.
+
+        Parameters
+        ----------
+        unit : str
+            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+
+        Returns
+        -------
+        pl.Series | pl.Expr
+            A date column or query result for direct calls. The Expr accessor returns
+            a native expression to evaluate inside a query.
+
+        Raises
+        ------
+        TypeError
+            A supplied type, integer/bool protocol or parameter role is unsupported.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
+        Notes
+        -----
+        In a Polars query, invalid Python options can fail when the expression is created.
+        Polars checks its input types when planning and evaluates values in select or collect.
+        An execution error can report a position within its input batch.
+
+        Examples
+        --------
+
+        For Expr.pldt.is_start_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+
+        For Series.pldt.is_start_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+
+        For Pldt.is_start_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        """
+        return _period_operation(self, "boundary", unit, 0, 2, True, "is_start_of")
+
+    def to_end_of(self, unit: str) -> Pldt | pl.Expr:
+        """Move to the last valid instant of the selected period in the current unit.
+
+        Use the first or last valid time in the selected period, at the source precision. For example, a millisecond day ends at 23:59:59.999.
+
+        Parameters
+        ----------
+        unit : str
+            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+
+        Returns
+        -------
+        Pldt | pl.Expr
+            A date column or query result for direct calls. The Expr accessor returns
+            a native expression to evaluate inside a query.
+
+        Raises
+        ------
+        TypeError
+            A supplied type, integer/bool protocol or parameter role is unsupported.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
+        Notes
+        -----
+        In a Polars query, invalid Python options can fail when the expression is created.
+        Polars checks its input types when planning and evaluates values in select or collect.
+        An execution error can report a position within its input batch.
+
+        Examples
+        --------
+
+        For Expr.pldt.to_end_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+
+        For Series.pldt.to_end_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+
+        For Pldt.to_end_of, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        """
+        return _period_operation(self, "boundary", unit, 0, 3, False, "to_end_of")
+
+    def is_end_of(self, unit: str) -> pl.Series | pl.Expr:
+        """Test whether each time equals the last valid instant in the current unit.
+
+        Parameters
+        ----------
+        unit : str
+            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+
+        Returns
+        -------
+        pl.Series | pl.Expr
+            A date column or query result for direct calls. The Expr accessor returns
+            a native expression to evaluate inside a query.
+
+        Raises
+        ------
+        TypeError
+            A supplied type, integer/bool protocol or parameter role is unsupported.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
+        Notes
+        -----
+        In a Polars query, invalid Python options can fail when the expression is created.
+        Polars checks its input types when planning and evaluates values in select or collect.
+        An execution error can report a position within its input batch.
+        """
+        return _period_operation(self, "boundary", unit, 0, 3, True, "is_end_of")
+
+    def normalize(self) -> Pldt | pl.Expr:
+        """Return the real start of this local day, staying within the day.
+
+        Choose the first valid instant of the source's local calendar day.
+
+        Returns
+        -------
+        Pldt | pl.Expr
+            A date column or query result for direct calls. The Expr accessor returns
+            a native expression to evaluate inside a query.
+
+        Raises
+        ------
+        TypeError
+            An unsupported source dtype cannot be read as a date column.
+        ValueError
+            The selected day has no valid regional datetime.
+        OverflowError
+            For eager Pldt and Series.pldt calls, a date falls outside the supported
+            range of its named time zone, or the result exceeds its unit's capacity.
+        polars.exceptions.ComputeError
+            An expression can fail during planning. A date outside the supported
+            range of a named time zone fails during select or collect.
+
+        Notes
+        -----
+        Polars checks its input types when planning and evaluates values in select or collect.
+        An execution error can report a position within its input batch.
+        """
+        return _period_operation(self, "boundary", "D", 0, 2, False, "normalize")
+
+    def snap(self, unit: str='s') -> Pldt | pl.Expr:
+        """Select the nearest real period start; equal distances select later.
+
+        Parameters
+        ----------
+        unit : str
+            One natural Y/Q/M/W/D/h/m/min/s/ms/us/ns period or an exact saved month/weekday name; no
+            arbitrary multi-step frequency or numeric weekday.
+
+        Returns
+        -------
+        Pldt | pl.Expr
+            A date column or query result for direct calls. The Expr accessor returns
+            a native expression to evaluate inside a query.
+
+        Raises
+        ------
+        TypeError
+            A supplied type, integer/bool protocol or parameter role is unsupported.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
+        Notes
+        -----
+        In a Polars query, invalid Python options can fail when the expression is created.
+        Polars checks its input types when planning and evaluates values in select or collect.
+        An execution error can report a position within its input batch.
+
+        Examples
+        --------
+        On a native Polars Series
+
+        >>> import polars as pl
+        >>> import rstimes.pldt
+        >>> source = pl.Series("event", ["2024-01-02 11:59", "2024-01-02 12:00", None])
+        >>> dates = source.str.to_datetime(time_unit="us").pldt.snap("D")
+        >>> print(dates.isoformat().to_list())
+        ['2024-01-02T00:00:00', '2024-01-03T00:00:00', None]
+
+        In a Polars query
+
+        >>> import polars as pl
+        >>> import rstimes.pldt
+        >>> frame = pl.DataFrame({"event": ["2024-01-02 11:59", "2024-01-02 12:00", None]})
+        >>> expr = pl.col("event").pldt.parse(unit="us").pldt.snap("D")
+        >>> print(frame.lazy().select(expr).collect()["event"].dt.strftime("%Y-%m-%dT%H:%M:%S").to_list())
+        ['2024-01-02T00:00:00', '2024-01-03T00:00:00', None]
+
+        On a Pldt
+
+        >>> from rstimes import Pldt
+        >>> events = Pldt(["2024-01-02 11:59", "2024-01-02 12:00", None])
+        >>> print(events.snap("D").isoformat().to_list())
+        ['2024-01-02T00:00:00', '2024-01-03T00:00:00', None]
+        """
+        return _period_operation(self, "snap", unit, 0, 0, False, "snap")
+
+    def fsp(self, precision: SupportsIndex) -> Pldt | pl.Expr:
+        """Truncate the fractional second, preserving the current storage unit.
+
+        Parameters
+        ----------
+        precision : SupportsIndex
+            Single integer number of fractional-second digits. Negative values fail; 9 or more preserve
+            existing precision without inventing finer data.
+
+        Returns
+        -------
+        Pldt | pl.Expr
+            A date column or query result for direct calls. The Expr accessor returns
+            a native expression to evaluate inside a query.
+
+        Raises
+        ------
+        TypeError
+            A supplied type, integer/bool protocol or parameter role is unsupported.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
+        Notes
+        -----
+        In a Polars query, invalid Python options can fail when the expression is created.
+        Polars checks its input types when planning and evaluates values in select or collect.
+        An execution error can report a position within its input batch.
+
+        Examples
+        --------
+
+        For Expr.pldt.fsp, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-second-grid
+
+        For Series.pldt.fsp, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-second-grid
+
+        For Pldt.fsp, see
+        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-second-grid
+        """
+        return _period_operation(self, "fsp", None, precision, 0, False, "fsp")

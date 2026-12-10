@@ -47,7 +47,7 @@
 ### C05 真实类型、元数据与依赖准备
 
 - **C05.1** 类型分流用真实类身份、继承和原生 dtype/单位/时区元数据；不按类型名、模块前缀、字符串化或首元素猜整列，不以名称门禁拦合法子类。真实 `str` 及其子类（含 `np.str_`）在本库解释文本及缓存／哈希／分流前直接读取原生存储内容，不以覆写的 `__str__` 或序列方法决定文本；用户先显式转换再提交时解释转换后的输入，真实业务协议仍按 C07.3。
-- **C05.2** 必需导入、类型和能力在模块入口准备复用，热路径避免重复 import/getattr。核心安装按 `pyproject.toml` 声明 NumPy、packaging 及 Windows 的 tzdata。dateutil、pandas、Polars 可选；Pddt 须 pandas，Pldt 须 Polars，Delta／Parser／Pydt 可在无后两者时使用。共享层可探测可选依赖；各适配器首次加载时核自己已成功加载的依赖，低于本环境下限时从用户导入处发 `DependencyWarning`，默认继续。警告升错则中止，放宽过滤后可在同进程重试；Polars 升错应先于命名空间注册。区分顶层缺包与依赖内部加载失败，后者保原异常。dateutil 准备真实顶层能力／类型，缺包后安装须重启；损坏／嵌套导入失败不得缓存为缺失。保留 `relativedelta` 首次有限重入；pytz 依自身可选适配规则，勿泛用永久缺包缓存。
+- **C05.2** 必需导入、类型和能力在模块入口准备复用，热路径避免重复 import/getattr。核心安装按 `pyproject.toml` 声明 NumPy、packaging 及 Windows 的 tzdata。dateutil、pandas、Polars 可选；Pddt 须 pandas，Pldt 须 Polars，Delta／Parser／Pydt 可在无后两者时使用。核心入口不主动导入或探测 pandas／Polars；需要识别候选类型时只被动读取已加载模块，缺失时不缓存。Pddt／Pldt 各自按需加载自身依赖，只被动识别已加载的跨端对象；各适配器首次加载时核自己已成功加载的依赖，低于本环境下限时从用户导入处发 `DependencyWarning`，默认继续。警告升错则中止，放宽过滤后可在同进程重试；Polars 升错应先于命名空间注册。区分顶层缺包与依赖内部加载失败，后者保原异常。dateutil 准备真实顶层能力／类型，缺包后安装须重启；损坏／嵌套导入失败不得缓存为缺失。保留 `relativedelta` 首次有限重入；pytz 依自身可选适配规则，勿泛用永久缺包缓存。
 
 ### C06 一维集合与按用途配对
 

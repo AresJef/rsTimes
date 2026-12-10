@@ -1,11 +1,13 @@
 """Shared pure-format preparation; word meanings remain native call inputs."""
+
+from .types import is_text
 from functools import lru_cache
 import calendar as _calendar
 import locale as _locale
 import re as _re
 import time as _time
-from ._native import _strptime_compile
-from .errors import _own_error, _external_error, _raise_argument_context
+from .._native import _strptime_compile
+from ..errors import _own_error, _external_error, _raise_argument_context
 
 
 @lru_cache(maxsize=128)
@@ -18,7 +20,7 @@ def _compile(fmt):
 
 def prepare_format(fmt):
     """Cache structure only; actual Configs and locale data are not frozen here."""
-    if not isinstance(fmt, str):
+    if not is_text(fmt):
         raise _own_error(TypeError("must be a strptime format string"), "fmt", fmt)
     if type(fmt) is not str:
         fmt = str.__str__(fmt)

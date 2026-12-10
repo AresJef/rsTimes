@@ -142,7 +142,7 @@ def test_real_rejected_container_roles_and_mapping_registration_remain(role, bad
 
 @pytest.mark.parametrize("kind", ("delta", "date", "datetime", "integer", "native_ns"))
 def test_business_column_snapshot_keeps_native_owner_and_skips_unrelated_callbacks(kind):
-    from rstimes._polars import plain_series
+    from rstimes._core.polars_interop import plain_series
     events = []
     class Business(pl.Series):
         def __getattribute__(self, name):
@@ -176,7 +176,7 @@ def test_business_column_snapshot_keeps_native_owner_and_skips_unrelated_callbac
 
 
 def test_business_column_owner_failure_keeps_original_exception():
-    from rstimes._polars import plain_series
+    from rstimes._core.polars_interop import plain_series
     sentinel = LookupError("original native owner getter")
     events = []
     class Business(pl.Series):

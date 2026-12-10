@@ -518,7 +518,7 @@ fn reduce_with<'py>(
 /// Retain only the library helper module, never business eligibility or state.
 fn copy_protocol(py: Python<'_>) -> PyResult<&'static Py<PyAny>> {
     crate::python_cache::get_or_prepare(&COPY_PROTOCOL, py, || {
-        Ok(py.import("rstimes._class_protocol")?.into_any().unbind())
+        Ok(py.import("rstimes._core.protocol")?.into_any().unbind())
     })
 }
 

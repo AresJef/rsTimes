@@ -7,7 +7,7 @@
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{
-    PyDate, PyDateAccess, PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyFloat, PyString,
+    PyDate, PyDateAccess, PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyFloat, PyModule, PyString,
     PyTimeAccess, PyTuple, PyTzInfoAccess,
 };
 
@@ -97,6 +97,68 @@ pub(crate) fn _configure_optional(
     series: &Bound<'_, PyAny>,
     timestamp_replace_needs_tail: bool,
 ) -> PyResult<()> {
+    prepare_pandas_types(py, timestamp, duration, nat, timestamp_replace_needs_tail)?;
+    crate::epoch::prepare_polars_type(series)
+}
+
+/// Read an already-loaded module without import hooks or module attribute callbacks.
+pub(crate) fn loaded_module<'py>(
+    py: Python<'py>,
+    name: &Bound<'py, PyString>,
+) -> Option<Bound<'py, PyModule>> {
+    // SAFETY: CPython returns a new reference, including on free-threaded builds.
+    let module = unsafe { ffi::PyImport_GetModule(name.as_ptr()) };
+    if module.is_null() {
+        let _ = PyErr::take(py);
+        return None;
+    }
+    // SAFETY: the non-null reference is owned by this function.
+    unsafe { Bound::from_owned_ptr(py, module) }
+        .cast_into::<PyModule>()
+        .ok()
+}
+
+fn discover_pandas(py: Python<'_>) -> PyResult<()> {
+    let Some(module) = loaded_module(py, pyo3::intern!(py, "pandas")) else {
+        return Ok(());
+    };
+    // The top-level names can be replaced by application code after import.
+    // Read the classes from the already-loaded extension that defines them.
+    let Some(scalars) = loaded_module(py, pyo3::intern!(py, "pandas._libs.tslibs")) else {
+        return Ok(());
+    };
+    let dict = scalars.dict();
+    let (Some(timestamp), Some(duration), Some(nat), Some(version)) = (
+        dict.get_item("Timestamp")?,
+        dict.get_item("Timedelta")?,
+        dict.get_item("NaT")?,
+        module.dict().get_item("__version__")?,
+    ) else {
+        return Ok(());
+    };
+    let Ok(version) = version.cast::<PyString>() else {
+        return Ok(());
+    };
+    if timestamp.cast::<PyType>().is_err() || duration.cast::<PyType>().is_err() || nat.is_none() {
+        return Ok(());
+    }
+    let major_two = version.to_str()?.starts_with("2.");
+    prepare_pandas_types(
+        py,
+        &timestamp,
+        &duration,
+        nat.get_type().as_any(),
+        major_two,
+    )
+}
+
+fn prepare_pandas_types(
+    py: Python<'_>,
+    timestamp: &Bound<'_, PyAny>,
+    duration: &Bound<'_, PyAny>,
+    nat: &Bound<'_, PyAny>,
+    timestamp_replace_needs_tail: bool,
+) -> PyResult<()> {
     let candidates = [timestamp, duration, nat].map(|value| {
         if value.is_none() {
             Ok(None)
@@ -131,8 +193,9 @@ pub(crate) fn _configure_optional(
             year: BaseProperty::prepare(class, "year")?,
             nanos: BaseProperty::prepare(class, "nanosecond")?,
             standard_replace,
-            bound_method_type: pyo3::types::PyModule::import(py, "types")?
-                .getattr("MethodType")?
+            bound_method_type: loaded_module(py, pyo3::intern!(py, "types"))
+                .and_then(|module| module.dict().get_item("MethodType").ok().flatten())
+                .ok_or_else(|| crate::error_context::runtime("types.MethodType is unavailable"))?
                 .cast_into::<PyType>()?
                 .unbind(),
             add: class
@@ -155,7 +218,6 @@ pub(crate) fn _configure_optional(
         let property = BaseProperty::prepare(kind.bind(py), "asm8")?;
         let _ = DURATION_PROPERTY.set(py, property);
     }
-    crate::epoch::prepare_polars_type(series)?;
     for (cache, kind) in [&PANDAS_TIMESTAMP, &PANDAS_TIMEDELTA, &PANDAS_NAT]
         .into_iter()
         .zip(types)
@@ -170,6 +232,9 @@ pub(crate) fn _configure_optional(
 /// Prove actual pandas ancestry from the once-published shared type reference.
 fn pandas_scalar(value: &Bound<'_, PyAny>, cache: &PyOnceLock<Py<PyType>>) -> PyResult<bool> {
     let py = value.py();
+    if cache.get(py).is_none() {
+        discover_pandas(py)?;
+    }
     let Some(class) = cache.get(py) else {
         return Ok(false);
     };
@@ -219,12 +284,10 @@ pub(crate) fn is_nat(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     } {
         return Ok(false);
     }
-    let py = value.py();
-    let actual = value.get_type();
-    let Some(kind) = PANDAS_NAT.get(py) else {
+    if unsafe { ffi::PyDate_Check(value.as_ptr()) == 0 } {
         return Ok(false);
-    };
-    Ok(actual.is(kind.bind(py)) || actual.is_subclass(kind.bind(py))?)
+    }
+    pandas_scalar(value, &PANDAS_NAT)
 }
 
 /// Actual Timestamp wall fields and sub-microsecond remainder from public ticks.
@@ -430,7 +493,11 @@ pub(crate) fn timestamp_span<'py>(
 
 /// Read the true pandas duration without narrowing its total to signed64 micros.
 pub(crate) fn duration_nanoseconds(value: &Bound<'_, PyAny>) -> PyResult<Option<i128>> {
-    if !pandas_scalar(value, &PANDAS_TIMEDELTA)? {
+    // SAFETY: only the actual type of the live object is read.
+    if unsafe { ffi::PyDelta_Check(value.as_ptr()) == 0 }
+        || value.is_exact_instance_of::<PyDelta>()
+        || !pandas_scalar(value, &PANDAS_TIMEDELTA)?
+    {
         return Ok(None);
     }
     let property = DURATION_PROPERTY.get(value.py()).ok_or_else(|| {
@@ -447,6 +514,13 @@ pub(crate) fn timedelta_type(py: Python<'_>) -> Option<Bound<'_, PyType>> {
 
 /// Prove actual Timestamp ancestry, including children whose names differ.
 pub(crate) fn is_timestamp(value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    // SAFETY: only the actual type of the live object is read.
+    if unsafe { ffi::PyDateTime_Check(value.as_ptr()) == 0 }
+        || value.is_exact_instance_of::<PyDateTime>()
+        || crate::pydt::is_exact(value)
+    {
+        return Ok(false);
+    }
     pandas_scalar(value, &PANDAS_TIMESTAMP)
 }
 
@@ -467,7 +541,7 @@ pub(crate) fn timestamp_class(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
 
 /// Read the nanosecond remainder only from a proven pandas Timestamp.
 pub(crate) fn timestamp_nanoseconds(value: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
-    if pandas_scalar(value, &PANDAS_TIMESTAMP)? {
+    if is_timestamp(value)? {
         return timestamp_properties(value.py())?
             .nanos
             .read(value)?

@@ -144,3 +144,78 @@ print(json.dumps(states))
     else:
         other = "polars" if entry == "Pddt" else "pandas"
         assert other not in states[entry], states
+
+
+@pytest.mark.parametrize("scenario", [
+    "pandas-first", "pandas-late", "polars-first",
+    "pddt-pldt", "pldt-pddt", "pddt-polars", "pldt-pandas",
+])
+def test_passive_optional_interop(scenario, tmp_path):
+    script = r"""
+import sys
+from datetime import datetime
+
+assert sys.flags.isolated and sys.flags.dont_write_bytecode
+assert all(name not in sys.modules for name in ("pandas", "polars"))
+scenario = sys.argv[1]
+
+if scenario in ("pandas-first", "pandas-late"):
+    if scenario == "pandas-first":
+        import pandas as pd
+        import rstimes
+    else:
+        import rstimes
+        assert rstimes.Pydt(2024, 1, 1) == rstimes.Pydt(2024, 1, 1)
+        assert "pandas" not in sys.modules
+        import pandas as pd
+    timestamp = pd.Timestamp("2024-01-01 00:00:00.000000123")
+    assert rstimes.parse(timestamp) == datetime(2024, 1, 1)
+    assert rstimes.parse_to_epoch(timestamp, unit="ns") == 1704067200000000123
+    assert rstimes.Pydt(2024, 1, 1) == pd.Timestamp("2024-01-01")
+    assert rstimes.Pydt(2024, 1, 1) != timestamp
+    try:
+        rstimes.parse(pd.NaT)
+    except ValueError as error:
+        assert "NaT" in str(error)
+    else:
+        raise AssertionError("parse accepted NaT")
+    assert "rstimes.pddt" not in sys.modules and "polars" not in sys.modules
+elif scenario == "polars-first":
+    import polars as pl
+    import rstimes
+    source = pl.Series([1704067200000000], dtype=pl.Datetime("us"))
+    assert rstimes.parse_to_epoch(source, unit="us") == 1704067200000000
+    assert "rstimes.pldt" not in sys.modules and "pandas" not in sys.modules
+else:
+    if scenario in ("pddt-pldt", "pddt-polars"):
+        from rstimes import Pddt
+        assert "polars" not in sys.modules
+        if scenario == "pddt-pldt":
+            from rstimes import Pldt
+        import polars as pl
+        import pandas as pd
+        source = pl.Series([1704067200000000], dtype=pl.Datetime("us"))
+        assert Pddt(source)[0] == datetime(2024, 1, 1)
+    else:
+        from rstimes import Pldt
+        assert "pandas" not in sys.modules
+        if scenario == "pldt-pddt":
+            from rstimes import Pddt
+        import pandas as pd
+    if scenario != "pddt-polars":
+        assert Pldt(pd.Series([pd.Timestamp("2024-01-01")]))[0] == datetime(2024, 1, 1)
+        assert Pldt([pd.NA, pd.NaT]).null_count() == 2
+        assert Pldt.date_range("2024-01-01", periods=2, freq=pd.offsets.Day()).to_list() == [
+            datetime(2024, 1, 1), datetime(2024, 1, 2),
+        ]
+    if scenario == "pldt-pddt":
+        assert Pddt(Pldt(["2024-01-01"]))[0] == datetime(2024, 1, 1)
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", script, scenario],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, (result.stdout, result.stderr)

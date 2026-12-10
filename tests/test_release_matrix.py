@@ -85,7 +85,7 @@ def test_free_threaded_interpreters_keep_actual_abi_and_dependency_floor():
 
 
 def test_dependency_policy_matches_approved_platform_boundaries():
-    from rstimes._optional import _minimum_dependency_version
+    from rstimes._core.optional import _minimum_dependency_version
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert project["dependencies"] == [
@@ -99,7 +99,7 @@ def test_dependency_policy_matches_approved_platform_boundaries():
 
 
 def test_dependency_policy_rejects_a_unix_intel_only_conflict():
-    from rstimes._optional import _minimum_dependency_version
+    from rstimes._core.optional import _minimum_dependency_version
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     requirements = manifest.declared_requirements(project)

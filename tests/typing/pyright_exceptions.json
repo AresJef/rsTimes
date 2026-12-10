@@ -4,8 +4,8 @@
   "Any_substitution": false,
   "entries": [
     {
-      "file": "src/rstimes/_pldt_state.py",
-      "line_at_review": 77,
+      "file": "src/rstimes/_pldt/state.py",
+      "line_at_review": 85,
       "symbol": "_sorted",
       "statement": "flags = pl.Series.flags.fget(value)",
       "rules": [
@@ -20,8 +20,8 @@
       "id": "TY001"
     },
     {
-      "file": "src/rstimes/_pldt_state.py",
-      "line_at_review": 162,
+      "file": "src/rstimes/_pldt/state.py",
+      "line_at_review": 144,
       "symbol": "_named_result",
       "statement": "if result is source and pl.Series.name.fget(source) != name:",
       "rules": [
@@ -36,8 +36,8 @@
       "id": "TY002"
     },
     {
-      "file": "src/rstimes/pddt.py",
-      "line_at_review": 173,
+      "file": "src/rstimes/_pddt/compat.py",
+      "line_at_review": 90,
       "symbol": "_wrap",
       "statement": "name=name, freq=freq, copy=False)",
       "rules": [
@@ -340,93 +340,8 @@
       "id": "TY019"
     },
     {
-      "file": "src/rstimes/pldt.py",
-      "line_at_review": 444,
-      "symbol": "_range_factory",
-      "statement": "plan, metadata, delegated = _pandas_frequency(freq)",
-      "rules": [
-        "reportOptionalCall"
-      ],
-      "reason": "The paired optional pandas helpers are prepared together once; the surrounding actual pandas capability/delegation branch proves availability. Do not add hot imports or an adapter just for narrowing.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_date_range.py",
-        "tests/pldt/test_period_operations.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY020"
-    },
-    {
-      "file": "src/rstimes/pldt.py",
-      "line_at_review": 451,
-      "symbol": "_range_factory",
-      "statement": "plan, metadata, delegated = _pandas_frequency(freq)",
-      "rules": [
-        "reportOptionalCall"
-      ],
-      "reason": "The paired optional pandas helpers are prepared together once; the surrounding actual pandas capability/delegation branch proves availability. Do not add hot imports or an adapter just for narrowing.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_date_range.py",
-        "tests/pldt/test_period_operations.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY021"
-    },
-    {
-      "file": "src/rstimes/pldt.py",
-      "line_at_review": 463,
-      "symbol": "_range_factory",
-      "statement": "generation_unit, minimum_unit = _mature_units(metadata, inputs.unit, carrier_unit)",
-      "rules": [
-        "reportOptionalCall"
-      ],
-      "reason": "The paired optional pandas helpers are prepared together once; the surrounding actual pandas capability/delegation branch proves availability. Do not add hot imports or an adapter just for narrowing.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_date_range.py",
-        "tests/pldt/test_period_operations.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY022"
-    },
-    {
-      "file": "src/rstimes/pldt.py",
-      "line_at_review": 468,
-      "symbol": "_range_factory",
-      "statement": "external = pd.date_range(start=first, end=last, periods=periods, freq=metadata,",
-      "rules": [
-        "reportCallIssue"
-      ],
-      "reason": "Complete approved pandas date_range delegation receives validated optional endpoints/unit and real offset metadata; its overloads do not express this argument correlation.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pddt/test_rewrite_date_range.py",
-        "tests/pldt/test_date_range.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY023"
-    },
-    {
-      "file": "src/rstimes/pldt.py",
-      "line_at_review": 1144,
-      "symbol": "_period_operation",
-      "statement": "plan, _, delegated = _pandas_frequency(value)",
-      "rules": [
-        "reportOptionalCall"
-      ],
-      "reason": "The paired optional pandas helpers are prepared together once; the surrounding actual pandas capability/delegation branch proves availability. Do not add hot imports or an adapter just for narrowing.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_date_range.py",
-        "tests/pldt/test_period_operations.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY024"
-    },
-    {
-      "file": "src/rstimes/pldt.py",
-      "line_at_review": 4184,
+      "file": "src/rstimes/_pldt/tz.py",
+      "line_at_review": 229,
       "symbol": "_timezone_key",
       "statement": "dtype = pl.Series.dtype.fget(source)",
       "rules": [
@@ -525,8 +440,8 @@
       "id": "TY030"
     },
     {
-      "file": "src/rstimes/pldt.py",
-      "line_at_review": 180,
+      "file": "src/rstimes/_pldt/output.py",
+      "line_at_review": 35,
       "symbol": "_numpy_export",
       "statement": "result = pl.Series.to_numpy(source, writable=writable, allow_copy=allow_copy)",
       "rules": [
@@ -578,8 +493,8 @@
       "id": "TY033"
     },
     {
-      "file": "src/rstimes/pldt.py",
-      "line_at_review": 6085,
+      "file": "src/rstimes/_pldt/namespaces.py",
+      "line_at_review": 308,
       "symbol": "replace",
       "statement": "def replace(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None, tzinfo: _Zone=_UNCHANGED_ZONE, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:",
       "rules": [
@@ -594,8 +509,8 @@
       "id": "TY035"
     },
     {
-      "file": "src/rstimes/pldt.py",
-      "line_at_review": 7145,
+      "file": "src/rstimes/_pldt/namespaces.py",
+      "line_at_review": 1508,
       "symbol": "replace",
       "statement": "def replace(self, year: _ExprOptionalField=None, month: _ExprOptionalField=None, day: _ExprOptionalField=None, hour: _ExprOptionalField=None, minute: _ExprOptionalField=None, second: _ExprOptionalField=None, microsecond: _ExprOptionalField=None, nanosecond: _ExprOptionalField=None, tzinfo: _Zone=_UNCHANGED_ZONE, *, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:",
       "rules": [

@@ -1,0 +1,84 @@
+"""Internal Polars date column implementation."""
+
+from .._core.optional import require_polars, _warn_dependency_version
+from .._native import _configure_optional
+
+import datetime as _dt
+import numpy as np
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Literal, SupportsFloat, SupportsIndex, TypeAlias, TypeVar
+from ..delta import Delta
+from .. import _native
+from ..errors import _own_error
+from .._core.types import is_text
+from typing import TYPE_CHECKING, overload
+
+if TYPE_CHECKING:
+    import polars as pl
+    from ..pldt import Pldt
+    from pandas.tseries.offsets import Day, Hour, Micro, Milli, Minute, Nano, Second
+
+    _FixedFrequency: TypeAlias = str | _dt.timedelta | Nano | Micro | Milli | Second | Minute | Hour | Day
+else:
+    pl = require_polars()
+    _warn_dependency_version("polars", pl.__version__)
+    _configure_optional(None, None, None, pl.Series, False)
+    _FixedFrequency = str | _dt.timedelta
+
+
+_Unit: TypeAlias = Literal["ms", "us", "ns"]
+_Boolean: TypeAlias = bool | np.bool_
+_Zone: TypeAlias = str | _dt.tzinfo | None
+_DateValue: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | float | np.float16 | np.float32 | np.float64 | None
+_DateCollection: TypeAlias = Iterable[_DateValue] | np.ndarray | pl.Series
+_DateInput: TypeAlias = _DateValue | _DateCollection
+_DiffValue: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | float
+_DiffInput: TypeAlias = _DiffValue | Iterable[_DiffValue] | np.ndarray | pl.Series
+_IntegerInput: TypeAlias = SupportsIndex | Iterable[SupportsIndex] | np.ndarray | pl.Series
+_CalendarInput: TypeAlias = SupportsIndex | None | Iterable[SupportsIndex | None] | np.ndarray | pl.Series
+_OptionalField: TypeAlias = SupportsIndex | None | Iterable[SupportsIndex | None] | np.ndarray | pl.Series
+_Selection: TypeAlias = SupportsIndex | str | None | Iterable[SupportsIndex | str | None] | np.ndarray | pl.Series
+_QuerySelection: TypeAlias = SupportsIndex | str | Iterable[SupportsIndex | str] | np.ndarray | pl.Series
+_ExprIntegerInput: TypeAlias = _IntegerInput | pl.Expr
+_ExprCalendarInput: TypeAlias = _CalendarInput | pl.Expr
+_ExprOptionalField: TypeAlias = _OptionalField | pl.Expr
+_ExprSelection: TypeAlias = _Selection | pl.Expr
+_ExprQuerySelection: TypeAlias = _QuerySelection | pl.Expr
+_NumericInput: TypeAlias = SupportsIndex | SupportsFloat | None | Iterable[SupportsIndex | SupportsFloat | None] | np.ndarray | pl.Series
+_ActualDateInput: TypeAlias = _dt.date | None | Iterable[_dt.date | None] | np.ndarray | pl.Series
+_DatetimeInput: TypeAlias = _dt.datetime | None | Iterable[_dt.datetime | None] | np.ndarray | pl.Series
+_NumpyDateInput: TypeAlias = np.datetime64 | None | Iterable[np.datetime64 | None] | np.ndarray
+_IsoInput: TypeAlias = str | None | Iterable[str | None] | np.ndarray | pl.Series
+_CombineTime: TypeAlias = _dt.time | _DateInput | Iterable[_dt.time]
+_BooleanMask: TypeAlias = Iterable[_Boolean] | np.ndarray | pl.Series
+_Ambiguous: TypeAlias = Literal["raise", "NaT", "infer"] | _Boolean | _BooleanMask
+_ExprAmbiguous: TypeAlias = _Ambiguous | pl.Expr
+_Nonexistent: TypeAlias = Literal["raise", "NaT", "shift_forward", "shift_backward"] | _dt.timedelta
+_DeltaInput: TypeAlias = Delta | Iterable[Delta] | np.ndarray | pl.Series
+_SeriesT = TypeVar("_SeriesT", bound=pl.Series)
+
+_PldtT = TypeVar("_PldtT", bound="Pldt")
+
+_PLUGIN_PATH = Path(_native.__file__)
+
+
+_UNITS = ("ms", "us", "ns")
+
+
+@overload
+def _unit(value: object, optional: Literal[False] = False) -> _Unit: ...
+
+@overload
+def _unit(value: object, optional: Literal[True]) -> _Unit | None: ...
+
+def _unit(value, optional=False):
+    if value is None and optional:
+        return None
+    if not is_text(value):
+        raise _own_error(TypeError("must be a string: 'ms', 'us' or 'ns'"), "unit", value)
+    if type(value) is not str:
+        value = str.__str__(value)
+    if value not in _UNITS:
+        raise _own_error(ValueError("must be 'ms', 'us' or 'ns'; Polars has no Datetime(s)"), "unit", value)
+    return value

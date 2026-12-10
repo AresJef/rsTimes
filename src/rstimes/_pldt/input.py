@@ -1,0 +1,820 @@
+"""Prepare Pldt factory and construction inputs."""
+
+from __future__ import annotations
+
+import datetime as _dt
+import numpy as np
+from collections.abc import Mapping
+from datetime import date, timedelta, timezone
+from polars.plugins import register_plugin_function
+from typing import cast
+from zoneinfo import ZoneInfo
+from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, _SeriesT, _unit, pl
+from .. import pldt as _public
+from .._core.formatting import prepare_format as _prepare_format
+from .._core.localization import local_timezone as _local_zone, resolve_timezone as _resolve_zone
+from .._core.polars_interop import plain_series as _plain_series
+from .._core.types import is_text
+from .._native import (
+    _bool_option,
+    _integer_arg,
+    _pldt_calendar,
+    _pldt_combine,
+    _pldt_date_buffer,
+    _pldt_date_column,
+    _pldt_date_objects,
+    _pldt_format_objects,
+    _pldt_frequency,
+    _pldt_integer_column,
+    _pldt_integer_objects,
+    _pldt_iso_column,
+    _pldt_iso_objects,
+    _pldt_native,
+    _pldt_now,
+    _pldt_number_column,
+    _pldt_number_objects,
+    _pldt_objects,
+    _pldt_parts_buffer,
+    _pldt_parts_column,
+    _pldt_parts_objects,
+    _pldt_parts_time,
+    _pldt_prepare_format,
+    _pldt_prepare_text,
+    _pldt_range,
+    _pldt_range_endpoints,
+    _pldt_range_external,
+    _pldt_text,
+    _pldt_text_needed,
+)
+from ..errors import _external_error, _own_error, _raise_argument_context
+from ..parser import Configs
+from .pandas_interop import pandas_types as _pandas_types
+from .tz import (
+    _timezone_policy,
+    prepare_source_timezone as _prepare_source_zone,
+    prepare_timezone as _prepare_zone,
+)
+
+
+_NUMPY_FLOAT_TYPES = (np.float16, np.float32, np.float64)
+
+_NUMPY_DATE_CODES = {"Y": 0, "M": 1, "W": 2, "D": 4, "h": 5, "m": 6, "s": 7, "ms": 8, "us": 9, "ns": 10, "generic": 14}
+
+def _name(value):
+    """Prepare stored name text before fallback, comparison or native output."""
+    if value is None or type(value) is str:
+        return value
+    if not issubclass(type(value), str):
+        raise _own_error(TypeError("must be a string or None"), "name", value)
+    return str.__str__(value)
+
+def _base_array(value, *, own=False):
+    """Normalize only layout/byte order; keep date unit and numeric roles."""
+    value = np.asarray(value)
+    if value.ndim != 1:
+        raise _own_error(ValueError("must be one-dimensional; zero/two-dimensional arrays are not flattened"), "data", value)
+    original = value
+    if not value.dtype.isnative:
+        value = value.astype(value.dtype.newbyteorder("="))
+    value = np.ascontiguousarray(value)
+    return value.copy() if own and value is original else value
+
+def _pandas_timestamp_column(value) -> pl.Series | None:
+    """Borrow a real Arrow timestamp through its public, validity-aware export."""
+    pandas = _pandas_types()
+    if not issubclass(type(value), pandas.arrow_array):
+        return None
+    dtype = value.dtype
+    if (issubclass(type(dtype), pandas.arrow_dtype) and dtype.kind == "M"
+            and dtype.type in pandas.timestamp_scalars):
+        # Arrow date32/date64 are also kind M; their scalar role is date,
+        # not datetime. Do not route unrelated extension dtypes here.
+        arrow_type = dtype.pyarrow_dtype
+        exported = value.__arrow_array__()
+        if exported.type != arrow_type:
+            raise _own_error(TypeError("a pandas timestamp export must preserve its declared dtype"), "data", value)
+        if arrow_type.unit == "s":
+            # Polars has no Datetime(s); its Arrow import can wrap s -> ms.
+            # Let Arrow check each conversion, before Polars receives it.
+            try:
+                exported = exported.cast("timestamp[ms]", safe=True)
+            except ValueError as error:
+                raise _own_error(OverflowError("timestamp seconds exceed Datetime(ms) capacity; Polars has no Datetime(s)"), "data", value) from error
+            result = pl.from_arrow(exported, rechunk=False)
+            if arrow_type.tz is not None:
+                result = result.cast(pl.Datetime("ms", arrow_type.tz))
+        else:
+            result = pl.from_arrow(exported, rechunk=False)
+        if not isinstance(result, pl.Series) or result.dtype.base_type() is not pl.Datetime:
+            raise _own_error(TypeError("a pandas timestamp export must return a timestamp column"), "data", value)
+        return result
+    return None
+
+def _zone_key(zone):
+    if zone is None:
+        return None
+    if isinstance(zone, ZoneInfo):
+        return _prepare_zone(zone, "data").key
+    if isinstance(zone, timezone):
+        seconds = zone.utcoffset(None).total_seconds()
+        if seconds == 0:
+            return "UTC"
+        if seconds % 3600 == 0:
+            return "Etc/GMT" + ("-" if seconds > 0 else "+") + str(abs(int(seconds)) // 3600)
+    raise _own_error(TypeError("this source timezone cannot be represented by Polars; select a supported target tz"), "data", zone)
+
+def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean | None, dayfirst: _Boolean | None, isoformat: _Boolean, strict: _Boolean, cfg, tz, policy):
+    """Read source roles once, then produce one native result carrier."""
+    pandas = _pandas_types()
+    original = data
+    source_type = type(data)
+    # Built-in sequences can also be registered as virtual Mapping subclasses.
+    if (source_type is list or source_type is tuple) and not issubclass(source_type, Mapping):
+        return _pldt_objects(
+            data, pl.Series, unit, None, "" if name is None else name,
+            default, yearfirst, dayfirst, isoformat, strict, cfg, tz, policy,
+        )
+    if issubclass(source_type, (str, bytes, bytearray, date, Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table) or data is None:
+        raise _own_error(TypeError("data must be a one-dimensional date collection; use [value] for one date"), "data", original)
+    source_name = None
+    source_zone = None
+    base_unit = None
+    if issubclass(source_type, pandas.column):
+        source_name = getattr(data, "name", None)
+        selected_name = name if name is not None else _name(source_name) or ""
+        if issubclass(source_type, pandas.indexed):
+            data = data.array
+            source_type = type(data)
+        if issubclass(source_type, pandas.datetime_array):
+            source_zone = ("UTC" if tz is not None else _zone_key(data.tz)) if data.tz is not None else None
+            array = _base_array(data.asi8)
+            code = _NUMPY_DATE_CODES[data.unit]
+            carrier = pl.Series(selected_name, array)
+            return _pldt_native(carrier, pl.Series, unit, copy, False, (code, 1), source_zone, tz, policy)
+        arrow = _pandas_timestamp_column(data)
+        if arrow is not None:
+            data = arrow.rename(selected_name)
+        elif getattr(data.dtype, "kind", None) in ("i", "u", "f"):
+            if data.dtype.kind == "f" and data.dtype.type not in _NUMPY_FLOAT_TYPES:
+                raise _own_error(TypeError("only actual NumPy float16/32/64 dtypes are supported numeric ticks"), "data", original)
+            base_unit = "ns"
+        elif getattr(data.dtype, "kind", None) in ("b", "m", "V", "c", "S"):
+            raise _own_error(TypeError("this declared pandas dtype does not contain dates or supported numeric ticks"), "data", original)
+        source_type = type(data)
+    if issubclass(source_type, np.ndarray):
+        data = _base_array(data)
+        if data.dtype.kind in "bmVcS":
+            raise _own_error(TypeError("Boolean, Duration, structured and complex arrays are not date inputs"), "data", original)
+        if data.dtype.kind == "M":
+            source_unit, multiplier = np.datetime_data(data.dtype)
+            if source_unit not in _NUMPY_DATE_CODES:
+                raise _own_error(ValueError("NumPy date unit must be years through nanoseconds"), "data", original)
+            carrier = pl.Series("", data.view(np.int64))
+            return _pldt_native(carrier, pl.Series, unit, copy, False, (_NUMPY_DATE_CODES[source_unit], multiplier), None, tz, policy).rename(name or "")
+        if data.dtype.kind in "iuf":
+            if data.dtype.kind == "f" and data.dtype.type not in _NUMPY_FLOAT_TYPES:
+                raise _own_error(TypeError("extended NumPy floating values are not supported date ticks"), "data", original)
+            data = pl.Series("", data.astype(np.float32) if data.dtype == np.dtype("float16") else data)
+            # Known external NumPy storage must not persist into detached reads.
+            # Rust makes the one owned result while the GIL is still held.
+            copy = True
+        source_type = type(data)
+    if issubclass(source_type, pl.Series):
+        data = _plain_series(data)  # Independent shell; retain typed native owner/chunks.
+        source_name = data.name
+        kind = data.dtype.base_type()
+        if kind not in (pl.String, pl.Object) and (kind in (pl.Date, pl.Datetime, pl.Null) or data.dtype.is_numeric()):
+            result = _pldt_native(data, pl.Series, unit, copy, tz=tz, policy=policy)
+            if name is None or name == source_name:
+                return result
+            return result.rename(name)
+        if kind is pl.String:
+            return _text_eager(data, unit, tz, policy, default, yearfirst, dayfirst, isoformat, strict, cfg).rename(name if name is not None else source_name)
+        if kind not in (pl.String, pl.Object):
+            raise _own_error(TypeError("unsupported date dtype; Time/Duration/List/Struct/Boolean are not dates"), "data", original)
+    # Rust obtains the iterator exactly once and preserves user protocol failures.
+    return _pldt_objects(data, pl.Series, unit, base_unit, name if name is not None else _name(source_name) or "", default, yearfirst, dayfirst, isoformat, strict, cfg, tz, policy)
+
+def _text_eager(source, unit, tz, policy, default=None, yearfirst: _Boolean | None=None,
+                dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg=None, formatted=None):
+    """Prepare live host data once, then parse typed String chunks in Rust."""
+    prepared = None
+    if formatted is None:
+        effective_default = default
+        if default is not None and not _pldt_text_needed(source):
+            effective_default = None
+        prepared = _pldt_prepare_text(cfg=cfg, default=effective_default,
+                                     yearfirst=yearfirst, dayfirst=dayfirst,
+                                     isoformat=isoformat, strict=strict, expression=False)
+    return _pldt_text(source, pl.Series, prepared, formatted, unit, tz, policy)
+
+_NO_FORMAT = object()
+
+def _text_expression(source, *, unit=None, tz=None, default=None, yearfirst: _Boolean | None=None,
+                     dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg=None,
+                     ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise", fmt=_NO_FORMAT):
+    entry = "Pldt.parse" if fmt is _NO_FORMAT else "Pldt.strptime"
+    try:
+        target = _prepare_zone(tz)
+        policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
+        if fmt is _NO_FORMAT:
+            unit = _unit(unit, optional=True)
+            context = _pldt_prepare_text(cfg=cfg, default=default, yearfirst=yearfirst,
+                                         dayfirst=dayfirst, isoformat=isoformat,
+                                         strict=strict, expression=True)
+            options = {"prepared": context.plugin_kwargs(), "format": b""}
+        else:
+            context = _pldt_prepare_format(_prepare_format(fmt), cfg)
+            if unit is None and context.has_fraction:
+                raise _own_error(ValueError("a format containing %f requires an explicit unit for Expr output"), "unit", unit)
+            unit = "us" if unit is None else _unit(unit)
+            if target is None and context.has_timezone:
+                raise _own_error(ValueError("a format containing a timezone directive requires an explicit tz for Expr output"), "tz", tz)
+            options = context.plugin_kwargs()
+        policy_data = policy.plugin_kwargs()
+        kwargs = {"version": 1, "unit": unit, **options,
+                  "target": None if target is None else target.plugin_kwargs(),
+                  "policy": policy_data, "mask_scalar": scalar}
+        ordered = policy_data["ambiguous"] in ("infer", "mask")
+        return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_parse",
+                                        args=[source] if mask is None else [source, mask],
+                                        kwargs=kwargs, is_elementwise=not ordered and mask is None)
+    except Exception as error:
+        _raise_argument_context(error, entry, "arguments", None)
+
+def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=None, name=None,
+                    cfg=None, ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
+    pandas = _pandas_types()
+    try:
+        unit = _unit(unit, optional=True)
+        name = _name(name)
+        source_type = type(data)
+        if name is None and issubclass(source_type, (pl.Series,) + pandas.column):
+            name = _name(getattr(data, "name", None))
+        compiled = _prepare_format(fmt)
+        target = _prepare_zone(tz)
+        policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
+        output = _public.Pldt if cls is _public.Pldt else pl.Series
+        scalar = issubclass(source_type, (str, bytes, bytearray, date, int, float, np.generic)) or data is None or (pandas.module is not None and (data is pandas.module.NA or data is pandas.module.NaT))
+        if scalar:
+            if size is None:
+                raise _own_error(ValueError("a scalar strptime input requires size"), "size", size)
+            size = _integer_arg(size, "Pldt.strptime", "size")
+            if size < 0:
+                raise _own_error(ValueError("size must be nonnegative"), "size", size)
+        elif size is not None:
+            raise _own_error(ValueError("omit size for a collection"), "size", size)
+        if issubclass(source_type, pl.Series) and cast(pl.Series, data).dtype.base_type() in (pl.String, pl.Null):
+            source = _plain_series(data)
+            if source.dtype == pl.Null:
+                source = source.cast(pl.String)
+            context = _pldt_prepare_format(compiled, cfg)
+            result = _pldt_text(source, output, None, context, unit, target, policy, name)
+            return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+        if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+            raise _own_error(TypeError("strptime requires text or a one-dimensional text collection"), "dtstr", data)
+        if issubclass(source_type, pl.Series) and cast(pl.Series, data).dtype.base_type() is not pl.Object:
+            raise _own_error(TypeError("strptime requires a String or text Object column"), "dtstr", data)
+        if issubclass(source_type, pandas.column) and getattr(getattr(data, "dtype"), "kind", None) not in ("O", "U"):
+            raise _own_error(TypeError("strptime requires text values, not a numeric/date dtype"), "dtstr", data)
+        if issubclass(source_type, np.ndarray):
+            data = _base_array(data)
+            if data.dtype.kind not in ("O", "U"):
+                raise _own_error(TypeError("strptime requires text values, not a numeric/date dtype"), "dtstr", data)
+        result = _pldt_format_objects(data, output, compiled, unit, target, policy,
+                                       cfg, size, name or "")
+        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+    except Exception as error:
+        _raise_argument_context(error, "Pldt.strptime", "arguments", None)
+
+def _size(value, entry):
+    value = _integer_arg(value, entry, "size")
+    if value < 0:
+        raise _own_error(ValueError("must be nonnegative"), "size", value)
+    return value
+
+def _clock_factory(cls: type[_SeriesT], size, tz, unit, name, entry, naive: bool) -> _SeriesT:
+    try:
+        size = _size(size, entry)
+        unit = "us" if unit is None else _unit(unit)
+        name = _name(name)
+        zone = _prepare_zone(_local_zone()) if naive and size else _prepare_zone(tz)
+        target = _public.Pldt if cls is _public.Pldt else pl.Series
+        result = _pldt_now(target, size, unit, name or "", zone, naive)
+        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+    except Exception as error:
+        _raise_argument_context(error, entry, "arguments", None)
+
+def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=None, name=None,
+                   ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise", entry) -> _SeriesT:
+    pandas = _pandas_types()
+    try:
+        unit = _unit(unit, optional=True)
+        name = _name(name)
+        size = None if size is None else _size(size, entry)
+        target_zone = _prepare_zone(tz)
+        policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
+        source_type = type(data)
+        if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+            raise _own_error(TypeError("requires a numeric scalar or one-dimensional numeric collection"), "data", data)
+        column = False
+        source_name = None
+        if issubclass(source_type, pandas.column):
+            source_name = getattr(data, "name", None)
+            column = True
+            if getattr(data.dtype, "kind", None) in ("M", "m", "b", "c", "S", "V"):
+                raise _own_error(TypeError("this declared dtype is not numeric epoch input"), "data", data)
+            if issubclass(source_type, pandas.indexed):
+                data = data.array
+                source_type = type(data)
+        if issubclass(source_type, np.ndarray):
+            data = _base_array(data)
+            column = True
+            if data.dtype.kind in "MmbcSV":
+                raise _own_error(TypeError("this declared dtype is not numeric epoch input"), "data", data)
+            if data.dtype.kind in "iufU":
+                if data.dtype.kind == "f":
+                    if kind == "micros" and data.dtype.type not in _NUMPY_FLOAT_TYPES:
+                        raise _own_error(TypeError("integer microseconds reject extended floating types"), "data", data)
+                    data = data.astype(np.float64) if data.dtype.type not in (np.float32, np.float64) else data
+                data = pl.Series(name or "", data)
+            source_type = type(data)
+        target = _public.Pldt if cls is _public.Pldt else pl.Series
+        local = _local_zone if kind == "local_timestamp" else None
+        if issubclass(source_type, pl.Series):
+            if size is not None:
+                raise _own_error(ValueError("omit size for a collection"), "size", size)
+            source = _plain_series(data)
+            source_name = source.name
+            if source.dtype.base_type() is not pl.Object:
+                if name is not None:
+                    source = source.rename(name)
+                result = _pldt_number_column(source, target, kind, unit, target_zone, policy, local)
+                return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+            data = source
+            column = True
+        name = _name(source_name) if name is None else name
+        result = _pldt_number_objects(data, target, kind, unit, target_zone, policy,
+                                       size, name or "", local, column)
+        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+    except Exception as error:
+        _raise_argument_context(error, entry, "arguments", None)
+
+def _numeric_expression(source, kind, *, unit=None, tz=None,
+                        ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise", entry):
+    try:
+        unit = _unit(unit, optional=True)
+        target = _prepare_zone(tz)
+        local = _prepare_zone(_local_zone()) if kind == "local_timestamp" else None
+        policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
+        data = policy.plugin_kwargs()
+        kwargs = {"version": 1, "operation": kind, "unit": unit,
+                  "target": None if target is None else target.plugin_kwargs(),
+                  "local": None if local is None else local.plugin_kwargs(),
+                  "policy": data, "mask_scalar": scalar}
+        return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_numbers",
+                                        args=[source] if mask is None else [source, mask],
+                                        kwargs=kwargs, is_elementwise=data["ambiguous"] not in ("infer", "mask") and mask is None)
+    except Exception as error:
+        _raise_argument_context(error, entry, "arguments", None)
+
+def _range_factory(cls: type[_SeriesT], start=None, *, end=None, periods=None, freq=None, tz=None,
+                   normalize: _Boolean=False, inclusive: str="both", unit=None, name=None, default=None,
+                   yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg=None,
+                   ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
+    pandas = _pandas_types()
+    pd = pandas.module
+    entry = "Pldt.date_range"
+    try:
+        unit = _unit(unit, optional=True)
+        name = _name(name)
+        if periods is not None:
+            periods = _integer_arg(periods, entry, "periods")
+            if periods < 0:
+                raise _own_error(ValueError("must be nonnegative"), "periods", periods)
+        normalize = _bool_option(normalize, entry, "normalize")
+        isoformat = _bool_option(isoformat, entry, "isoformat")
+        strict = _bool_option(strict, entry, "strict")
+        yearfirst = None if yearfirst is None else _bool_option(yearfirst, entry, "yearfirst")
+        dayfirst = None if dayfirst is None else _bool_option(dayfirst, entry, "dayfirst")
+        if cfg is not None and not issubclass(type(cfg), Configs):
+            raise _own_error(TypeError("must be Configs or None"), "cfg", cfg)
+        if not is_text(inclusive):
+            raise _own_error(TypeError("must be both/left/right/neither"), "inclusive", inclusive)
+        if type(inclusive) is not str:
+            inclusive = str.__str__(inclusive)
+        if inclusive not in ("both", "left", "right", "neither"):
+            raise _own_error(ValueError("must be both/left/right/neither"), "inclusive", inclusive)
+        policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
+        target = _prepare_zone(tz)
+        if freq is None and (start is None or end is None or periods is None):
+            freq = "D"
+        metadata = None
+        delegated = False
+        frequency_type = type(freq)
+        if freq is None:
+            plan = None
+        elif pd is not None and issubclass(frequency_type, pd.DateOffset) and not issubclass(frequency_type, timedelta):
+            plan, metadata, delegated = pandas.frequency(freq)
+        else:
+            plan = _pldt_frequency(freq)
+            delegated = plan is None
+            if delegated:
+                if pd is None:
+                    raise ImportError("this special date_range rule requires optional pandas; install rstimes[pandas]")
+                plan, metadata, delegated = pandas.frequency(freq)
+        if delegated and sum(value is not None for value in (start, end, periods)) != 2:
+            raise _own_error(ValueError("exactly two of start, end and periods are required with a frequency"), "arguments", None)
+        inputs = _pldt_range_endpoints(start, end, policy, plan, unit, target, normalize, default,
+                                      yearfirst, dayfirst, isoformat, strict, cfg, delegated)
+        output = _public.Pldt if cls is _public.Pldt else pl.Series
+        if not delegated:
+            result = _pldt_range(output, inputs, periods, plan, policy, inclusive, name or "")
+        else:
+            assert pd is not None
+            first, last, carrier_unit = inputs.carrier()
+            first = None if first is None else pd.Timestamp(np.datetime64(first, carrier_unit))
+            last = None if last is None else pd.Timestamp(np.datetime64(last, carrier_unit))
+            generation_unit, minimum_unit = pandas.mature_units(metadata, inputs.unit, carrier_unit)
+            try:
+                external = pd.date_range(start=first, end=last, periods=periods, freq=metadata,
+                                         unit=generation_unit, inclusive="both")
+            except Exception as error:
+                raise _external_error(error)
+            carrier = pl.Series("", _base_array(external.asi8))
+            result = _pldt_range_external(output, inputs, carrier, external.unit, policy, inclusive,
+                                         unit or minimum_unit, unit is None and minimum_unit is not None, name or "")
+        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+    except Exception as error:
+        _raise_argument_context(error, entry, "arguments", None)
+
+def _iso_factory(cls: type[_SeriesT], data, *, size=None, tz=None, unit=None, name=None,
+                 ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
+    pandas = _pandas_types()
+    try:
+        unit = _unit(unit, optional=True)
+        size = None if size is None else _size(size, "Pldt.fromisoformat")
+        name = _name(name)
+        target = _prepare_zone(tz)
+        policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
+        source_type = type(data)
+        if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+            raise _own_error(TypeError("requires ISO text or a one-dimensional text collection"), "dtstr", data)
+        output = _public.Pldt if cls is _public.Pldt else pl.Series
+        column = issubclass(source_type, pandas.column)
+        source_name = _name(getattr(data, "name", None)) if column else None
+        if issubclass(source_type, np.ndarray):
+            data = _base_array(data)
+            column = True
+            source_type = type(data)
+        if issubclass(source_type, pl.Series):
+            if size is not None:
+                raise _own_error(ValueError("omit size for a collection"), "size", size)
+            data = _plain_series(data)
+            source_name = data.name
+            column = True
+            if data.dtype.base_type() is not pl.Object:
+                result = _pldt_iso_column(data.rename(name) if name is not None else data, output, unit, target, policy)
+                return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+        result = _pldt_iso_objects(data, output, unit, target, policy, size,
+                                   name if name is not None else source_name or "", column)
+        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+    except Exception as error:
+        _raise_argument_context(error, "Pldt.fromisoformat", "arguments", None)
+
+def _iso_expression(source, *, tz=None, unit=None, ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise"):
+    try:
+        unit = _unit(unit, optional=True)
+        target = _prepare_zone(tz)
+        policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
+        data = policy.plugin_kwargs()
+        kwargs = {"version": 1, "unit": unit, "target": None if target is None else target.plugin_kwargs(),
+                  "policy": data, "mask_scalar": scalar}
+        return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_iso",
+                                        args=[source] if mask is None else [source, mask], kwargs=kwargs,
+                                        is_elementwise=data["ambiguous"] not in ("mask", "infer") and mask is None)
+    except Exception as error:
+        _raise_argument_context(error, "Pldt.fromisoformat", "arguments", None)
+
+def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=None, name=None,
+                  ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
+    pandas = _pandas_types()
+    entry = "Pldt." + {"date": "fromdate", "datetime": "fromdatetime", "numpy": "fromdatetime64"}[kind]
+    try:
+        unit = _unit(unit, optional=True)
+        name = _name(name)
+        size = None if size is None else _size(size, entry)
+        zone = _prepare_zone(tz)
+        policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
+        source_type = type(data)
+        if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+            raise _own_error(TypeError("requires a real date source or one-dimensional date collection"), "data", data)
+        target = _public.Pldt if cls is _public.Pldt else pl.Series
+        column = False
+        source_name = None
+        if issubclass(source_type, pandas.column):
+            if kind == "numpy":
+                raise _own_error(TypeError("fromdatetime64 requires real NumPy datetime64 sources"), "dt64", data)
+            source_name = getattr(data, "name", None)
+            column = True
+            if issubclass(source_type, pandas.indexed):
+                data = data.array
+                source_type = type(data)
+            if issubclass(source_type, pandas.datetime_array):
+                if size is not None:
+                    raise _own_error(ValueError("omit size for a collection"), "size", size)
+                source_zone = _resolve_zone(data.tz)
+                if source_zone is None or isinstance(source_zone, (timezone, ZoneInfo)):
+                    rule = None
+                    offset = None
+                    if isinstance(source_zone, timezone):
+                        delta = source_zone.utcoffset(None)
+                        offset = (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
+                    elif source_zone is not None:
+                        rule = _prepare_source_zone(source_zone)
+                    if source_zone is None or offset is not None or rule is not None:
+                        carrier = pl.Series(name if name is not None else _name(source_name) or "", _base_array(data.asi8))
+                        result = _pldt_date_buffer(carrier, target, kind, _NUMPY_DATE_CODES[data.unit], rule,
+                                                   offset, unit, zone, policy)
+                        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+                    if kind == "datetime" and zone is None:
+                        _prepare_zone(source_zone, "data")
+                    if unit is None:
+                        unit = _unit("ms" if data.unit == "s" else data.unit)
+                    data = _real_pandas_source(data, source_zone)
+            arrow = _pandas_timestamp_column(data)
+            if arrow is not None:
+                data = arrow.rename(name if name is not None else _name(source_name) or "")
+            source_type = type(data)
+        if issubclass(source_type, np.ndarray):
+            data = _base_array(data)
+            column = True
+            if data.dtype.kind == "M":
+                if kind != "numpy":
+                    raise _own_error(TypeError("use fromdatetime64 for NumPy date sources"), "data", data)
+                if size is not None:
+                    raise _own_error(ValueError("omit size for a collection"), "size", size)
+                source_unit, multiplier = np.datetime_data(data.dtype)
+                if source_unit not in _NUMPY_DATE_CODES:
+                    raise _own_error(ValueError("NumPy date unit must be years through nanoseconds"), "dt64", data)
+                carrier = pl.Series(name or "", data.view(np.int64))
+                result = _pldt_native(carrier, target, unit, False, False,
+                                      (_NUMPY_DATE_CODES[source_unit], multiplier), None, zone, policy)
+                return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+            source_type = type(data)
+        if issubclass(source_type, pl.Series):
+            if kind == "numpy":
+                raise _own_error(TypeError("fromdatetime64 requires a real NumPy source, not Polars"), "dt64", data)
+            if size is not None:
+                raise _own_error(ValueError("omit size for a collection"), "size", size)
+            source = _plain_series(data)
+            source_name = source.name
+            if source.dtype.base_type() is not pl.Object:
+                source = source.rename(name) if name is not None else source
+                result = _pldt_date_column(source, target, kind, unit, zone, policy)
+                return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+            data = source
+            column = True
+        name = _name(source_name) if name is None else name
+        result = _pldt_date_objects(data, target, kind, unit, zone, policy, size, name or "", column)
+        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+    except Exception as error:
+        _raise_argument_context(error, entry, "arguments", None)
+
+def _date_expression(source, kind, *, tz=None, unit=None, ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise"):
+    entry = "Pldt.fromdate" if kind == "date" else "Pldt.fromdatetime"
+    try:
+        unit = _unit(unit, optional=True)
+        target = _prepare_zone(tz)
+        policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
+        data = policy.plugin_kwargs()
+        ordered = data["ambiguous"] == "mask" or (data["ambiguous"] == "infer" and target is not None and target.fixed_seconds is None)
+        kwargs = {"version": 1, "operation": kind, "unit": unit,
+                  "target": None if target is None else target.plugin_kwargs(),
+                  "policy": data, "mask_scalar": scalar}
+        return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_dates",
+                                        args=[source] if mask is None else [source, mask],
+                                        kwargs=kwargs, is_elementwise=not ordered and mask is None)
+    except Exception as error:
+        _raise_argument_context(error, entry, "arguments", None)
+
+def _real_pandas_source(data, zone):
+    """Read special aware columns without pandas' key-based scalar rebuilding.
+
+    Ordinary native columns never enter this path. Actual timezone.fromutc
+    remains the source authority; nanoseconds and missing positions survive.
+    """
+    pandas = _pandas_types()
+    pd = pandas.module
+    factor = {"s": 1_000_000_000, "ms": 1_000_000, "us": 1_000, "ns": 1}[data.unit]
+    ticks = _base_array(data.asi8)
+    if ticks.dtype != np.dtype("int64"):
+        raise _own_error(TypeError("a pandas datetime source must expose signed int64 ticks"))
+    epoch = None
+    for tick in ticks:
+        if tick == -9223372036854775808:
+            yield None
+            continue
+        seconds, fraction = divmod(int(tick) * factor, 1_000_000_000)
+        microsecond, nano = divmod(fraction, 1000)
+        # Give the real source protocol the complete datetime precision before
+        # converting. Restoring UTC fractions afterward loses fractional-offset
+        # carries and can select the wrong local day near midnight.
+        if epoch is None:
+            epoch = _dt.datetime(1970, 1, 1, tzinfo=_dt.timezone.utc)
+        utc = epoch + _dt.timedelta(seconds=seconds, microseconds=microsecond)
+        local = utc.astimezone(zone)
+        yield pd.Timestamp(year=local.year, month=local.month, day=local.day,
+                           hour=local.hour, minute=local.minute, second=local.second,
+                           microsecond=local.microsecond, nanosecond=nano, tzinfo=zone,
+                           fold=1 if local.fold else 0)
+
+def _part_source(value, clock, keep_zone):
+    """Own one date/clock role without constructing an intermediate Pldt."""
+    pandas = _pandas_types()
+    parameter = "time" if clock else "date"
+    source_type = type(value)
+    if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+        raise _own_error(TypeError("requires a scalar or one-dimensional date/clock collection"), parameter, value)
+    column = False
+    name = None
+    if issubclass(source_type, pandas.column):
+        name = getattr(value, "name", None)
+        column = True
+        if issubclass(source_type, pandas.indexed):
+            value = value.array
+            source_type = type(value)
+        if issubclass(source_type, pandas.datetime_array):
+            source_zone = _resolve_zone(value.tz)
+            if source_zone is None or isinstance(source_zone, (timezone, ZoneInfo)):
+                rule, offset = None, None
+                if isinstance(source_zone, timezone):
+                    delta = source_zone.utcoffset(None)
+                    offset = (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
+                elif source_zone is not None:
+                    rule = _prepare_source_zone(source_zone)
+                if source_zone is None or offset is not None or rule is not None:
+                    carrier = pl.Series("", _base_array(value.asi8))
+                    return _pldt_parts_buffer(carrier, clock, _NUMPY_DATE_CODES[value.unit], 1,
+                                              rule, offset, keep_zone), _name(name)
+                if keep_zone:
+                    # A real standard ZoneInfo can itself prove a constant
+                    # source offset. Preserve it without trusting its key,
+                    # including the metadata of empty/all-missing clocks.
+                    fixed = source_zone.utcoffset(None) if type(source_zone) is ZoneInfo else None
+                    if fixed is not None:
+                        offset = (fixed.days * 86400 + fixed.seconds) * 1_000_000 + fixed.microseconds
+                        if not -86_400_000_000 < offset < 86_400_000_000:
+                            raise _own_error(ValueError("source UTC offset must be strictly within 24 hours"), parameter, value)
+                        carrier = pl.Series("", _base_array(value.asi8))
+                        return _pldt_parts_buffer(carrier, clock, _NUMPY_DATE_CODES[value.unit], 1,
+                                                  None, offset, True), _name(name)
+                    _prepare_zone(source_zone, parameter)
+                value = _real_pandas_source(value, source_zone)
+        arrow = _pandas_timestamp_column(value)
+        if arrow is not None:
+            value = arrow.rename(_name(name) or "")
+        source_type = type(value)
+    if issubclass(source_type, np.ndarray):
+        value = _base_array(value)
+        column = True
+        if value.dtype.kind == "M":
+            source, multiplier = np.datetime_data(value.dtype)
+            if source not in _NUMPY_DATE_CODES:
+                raise _own_error(ValueError("NumPy date unit must be years through nanoseconds"), parameter, value)
+            carrier = pl.Series("", value.view(np.int64))
+            return _pldt_parts_buffer(carrier, clock, _NUMPY_DATE_CODES[source], multiplier,
+                                      None, None, keep_zone), None
+        if value.dtype.kind in "iufb":
+            if value.dtype.kind == "f" and value.dtype.type not in _NUMPY_FLOAT_TYPES:
+                raise _own_error(TypeError("extended floating dtypes are not supported date/clock values"), parameter, value)
+            value = pl.Series("", value.astype(np.float32) if value.dtype == np.dtype("float16") else value)
+        source_type = type(value)
+    if issubclass(source_type, pl.Series):
+        value = _plain_series(value)
+        name = value.name
+        column = True
+        if value.dtype.base_type() is pl.Time and clock:
+            return _pldt_parts_time(value.to_physical()), _name(name)
+        if value.dtype.base_type() is not pl.Object:
+            return _pldt_parts_column(value, clock, keep_zone), _name(name)
+    return _pldt_parts_objects(value, _resolve_zone, clock, column, keep_zone), _name(name)
+
+def _combine_factory(cls: type[_SeriesT], date, time, *, size=None, tz=None, unit=None, name=None,
+                     ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
+    try:
+        unit = _unit(unit, optional=True)
+        size = None if size is None else _size(size, "Pldt.combine")
+        name = _name(name)
+        target = _prepare_zone(tz)
+        policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
+        days, date_name = _part_source(date, False, False)
+        clocks, clock_name = _part_source(time, True, target is None)
+        name = name if name is not None else date_name if date_name is not None else clock_name or ""
+        result = _pldt_combine(days, clocks, _public.Pldt if cls is _public.Pldt else pl.Series, _local_zone,
+                                size, unit, target, policy, name)
+        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+    except Exception as error:
+        _raise_argument_context(error, "Pldt.combine", "arguments", None)
+
+def _combine_expression(source, time=None, *, tz=None, unit=None, ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise"):
+    try:
+        unit = _unit(unit, optional=True)
+        target = _prepare_zone(tz)
+        policy, mask, mask_scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
+        args = [source]
+        prepared = None
+        if isinstance(time, pl.Expr):
+            args.extend([time, time.to_physical()])
+            clock_scalar = time.meta.is_scalar()
+        else:
+            clocks, _ = _part_source(time, True, target is None)
+            values, zones, prepared = clocks.expression()
+            clock_scalar = prepared["scalar"]
+            args.append(pl.lit(values[0], dtype=pl.Int64) if clock_scalar else pl.lit(values))
+            args.append(pl.lit(zones[0], dtype=pl.UInt32) if clock_scalar else pl.lit(zones))
+        if mask is not None:
+            args.append(mask)
+        kwargs = {"version": 1, "unit": unit,
+                  "target": None if target is None else target.plugin_kwargs(),
+                  "policy": policy.plugin_kwargs(), "date_scalar": source.meta.is_scalar(),
+                  "clock_scalar": clock_scalar, "mask_scalar": mask_scalar, "prepared": prepared}
+        return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_combine",
+                                        args=args, kwargs=kwargs, is_elementwise=False)
+    except Exception as error:
+        _raise_argument_context(error, "Pldt.combine", "arguments", None)
+
+def _integer_operand(value, entry, parameter):
+    """Prepare one scalar/positional integer role and own any literal buffer."""
+    pandas = _pandas_types()
+    source_type = type(value)
+    if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+        raise _own_error(TypeError("requires an integer scalar or one-dimensional integer collection"), parameter, value)
+    column = False
+    source_name = None
+    if issubclass(source_type, pandas.column):
+        source_name = _name(getattr(value, "name", None))
+        column = True
+    if issubclass(source_type, np.ndarray):
+        value = _base_array(value)
+        column = True
+        if value.dtype.kind in "iufb":
+            if value.dtype.kind == "f" and value.dtype.type not in _NUMPY_FLOAT_TYPES:
+                raise _own_error(TypeError("extended floating dtypes are not integer components"), parameter, value)
+            value = pl.Series("", value.astype(np.float32) if value.dtype == np.dtype("float16") else value)
+        source_type = type(value)
+    if issubclass(source_type, pl.Series):
+        column = True
+        value = _plain_series(value)
+        if value.dtype.base_type() is not pl.Object:
+            return _pldt_integer_column(value, entry, parameter), False
+    source, scalar = _pldt_integer_objects(value, column, entry, parameter)
+    return source.rename(source_name or ""), scalar
+
+def _calendar_factory(cls: type[_SeriesT], kind, components, *, size=None, tz=None, unit: object="us", name=None,
+                      ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
+    entry = "Pldt." + {"ordinal": "fromordinal", "iso": "fromisocalendar", "doy": "fromdayofyear"}[kind]
+    try:
+        unit = _unit(unit)
+        size = None if size is None else _size(size, entry)
+        target = _prepare_zone(tz)
+        name = _name(name)
+        policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
+        labels = {"ordinal": ("ordinal",), "iso": ("year", "week", "weekday"), "doy": ("year", "doy")}[kind]
+        prepared = [_integer_operand(value, entry, label) for value, label in zip(components, labels)]
+        sources = [source for source, _ in prepared]
+        scalars = [scalar for _, scalar in prepared]
+        selected_name = name if name is not None else sources[0].name
+        sources[0] = sources[0].rename(selected_name)
+        result = _pldt_calendar(sources, scalars, _public.Pldt if cls is _public.Pldt else pl.Series, kind,
+                                unit, target, policy, size)
+        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+    except Exception as error:
+        _raise_argument_context(error, entry, "arguments", None)
+
+def _calendar_expression(kind, components, *, tz=None, unit: object="us", ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise"):
+    entry = "Pldt." + {"ordinal": "fromordinal", "iso": "fromisocalendar", "doy": "fromdayofyear"}[kind]
+    try:
+        unit = _unit(unit)
+        target = _prepare_zone(tz)
+        policy, mask, mask_scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
+        labels = {"ordinal": ("ordinal",), "iso": ("year", "week", "weekday"), "doy": ("year", "doy")}[kind]
+        args, scalars = [], []
+        for value, label in zip(components, labels):
+            if issubclass(type(value), pl.Expr):
+                args.append(value)
+                scalars.append(value.meta.is_scalar())
+            else:
+                source, scalar = _integer_operand(value, entry, label)
+                args.append(pl.lit(source[0], dtype=pl.Int64) if scalar else pl.lit(source))
+                scalars.append(scalar)
+        options = policy.plugin_kwargs()
+        kwargs = {"version": 1, "operation": kind, "unit": unit,
+                  "target": None if target is None else target.plugin_kwargs(),
+                  "policy": options, "scalars": scalars, "mask_scalar": mask_scalar}
+        if mask is not None:
+            args.append(mask)
+        return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_calendar",
+                                        args=args, kwargs=kwargs, is_elementwise=False)
+    except Exception as error:
+        _raise_argument_context(error, entry, "arguments", None)

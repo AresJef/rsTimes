@@ -3,14 +3,15 @@
 Only explicit copy/save operations enter here. Ordinary date kernels do not
 inspect business dictionaries, slots, reduction hooks or namespace caches.
 """
+
 from copy import copy, deepcopy
 
-from ._optional import POLARS as pl
-from ._native import _pldt_core, _pldt_restore_core, _pldt_copy_core
-from ._class_protocol import definition, copy_reduction, reconstruct_copy, NATIVE_COPY
-from ._state_storage import snapshot as _snapshot_state
-from ._polars import plain_series
-from .errors import _own_error, _external_error
+from . import pl
+from .._native import _pldt_core, _pldt_copy_core
+from .._core.protocol import definition, copy_reduction, reconstruct_copy, NATIVE_COPY
+from .._core.protocol import snapshot as _snapshot_state
+from .._core.polars_interop import plain_series
+from ..errors import _own_error, _external_error
 
 _BASE = None
 _DEFAULT_REDUCERS = None
@@ -95,35 +96,13 @@ def _shell(cls, carrier):
     return value
 
 
-def restore(cls, marker, version, data, validity, unit, zone, name, sorted):
-    """Validate the explicit core, without running business new/init."""
-    _class(cls)
-    if type(marker) is not str or marker != 'rstimes.pldt':
-        raise _own_error(ValueError('unsupported state marker; only the current Pldt core is accepted'), 'state.marker', marker)
-    if type(version) is not int:
-        raise _own_error(TypeError('must be an exact integer'), 'state.version', version)
-    if version != 1:
-        raise _own_error(ValueError('unsupported core version; only version 1 is supported'), 'state.version', version)
-    for key, value in (('values', data), ('validity', validity)):
-        if type(value) is not bytes:
-            raise _own_error(TypeError('must be immutable bytes'), 'state.' + key, value)
-    if type(sorted) is not int:
-        raise _own_error(TypeError('must be an exact integer'), 'state.sorted', sorted)
-    if sorted not in (0, 1, 2):
-        raise _own_error(ValueError('must be zero, one or two'), 'state.sorted', sorted)
-    if not isinstance(unit, str) or not isinstance(name, str) or zone is not None and not isinstance(zone, str):
-        raise _own_error(TypeError('unit/name must be strings and timezone a string or None'), 'state.metadata', None)
-    carrier, flag = _pldt_restore_core(data, validity, unit, zone, name, sorted, pl.Series)
-    return _shell(cls, _mark_sorted(carrier, flag))
-
-
 def _restore_copy(cls, source, deep, sorted):
     _class(cls)
     carrier, flag = _pldt_copy_core(source, deep, sorted, pl.Series)
     return _shell(cls, _mark_sorted(carrier, flag))
 
 
-def recipe(value):
+def recipe(value, restore):
     """Keep the independent-validity core separate from real user state."""
     column = plain_series(value)
     core = _pldt_core(column, _sorted(column))

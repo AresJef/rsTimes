@@ -128,7 +128,7 @@ def test_dst_and_offsets_use_each_actual_occurrence_and_negative_dst():
 
 
 def test_current_clock_queries_are_lazy_and_prepare_the_local_clock_once(monkeypatch,request):
-    import rstimes._localization as zones
+    import rstimes._core.localization as zones
     from datetime import timezone
     calls=[]
     zones._named_timezone.cache_clear()

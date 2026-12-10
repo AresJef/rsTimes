@@ -8,9 +8,9 @@ from os import environ
 from zoneinfo import ZoneInfo
 from typing import overload
 
-from ._native import (_local_timezone_name, _localized_name, _resolve_optional_timezone,
+from .._native import (_local_timezone_name, _localized_name, _resolve_optional_timezone,
                       _local_timezone_identity, _publish_local_timezone_identity)
-from .errors import _own_error, _external_error, _preview, _raise_argument_context
+from ..errors import _own_error, _external_error, _preview, _raise_argument_context
 
 
 def _local_from_name(name: str) -> ZoneInfo:

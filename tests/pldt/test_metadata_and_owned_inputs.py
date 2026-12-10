@@ -33,7 +33,7 @@ def test_timezone_available_is_native_backend_set_and_is_not_shared_mutable_stat
 
 
 def test_metadata_queries_only_prepare_local_timezone_on_actual_request(monkeypatch):
-    from rstimes import pldt
+    from rstimes._pldt import tz as pldt
     calls = []
     def local():
         calls.append(True)

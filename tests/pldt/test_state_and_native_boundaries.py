@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 
 from rstimes import Delta, Pldt
-from rstimes._pldt_state import restore
+from rstimes.pldt import _restore_pldt as restore
 
 
 class Business(Pldt):
@@ -279,7 +279,12 @@ def test_ordinary_native_expr_serialization_keeps_plugin_rules_without_wrapper()
 
 
 def test_other_date_classes_import_a_real_business_column_without_source_construction():
-    from rstimes._optional import PANDAS
+    from rstimes._core.optional import require_pandas
+
+    try:
+        PANDAS = require_pandas()
+    except ImportError:
+        PANDAS = None
     if PANDAS is None:
         pytest.skip('Pddt requires optional pandas')
     from rstimes import Pddt

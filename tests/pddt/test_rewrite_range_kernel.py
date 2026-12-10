@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from _fixed_pandas3 import date_range as fixed_date_range
 import pytest
-from rstimes._range import frequency
+from rstimes._pddt.range import frequency
 from rstimes._native import _pddt_range_sequence,_pddt_policies
 
 

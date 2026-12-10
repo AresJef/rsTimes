@@ -4,12 +4,12 @@ Only copy/save operations enter this module. Date operations never scan state.
 """
 from copy import copy, deepcopy
 from typing import cast
-from ._class_protocol import definition as _definition
-from ._class_protocol import copy_reduction, reconstruct_copy, NATIVE_COPY
-from ._state_storage import snapshot as _snapshot_state
+from .._core.protocol import definition as _definition
+from .._core.protocol import copy_reduction, reconstruct_copy, NATIVE_COPY
+from .._core.protocol import snapshot as _snapshot_state
 
-from .errors import _own_error, _external_error
-from ._range import _ARRAY_HAS_FREQ
+from ..errors import _own_error, _external_error
+from .._pddt.range import _ARRAY_HAS_FREQ
 
 # Actual DatetimeIndex-owned keys verified in all three supported environments.
 # Other underscore-prefixed business fields remain ordinary user state.

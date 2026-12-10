@@ -38,7 +38,7 @@ fn _pldt_native_zone_rules(
 pub(super) fn prepare_host_zone(value: &Bound<'_, PyAny>) -> PyResult<Zone> {
     let py = value.py();
     let resolver = crate::python_cache::get_or_prepare(&HOST_RESOLVER, py, || {
-        py.import("rstimes._pldt_timezone")?
+        py.import("rstimes._pldt.tz")?
             .getattr("prepare_timezone")
             .map(Bound::unbind)
     })?;

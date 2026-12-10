@@ -11,7 +11,6 @@ methods. Call str(value) explicitly when conversion is intended.
 """
 # Prepare shared optional type identities once, including scalar Timestamp and
 # Polars inputs. Native reads need this registration, not an export adapter.
-from . import _optional as _optional
 from ._native import Configs, parse_str, parse, parse_to_epoch, parse_to_integer, parse_to_float, _restore_configs
 
 __all__ = ["Configs", "parse_str", "parse", "parse_to_epoch", "parse_to_integer", "parse_to_float"]

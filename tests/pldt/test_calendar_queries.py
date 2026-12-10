@@ -184,7 +184,7 @@ def test_time_tables_have_fixed_dtypes_dst_and_utc_naive_rules(tz, dst, offset):
 
 
 def test_clock_query_reference_is_once_at_expression_creation_and_eager_when_needed(monkeypatch):
-    import rstimes.pldt as module
+    import rstimes._pldt.query as module
     calls = []
     current = [100_000_000_000]
     def clock():

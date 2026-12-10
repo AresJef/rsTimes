@@ -12,22 +12,29 @@ use pyo3_polars::export::polars_arrow::temporal_conversions::{
     timestamp_ms_to_datetime_opt, timestamp_us_to_datetime_opt,
 };
 
-static POLARS_SERIES: PyOnceLock<Option<Py<PyType>>> = PyOnceLock::new();
+static POLARS_SERIES: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 
 /// Retain the actual Series class from the single shared dependency attempt.
 pub(crate) fn prepare_polars_type(series: &Bound<'_, PyAny>) -> PyResult<()> {
-    let candidate = if series.is_none() {
-        None
-    } else {
-        Some(series.cast::<PyType>()?.clone().unbind())
-    };
-    let _ = POLARS_SERIES.set(series.py(), candidate);
+    if !series.is_none() {
+        let candidate = series.cast::<PyType>()?.clone().unbind();
+        let _ = POLARS_SERIES.set(series.py(), candidate);
+    }
     Ok(())
 }
 
 /// Test the real cached Series ancestry without imports or name-based hints.
 pub(crate) fn is_polars_series(value: &Bound<'_, PyAny>) -> bool {
-    let Some(Some(series)) = POLARS_SERIES.get(value.py()) else {
+    let py = value.py();
+    if POLARS_SERIES.get(py).is_none()
+        && let Some(module) = crate::interop::loaded_module(py, pyo3::intern!(py, "polars"))
+        && let Ok(Some(series)) = module.dict().get_item("Series")
+        && series.cast::<PyType>().is_ok()
+    {
+        // prepare_polars_type applies the same actual-type check as registration.
+        let _ = prepare_polars_type(&series);
+    }
+    let Some(series) = POLARS_SERIES.get(py) else {
         return false;
     };
     // SAFETY: both the live object and interpreter-owned class remain valid.
@@ -481,7 +488,7 @@ fn read_polars(value: &Bound<'_, PyAny>, ignoretz: bool) -> PyResult<Parsed> {
             // This neither calls a source subclass exporter nor fits the
             // shifted date into a narrow intermediate date column.
             let py = value.py();
-            let Some(Some(series_type)) = POLARS_SERIES.get(py) else {
+            let Some(series_type) = POLARS_SERIES.get(py) else {
                 return Err(crate::error_context::runtime(
                     "native Series type is unavailable",
                 ));
