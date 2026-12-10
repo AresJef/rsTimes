@@ -434,6 +434,7 @@ impl DeltaValue {
     }
 
     /// Add/subtract values with final, rather than narrow intermediate, bounds.
+    #[inline(always)]
     pub fn combine(self, other: Self, subtract: bool) -> Result<Self, ValueError> {
         let sign = if subtract { -1 } else { 1 };
         Self::from_near_canonical(
