@@ -11,144 +11,20 @@ use pyo3::PyTypeInfo;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-#[cfg(not(Py_GIL_DISABLED))]
-use pyo3::types::PyCapsule;
 use pyo3::types::{
     PyBool, PyDate, PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyString, PyTuple, PyType,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicPtr, Ordering};
-#[cfg(not(Py_GIL_DISABLED))]
-use std::{cell::UnsafeCell, ffi::c_void};
-
 static ORIGINAL_NEW: OnceLock<ffi::newfunc> = OnceLock::new();
-#[cfg(not(Py_GIL_DISABLED))]
-static ORIGINAL_ALLOC: OnceLock<ffi::allocfunc> = OnceLock::new();
-static EXACT_ALLOC_TYPE: AtomicPtr<ffi::PyTypeObject> = AtomicPtr::new(ptr::null_mut());
 
-/// Check the live base type whose cache was installed on a conventional GIL build.
-/// # Safety
-/// receiver must be a live Python object on its attached interpreter thread.
+/// Keep callers on the generic allocation path after removing storage reuse.
 #[inline(always)]
-pub(crate) unsafe fn is_cached_exact_delta(receiver: *mut ffi::PyObject) -> bool {
-    #[cfg(not(Py_GIL_DISABLED))]
-    {
-        let class = EXACT_ALLOC_TYPE.load(Ordering::Relaxed);
-        !class.is_null() && unsafe { ffi::Py_TYPE(receiver) } == class
-    }
-    #[cfg(Py_GIL_DISABLED)]
-    {
-        let _ = receiver;
-        false
-    }
+pub(crate) unsafe fn is_cached_exact_delta(_receiver: *mut ffi::PyObject) -> bool {
+    false
 }
 
-/// Own dead, fixed-size storage under the ordinary CPython GIL.
-#[cfg(not(Py_GIL_DISABLED))]
-struct AllocationCache {
-    blocks: Vec<ptr::NonNull<c_void>>,
-    limit: usize,
-}
-
-#[cfg(not(Py_GIL_DISABLED))]
-struct AttachedCache(UnsafeCell<AllocationCache>);
-// SAFETY: Installation requires an enabled GIL. Allocation, tp_free and capsule
-// destruction all hold it. No borrow of the cache crosses any CPython call,
-// so callbacks cannot reenter while a mutable cache borrow is alive.
-#[cfg(not(Py_GIL_DISABLED))]
-unsafe impl Sync for AttachedCache {}
-#[cfg(not(Py_GIL_DISABLED))]
-static ALLOCATION_CACHE: AttachedCache = AttachedCache(UnsafeCell::new(AllocationCache {
-    blocks: Vec::new(),
-    limit: 0,
-}));
-
-/// Disable reuse and return every cached block when its module owner disappears.
-#[cfg(not(Py_GIL_DISABLED))]
-struct CacheGuard {
-    _ownership: u8,
-}
-#[cfg(not(Py_GIL_DISABLED))]
-impl Drop for CacheGuard {
-    /// Release the disabled module's dead storage while its capsule holds the GIL.
-    fn drop(&mut self) {
-        EXACT_ALLOC_TYPE.store(ptr::null_mut(), Ordering::Relaxed);
-        // SAFETY: This guard is created under the GIL and exclusively owned by
-        // a Python capsule. Disabling first makes all later callbacks fall back.
-        let blocks = unsafe { std::mem::take(&mut (*ALLOCATION_CACHE.0.get()).blocks) };
-        for block in blocks {
-            unsafe { ffi::PyObject_Free(block.as_ptr()) };
-        }
-    }
-}
-
-/// Retain fully destroyed exact-base storage within a fixed byte budget.
-///
-/// # Safety
-/// PyO3 calls tp_free after dropping the complete Rust contents. The type still
-/// has its instance reference until this callback returns. Subclasses and a
-/// disabled cache use the public allocator's corresponding release function.
-#[cfg(not(Py_GIL_DISABLED))]
-unsafe extern "C" fn free_exact(memory: *mut c_void) {
-    let Some(block) = ptr::NonNull::new(memory) else {
-        return;
-    };
-    let class = unsafe { ffi::Py_TYPE(memory.cast()) };
-    if class == EXACT_ALLOC_TYPE.load(Ordering::Relaxed) {
-        // SAFETY: The ordinary GIL excludes all cache mutations. Capacity was
-        // reserved before installation, so this push cannot allocate or panic.
-        let cache = unsafe { &mut *ALLOCATION_CACHE.0.get() };
-        if cache.blocks.len() < cache.limit {
-            cache.blocks.push(block);
-            return;
-        }
-    }
-    if unsafe { ffi::PyType_IS_GC(class) } != 0 {
-        unsafe { ffi::PyObject_GC_Del(memory) };
-    } else {
-        unsafe { ffi::PyObject_Free(memory) };
-    }
-}
-
-/// Allocate the checked fixed-size base using public CPython object APIs.
-///
-/// # Safety
-/// CPython supplies a live ready type under the GIL. Only the registered exact
-/// non-GC, no-dict/weakref, fixed-size Delta uses this path; all other requests
-/// delegate to the original allocator. Fresh storage is zeroed; reused storage
-/// receives a new header and PyO3 replaces every SDK-owned field before exposure.
-#[cfg(not(Py_GIL_DISABLED))]
-unsafe extern "C" fn allocate_exact(
-    class: *mut ffi::PyTypeObject,
-    count: ffi::Py_ssize_t,
-) -> *mut ffi::PyObject {
-    if count != 0 || class != EXACT_ALLOC_TYPE.load(Ordering::Relaxed) {
-        return match ORIGINAL_ALLOC.get() {
-            Some(original) => unsafe { original(class, count) },
-            None => unsafe { ffi::PyType_GenericAlloc(class, count) },
-        };
-    }
-    // SAFETY: install validated a positive fixed tp_basicsize and matching
-    // Object_Free ownership. Fresh storage uses Calloc; Init owns the heap type
-    // and creates the standard header. The exact base has no GC/dict/weakref slots.
-    let reused = unsafe { (*ALLOCATION_CACHE.0.get()).blocks.pop() };
-    let size = unsafe { (*class).tp_basicsize as usize };
-    let memory = match reused {
-        // PyO3 0.29.3's own freelist likewise reinitializes only the header.
-        // Its initializer then writes complete PyClassObjectContents, including
-        // the new Delta value/hash and all borrow/thread/dict/weakref fields.
-        // The old contents have already been dropped by tp_free's caller.
-        Some(block) => block.as_ptr(),
-        None => unsafe { ffi::PyObject_Calloc(1, size) },
-    };
-    if memory.is_null() {
-        unsafe { ffi::PyErr_NoMemory() };
-        return ptr::null_mut();
-    }
-    unsafe { ffi::PyObject_Init(memory.cast(), class) }
-}
 static ORIGINAL_FACTORY: OnceLock<ffi::PyCFunctionFastWithKeywords> = OnceLock::new();
 static FACTORY_OWNER: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static FACTORY_METHOD: OnceLock<FactoryMethod> = OnceLock::new();
@@ -179,8 +55,8 @@ pub(crate) fn uses_native_new(class: &Bound<'_, PyType>) -> bool {
     {
         // Use the public C API for a possibly mutable subclass. This does not
         // assert that a Python attachment is a lock on that subclass.
-        return unsafe { ffi::PyType_GetSlot(class.as_type_ptr(), ffi::Py_tp_new) }
-            == allocate as *const () as *mut std::ffi::c_void;
+        let slot = unsafe { ffi::PyType_GetSlot(class.as_type_ptr(), ffi::Py_tp_new) };
+        slot == allocate as *const () as *mut std::ffi::c_void
     }
     #[cfg(not(Py_GIL_DISABLED))]
     // SAFETY: The owned ready type is read while attached. A Python __new__
@@ -477,7 +353,7 @@ unsafe extern "C" fn allocate(
     kwargs: *mut ffi::PyObject,
 ) -> *mut ffi::PyObject {
     let py = unsafe { Python::assume_attached() };
-    if class != EXACT_ALLOC_TYPE.load(Ordering::Relaxed) && class != Delta::type_object_raw(py) {
+    if class != Delta::type_object_raw(py) {
         return match ORIGINAL_NEW.get() {
             Some(original) => unsafe { original(class, args, kwargs) },
             None => {
@@ -517,45 +393,6 @@ unsafe extern "C" fn allocate(
 /// Borrowed Rust payload references stay inside the attached callback. Returns
 /// an owned Python result or null with an active exception.
 unsafe extern "C" fn compare(
-    receiver: *mut ffi::PyObject,
-    other: *mut ffi::PyObject,
-    operation: std::ffi::c_int,
-) -> *mut ffi::PyObject {
-    let py = unsafe { Python::assume_attached() };
-    let base = EXACT_ALLOC_TYPE.load(Ordering::Relaxed);
-    if matches!(operation, ffi::Py_EQ | ffi::Py_NE)
-        && !base.is_null()
-        && unsafe { ffi::Py_TYPE(receiver) == base && ffi::Py_TYPE(other) == base }
-    {
-        // SAFETY: This native slot guarantees the receiver's Delta layout;
-        // identical actual types guarantee the other layout. Immutable field
-        // equality and immortal bool access cannot panic or invoke Python.
-        let left = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
-        let right = unsafe { Borrowed::from_ptr(py, other).cast_unchecked::<Delta>() };
-        let equal = left.get().native_eq(right.get());
-        // SAFETY: CPython owns these builtin singleton values. The slot returns
-        // a new reference; no Python callback or fallible conversion is needed.
-        return unsafe {
-            ffi::Py_NewRef(if equal == (operation == ffi::Py_EQ) {
-                ffi::Py_True()
-            } else {
-                ffi::Py_False()
-            })
-        };
-    }
-    // Subclass callbacks and panic recovery need their own stack frame; exact
-    // immutable values above should not pay for that larger working area.
-    unsafe { compare_general(receiver, other, operation) }
-}
-
-/// Compare subclass operands while preserving callback errors and panic recovery.
-///
-/// # Safety
-/// The comparison slot supplies live operands and a Delta receiver. No borrowed
-/// payload reference escapes this attached callback, including on error.
-#[cold]
-#[inline(never)]
-unsafe fn compare_general(
     receiver: *mut ffi::PyObject,
     other: *mut ffi::PyObject,
     operation: std::ffi::c_int,
@@ -1276,24 +1113,7 @@ unsafe fn binary<const SUBTRACT: bool>(
     let outcome = catch_unwind(AssertUnwindSafe(|| -> PyResult<_> {
         let left = unsafe { Borrowed::from_ptr(py, left) };
         let right = unsafe { Borrowed::from_ptr(py, right) };
-        // The module-owned allocation cache retains this ready exact type.
-        // Both live operands prove its lifetime; a disabled cache takes the
-        // SDK lookup below. No subclass or spoofable __class__ qualifies.
-        let cached = EXACT_ALLOC_TYPE.load(Ordering::Relaxed);
-        if !cached.is_null()
-            && unsafe {
-                ffi::Py_TYPE(left.as_ptr()) == cached && ffi::Py_TYPE(right.as_ptr()) == cached
-            }
-        {
-            let left = unsafe { left.cast_unchecked::<Delta>() };
-            let right = unsafe { right.cast_unchecked::<Delta>() };
-            return unsafe { new_delta(py, left.get().combine(right.get(), SUBTRACT)?, cached) };
-        }
-        let class = if cached.is_null() {
-            Delta::type_object_raw(py)
-        } else {
-            cached
-        };
+        let class = Delta::type_object_raw(py);
         let api = unsafe { ffi::PyDateTimeAPI() };
         if !api.is_null() {
             let left_type = unsafe { ffi::Py_TYPE(left.as_ptr()) };
@@ -1619,12 +1439,7 @@ unsafe fn unary<const ABSOLUTE: bool>(receiver: *mut ffi::PyObject) -> *mut ffi:
         } else {
             receiver.get().__neg__()?
         };
-        let class = EXACT_ALLOC_TYPE.load(Ordering::Relaxed);
-        if !class.is_null() && unsafe { ffi::Py_TYPE(receiver.as_ptr()) } == class {
-            unsafe { new_delta(py, value, class) }
-        } else {
-            Bound::new(py, value).map(Bound::into_ptr)
-        }
+        Bound::new(py, value).map(Bound::into_ptr)
     }));
     match outcome {
         Ok(Ok(value)) => value,
@@ -1782,90 +1597,6 @@ static GETTERS: Getters = Getters([
     ),
 ]);
 
-/// Install only the conventional GIL allocator and its bounded dead-storage pool.
-/// Free-threaded builds compile out the pool rather than relying on runtime state.
-#[cfg(not(Py_GIL_DISABLED))]
-fn install_allocation_cache(
-    module: &Bound<'_, PyModule>,
-    class: &Bound<'_, PyType>,
-) -> PyResult<()> {
-    let py = module.py();
-    let class_ptr = class.as_type_ptr();
-    let version = py.version_info();
-    // The public fixed-object shortcut is guarded by observed type features,
-    // not reproduced Rust layout. Genuine subclasses keep the SDK allocator.
-    let eligible = unsafe {
-        version.major == 3
-            && version.minor == 13
-            && cfg!(target_pointer_width = "64")
-            && ffi::PyType_HasFeature(class_ptr, ffi::Py_TPFLAGS_HAVE_GC) == 0
-            && (*class_ptr).tp_dictoffset == 0
-            && (*class_ptr).tp_weaklistoffset == 0
-            && (*class_ptr).tp_itemsize == 0
-            && (*class_ptr).tp_basicsize > 0
-            && (*class_ptr)
-                .tp_free
-                .is_some_and(|free| free as *const () == ffi::PyObject_Free as *const ())
-    };
-    // A transiently enabled GIL in a free-threaded build cannot protect these
-    // process caches later. Unknown build metadata selects the standard path.
-    let build_setting = py
-        .import("sysconfig")
-        .and_then(|module| {
-            module
-                .call_method1("get_config_var", ("Py_GIL_DISABLED",))
-                .map_err(crate::error_context::external)
-        })
-        .and_then(|value| value.extract::<i64>());
-    let conventional_gil_build = match build_setting {
-        Ok(value) => value == 0,
-        Err(error) => {
-            if crate::error_context::critical(py, &error)? {
-                return Err(error);
-            }
-            false
-        }
-    };
-    if eligible
-        && conventional_gil_build
-        && py
-            .import("sys")?
-            .getattr("_is_gil_enabled")
-            .map_err(crate::error_context::external)?
-            .call0()
-            .map_err(crate::error_context::external)?
-            .extract::<bool>()?
-        && let Some(original) = unsafe { (*class_ptr).tp_alloc }
-    {
-        // A byte budget bounds retained dead blocks and their pointer table;
-        // it is independent of benchmark case sizes and user input lengths.
-        let limit = (2 * 1024 * 1024)
-            / (unsafe { (*class_ptr).tp_basicsize as usize }
-                + std::mem::size_of::<ptr::NonNull<c_void>>());
-        let cache = unsafe { &mut *ALLOCATION_CACHE.0.get() };
-        cache
-            .blocks
-            .try_reserve_exact(limit)
-            .map_err(|_| pyo3::exceptions::PyMemoryError::new_err("cannot allocate Delta cache"))?;
-        cache.limit = limit;
-        module.add(
-            "_allocation_cache",
-            PyCapsule::new_with_value(
-                py,
-                CacheGuard { _ownership: 1 },
-                c"rstimes._native._allocation_cache",
-            )?,
-        )?;
-        let _ = ORIGINAL_ALLOC.set(original);
-        EXACT_ALLOC_TYPE.store(class_ptr, Ordering::Relaxed);
-        unsafe {
-            (*class_ptr).tp_alloc = Some(allocate_exact);
-            (*class_ptr).tp_free = Some(free_exact);
-        };
-    }
-    Ok(())
-}
-
 /// Attach checked methods, getters and selected slots to this extension's Delta.
 ///
 /// # Errors
@@ -1879,8 +1610,6 @@ pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
     let class = py.get_type::<Delta>();
     let class_ptr = class.as_ptr().cast::<ffi::PyTypeObject>();
-    #[cfg(not(Py_GIL_DISABLED))]
-    install_allocation_cache(module, &class)?;
     let original = unsafe { (*class_ptr).tp_new }
         .ok_or_else(|| crate::error_context::runtime("Delta allocator is missing"))?;
     let _ = ORIGINAL_NEW.set(original);
