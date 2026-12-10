@@ -85,15 +85,11 @@ pub trait CharacterRead {
         };
         let mut value = 0;
         if let Some(bytes) = self.byte_slice() {
-            if end > bytes.len() {
+            let Some(digits) = bytes.get(start..end) else {
                 return -1;
-            }
-            if count == 4 {
-                // SAFETY: the complete four-byte span is checked against this
-                // exact borrowed slice. This preserves the original unaligned
-                // ASCII load without relying on equality of two view lengths.
-                let word = unsafe { bytes.as_ptr().add(start).cast::<u32>().read_unaligned() };
-                let Some(value) = ascii_four(u32::from_le(word)) else {
+            };
+            if let [a, b, c, d] = digits {
+                let Some(value) = ascii_four(u32::from_le_bytes([*a, *b, *c, *d])) else {
                     return -1;
                 };
                 return if (min..=max).contains(&value) {
@@ -102,7 +98,7 @@ pub trait CharacterRead {
                     -1
                 };
             }
-            for &ch in &bytes[start..end] {
+            for &ch in digits {
                 if !ch.is_ascii_digit() {
                     return -1;
                 }

@@ -1,4 +1,5 @@
 //! Internal, host-independent rsTimes temporal algorithms.
+#![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 pub mod batch_shape;

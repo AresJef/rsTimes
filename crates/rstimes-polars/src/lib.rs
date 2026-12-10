@@ -1,4 +1,5 @@
 //! Python-independent rsTimes Polars schema and typed Series kernels.
+#![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 use rstimes_core::format::{localization, strftime_plan, temporal_output};
