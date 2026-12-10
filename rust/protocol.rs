@@ -179,8 +179,8 @@ pub(crate) fn uses_native_new(class: &Bound<'_, PyType>) -> bool {
     {
         // Use the public C API for a possibly mutable subclass. This does not
         // assert that a Python attachment is a lock on that subclass.
-        return unsafe { ffi::PyType_GetSlot(class.as_type_ptr(), ffi::Py_tp_new) }
-            == allocate as *const () as *mut std::ffi::c_void;
+        let slot = unsafe { ffi::PyType_GetSlot(class.as_type_ptr(), ffi::Py_tp_new) };
+        slot == allocate as *const () as *mut std::ffi::c_void
     }
     #[cfg(not(Py_GIL_DISABLED))]
     // SAFETY: The owned ready type is read while attached. A Python __new__
