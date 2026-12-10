@@ -15,6 +15,8 @@ mod iso;
 mod operations;
 mod output;
 mod periods;
+#[allow(missing_docs, unsafe_op_in_unsafe_fn)] // Official plugin macro emits the C ABI.
+mod plugins;
 mod queries;
 mod range;
 mod state;
@@ -23,17 +25,8 @@ mod timezone;
 mod zones;
 use polars::prelude::*;
 use pyo3::prelude::*;
-use pyo3_polars::export::polars_ffi::version_0::export_series;
-use std::mem::ManuallyDrop;
-
-pub(super) fn export<'py>(
-    _py: Python<'py>,
-    result: &Series,
-    target: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let export = ManuallyDrop::new(export_series(result));
-    target.call_method1("_import", ((&raw const export).addr(),))
-}
+mod export;
+pub(super) use export::export;
 
 /// Adapt known native failure categories only at the eager Python boundary.
 /// Plugin execution retains the engine's native error protocol instead.
@@ -76,4 +69,46 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     combine::configure(module)?;
     zones::configure(module)?;
     timezone::configure(module)
+}
+
+fn wire_kwargs<'py>(py: Python<'py>, value: &impl serde::Serialize) -> PyResult<Bound<'py, PyAny>> {
+    let value = rstimes_polars::wire::typed(value)
+        .map_err(|error| crate::error_context::runtime(error.to_string()))?;
+    wire_value(py, value)
+}
+
+/// Materialize a typed SDK kwargs tree at the Python boundary.
+fn wire_value(py: Python<'_>, value: serde_json::Value) -> PyResult<Bound<'_, PyAny>> {
+    use pyo3::types::{PyDict, PyList};
+    use serde_json::Value;
+    Ok(match value {
+        Value::Null => py.None().into_bound(py),
+        Value::Bool(value) => value.into_pyobject(py)?.to_owned().into_any(),
+        Value::Number(value) => {
+            if let Some(value) = value.as_i64() {
+                value.into_pyobject(py)?.into_any()
+            } else if let Some(value) = value.as_u64() {
+                value.into_pyobject(py)?.into_any()
+            } else {
+                return Err(crate::error_context::runtime(
+                    "non-integer plugin wire value",
+                ));
+            }
+        }
+        Value::String(value) => value.into_pyobject(py)?.into_any(),
+        Value::Array(values) => {
+            let list = PyList::empty(py);
+            for value in values {
+                list.append(wire_value(py, value)?)?;
+            }
+            list.into_any()
+        }
+        Value::Object(values) => {
+            let dict = PyDict::new(py);
+            for (key, value) in values {
+                dict.set_item(key, wire_value(py, value)?)?;
+            }
+            dict.into_any()
+        }
+    })
 }

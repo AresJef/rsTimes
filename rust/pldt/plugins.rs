@@ -1,0 +1,97 @@
+//! C ABI adapters for the official Polars expression plugin SDK.
+use kernels::arithmetic::output_field as arithmetic_field;
+use kernels::calendar::output_field as calendar_field;
+use kernels::combine::output_field as combine_field;
+use kernels::dates::output_field as dates_field;
+use kernels::difference::output_field as difference_field;
+use kernels::factory::output_field as factory_field;
+use kernels::format::output_field as format_field;
+use kernels::input::output_field as input_field;
+use kernels::iso::output_field as iso_field;
+use kernels::operations::output_field as operations_field;
+use kernels::output::output_field;
+use kernels::periods::output_field as periods_field;
+use kernels::queries::output_field as queries_field;
+use kernels::timezone::output_field as timezone_field;
+use polars::prelude::*;
+use pyo3_polars::derive::polars_expr;
+use rstimes_polars as kernels;
+
+#[polars_expr(output_type_func_with_kwargs=arithmetic_field)]
+fn pldt_delta(inputs: &[Series], kwargs: kernels::arithmetic::Options) -> PolarsResult<Series> {
+    kernels::arithmetic::pldt_delta(inputs, kwargs)
+}
+
+#[polars_expr(output_type_func_with_kwargs=calendar_field)]
+fn pldt_calendar(inputs: &[Series], kwargs: kernels::calendar::Options) -> PolarsResult<Series> {
+    kernels::calendar::pldt_calendar(inputs, kwargs)
+}
+
+#[polars_expr(output_type_func_with_kwargs=combine_field)]
+fn pldt_combine(inputs: &[Series], kwargs: kernels::combine::Options) -> PolarsResult<Series> {
+    kernels::combine::pldt_combine(inputs, kwargs, crate::parser::text::UNICODE)
+}
+
+#[polars_expr(output_type_func_with_kwargs=dates_field)]
+fn pldt_dates(inputs: &[Series], kwargs: kernels::dates::Options) -> PolarsResult<Series> {
+    kernels::dates::pldt_dates(inputs, kwargs)
+}
+
+#[polars_expr(output_type_func_with_kwargs=difference_field)]
+fn pldt_diff(inputs: &[Series], kwargs: kernels::difference::Options) -> PolarsResult<Series> {
+    kernels::difference::pldt_diff(inputs, kwargs, crate::parser::text::UNICODE)
+}
+
+#[polars_expr(output_type_func_with_kwargs=factory_field)]
+fn pldt_numbers(inputs: &[Series], kwargs: kernels::factory::Options) -> PolarsResult<Series> {
+    kernels::factory::pldt_numbers(inputs, kwargs)
+}
+
+#[polars_expr(output_type_func_with_kwargs=format_field)]
+fn pldt_strftime(inputs: &[Series], kwargs: kernels::format::Kwargs) -> PolarsResult<Series> {
+    kernels::format::pldt_strftime(inputs, kwargs)
+}
+
+#[polars_expr(output_type_func_with_kwargs=input_field)]
+fn pldt_as_unit(inputs: &[Series], kwargs: kernels::input::ConvertOptions) -> PolarsResult<Series> {
+    kernels::input::pldt_as_unit(inputs, kwargs)
+}
+
+#[polars_expr(output_type_func_with_kwargs=iso_field)]
+fn pldt_iso(inputs: &[Series], kwargs: kernels::iso::Options) -> PolarsResult<Series> {
+    kernels::iso::pldt_iso(inputs, kwargs, crate::parser::text::UNICODE)
+}
+
+#[polars_expr(output_type_func_with_kwargs=operations_field)]
+fn pldt_transform(inputs: &[Series], kwargs: kernels::operations::Options) -> PolarsResult<Series> {
+    kernels::operations::pldt_transform(inputs, kwargs)
+}
+
+#[polars_expr(output_type_func_with_kwargs=output_field)]
+fn pldt_output(inputs: &[Series], kwargs: kernels::output::Kwargs) -> PolarsResult<Series> {
+    kernels::output::pldt_output(inputs, kwargs, super::queries::local_rules)
+}
+
+#[polars_expr(output_type_func_with_kwargs=periods_field)]
+fn pldt_period(inputs: &[Series], kwargs: kernels::periods::Options) -> PolarsResult<Series> {
+    kernels::periods::pldt_period(inputs, kwargs)
+}
+
+#[polars_expr(output_type_func_with_kwargs=queries_field)]
+fn pldt_query(inputs: &[Series], kwargs: kernels::queries::Options) -> PolarsResult<Series> {
+    kernels::queries::pldt_query(inputs, kwargs, super::queries::local_rules)
+}
+
+#[polars_expr(output_type_func_with_kwargs=text_field)]
+fn pldt_parse(inputs: &[Series], kwargs: kernels::text::Options) -> PolarsResult<Series> {
+    kernels::text::pldt_parse(inputs, kwargs, crate::parser::text::UNICODE)
+}
+
+#[polars_expr(output_type_func_with_kwargs=timezone_field)]
+fn pldt_timezone(inputs: &[Series], kwargs: kernels::timezone::Options) -> PolarsResult<Series> {
+    kernels::timezone::pldt_timezone(inputs, kwargs)
+}
+
+fn text_field(fields: &[Field], kwargs: kernels::text::Options) -> PolarsResult<Field> {
+    kernels::text::output_field(fields, kwargs, crate::parser::text::UNICODE)
+}

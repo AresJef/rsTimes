@@ -1,0 +1,398 @@
+//! Native String parsing and format adapters share grammar and final assembly.
+use super::finish::{Failure, Kind, Rows, fields_nanos};
+use super::zones::Policies;
+use crate::epoch::Unit;
+use crate::parser::config::{NativeRegion, NativeRules};
+use crate::parser::fields::{Lenient, Nano, Policy, Precision, Strict};
+use crate::parser::native;
+use crate::parser::text::UnicodeVersion;
+use crate::temporal_zone::{Zone, ZoneData};
+use crate::wire::TextData;
+use polars::prelude::*;
+use rstimes_core::parser::formatted::{Format, FormatError, FormattedZone, read_native};
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Resolution {
+    Ms,
+    Us,
+    Ns,
+}
+impl Resolution {
+    fn epoch(self) -> Unit {
+        match self {
+            Self::Ms => Unit::Millisecond,
+            Self::Us => Unit::Microsecond,
+            Self::Ns => Unit::Nanosecond,
+        }
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Plugin options deserialized from the SDK kwargs.
+pub struct Options {
+    version: u8,
+    unit: Option<Resolution>,
+    prepared: TextData,
+    #[serde(default)]
+    target: Option<ZoneData>,
+    #[serde(default = "Policies::strict")]
+    policy: Policies,
+    #[serde(default)]
+    mask_scalar: bool,
+    #[serde(default)]
+    format: crate::wire::Payload<Format>,
+}
+
+/// Infer the output field from input fields and validated plugin arguments.
+pub fn output_field(
+    fields: &[Field],
+    options: Options,
+    unicode: UnicodeVersion,
+) -> PolarsResult<Field> {
+    polars_ensure!(options.version==crate::wire::VERSION,InvalidOperation:"unsupported rstimes text preparation version");
+    polars_ensure!(!fields.is_empty()&&fields.len()<=2,InvalidOperation:"Pldt.parse requires one String source and at most one ambiguous mask");
+    if let Some(mask) = fields.get(1) {
+        polars_ensure!(mask.dtype()==&DataType::Boolean,InvalidOperation:"Pldt.parse ambiguous Expr must return booleans");
+    }
+    let formatted = options.format.checked(unicode)?.is_some();
+    let (unit, source_zone) = match fields[0].dtype() {
+        DataType::String => {
+            let unit=options.unit.map(Resolution::epoch).ok_or_else(||polars_err!(InvalidOperation:"Pldt.parse: String Expr requires an explicit unit (ms/us/ns)"))?;
+            (unit, None)
+        }
+        DataType::Null => (
+            options.unit.map(Resolution::epoch).unwrap_or(if formatted {
+                Unit::Microsecond
+            } else {
+                Unit::Millisecond
+            }),
+            None,
+        ),
+        DataType::Datetime(unit, zone) if !formatted => (
+            options
+                .unit
+                .map(Resolution::epoch)
+                .unwrap_or(super::input::epoch_unit(*unit)),
+            zone.clone(),
+        ),
+        DataType::Date if !formatted => (
+            options
+                .unit
+                .map(Resolution::epoch)
+                .unwrap_or(Unit::Millisecond),
+            None,
+        ),
+        dtype
+            if !formatted
+                && (dtype.is_integer()
+                    || matches!(dtype, DataType::Float32 | DataType::Float64)) =>
+        {
+            (
+                options
+                    .unit
+                    .map(Resolution::epoch)
+                    .unwrap_or(Unit::Nanosecond),
+                None,
+            )
+        }
+        _ => {
+            polars_bail!(InvalidOperation:"Pldt.parse: unsupported source dtype; formatted parsing requires String input")
+        }
+    };
+    let zone = if let Some(target) = options.target {
+        TimeZone::opt_try_new(Some(target.key))?
+    } else {
+        source_zone
+    };
+    Ok(Field::new(
+        fields[0].name().clone(),
+        DataType::Datetime(super::input::resolution(unit), zone),
+    ))
+}
+
+/// Only the approved exact missing markers. Bad text is never coerced to null.
+pub fn missing(value: &str) -> bool {
+    matches!(value, "" | "NaT" | "NAT" | "nat" | "NaN" | "NAN" | "nan")
+}
+
+fn region(rows: &mut Rows, value: &NativeRegion) -> Result<usize, Failure> {
+    if !value.available {
+        return Err(Failure::new(
+            Kind::Value,
+            "the registered region is unavailable; restore timezone data and prepare the expression again",
+        ));
+    }
+    if let Some(offset) = value.fixed_offset_us {
+        rows.offset(offset)
+    } else {
+        rows.region(&value.key)
+    }
+}
+
+/// Owned parser snapshot and typed options for a single batch.
+pub struct Run<'a> {
+    /// Character database for the host interpreter.
+    pub unicode: UnicodeVersion,
+    /// Prepared recognition options.
+    pub prepared: crate::parser::native::Options,
+    /// Immutable recognition vocabulary.
+    pub rules: NativeRules,
+    /// Whether to apply strict parse rules.
+    pub strict: bool,
+    /// Compiled formatted parser, when requested.
+    pub format: Option<&'a Format>,
+    /// Requested output resolution.
+    pub requested: Option<Unit>,
+    /// Prepared output timezone, when requested.
+    pub target: Option<&'a Zone>,
+    /// Owned DST ambiguity and gap handling policy.
+    pub policy: Policies,
+    /// Whether expression-specific dtype and unit constraints apply.
+    pub expression: bool,
+}
+
+fn parse_error(error: crate::parser::fields::ParseError) -> Failure {
+    use crate::parser::fields::ParseError;
+    let kind = match &error {
+        ParseError::Overflow(_) => Kind::Capacity,
+        ParseError::Assertion(_) => Kind::Runtime,
+        _ => Kind::Parse,
+    };
+    Failure::new(kind, error.to_string())
+}
+/// Map a native formatted-parse error to a batch failure.
+pub fn format_error(error: FormatError) -> Failure {
+    match error {
+        FormatError::Mismatch => Failure::new(
+            Kind::Parse,
+            "text does not match the supplied strptime format",
+        ),
+        FormatError::Value(message) => Failure::new(Kind::Value, message),
+        FormatError::Overflow(message) => Failure::new(Kind::Capacity, message),
+        FormatError::Runtime(message) => Failure::new(Kind::Runtime, message),
+    }
+}
+fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Failure> {
+    let values = source
+        .str()
+        .map_err(|_| Failure::new(Kind::Type, "parse requires a native String source"))?;
+    let mut rows = Rows::new(if run.format.is_some() {
+        Unit::Microsecond
+    } else {
+        Unit::Second
+    });
+    let mut scratch = native::Scratch::new(run.unicode);
+    for (row, value) in values.iter().enumerate() {
+        let Some(value) = value.filter(|value| !missing(value)) else {
+            rows.missing();
+            continue;
+        };
+        let mut read = || -> Result<(i128, usize, Unit), Failure> {
+            if let Some(format) = run.format {
+                let points = scratch.codepoints();
+                points.clear();
+                points.extend(value.chars().map(u32::from));
+                let parsed =
+                    read_native(format, &run.rules, points, run.unicode).map_err(format_error)?;
+                let zone = match parsed.zone {
+                    FormattedZone::Naive => 0,
+                    FormattedZone::Offset(offset) => rows.offset(offset)?,
+                    FormattedZone::Region(value) => region(&mut rows, &value)?,
+                };
+                Ok((
+                    fields_nanos(parsed.fields, parsed.tail)?,
+                    zone,
+                    if parsed.tail == 0 {
+                        Unit::Microsecond
+                    } else {
+                        Unit::Nanosecond
+                    },
+                ))
+            } else {
+                let parsed = native::parse::<P>(value, &mut scratch, &mut run.rules, run.prepared)
+                    .map_err(parse_error)?;
+                let zone = if let Some(value) = parsed.region {
+                    region(&mut rows, &value)?
+                } else if parsed.fields.is_tzoffset_set() {
+                    rows.offset(parsed.fields.timezone_microseconds())?
+                } else {
+                    0
+                };
+                let (nanos, unit) = rstimes_core::civil::fields_nanos(
+                    parsed.completed.map(i64::from),
+                    i64::from(parsed.fields.fraction.tail()),
+                )
+                .map(|nanos| {
+                    (
+                        nanos,
+                        if parsed.fields.fraction.has_nanos() {
+                            Unit::Nanosecond
+                        } else {
+                            Unit::Microsecond
+                        },
+                    )
+                })
+                .map_err(|message| Failure::new(Kind::Capacity, message))?;
+                Ok((nanos, zone, unit))
+            }
+        };
+        let (nanos, zone, unit) = read().map_err(|mut failure| {
+            let preview: String = value.chars().take(120).collect();
+            failure.message = format!("row {row}, input {preview:?}: {}", failure.message).into();
+            failure.at(row)
+        })?;
+        if run.expression && run.target.is_none() && zone != 0 {
+            return Err(Failure::new(Kind::Value,"timezone-aware text requires an explicit output tz; pass tz='UTC' or another supported common target").at(row));
+        }
+        rows.push(nanos, zone, false, unit);
+    }
+    rows.finish(
+        source.name().clone(),
+        run.requested,
+        run.target,
+        &run.policy,
+        run.format.is_some(),
+    )
+}
+/// Run the prepared operation on native Series without Python objects.
+pub fn execute(source: &Series, run: Run<'_>) -> Result<Series, Failure> {
+    run.policy.check_len(source.len())?;
+    if run.format.is_none() && source.dtype() != &DataType::String {
+        return super::input::column(
+            source,
+            super::input::NativeOptions {
+                requested: run.requested,
+                target: run.target,
+                policy: &run.policy,
+                copy: false,
+                round_ok: false,
+            },
+        );
+    }
+    if run.expression && run.requested.is_none() {
+        return Err(Failure::new(
+            Kind::Value,
+            "String Expr requires an explicit unit (ms/us/ns)",
+        ));
+    }
+    if source.dtype() == &DataType::Null {
+        let unit = run.requested.unwrap_or(Unit::Microsecond);
+        let zone = TimeZone::opt_try_new(run.target.map(Zone::key))
+            .map_err(|error| Failure::new(Kind::Value, error.to_string()))?;
+        return Ok(Series::full_null(
+            source.name().clone(),
+            source.len(),
+            &DataType::Datetime(super::input::resolution(unit), zone),
+        ));
+    }
+    if run.strict {
+        parse_rows::<Nano<Strict>>(source, run)
+    } else {
+        parse_rows::<Nano<Lenient>>(source, run)
+    }
+}
+
+/// Evaluate the parse expression on native Series.
+pub fn pldt_parse(
+    inputs: &[Series],
+    mut kwargs: Options,
+    unicode: UnicodeVersion,
+) -> PolarsResult<Series> {
+    polars_ensure!(kwargs.version==crate::wire::VERSION && !inputs.is_empty()&&inputs.len()<=2,InvalidOperation:"Pldt.parse: invalid prepared inputs/version");
+    let entry = if kwargs.format.is_empty() {
+        "Pldt.parse"
+    } else {
+        "Pldt.strptime"
+    };
+    let rules = match kwargs.prepared.rules.take() {
+        Some(data) => NativeRules::from_data(data)
+            .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?,
+        None => NativeRules::library(),
+    };
+    let format = kwargs.format.checked(unicode)?;
+    let target = kwargs
+        .target
+        .map(Zone::from_data)
+        .transpose()
+        .map_err(|message| polars_err!(ComputeError:"{}: {}",entry,message))?;
+    let policy = match inputs.get(1) {
+        Some(mask) => kwargs
+            .policy
+            .with_expression_mask(mask, kwargs.mask_scalar)
+            .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?,
+        None => kwargs.policy,
+    };
+    execute(
+        &inputs[0],
+        Run {
+            unicode,
+            prepared: kwargs.prepared.options,
+            rules,
+            strict: kwargs.prepared.strict,
+            format: format.as_ref(),
+            requested: kwargs.unit.map(Resolution::epoch),
+            target: target.as_ref(),
+            policy,
+            expression: true,
+        },
+    )
+    .map_err(|error| error.polars(entry))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn options(steps: serde_json::Value, legacy: bool) -> Options {
+        let format = json!({
+            "steps": steps, "label": [], "locale": false, "system_words": {}
+        });
+        serde_json::from_value(json!({
+            "version": 1,
+            "unit": "us",
+            "prepared": {
+                "options": {"default": null, "yearfirst": null, "dayfirst": null, "isoformat": false},
+                "strict": false, "rules": null
+            },
+            "format": if legacy { json!(crate::wire::encode(&format).unwrap()) } else { format }
+        })).unwrap()
+    }
+
+    #[test]
+    fn malformed_format_is_rejected_at_schema_and_execution_for_empty_and_matching_columns() {
+        let field = |code| json!({"Field": {"code": code, "system": false, "tail": 0}});
+        let unicode = UnicodeVersion::V17_0;
+        for steps in [
+            json!([field("?")]),
+            json!([field("h")]),
+            json!([field("Y"), field("Y")]),
+        ] {
+            for legacy in [false, true] {
+                let schema = output_field(
+                    &[Field::new("text".into(), DataType::String)],
+                    options(steps.clone(), legacy),
+                    unicode,
+                );
+                assert!(
+                    schema
+                        .unwrap_err()
+                        .to_string()
+                        .contains("invalid prepared format")
+                );
+                for values in [&[][..], &["2024"][..]] {
+                    let series = Series::new("text".into(), values);
+                    let result = pldt_parse(&[series], options(steps.clone(), legacy), unicode);
+                    assert!(
+                        result
+                            .unwrap_err()
+                            .to_string()
+                            .contains("invalid prepared format")
+                    );
+                }
+            }
+        }
+    }
+}

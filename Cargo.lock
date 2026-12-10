@@ -2570,6 +2570,7 @@ dependencies = [
  "pyo3-build-config",
  "pyo3-polars",
  "rstimes-core",
+ "rstimes-polars",
  "serde",
  "serde_json",
 ]
@@ -2581,6 +2582,17 @@ dependencies = [
  "jiff",
  "serde",
  "tzdb_data",
+]
+
+[[package]]
+name = "rstimes-polars"
+version = "1.1.2"
+dependencies = [
+ "polars",
+ "polars-core",
+ "rstimes-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

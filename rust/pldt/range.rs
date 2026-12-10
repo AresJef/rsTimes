@@ -1,4 +1,5 @@
 //! Native range endpoints and one shared integer/calendar sequence generator.
+use super::finish::PythonFailure;
 use super::finish::{Failure, Kind as ErrorKind, Rows};
 use super::zones::{Context, Policies, PolicyContext, prepare_host_zone};
 use crate::date_input::Reader;
@@ -9,14 +10,7 @@ use crate::temporal_zone::Zone;
 use pyo3::prelude::*;
 use pyo3_polars::PySeries;
 const NS_DAY: i128 = 86_400_000_000_000;
-impl From<range_generate::Error> for Failure {
-    fn from(error: range_generate::Error) -> Self {
-        match error {
-            range_generate::Error::Value(message) => Self::new(ErrorKind::Value, message),
-            range_generate::Error::Capacity(message) => Self::new(ErrorKind::Capacity, message),
-        }
-    }
-}
+
 #[derive(Clone)]
 enum Source {
     Naive,

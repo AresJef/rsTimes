@@ -39,9 +39,14 @@ mod numeric;
 mod numeric_epoch;
 mod numpy_scalar;
 mod parser;
+// The sibling parser extraction owns this bridge. Check its native signature
+// against the current core grammar while both branches share the S1a adapter.
+const _: () = {
+    let _ = parser::native::parse::<parser::fields::Nano<parser::fields::Lenient>>;
+    let _ = parser::text::Utf8View::new;
+};
 mod pddt;
 use rstimes_core::period;
-#[allow(missing_docs, unsafe_op_in_unsafe_fn)] // Official plugin macro generates C ABI wrappers.
 mod pldt;
 use rstimes_core::precision;
 mod protocol;
@@ -51,7 +56,6 @@ mod python_cache;
 mod range_calendar;
 mod range_frequency;
 use rstimes_core::range_generate;
-use rstimes_core::serde_values;
 mod state;
 mod strftime_output;
 use rstimes_core::format::strftime_plan;

@@ -1,0 +1,157 @@
+//! Ownership-safe export to the Python Polars runtime.
+use polars::prelude::*;
+use polars_core::utils::arrow::ffi::{ArrowArrayStream, export_iterator};
+use pyo3::ffi;
+use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyCapsule, PyType};
+use std::ptr::NonNull;
+use std::sync::Mutex;
+
+static SERIES_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+static IMPORT_STREAM: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+const STREAM_NAME: &std::ffi::CStr = c"arrow_array_stream";
+
+#[pyclass(frozen)]
+struct SeriesStream(Mutex<Option<Py<PyCapsule>>>);
+
+#[pymethods]
+impl SeriesStream {
+    #[pyo3(signature = (_requested_schema=None))]
+    fn __arrow_c_stream__(
+        &self,
+        _requested_schema: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<PyCapsule>> {
+        self.0
+            .lock()
+            .map_err(|_| crate::error_context::runtime("Series export lock poisoned"))?
+            .take()
+            .ok_or_else(|| crate::error_context::runtime("Series export was already consumed"))
+    }
+}
+
+unsafe extern "C" fn release_capsule(capsule: *mut ffi::PyObject) {
+    // SAFETY: CPython passes the live capsule registered by stream_capsule.
+    // Use its current name because the consumer may rename the capsule.
+    let stream = unsafe {
+        ffi::PyCapsule_GetPointer(capsule, ffi::PyCapsule_GetName(capsule))
+            .cast::<ArrowArrayStream>()
+    };
+    if !stream.is_null() {
+        // SAFETY: stream_capsule registered one Box for this pointer. The
+        // Arrow C Stream move protocol clears the producer's release member
+        // when the consumer moves the contents. Dropping the Box releases an
+        // unconsumed stream and only frees the shell of a moved stream.
+        drop(unsafe { Box::from_raw(stream) });
+    }
+}
+
+fn stream_capsule(py: Python<'_>, stream: ArrowArrayStream) -> PyResult<Bound<'_, PyCapsule>> {
+    let mut stream = Box::new(stream);
+    // SAFETY: the Box keeps the aligned pointer valid during construction.
+    // On success the capsule destructor takes ownership. On failure CPython
+    // created no capsule and the local Box still owns the stream.
+    let capsule = unsafe {
+        PyCapsule::new_with_pointer_and_destructor(
+            py,
+            NonNull::from(stream.as_mut()).cast(),
+            STREAM_NAME,
+            Some(release_capsule),
+        )
+    }?;
+    let _ = Box::into_raw(stream);
+    Ok(capsule)
+}
+
+fn series_stream(source: Series) -> ArrowArrayStream {
+    let compat = CompatLevel::newest();
+    let field = source.dtype().to_arrow_field(source.name().clone(), compat);
+    let chunks = (0..source.chunks().len()).map(move |index| Ok(source.to_arrow(index, compat)));
+    export_iterator(Box::new(chunks), field)
+}
+
+pub(crate) fn export<'py>(
+    py: Python<'py>,
+    result: &Series,
+    target: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let base = SERIES_TYPE.get_or_try_init(py, || {
+        Ok::<_, PyErr>(
+            py.import("polars")?
+                .getattr("Series")?
+                .cast_into::<PyType>()?
+                .unbind(),
+        )
+    })?;
+    let target_type = target.cast::<PyType>().map_err(|_| {
+        crate::error_context::type_error("Series export target must be a Polars Series class")
+    })?;
+    if !target_type.is_subclass(base.bind(py))? {
+        return Err(crate::error_context::type_error(
+            "Series export target must be a Polars Series class",
+        ));
+    }
+    let wrap = target.getattr("_from_pyseries")?;
+    let import = IMPORT_STREAM.get_or_try_init(py, || {
+        Ok::<_, PyErr>(
+            py.import("polars._plr")?
+                .getattr("PySeries")?
+                .getattr("from_arrow_c_stream")?
+                .unbind(),
+        )
+    })?;
+    // SeriesExport::Drop only frees the schema and array shells. Its SDK
+    // consumer uses ptr::read, which leaves no move marker in the original.
+    // The C Stream consumer instead clears release on transfer, and the
+    // target runs only after the official runtime owns the imported PySeries.
+    let capsule = stream_capsule(py, series_stream(result.clone()))?;
+    let source = Py::new(py, SeriesStream(Mutex::new(Some(capsule.unbind()))))?;
+    let imported = import.bind(py).call1((source,))?;
+    wrap.call1((imported,))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use polars_core::utils::arrow::ffi::ArrowArrayStreamReader;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    struct DropProbe(Arc<AtomicUsize>);
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn abandoned_and_moved_streams_release_the_iterator_once() {
+        let count = Arc::new(AtomicUsize::new(0));
+        for moved in [false, true] {
+            let probe = DropProbe(count.clone());
+            let field = DataType::Int64.to_arrow_field("x".into(), CompatLevel::newest());
+            let iterator = std::iter::from_fn(move || {
+                let _ = &probe;
+                None
+            });
+            let mut stream = export_iterator(Box::new(iterator), field);
+            if moved {
+                // Simulate the Arrow stream move by replacing the producer
+                // with the protocol's released value.
+                let consumer = std::mem::replace(&mut stream, ArrowArrayStream::empty());
+                drop(stream);
+                assert_eq!(count.load(Ordering::Relaxed), 1);
+                // SAFETY: consumer owns a live Arrow stream from export_iterator.
+                let reader = unsafe { ArrowArrayStreamReader::try_new(Box::new(consumer)) };
+                assert!(reader.is_ok());
+                drop(reader);
+            } else {
+                drop(stream);
+            }
+        }
+        assert_eq!(count.load(Ordering::Relaxed), 2);
+    }
+}
