@@ -209,7 +209,7 @@ fn _pldt_operand_ticks(
             None => Wire::Missing(kind),
             Some(i64::MIN) if sentinel => Wire::Missing(kind),
             Some(value) if kind == 3 => Wire::Date(
-                crate::epoch::native_datetime_ticks(value, code, multiplier)?.nanos,
+                super::decode_numpy_ticks(value, code, multiplier)?.nanos,
                 aware,
             ),
             Some(value) => {

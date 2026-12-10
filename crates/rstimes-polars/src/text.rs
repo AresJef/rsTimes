@@ -362,6 +362,38 @@ mod tests {
     }
 
     #[test]
+    fn nul_directive_retains_format_diagnostic_in_both_plugin_stages() {
+        let unicode = UnicodeVersion::V17_0;
+        let steps = json!([
+            {"Field": {"code": "Y", "system": false, "tail": 0}},
+            {"Literal": [45]},
+            {"Field": {"code": "m", "system": false, "tail": 0}},
+            {"Literal": [45]},
+            {"Field": {"code": "d", "system": false, "tail": 0}},
+            {"Field": {"code": "\0", "system": false, "tail": 0}}
+        ]);
+        for legacy in [false, true] {
+            for values in [&[][..], &["2024-01-02"][..]] {
+                let source = Series::new("text".into(), values);
+                let schema = output_field(
+                    &[source.field().into_owned()],
+                    options(steps.clone(), legacy),
+                    unicode,
+                );
+                let result = pldt_parse(&[source], options(steps.clone(), legacy), unicode);
+                for message in [
+                    schema.unwrap_err().to_string(),
+                    result.unwrap_err().to_string(),
+                ] {
+                    assert!(message.contains("invalid prepared format"));
+                    assert!(message.contains(r"unsupported strptime directive %\0"));
+                    assert!(!message.contains('\0'));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn malformed_format_is_rejected_at_schema_and_execution_for_empty_and_matching_columns() {
         let field = |code| json!({"Field": {"code": code, "system": false, "tail": 0}});
         let unicode = UnicodeVersion::V17_0;

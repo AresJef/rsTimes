@@ -45,6 +45,15 @@ impl Format {
     }
 }
 
+// Keep printable directives verbatim and expose control codes as escapes.
+fn directive(code: char) -> String {
+    if code.is_control() {
+        code.escape_debug().to_string()
+    } else {
+        code.to_string()
+    }
+}
+
 fn known_field(code: char) -> bool {
     matches!(
         code,
@@ -143,11 +152,15 @@ fn compile(
             if matches!(code, 'c' | 'x' | 'X' | 'r') {
                 if let Some(templates) = templates {
                     let template = templates.get(&code.to_string()).ok_or_else(|| {
-                        CoreError::value(format!("LC_TIME does not provide a %{code} template"))
+                        CoreError::value(format!(
+                            "LC_TIME does not provide a %{} template",
+                            directive(code)
+                        ))
                     })?;
                     if template.is_empty() {
                         return Err(CoreError::value(format!(
-                            "LC_TIME provides an empty %{code} template"
+                            "LC_TIME provides an empty %{} template",
+                            directive(code)
                         )));
                     }
                     compile(
@@ -173,12 +186,14 @@ fn compile(
             }
             if !known_field(code) {
                 return Err(CoreError::value(format!(
-                    "unsupported strptime directive %{code}"
+                    "unsupported strptime directive %{}",
+                    directive(code)
                 )));
             }
             if !seen.insert(code) {
                 return Err(CoreError::value(format!(
-                    "format repeats %{code}; each directive must identify one field"
+                    "format repeats %{}; each directive must identify one field",
+                    directive(code)
                 )));
             }
             steps.push(Step::Field {
@@ -276,13 +291,15 @@ impl Format {
                 Step::Field { code, .. } => {
                     if !known_field(*code) {
                         return Err(CoreError::value(format!(
-                            "unsupported strptime directive %{code}"
+                            "unsupported strptime directive %{}",
+                            directive(*code)
                         )));
                     }
                     let bit = 1_u128 << u32::from(*code);
                     if seen & bit != 0 {
                         return Err(CoreError::value(format!(
-                            "format repeats %{code}; each directive must identify one field"
+                            "format repeats %{}; each directive must identify one field",
+                            directive(*code)
                         )));
                     }
                     seen |= bit;
@@ -290,7 +307,8 @@ impl Format {
                 Step::Composite('c' | 'x' | 'X' | 'r') => locale = true,
                 Step::Composite(code) => {
                     return Err(CoreError::value(format!(
-                        "unsupported strptime directive %{code}"
+                        "unsupported strptime directive %{}",
+                        directive(*code)
                     )));
                 }
                 Step::Literal(points)
@@ -662,7 +680,10 @@ pub fn read_native<R: FormattedRules>(
                 }
             }
             Step::Composite(c) => {
-                return Err(runtime(format!("unexpanded locale directive %{c}")));
+                return Err(runtime(format!(
+                    "unexpanded locale directive %{}",
+                    directive(*c)
+                )));
             }
             Step::Field { code, system, tail } => {
                 let tail = *tail;
@@ -866,6 +887,26 @@ mod native_tests {
             assert!(matches!(format.validate(), Err(CoreError::Value(_))));
         }
         assert!(format("%F %R %z").validate().is_ok());
+    }
+
+    #[test]
+    fn formatted_directive_diagnostics_escape_control_codes_and_keep_printable_codes() {
+        for (code, expected) in [('\0', r"%\0"), ('\n', r"%\n"), ('K', "%K")] {
+            let source = format!("%Y-%m-%d%{code}");
+            let error = Format::compile(source.chars().map(u32::from).collect(), None, UNICODE)
+                .err()
+                .expect("unsupported directive");
+            let expected = format!("unsupported strptime directive {expected}");
+            assert_eq!(error.to_string(), expected);
+
+            let mut invalid = format("%Y-%m-%d");
+            invalid.steps.push(Step::Field {
+                code,
+                system: false,
+                tail: 0,
+            });
+            assert_eq!(invalid.validate().unwrap_err().to_string(), expected);
+        }
     }
 
     #[test]

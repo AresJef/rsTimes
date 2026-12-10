@@ -88,7 +88,7 @@ fn _pldt_native<'py>(
         let mut rows = Rows::new(chosen);
         for value in source.i64().map_err(native_error)?.iter() {
             if let Some(value) = value.filter(|value| *value != i64::MIN) {
-                let parsed = crate::epoch::native_datetime_ticks(value, code, multiplier)?;
+                let parsed = super::decode_numpy_ticks(value, code, multiplier)?;
                 rows.push(parsed.nanos, 0, false, parsed.unit)
             } else {
                 rows.missing()
@@ -124,7 +124,7 @@ fn _pldt_native<'py>(
                     None => None,
                     Some(value) => Some(
                         scale(
-                            crate::epoch::native_datetime_ticks(value, code, multiplier)?.nanos,
+                            super::decode_numpy_ticks(value, code, multiplier)?.nanos,
                             chosen,
                             false,
                         )

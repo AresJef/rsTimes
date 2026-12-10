@@ -68,7 +68,7 @@ fn _pldt_date_objects<'py>(
                 rows.missing();
                 return Ok(());
             }
-            let parsed = crate::epoch::native_datetime_ticks(ticks, code, multiplier)?;
+            let parsed = super::decode_numpy_ticks(ticks, code, multiplier)?;
             rows.push(parsed.nanos, 0, false, unit);
             return Ok(());
         }

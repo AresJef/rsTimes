@@ -256,7 +256,7 @@ fn _pldt_parts_buffer(
             values.push(None);
             continue;
         };
-        let mut ns = crate::epoch::native_datetime_ticks(value, code, multiplier)?.nanos;
+        let mut ns = super::decode_numpy_ticks(value, code, multiplier)?.nanos;
         ns = if let Some(zone) = source_zone.as_ref() {
             zone.value
                 .wall(ns)

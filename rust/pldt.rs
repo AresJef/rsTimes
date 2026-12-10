@@ -28,6 +28,16 @@ use pyo3::prelude::*;
 mod export;
 pub(super) use export::export;
 
+/// Decode native NumPy coordinates before mapping errors at the eager boundary.
+fn decode_numpy_ticks(
+    ticks: i64,
+    code: i32,
+    multiplier: i32,
+) -> PyResult<rstimes_core::epoch::DecodedEpoch> {
+    rstimes_core::epoch::decode_numpy_ticks(ticks, code, multiplier)
+        .map_err(crate::error_context::core_error)
+}
+
 /// Adapt known native failure categories only at the eager Python boundary.
 /// Plugin execution retains the engine's native error protocol instead.
 pub(super) fn eager_error(error: PolarsError) -> PyErr {

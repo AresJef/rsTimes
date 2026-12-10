@@ -122,9 +122,31 @@ pub fn unpack_date(bytes: &[u8]) -> Result<(i128, bool), crate::finish::Failure>
     }
 }
 
+/// Prepare an error for the SDK's C-string diagnostics without an interior NUL.
+///
+/// The SDK transmits only the displayed message. Capture it once, including
+/// context, so the value re-rendered by the SDK cannot introduce another NUL.
+pub fn sdk_error(error: PolarsError) -> PolarsError {
+    let message = error.to_string();
+    let message = if message.contains('\0') {
+        message.replace('\0', r"\0")
+    } else {
+        message
+    };
+    PolarsError::ComputeError(message.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sdk_error_escapes_nul_even_in_polars_context() {
+        let error = PolarsError::InvalidOperation("invalid %K".into());
+        assert_eq!(sdk_error(error).to_string(), "invalid %K");
+        let error = PolarsError::InvalidOperation("invalid \0".into()).context("entry\0".into());
+        assert_eq!(sdk_error(error).to_string(), r"invalid \0: entry\0");
+    }
 
     #[test]
     fn binary_records_reject_invalid_lengths_and_flags() {

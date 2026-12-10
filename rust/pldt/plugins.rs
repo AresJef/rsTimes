@@ -1,4 +1,5 @@
 //! C ABI adapters for the official Polars expression plugin SDK.
+use ::pyo3_polars::derive::polars_expr;
 use kernels::arithmetic::output_field as arithmetic_field;
 use kernels::calendar::output_field as calendar_field;
 use kernels::combine::output_field as combine_field;
@@ -14,8 +15,20 @@ use kernels::periods::output_field as periods_field;
 use kernels::queries::output_field as queries_field;
 use kernels::timezone::output_field as timezone_field;
 use polars::prelude::*;
-use pyo3_polars::derive::polars_expr;
 use rstimes_polars as kernels;
+use sdk as pyo3_polars;
+
+// The locked SDK macro uses the local path for publishing errors, including
+// failed kwargs decoding. Its ABI exports and panic handler still use the SDK.
+mod sdk {
+    pub(super) mod derive {
+        pub(in crate::pldt::plugins) use ::pyo3_polars::derive::{_parse_kwargs, _set_panic};
+
+        pub(in crate::pldt::plugins) fn _update_last_error(error: polars::prelude::PolarsError) {
+            ::pyo3_polars::derive::_update_last_error(rstimes_polars::wire::sdk_error(error));
+        }
+    }
+}
 
 #[polars_expr(output_type_func_with_kwargs=arithmetic_field)]
 fn pldt_delta(inputs: &[Series], kwargs: kernels::arithmetic::Options) -> PolarsResult<Series> {
