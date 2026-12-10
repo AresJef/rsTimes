@@ -1,5 +1,6 @@
 """Explicit Wave 1 acceptance guards for the installed rsTimes build."""
 
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
@@ -86,6 +87,176 @@ def _workspace_packages(root):
     }
 
 
+def _rust_groups(tokens):
+    """Map Rust delimiters outside comments and literals to their closing indices."""
+    stack = []
+    groups = {}
+    for index, token in enumerate(tokens):
+        if token in ("(", "[", "{"):
+            stack.append(index)
+        elif token in (")", "]", "}"):
+            opening = stack.pop()
+            assert (tokens[opening], token) in (("(", ")"), ("[", "]"), ("{", "}"))
+            groups[opening] = index
+    assert not stack, "unbalanced Rust delimiters"
+    return groups
+
+
+def _rust_module_functions(tokens):
+    """Yield free functions grouped by their file or inline mod."""
+    groups = _rust_groups(tokens)
+
+    def read_module(start, stop, scope):
+        attributes = []
+        functions = defaultdict(list)
+        index = start
+        while index < stop:
+            token = tokens[index]
+            if token == "#" and tokens[index + 1:index + 2] == ["["]:
+                close = groups[index + 1]
+                attributes.append(tokens[index + 2:close])
+                index = close + 1
+                continue
+            if token == "mod" and tokens[index + 2:index + 3] == ["{"]:
+                close = groups[index + 2]
+                yield from read_module(index + 3, close, (*scope, tokens[index + 1]))
+                attributes = []
+                index = close + 1
+                continue
+            if token == "fn" and tokens[index + 1].isidentifier():
+                end = index + 2
+                while tokens[end] not in ("{", ";"):
+                    end = groups.get(end, end) + 1
+                if tokens[end] == "{":
+                    close = groups[end]
+                    functions[tokens[index + 1]].append((attributes, tokens[end + 1:close]))
+                    end = close
+                attributes = []
+                index = end + 1
+                continue
+            if token in (";", "{"):
+                attributes = []
+            index = groups.get(index, index) + 1
+        yield scope, functions
+
+    yield from read_module(0, len(tokens), ())
+
+
+def _polars_attributes(attribute, macro_names):
+    opening = attribute.index("(") if "(" in attribute else len(attribute)
+    path = attribute[:opening]
+    if path and path[-1] in macro_names:
+        yield attribute[opening + 1:-1]
+    elif path == ["cfg_attr"]:
+        options = list(_split_rust(attribute[opening + 1:-1], ","))
+        for attribute in options[1:]:
+            yield from _polars_attributes(attribute, macro_names)
+
+
+def _python_boundary_uses(tokens, imports):
+    code = " ".join(token for token in tokens if '"' not in token)
+    python_names = {"Python"} | {
+        alias for alias, source in imports.items()
+        if source[0] == "pyo3" and source[-1] == "Python"
+    }
+    python_type = "|".join(map(re.escape, sorted(python_names)))
+    for pattern, label in (
+        (rf"\b(?:{python_type})(?:\s*>)?\s*::\s*attach\b", "Python::attach"),
+        (r"\berror_context\b", "error_context"),
+        (r"\bnative_datetime_ticks\b", "epoch::native_datetime_ticks"),
+    ):
+        # A module alias or imported function can hide the original call path.
+        if label == "Python::attach":
+            aliases = {
+                alias for alias, source in imports.items()
+                if source[-2:] == ("Python", "attach")
+            }
+        else:
+            aliases = {alias for alias, source in imports.items() if label.split("::")[-1] in source}
+        if re.search(pattern, code) or aliases.intersection(tokens):
+            yield label
+
+
+def _expr_boundaries(root_tokens):
+    """Inspect annotated entries, schema callbacks, and reachable local helpers."""
+    modules = defaultdict(list)
+    for file, tokens in root_tokens.items():
+        imports = _rust_imports(tokens)
+        file_module = file.parts[1:-1]
+        if file.name not in ("lib.rs", "mod.rs"):
+            file_module = (*file_module, file.stem)
+        for scope, functions in _rust_module_functions(tokens):
+            modules[("crate", *file_module, *scope)].append((file, imports, functions))
+
+    def absolute(path, module):
+        if path[0] == "crate":
+            return path
+        if path[0] == "super":
+            return absolute(path[1:], module[:-1])
+        return module + (path[1:] if path[0] == "self" else path)
+
+    def helper_calls(body, module, imports, functions):
+        for index, token in enumerate(body):
+            if body[index + 1:index + 2] != ["("] and body[index + 1:index + 3] != ["::", "<"]:
+                continue
+            if index and body[index - 1] == ".":
+                continue
+            start = index
+            while start >= 2 and body[start - 1] == "::" and body[start - 2].isidentifier():
+                start -= 2
+            path = tuple(body[start:index + 1:2])
+            if len(path) == 1:
+                path = imports.get(token, path)
+            target = absolute(path, module)
+            if target[:-1] == module and target[-1] in functions:
+                yield target[-1]
+
+    def visit_entries(module, file, imports, functions):
+        macro_names = {"polars_expr"} | {
+            alias for alias, source in imports.items()
+            if source[0] == "pyo3_polars" and source[-1] == "polars_expr"
+        }
+        for name, variants in functions.items():
+            entries = (
+                (options, body)
+                for attributes, body in variants
+                for attribute in attributes
+                for options in _polars_attributes(attribute, macro_names)
+            )
+            for options, body in entries:
+                # The derive uses identifiers for output_type_func* callbacks.
+                schemas = (
+                    value for key, equals, value in zip(options, options[1:], options[2:])
+                    if key in ("output_type_func", "output_type_func_with_kwargs") and equals == "="
+                )
+                pending = [(module, file, imports, functions, name, body)]
+                for schema in schemas:
+                    target = absolute(imports.get(schema, (schema,)), module)
+                    schema_module, schema_name = target[:-1], target[-1]
+                    for schema_file, schema_imports, schema_functions in modules.get(schema_module, ()):
+                        pending.extend(
+                            (schema_module, schema_file, schema_imports, schema_functions, schema_name, body)
+                            for _, body in schema_functions.get(schema_name, ())
+                        )
+                visited = set()
+                while pending:
+                    location, source, source_imports, source_functions, function, body = pending.pop()
+                    if id(body) in visited:
+                        continue
+                    visited.add(id(body))
+                    body_imports = {**source_imports, **_rust_imports(body)}
+                    yield file, name, source, function, tuple(_python_boundary_uses(body, body_imports))
+                    for helper in helper_calls(body, location, body_imports, source_functions):
+                        pending.extend(
+                            (location, source, source_imports, source_functions, helper, body)
+                            for _, body in source_functions[helper]
+                        )
+
+    for module, members in modules.items():
+        for file, imports, functions in members:
+            yield from visit_entries(module, file, imports, functions)
+
+
 def test_w1_01_workspace_zero_pyo3_isolation():
     root_manifest = ROOT / "Cargo.toml"
     manifest = tomllib.loads(root_manifest.read_text(encoding="utf-8"))
@@ -114,42 +285,44 @@ def test_w1_01_workspace_zero_pyo3_isolation():
             if any(name == prefix or name.startswith(prefix + "-") for prefix in forbidden):
                 violations.append(f"{path.relative_to(ROOT)} depends on {name}")
 
-    lib = " ".join(token for token in _rust_tokens(ROOT / "rust/lib.rs") if '"' not in token)
-    unsafe_allow = r"\ballow\s*\([^)]*\bunsafe_op_in_unsafe_fn\b"
-    crate_attributes = re.match(r"\s*(?:#\s*!\s*\[[^\]]+\]\s*)*", lib)[0]
-    if re.search(unsafe_allow, crate_attributes):
-        violations.append("rust/lib.rs allows unsafe_op_in_unsafe_fn for the entire crate")
+    root_tokens = {path.relative_to(ROOT): _rust_tokens(path) for path in sorted((ROOT / "rust").rglob("*.rs"))}
+    unsafe_allow = r"\b(?:allow|expect)\s*\([^)]*\bunsafe_op_in_unsafe_fn\b"
+    for name in ("rust/lib.rs", "rust/pldt.rs", "rust/pldt/mod.rs"):
+        code = " ".join(token for token in root_tokens.get(Path(name), ()) if '"' not in token)
+        inner_attributes = re.match(r"\s*(?:#\s*!\s*\[[^\]]+\]\s*)*", code)[0]
+        if re.search(unsafe_allow, inner_attributes):
+            scope = "the entire crate" if name == "rust/lib.rs" else "all of mod pldt"
+            violations.append(f"{name} suppresses unsafe_op_in_unsafe_fn for {scope}")
     attributes = re.search(
         r"((?:#\s*\[[^\]]+\]\s*)+)(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+pldt\s*[;{]",
-        lib,
+        " ".join(root_tokens[Path("rust/lib.rs")]),
     )
     if attributes and re.search(unsafe_allow, attributes[1]):
         violations.append("rust/lib.rs allows unsafe_op_in_unsafe_fn for all of mod pldt")
 
-    polars_sources = sorted((ROOT / "crates/rstimes-polars/src").rglob("*.rs"))
-    if not polars_sources:
-        violations.append("crates/rstimes-polars/src has no Rust source files")
-    # The old tree may retain plugin macro shims. A shim may register a
-    # function but must not attach Python or use Python-facing error/epoch code.
-    old_sources = sorted((ROOT / "rust/pldt").rglob("*.rs"))
-    old_module = ROOT / "rust/pldt.rs"
-    if old_module.is_file():
-        old_sources.append(old_module)
-    for path in (*polars_sources, *old_sources):
-        tokens = _rust_tokens(path)
-        code = " ".join(token for token in tokens if '"' not in token)
-        python_names = {"Python"} | {
-            alias for alias, source in _rust_imports(tokens).items()
-            if source[0] == "pyo3" and source[-1] == "Python"
-        }
-        python_type = "|".join(map(re.escape, sorted(python_names)))
-        for pattern, label in (
-            (rf"\b(?:{python_type})(?:\s*>)?\s*::\s*attach\b", "Python::attach"),
-            (r"\berror_context\b", "error_context"),
-            (r"\bnative_datetime_ticks\b", "epoch::native_datetime_ticks"),
-        ):
-            if re.search(pattern, code):
-                violations.append(f"{path.relative_to(ROOT)} uses {label}")
+    for crate in ("rstimes-core", "rstimes-polars"):
+        source = Path("crates") / crate / "src"
+        files = sorted((ROOT / source).rglob("*.rs"))
+        if not files:
+            violations.append(f"{source} has no Rust source files")
+        for path in files:
+            tokens = _rust_tokens(path)
+            for use in _python_boundary_uses(tokens, _rust_imports(tokens)):
+                violations.append(f"{path.relative_to(ROOT)} uses {use}")
+
+    for path, tokens in root_tokens.items():
+        if path == Path("rust/pldt.rs") or path.is_relative_to("rust/pldt"):
+            for use in _python_boundary_uses(tokens, _rust_imports(tokens)):
+                if use != "error_context":
+                    violations.append(f"{path} uses {use}")
+    found_expr = False
+    for path, expr, source, function, uses in _expr_boundaries(root_tokens):
+        found_expr = True
+        location = function if source == path else f"{source}::{function}"
+        for use in uses:
+            violations.append(f"{path} #[polars_expr] {expr} reaches {location}, which uses {use}")
+    if not found_expr:
+        violations.append("rust/ has no #[polars_expr] entry functions")
     assert not violations, "\n".join(violations)
 
 
@@ -378,6 +551,29 @@ def _rust_call_args(tokens, opening):
     raise AssertionError("unbalanced Rust call")
 
 
+def _conditional_let_bindings(tokens):
+    """Find the executable value behind an if-let Some/Ok binding in its block."""
+    groups = _rust_groups(tokens)
+    for index, token in enumerate(tokens):
+        if token not in ("if", "while") or tokens[index + 1:index + 2] != ["let"]:
+            continue
+        pattern = index + 2
+        while tokens[pattern + 1:pattern + 2] == ["::"]:
+            pattern += 2
+        if tokens[pattern] not in ("Some", "Ok") or tokens[pattern + 1] != "(":
+            continue
+        close = groups[pattern + 1]
+        names = tokens[pattern + 2:close]
+        if names[:1] == ["mut"]:
+            names = names[1:]
+        if len(names) != 1 or not names[0].isidentifier() or tokens[close + 1] != "=":
+            continue
+        start = end = close + 2
+        while tokens[end] != "{":
+            end = groups.get(end, end) + 1
+        yield end, groups[end], names[0], tokens[start:end]
+
+
 def _build_subprocesses(tokens):
     """Tie process checks to std::process::Command and its local arguments."""
     imports = {"process": ("std", "process"), "fs": ("std", "fs"), **_rust_imports(tokens)}
@@ -471,6 +667,16 @@ def _build_subprocesses(tokens):
         if launched is not None and python_name.fullmatch(Path(launched).name):
             yield f"Python executable through a launcher: {launched}"
 
+    block_bindings = list(_conditional_let_bindings(tokens))
+
+    def expand_in_block(expression, location):
+        matching = {
+            name: value for start, end, name, value in block_bindings
+            if start < location < end
+        }
+        return [part for token in expression for part in matching.get(token, (token,))]
+
+    statement_start = 0
     for statement in _split_rust(tokens, ";", grouping="(["):
         if "type" in statement and "=" in statement:
             alias = statement.index("type") + 1
@@ -484,6 +690,8 @@ def _build_subprocesses(tokens):
         for index, token in enumerate(statement[:-1]):
             if token not in ("let", "const", "static"):
                 continue
+            if index and statement[index - 1] in ("if", "while"):
+                continue
             declaration = index + (2 if statement[index + 1] == "mut" else 1)
             if declaration < len(statement) and statement[declaration].isidentifier() and (
                 "=" in statement[declaration + 1:]
@@ -491,7 +699,10 @@ def _build_subprocesses(tokens):
                 binding = statement[declaration]
                 break
         constructors = [
-            (args[0], list(chained_calls(statement, after_args)))
+            (
+                expand_in_block(args[0], statement_start + after_args - 1),
+                list(chained_calls(statement, after_args)),
+            )
             for args, after_args in calls(statement, ("std", "process", "Command", "new"))
             if args
         ]
@@ -523,11 +734,13 @@ def _build_subprocesses(tokens):
             if binding in process_outputs:
                 bindings.pop(binding, None)
             else:
-                bindings[binding] = expands(statement[statement.index("=", declaration) + 1:])
+                value = statement.index("=", declaration) + 1
+                bindings[binding] = expands(expand_in_block(statement[value:], statement_start + value))
             if constructors and not any(
                 method in ("output", "status", "spawn") for method, _ in constructors[0][1]
             ):
                 commands[binding] = constructors[0]
+        statement_start += len(statement) + 1
 
 
 def test_handrolled_build_rs_no_python_subprocess():

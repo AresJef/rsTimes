@@ -22,6 +22,8 @@
 | W2-03 · 字符串真实类型 | `test_w2_03_spoofed_str_class_rejected_without_side_effects` | 红。伪装对象进入 `str.__str__` 描述符并触发外部错误分类。 |
 | W2-04 · Scheme A 按需导入 | `test_w2_04_scheme_a_core_import_no_optional_backends` | 红。核心导入和单独访问两个容器都加载了两个可选后端。 |
 
+W1-01 扫描两个纯 Rust crate 的全部源文件。在根扩展中，按 `#[polars_expr]` 入口追踪 schema 回调及同模块辅助函数，eager PyO3 边界可以继续通过 `error_context` 标记自有异常。
+
 基线 Wave 1 在 3.15 为 13 绿、5 红，在 3.15t 为 11 绿、7 红。Wave 2 双 ABI 均为 21 红。
 
 对应波次落地后，在两种目标 ABI 的新 wheel 上重跑该波护栏。全部转绿且主回归通过后，将该波文件晋升为主测试套的自动发现项。
