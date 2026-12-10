@@ -42,13 +42,21 @@ FACTORY_INPUTS = {
 SERIES_ONLY = {"timetz", "datetime", "tzinfo", "tz_available", "is_utc", "is_local"}
 CONCRETE_ONLY = {"copy", "to_numpy", "to_pandas", "pldt"}
 UNIT_AND_ZONE = ("as_unit", "tz_localize", "tz_convert", "astimezone", "tz_switch")
-ARITHMETIC_OVERLOADS = {"__add__": 2, "__radd__": 2, "__sub__": 3}
+# The runtime fallback accepts Any. These public overloads narrow its operand
+# and result according to the kind of arithmetic, in declaration order.
+DELTA_OVERLOAD = ("Delta | _dt.timedelta | np.timedelta64", "Self")
+ARITHMETIC_NARROW = {
+    "__add__": (DELTA_OVERLOAD,),
+    "__radd__": (DELTA_OVERLOAD,),
+    "__sub__": (DELTA_OVERLOAD, ("_dt.date | np.datetime64 | Pldt | pd.DatetimeIndex", "pl.Series")),
+}
 EXPR_ALIASES = {
     name: "_Expr" + name[1:]
     for name in ("_IntegerInput", "_CalendarInput", "_OptionalField",
                  "_Selection", "_QuerySelection", "_Ambiguous")
 }
-EXPR_UNIONS = {"_DiffInput", "_CombineTime"}
+EXPR_INPUTS = {**EXPR_ALIASES, **{name: f"{name} | pl.Expr" for name in ("_DiffInput", "_CombineTime")}}
+EAGER_INPUTS = {expanded: eager for eager, expanded in EXPR_INPUTS.items()}
 
 SECTION = re.compile(r"(?m)^([A-Z][a-zA-Z ]+)\n-{4,}\n")
 FRAGMENT = re.compile(r"\[\[([\w-]+)\]\]")
@@ -97,11 +105,8 @@ def namespace_signature(node: ast.FunctionDef, role: str) -> tuple[ast.arguments
     if node.name in FACTORY_INPUTS:
         drop_parameters(args, {"name", "copy"})
     for arg in arguments(args):
-        name = annotation(arg.annotation)
-        if name in EXPR_ALIASES:
-            arg.annotation = ast.Name(id=EXPR_ALIASES[name], ctx=ast.Load())
-        elif name in EXPR_UNIONS:
-            arg.annotation = ast.parse(f"{name} | pl.Expr", mode="eval").body
+        if expanded := EXPR_INPUTS.get(annotation(arg.annotation)):
+            arg.annotation = ast.parse(expanded, mode="eval").body
     return args, "pl.Expr"
 
 
@@ -277,6 +282,38 @@ def same_ast(left: ast.AST | None, right: ast.AST | None) -> bool:
     return (ast.dump(left) if left else None) == (ast.dump(right) if right else None)
 
 
+def accepts_expr(node: ast.expr | None) -> bool:
+    if node is None:
+        return False
+    return any(
+        (isinstance(part, ast.Name) and part.id.startswith("_Expr"))
+        or (isinstance(part, ast.Attribute) and annotation(part) == "pl.Expr")
+        for part in ast.walk(node)
+    )
+
+
+def type_aliases(tree: ast.Module) -> dict[str, ast.expr | None]:
+    return {node.target.id: node.value for node in ast.walk(tree)
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+            and annotation(node.annotation) == "TypeAlias"}
+
+
+def check_aliases(stub: ast.Module, runtime: ast.Module) -> None:
+    aliases = type_aliases(stub)
+    runtime_aliases = type_aliases(runtime)
+    expr_names = set(EXPR_ALIASES.values())
+    for eager, expr in EXPR_ALIASES.items():
+        expected = f"{eager} | pl.Expr"
+        for path, definitions in (("pldt.pyi", aliases), ("pldt.py", runtime_aliases)):
+            if annotation(definitions.get(expr)) != expected or eager not in definitions:
+                raise ValueError(f"{path} {expr}: expected {expected} with a declared eager alias")
+    for name, value in aliases.items():
+        if name not in expr_names and accepts_expr(value):
+            raise ValueError(f"pldt.pyi {name}: eager aliases cannot accept pl.Expr")
+        if name not in runtime_aliases or not same_ast(value, runtime_aliases[name]):
+            raise ValueError(f"pldt.pyi {name}: type alias differs from pldt.py")
+
+
 def runtime_methods(owner: ast.ClassDef, owners: dict[str, ast.ClassDef]) -> dict[str, ast.FunctionDef]:
     """Follow the local runtime mixins in lookup order and keep public dunders."""
     inherited = {}
@@ -288,7 +325,74 @@ def runtime_methods(owner: ast.ClassDef, owners: dict[str, ast.ClassDef]) -> dic
     return inherited
 
 
+def public_result(target: ast.FunctionDef, role: str, shared: bool) -> str:
+    result = annotation(target.returns)
+    if shared and result in {"Pldt | pl.Expr", "pl.Series | pl.Expr", "pl.DataFrame | pl.Expr"}:
+        if role == "_ExprNamespace":
+            return "pl.Expr"
+        result = result.removesuffix(" | pl.Expr")
+        if role == "Pldt" and result == "Pldt":
+            return "Self"
+    if role == "_SeriesNamespace" and result == "Pldt":
+        return "_PldtT"
+    if target.name == "diff" and result == "pl.Series | pl.Expr":
+        # The two direct wrappers expose only their receiver's result.
+        return "pl.Expr" if role == "_ExprNamespace" else "pl.Series"
+    if role == "Pldt" and target.name == "to_pandas" and result == "object":
+        return "pd.Series"
+    return result
+
+
+def check_member(role: str, variants: list[ast.FunctionDef], target: ast.FunctionDef, shared: bool) -> None:
+    location = f"{role}.{target.name}"
+    narrow = ARITHMETIC_NARROW.get(target.name, ())
+    if len(variants) != len(narrow) + 1:
+        raise ValueError(f"{location}: changed overload count")
+    decorators = [ast.unparse(node) for node in target.decorator_list]
+    if narrow:
+        decorators.append("overload")
+    eager = role != "_ExprNamespace"
+    args = deepcopy(target.args)
+    if eager and shared:
+        # Project the runtime's broader parameters onto the eager receiver.
+        for arg in arguments(args):
+            if reduced := EAGER_INPUTS.get(annotation(arg.annotation)):
+                arg.annotation = ast.parse(reduced, mode="eval").body
+    if target.name == "replace" and role != "Pldt":
+        # The stub uses Ellipsis for the runtime's private omitted-zone sentinel.
+        positional = args.posonlyargs + args.args
+        start = len(positional) - len(args.defaults)
+        for index, arg in enumerate(positional[start:]):
+            if arg.arg == "tzinfo" and annotation(args.defaults[index]) == "_UNCHANGED_ZONE":
+                args.defaults[index] = ast.Constant(value=Ellipsis)
+
+    for index, member in enumerate(variants):
+        if [ast.unparse(node) for node in member.decorator_list] != decorators:
+            raise ValueError(f"{location}: changed decorators")
+        for arg in arguments(member.args):
+            if eager and accepts_expr(arg.annotation):
+                raise ValueError(f"{location}: eager parameter {arg.arg!r} cannot accept pl.Expr")
+        expected_args = args
+        expected_result = public_result(target, role, shared)
+        variant = location
+        if index < len(narrow):
+            variant = f"{location} overload {index + 1}"
+            operand_type, expected_result = narrow[index]
+            expected_args = deepcopy(args)
+            operand = next((arg for arg in arguments(expected_args) if arg.arg == "other"), None)
+            if operand is None:
+                raise ValueError(f"{variant}: missing arithmetic operand")
+            operand.annotation = ast.parse(operand_type, mode="eval").body
+        if not same_ast(member.args, expected_args):
+            raise ValueError(f"{variant}: stub call shape {ast.unparse(member.args)!r} "
+                             f"differs from expected {ast.unparse(expected_args)!r}")
+        result = annotation(member.returns)
+        if result != expected_result:
+            raise ValueError(f"{variant}: expected return {expected_result!r}, got {result!r}")
+
+
 def check_surfaces(stub: ast.Module, runtime: ast.Module) -> None:
+    check_aliases(stub, runtime)
     owners = classes(runtime)
     expr_methods = runtime_methods(owners["_ExprNamespace"], owners)
     expr_direct = {node.name for node in methods(owners["_ExprNamespace"])}
@@ -309,56 +413,8 @@ def check_surfaces(stub: ast.Module, runtime: ast.Module) -> None:
                              f"missing runtime members {sorted(declarations.keys() - implementation.keys())}")
         for name, variants in declarations.items():
             target = implementation[name]
-            shared_eager = target is expr_methods.get(name) and role != "_ExprNamespace"
-            # The final overload is the public fallback. Earlier arithmetic
-            # overloads narrow the argument and result, with the same call shape.
-            if len(variants) != ARITHMETIC_OVERLOADS.get(name, 1):
-                raise ValueError(f"{role}.{name}: changed overload count")
-            for member in variants:
-                decorators = [ast.unparse(node) for node in member.decorator_list]
-                expected = [ast.unparse(node) for node in target.decorator_list]
-                if len(variants) > 1:
-                    expected.append("overload")
-                if decorators != expected:
-                    raise ValueError(f"{role}.{name}: changed decorators")
-                args = deepcopy(member.args)
-                if shared_eager:
-                    # The shared implementation accepts the union of eager and Expr roles.
-                    args, _ = namespace_signature(member, "expr")
-                if name == "replace" and role != "Pldt":
-                    # Ellipsis advertises an omitted timezone; runtime uses a private sentinel.
-                    positional = args.posonlyargs + args.args
-                    start = len(positional) - len(args.defaults)
-                    for index, arg in enumerate(positional[start:]):
-                        if arg.arg == "tzinfo" and same_ast(args.defaults[index], ast.Constant(value=Ellipsis)):
-                            args.defaults[index] = ast.Name(id="_UNCHANGED_ZONE", ctx=ast.Load())
-                if member is not variants[-1]:
-                    # Arithmetic overloads share the fallback's argument layout.
-                    args.args[1].annotation = deepcopy(variants[-1].args.args[1].annotation)
-                if not same_ast(args, target.args):
-                    raise ValueError(f"{role}.{name}: stub call shape {ast.unparse(args)!r} "
-                                     f"differs from runtime {ast.unparse(target.args)!r}")
-            result = annotation(variants[-1].returns)
-            if role == "_SeriesNamespace" and result == "_PldtT":
-                result = "Pldt"
-            if shared_eager:
-                if result == "Self":
-                    result = "Pldt"
-                result += " | pl.Expr"
-            if name == "diff" and (role, result) in {
-                ("_SeriesNamespace", "pl.Series"), ("_ExprNamespace", "pl.Expr"),
-            }:
-                # Both diff wrappers currently annotate the shared kernel union.
-                result = "pl.Series | pl.Expr"
-            if role == "_ExprNamespace" and name not in expr_direct:
-                runtime_result = annotation(target.returns)
-                if runtime_result in {"Pldt | pl.Expr", "pl.Series | pl.Expr", "pl.DataFrame | pl.Expr"}:
-                    result = runtime_result if result == "pl.Expr" else result
-            if role == "Pldt" and name == "to_pandas" and result == "pd.Series":
-                # Runtime annotates the optional pandas boundary as object.
-                result = "object"
-            if result != annotation(target.returns):
-                raise ValueError(f"{role}.{name}: return role differs from runtime ({result!r})")
+            shared = name not in expr_direct and target is expr_methods.get(name)
+            check_member(role, variants, target, shared)
 
     for kind, owner in (("series", "_SeriesNamespace"), ("expr", "_ExprNamespace")):
         registration = ast.parse(f'pl.api.register_{kind}_namespace("pldt")({owner})').body[0]
