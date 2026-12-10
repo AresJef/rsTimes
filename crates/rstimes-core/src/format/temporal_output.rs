@@ -1,7 +1,8 @@
 //! Pure numeric and ISO output shared by typed date containers.
 use std::fmt::Write as _;
 
-pub(crate) fn iso_precision(timespec: &str) -> Option<u8> {
+/// Decode the accepted ISO output precision names.
+pub fn iso_precision(timespec: &str) -> Option<u8> {
     Some(match timespec {
         "auto" => 0,
         "hours" | "h" => 1,
@@ -16,7 +17,7 @@ pub(crate) fn iso_precision(timespec: &str) -> Option<u8> {
 
 /// Exact integer ratio, rounded once to binary64, retaining the reference algorithm.
 /// Source ticks plus a legal offset fit 95 bits; the scaled significand fits u128.
-pub(crate) fn seconds_float(tick: i128, denominator: u64) -> f64 {
+pub fn seconds_float(tick: i128, denominator: u64) -> f64 {
     if tick == 0 {
         return 0.0;
     }
@@ -51,7 +52,8 @@ pub(crate) fn seconds_float(tick: i128, denominator: u64) -> f64 {
     )
 }
 
-pub(crate) fn ctime_text(fields: &[i64; 8], weekday: usize) -> String {
+/// Render validated local fields as ctime text.
+pub fn ctime_text(fields: &[i64; 8], weekday: usize) -> String {
     const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -92,7 +94,8 @@ fn push_padded_digits<const WIDTH: usize>(result: &mut String, mut number: u64) 
     result.extend(digits.into_iter().map(char::from));
 }
 
-pub(crate) fn iso_text(
+/// Write the ISO date and time using the selected fraction width and optional offset.
+pub fn iso_text(
     result: &mut String,
     fields: [i64; 8],
     sep: &str,

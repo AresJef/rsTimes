@@ -2,18 +2,26 @@
 use crate::epoch::Unit;
 const NS_DAY: i128 = 86_400_000_000_000;
 #[derive(Debug)]
-pub(crate) enum Error {
+/// Failure during boundary count preparation or arithmetic.
+pub enum Error {
+    /// The unit or requested result is invalid.
     Value(&'static str),
+    /// The coordinate or result exceeds the supported range.
     Capacity(&'static str),
 }
 #[derive(Clone, Copy)]
-pub(crate) enum Bucket {
+/// A unit's boundary lattice.
+pub enum Bucket {
+    /// Month-based boundaries with a fixed month stride.
     Calendar(u8),
+    /// Monday-based week boundaries.
     Week,
+    /// Fixed step in nanoseconds.
     Fixed(i128),
 }
 impl Bucket {
-    pub(crate) fn parse(unit: &str) -> Result<Self, Error> {
+    /// Decode the boundary-count unit name.
+    pub fn parse(unit: &str) -> Result<Self, Error> {
         Ok(match unit {
             "Y" => Self::Calendar(0),
             "Q" => Self::Calendar(1),
@@ -33,7 +41,8 @@ impl Bucket {
             }
         })
     }
-    pub(crate) fn index(self, value: i128) -> Result<i128, Error> {
+    /// Compute the boundary index of an epoch coordinate.
+    pub fn index(self, value: i128) -> Result<i128, Error> {
         match self {
             Self::Fixed(step) => Ok(value.div_euclid(step)),
             Self::Week => Ok((value.div_euclid(NS_DAY) + 3).div_euclid(7)),
@@ -65,7 +74,7 @@ struct CalendarMemo {
     last: Option<(i128, i128)>,
 }
 impl CalendarMemo {
-    pub(crate) fn new(kind: u8) -> Self {
+    pub fn new(kind: u8) -> Self {
         Self { kind, last: None }
     }
     fn index(&mut self, ordinal: i128) -> Result<i128, Error> {
@@ -82,13 +91,17 @@ impl CalendarMemo {
 
 /// A fixed boundary can be counted in storage ticks without a wide division per row.
 #[derive(Clone, Copy)]
-pub(crate) enum TickBucket {
+pub enum TickBucket {
+    /// Multiply native ticks by an integral scale.
     Scale(i128),
+    /// Divide native ticks by an integral step.
     Divide(i64),
+    /// Resolve the boundary through the Gregorian calendar.
     Calendar(Bucket, Unit),
 }
 impl TickBucket {
-    pub(crate) fn new(bucket: Bucket, unit: Unit) -> Self {
+    /// Prepare the boundary index for the native storage unit.
+    pub fn new(bucket: Bucket, unit: Unit) -> Self {
         // Supported fixed steps and storage units divide exactly; the largest
         // quotient is one day in nanoseconds, comfortably inside i64.
         match bucket {
@@ -97,7 +110,8 @@ impl TickBucket {
             _ => Self::Calendar(bucket, unit),
         }
     }
-    pub(crate) fn index(self, tick: i64) -> Result<i128, Error> {
+    /// Map one native tick to its boundary index.
+    pub fn index(self, tick: i64) -> Result<i128, Error> {
         match self {
             Self::Scale(factor) => Ok(i128::from(tick) * factor),
             Self::Divide(divisor) => Ok(i128::from(tick.div_euclid(divisor))),
@@ -108,14 +122,19 @@ impl TickBucket {
 
 /// These two native plans are chosen once, keeping calendar state out of the
 /// fixed-unit loop. Static dispatch preserves one shared result/error writer.
-pub(crate) trait BoundaryIndex {
+pub trait BoundaryIndex {
+    /// Read a source boundary index from native ticks.
     fn source(&mut self, tick: i64) -> Result<i128, Error>;
+    /// Read a target boundary index from epoch nanoseconds.
     fn target(&mut self, nanos: i128) -> Result<i128, Error>;
 }
 
-pub(crate) struct FixedIndex {
-    pub(crate) source: TickBucket,
-    pub(crate) target: Bucket,
+/// Source and target indexers for a fixed-width boundary lattice.
+pub struct FixedIndex {
+    /// Indexing rule for stored ticks.
+    pub source: TickBucket,
+    /// Indexing rule for the target coordinate.
+    pub target: Bucket,
 }
 impl BoundaryIndex for FixedIndex {
     #[inline]
@@ -128,13 +147,15 @@ impl BoundaryIndex for FixedIndex {
     }
 }
 
-pub(crate) struct CalendarIndex {
+/// Calendar boundary indexer with reusable month bounds.
+pub struct CalendarIndex {
     ticks_per_day: i64,
     source: CalendarMemo,
     target: CalendarMemo,
 }
 impl CalendarIndex {
-    pub(crate) fn new(kind: u8, unit: Unit) -> Self {
+    /// Prepare a month stride for a native source unit.
+    pub fn new(kind: u8, unit: Unit) -> Self {
         // All four storage resolutions divide a day exactly within i64.
         Self {
             ticks_per_day: (NS_DAY / unit.nanos()) as i64,
@@ -157,12 +178,8 @@ impl BoundaryIndex for CalendarIndex {
     }
 }
 
-pub(crate) fn finish(
-    left: i128,
-    right: i128,
-    absolute: bool,
-    adjustment: i128,
-) -> Result<i64, Error> {
+/// Compute the signed or absolute distance and apply the inclusion adjustment.
+pub fn finish(left: i128, right: i128, absolute: bool, adjustment: i128) -> Result<i64, Error> {
     let mut value = left
         .checked_sub(right)
         .ok_or(Error::Capacity("date difference exceeds native range"))?;

@@ -1,15 +1,14 @@
 //! Compact native values crossing the owned plugin kwargs boundary.
 
 /// Transport signed128 through two signed64 limbs, without decimal conversion.
-pub(crate) mod signed_128 {
+pub mod signed_128 {
     use serde::{Deserialize, Serialize};
-    pub(crate) fn serialize<S: serde::Serializer>(
-        value: &i128,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
+    /// Serialize a signed-wide coordinate using the existing decimal string representation.
+    pub fn serialize<S: serde::Serializer>(value: &i128, serializer: S) -> Result<S::Ok, S::Error> {
         ((*value >> 64) as i64, *value as i64).serialize(serializer)
     }
-    pub(crate) fn deserialize<'de, D: serde::Deserializer<'de>>(
+    /// Read a decimal string as an exact signed-wide coordinate.
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<i128, D::Error> {
         let (high, low) = <(i64, i64)>::deserialize(deserializer)?;
@@ -18,9 +17,7 @@ pub(crate) mod signed_128 {
 }
 
 /// Python plugin kwargs use one bytes object, not a list of per-byte integers.
-pub(crate) fn byte_vector<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Vec<u8>, D::Error> {
+pub fn byte_vector<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
     struct Bytes;
     impl<'de> serde::de::Visitor<'de> for Bytes {
         type Value = Vec<u8>;

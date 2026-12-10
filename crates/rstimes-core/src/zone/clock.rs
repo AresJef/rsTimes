@@ -2,7 +2,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Convert the platform clock without a float or Python datetime carrier.
-pub(crate) fn system_nanos(time: SystemTime) -> i128 {
+pub fn system_nanos(time: SystemTime) -> i128 {
     // Duration stores u64 seconds plus fewer than 1e9 nanos: its total is
     // below 2^94, so either sign fits i128 before final output-unit checks.
     match time.duration_since(UNIX_EPOCH) {

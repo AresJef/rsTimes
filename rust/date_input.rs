@@ -221,15 +221,7 @@ pub(crate) fn nat(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
 }
 
 pub(crate) fn scalar_unit(code: i32) -> PyResult<Unit> {
-    match code {
-        0..=2 | 4..=7 | 14 => Ok(Unit::Second),
-        8 => Ok(Unit::Millisecond),
-        9 => Ok(Unit::Microsecond),
-        10 => Ok(Unit::Nanosecond),
-        _ => Err(crate::error_context::value_error(
-            "unsupported NumPy date unit; use years through nanoseconds",
-        )),
-    }
+    rstimes_core::epoch::numpy_date_unit(code).map_err(crate::error_context::core_error)
 }
 
 /// One-pass scalar decoding reused by columns, range endpoints and date targets.

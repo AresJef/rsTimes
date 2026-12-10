@@ -11,8 +11,10 @@ enum Node {
 }
 
 /// Common formats keep their UTF8 buffer; Python-only literals upgrade once.
-pub(crate) enum SystemFormat {
+pub enum SystemFormat {
+    /// A valid UTF-8 format string.
     Utf8(String),
+    /// Python Unicode code points that may include surrogates.
     Codepoints(Vec<u32>),
 }
 impl SystemFormat {
@@ -51,13 +53,15 @@ impl std::fmt::Write for SystemFormat {
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Plan {
+/// Compiled strftime instructions and cached directive requirements.
+pub struct Plan {
     version: u8,
     nodes: Vec<Node>,
     modified: bool,
 }
 impl Plan {
-    pub(crate) fn parse_points(format: impl Iterator<Item = u32>) -> Result<Self, String> {
+    /// Compile a sequence of Unicode code points into a strftime plan.
+    pub fn parse_points(format: impl Iterator<Item = u32>) -> Result<Self, String> {
         let mut nodes = Vec::new();
         let mut modified = false;
         let mut chars = format.peekable();
@@ -123,7 +127,8 @@ impl Plan {
     fn parse(format: &str) -> Result<Self, String> {
         Self::parse_points(format.chars().map(u32::from))
     }
-    pub(crate) fn validate(&self) -> Result<(), String> {
+    /// Validate the prepared directive roles before formatting untrusted values.
+    pub fn validate(&self) -> Result<(), String> {
         if self.version != 1 {
             return Err("unsupported strftime preparation version".into());
         }
@@ -143,7 +148,8 @@ impl Plan {
         }
         Ok(())
     }
-    pub(crate) fn native(&self) -> bool {
+    /// Report whether all directives can be written by the native formatter.
+    pub fn native(&self) -> bool {
         !self
             .nodes
             .iter()
@@ -151,7 +157,7 @@ impl Plan {
     }
     /// Universally supported system numeric forms, without locale or platform
     /// extensions. Small/wide years and unusual zone names are host concerns.
-    pub(crate) fn system_numeric(&self) -> bool {
+    pub fn system_numeric(&self) -> bool {
         self.nodes.iter().all(|node| match node {
             Node::Literal(text) => text.is_ascii() && !text.contains('\0'),
             Node::Field(code) => b"YymdHIMSjwUWzZ%".contains(code),
@@ -159,23 +165,28 @@ impl Plan {
             Node::System(_) | Node::Codepoints(_) => false,
         })
     }
-    pub(crate) fn modified(&self) -> bool {
+    /// Report whether the plan substitutes one or more directives.
+    pub fn modified(&self) -> bool {
         self.modified
     }
-    pub(crate) fn has_fraction(&self) -> bool {
+    /// Report whether any directive requires fractional seconds.
+    pub fn has_fraction(&self) -> bool {
         self.nodes
             .iter()
             .any(|v| matches!(v, Node::Fraction { .. }))
     }
-    pub(crate) fn needs_wall(&self) -> bool {
+    /// Report whether any directive requires a local wall coordinate.
+    pub fn needs_wall(&self) -> bool {
         self.nodes
             .iter()
             .any(|v| matches!(v,Node::Field(c)if !b"zZ%".contains(c)))
     }
-    pub(crate) fn needs_offset(&self) -> bool {
+    /// Report whether any directive needs the UTC offset.
+    pub fn needs_offset(&self) -> bool {
         self.nodes.iter().any(|v| matches!(v, Node::Field(b'z')))
     }
-    pub(crate) fn needs_name(&self) -> bool {
+    /// Report whether any directive needs a timezone name.
+    pub fn needs_name(&self) -> bool {
         self.nodes.iter().any(|v| matches!(v, Node::Field(b'Z')))
     }
     fn fraction(out: &mut impl Write, nanos: u32, digits: u8, dot: bool, default: u8) {
@@ -190,7 +201,8 @@ impl Plan {
             width = usize::from(digits)
         );
     }
-    pub(crate) fn system_format(&self, nanos: u32, default: u8) -> SystemFormat {
+    /// Prepare the adjusted format for the system formatter.
+    pub fn system_format(&self, nanos: u32, default: u8) -> SystemFormat {
         let mut out = SystemFormat::Utf8(String::new());
         for node in &self.nodes {
             match node {
@@ -215,7 +227,8 @@ impl Plan {
         }
         out
     }
-    pub(crate) fn render_into(
+    /// Write supported directives to a reusable output buffer.
+    pub fn render_into(
         &self,
         wall: i128,
         default: u8,

@@ -2,25 +2,41 @@
 use crate::epoch::Unit;
 use crate::range_calendar::{Frequency, Kind};
 #[derive(Debug)]
-pub(crate) enum Error {
+/// Failures in range arity, stepping or interpolation.
+pub enum Error {
+    /// The endpoints or frequency cannot define this range.
     Value(&'static str),
+    /// A period count or coordinate exceeds the supported range.
     Capacity(&'static str),
 }
-pub(crate) struct Input<'a> {
-    pub(crate) start: Option<i128>,
-    pub(crate) end: Option<i128>,
-    pub(crate) periods: Option<usize>,
-    pub(crate) frequency: Option<&'a Frequency>,
-    pub(crate) unit: Unit,
-    pub(crate) inclusive: (bool, bool),
-    pub(crate) known_start: Option<i128>,
-    pub(crate) known_end: Option<i128>,
+/// Prepared inputs to the common date range generator.
+pub struct Input<'a> {
+    /// Optional inclusive candidate at the start.
+    pub start: Option<i128>,
+    /// Optional inclusive candidate at the end.
+    pub end: Option<i128>,
+    /// Optional requested number of values.
+    pub periods: Option<usize>,
+    /// Prepared calendar plan or a linear interpolation request.
+    pub frequency: Option<&'a Frequency>,
+    /// Resolution of fixed stored ticks.
+    pub unit: Unit,
+    /// Whether to retain the left and right boundaries.
+    pub inclusive: (bool, bool),
+    /// Known real instant for the start wall coordinate.
+    pub known_start: Option<i128>,
+    /// Known real instant for the end wall coordinate.
+    pub known_end: Option<i128>,
 }
-pub(crate) struct Trim {
-    pub(crate) left: usize,
-    pub(crate) right: usize,
+/// Counts removed after generating the full range.
+pub struct Trim {
+    /// Number of leading values to omit.
+    pub left: usize,
+    /// Number of trailing values to omit.
+    pub right: usize,
 }
-pub(crate) fn arity(start: bool, end: bool, periods: bool, frequency: bool) -> Result<(), Error> {
+/// Require exactly three of the four range operands.
+pub fn arity(start: bool, end: bool, periods: bool, frequency: bool) -> Result<(), Error> {
     if usize::from(start) + usize::from(end) + usize::from(periods) + usize::from(frequency) != 3 {
         Err(Error::Value(
             "exactly three of start, end, periods and freq must be specified",
@@ -31,7 +47,7 @@ pub(crate) fn arity(start: bool, end: bool, periods: bool, frequency: bool) -> R
 }
 /// Emit in declared order before localization/mask validation and inclusive trim.
 /// The caller checks the presence of start, end, periods and frequency with arity.
-pub(crate) fn generate<E: From<Error>>(
+pub fn generate<E: From<Error>>(
     input: Input<'_>,
     mut emit: impl FnMut(i128, bool) -> Result<(), E>,
 ) -> Result<Trim, E> {

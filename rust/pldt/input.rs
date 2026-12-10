@@ -48,7 +48,7 @@ pub(super) fn optional_factory_unit(value: Option<&str>) -> Result<Option<Unit>,
 
 pub(super) fn selected(unit: Option<&str>) -> PyResult<Option<Unit>> {
     unit.map(|value| {
-        let unit = Unit::parse(value)?;
+        let unit = crate::epoch::parse_unit(value)?;
         if unit == Unit::Second {
             return Err(crate::error_context::value_error(
                 "Pldt: unit must be 'ms', 'us' or 'ns'; seconds are an input/output quantity, not a Polars Datetime storage unit",
@@ -531,7 +531,7 @@ fn _pldt_objects<'py>(
     let mut reader = crate::date_input::Reader::<false>::new(
         options,
         base_unit
-            .map(Unit::parse)
+            .map(crate::epoch::parse_unit)
             .transpose()?
             .unwrap_or(Unit::Second),
     );
@@ -756,6 +756,17 @@ pub(super) fn visit_nanos(
     visit_ticks(source, |row, value| {
         push(row, value.map(|value| i128::from(value) * quantum))
     })
+}
+
+/// Preserve the exception text previously surfaced by NumPy epoch adapters.
+#[cold]
+pub(super) fn numpy_epoch_error(error: rstimes_core::error::CoreError) -> String {
+    use rstimes_core::error::CoreError;
+    let class = match error {
+        CoreError::Overflow(_) => "OverflowError",
+        _ => "ValueError",
+    };
+    format!("{class}: {error}")
 }
 
 #[cfg(test)]

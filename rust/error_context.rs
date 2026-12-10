@@ -344,3 +344,55 @@ pub(crate) fn attribute(
         Err(secondary) => secondary,
     }
 }
+
+/// Bind a host-independent failure to the existing Python error classes.
+#[cold]
+pub(crate) fn core_error(error: rstimes_core::error::CoreError) -> PyErr {
+    use rstimes_core::error::CoreError;
+    match error {
+        CoreError::Type(message) => type_error(message.into_owned()),
+        CoreError::Value(message) => value_error(message.into_owned()),
+        CoreError::Overflow(message) => overflow(message.into_owned()),
+        CoreError::Parse(message) => {
+            Python::attach(|py| domain(py, "ParseError", message.into_owned()))
+        }
+        CoreError::Config(message) => {
+            Python::attach(|py| domain(py, "ConfigError", message.into_owned()))
+        }
+        CoreError::Capacity(message) => overflow(message.into_owned()),
+        CoreError::Runtime(message) => runtime(message.into_owned()),
+    }
+}
+
+#[cold]
+pub(crate) fn boundary_count_error(error: crate::boundary_count::Error) -> PyErr {
+    match error {
+        crate::boundary_count::Error::Value(message) => crate::error_context::value_error(message),
+        crate::boundary_count::Error::Capacity(message) => crate::error_context::overflow(message),
+    }
+}
+
+#[cold]
+pub(crate) fn calendar_query_error(error: crate::calendar_query::Error) -> PyErr {
+    match error {
+        crate::calendar_query::Error::Capacity(message) => crate::error_context::overflow(message),
+        crate::calendar_query::Error::Internal(message) => crate::error_context::runtime(message),
+    }
+}
+
+#[cold]
+pub(crate) fn period_error(error: crate::period::Error) -> PyErr {
+    match error {
+        crate::period::Error::Value(message) => crate::error_context::value_error(message),
+        crate::period::Error::Capacity(message) => crate::error_context::overflow(message),
+        crate::period::Error::Internal(message) => crate::error_context::runtime(message),
+    }
+}
+
+#[cold]
+pub(crate) fn range_generate_error(error: crate::range_generate::Error) -> PyErr {
+    match error {
+        crate::range_generate::Error::Value(message) => crate::error_context::value_error(message),
+        crate::range_generate::Error::Capacity(message) => crate::error_context::overflow(message),
+    }
+}

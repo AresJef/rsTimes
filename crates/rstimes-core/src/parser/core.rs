@@ -5,17 +5,25 @@ use super::{resolve, scan};
 
 /// Recognition owns or borrows native tables. The associated region type lets
 /// Python retain its existing object while workers carry only native metadata.
-pub(super) trait Recognition: RuleLookup {
+pub trait Recognition: RuleLookup {
+    /// Region metadata supplied by the recognizer.
     type Region: Clone;
+    /// Return the year-first and day-first preferences.
     fn flags(&self) -> (bool, bool);
+    /// Report whether a regional token lookup can succeed.
     fn has_regions(&self) -> bool;
+    /// Look up an exact registered region token.
     fn region(&self, token: &[u32]) -> Option<Self::Region>;
+    /// Borrow the canonical key of a registered region.
     fn region_key(region: &Self::Region) -> &str;
 }
 
-pub(super) struct Parsed<P: Policy, R> {
-    pub(super) fields: Fields<P>,
-    pub(super) region: Option<R>,
+/// Core recognition result with typed fields and optional region metadata.
+pub struct Parsed<P: Policy, R> {
+    /// Recognized fields before date completion.
+    pub fields: Fields<P>,
+    /// Recognized named region, if present.
+    pub region: Option<R>,
 }
 
 /// Peel only complete trailing registered region names, preserving the shared
@@ -98,7 +106,7 @@ fn suffix<T: CharacterRead, R: Recognition>(
     clippy::too_many_arguments,
     reason = "Shared grammar keeps explicit policy and optional borrowed lexical storage"
 )]
-pub(super) fn read<P: Policy, T: CharacterRead, R: Recognition>(
+pub fn read<P: Policy, T: CharacterRead, R: Recognition>(
     input: &mut T,
     rules: &mut R,
     default: Option<[i32; 3]>,

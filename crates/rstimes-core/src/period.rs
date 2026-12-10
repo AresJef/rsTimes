@@ -2,15 +2,19 @@
 const NS_DAY: i128 = 86_400_000_000_000;
 
 /// Snap compares real coordinates and chooses the later start on a tie.
-pub(crate) fn preferred_start(source: i128, value: i128, previous: i128) -> bool {
+pub fn preferred_start(source: i128, value: i128, previous: i128) -> bool {
     let distance = value.abs_diff(source);
     let previous_distance = previous.abs_diff(source);
     distance < previous_distance || (distance == previous_distance && value > previous)
 }
 #[derive(Debug)]
-pub(crate) enum Error {
+/// Failure in native period geometry.
+pub enum Error {
+    /// The requested period or operation is invalid.
     Value(String),
+    /// A period coordinate exceeds the supported range.
     Capacity(&'static str),
+    /// A prepared period invariant failed.
     Internal(&'static str),
 }
 impl Error {
@@ -27,17 +31,27 @@ impl From<crate::date_transform::Error> for Error {
     }
 }
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
-pub(crate) enum Period {
+/// Boundaries of a local calendar period or fixed wall-clock grid.
+pub enum Period {
+    /// Gregorian year.
     Year,
+    /// Three-month Gregorian quarter.
     Quarter,
+    /// Gregorian month.
     Month,
+    /// Monday-based calendar week.
     Week,
+    /// Local calendar day.
     Day,
+    /// Fixed-width grid measured in nanoseconds.
     Tick(#[serde(with = "crate::serde_values::signed_128")] i128),
+    /// Annual occurrence of a one-based month.
     NamedMonth(i64),
+    /// Weekly occurrence of a Monday-zero weekday.
     NamedWeekday(i64),
 }
 impl Period {
+    /// Decode a period, checking whether clock-level boundaries are accepted.
     pub fn parse(text: &str, clock: bool) -> Result<Self, Error> {
         let value = match text {
             "Y" => Self::Year,
@@ -52,7 +66,7 @@ impl Period {
             "us" => Self::Tick(1000),
             "ns" => Self::Tick(1),
             _ => {
-                let (month, weekday) = crate::pydt::boundary_names(text);
+                let (month, weekday) = crate::parser::rules::boundary_names(text);
                 if month > 0 {
                     Self::NamedMonth(i64::from(month))
                 } else if clock && weekday >= 0 {
@@ -71,9 +85,11 @@ impl Period {
         }
         Ok(value)
     }
+    /// Report whether this is a fixed clock grid.
     pub fn clock(self) -> bool {
         matches!(self, Self::Tick(_))
     }
+    /// Return inclusive lower and exclusive upper local bounds.
     pub fn bounds(self, wall: i128) -> Result<(i128, i128), Error> {
         if let Self::Tick(step) = self {
             let lower = wall.div_euclid(step) * step;
@@ -120,23 +136,30 @@ impl Period {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Snap {
-    pub(crate) period: Period,
-    pub(crate) months: i64,
-    pub(crate) step: i128,
-    pub(crate) width_months: i64,
-    pub(crate) width: i128,
+/// Geometry for choosing the nearest period start.
+pub struct Snap {
+    /// Source period specification.
+    pub period: Period,
+    /// Month stride between calendar starts.
+    pub months: i64,
+    /// Nanosecond stride between fixed starts.
+    pub step: i128,
+    /// Width of an individual named calendar occurrence in months.
+    pub width_months: i64,
+    /// Width of an individual fixed occurrence in nanoseconds.
+    pub width: i128,
 }
 
 /// An exact, positive regular lattice in the caller's native storage unit.
 /// Missingness and final int64 capacity belong to the respective output adapter.
 #[derive(Clone, Copy)]
-pub(crate) struct SnapGrid {
+pub struct SnapGrid {
     anchor: i64,
     step: i64,
 }
 impl SnapGrid {
-    pub(crate) fn nearest(self, tick: i64) -> i128 {
+    /// Choose the nearest aligned fixed-grid start in native ticks.
+    pub fn nearest(self, tick: i64) -> i128 {
         let remainder = match tick.checked_sub(self.anchor) {
             Some(relative) => i128::from(relative.rem_euclid(self.step)),
             None => (i128::from(tick) - i128::from(self.anchor)).rem_euclid(i128::from(self.step)),
@@ -153,7 +176,8 @@ impl SnapGrid {
 }
 
 impl Snap {
-    pub(crate) const fn new(period: Period) -> Self {
+    /// Determine the period's stride and occurrence width once.
+    pub const fn new(period: Period) -> Self {
         let (months, step, width_months, width) = match period {
             Period::Year => (12, 0, 12, 0),
             Period::Quarter => (3, 0, 3, 0),
@@ -172,14 +196,16 @@ impl Snap {
             width,
         }
     }
-    pub(crate) fn lower(self, wall: i128) -> Result<i128, Error> {
+    /// Find the nearest period start on or before the wall coordinate.
+    pub fn lower(self, wall: i128) -> Result<i128, Error> {
         let mut lower = self.period.bounds(wall)?.0;
         if lower > wall {
             lower = self.shift(lower, -1)?;
         }
         Ok(lower)
     }
-    pub(crate) fn grid(self, offset_ns: i128, quantum: i128) -> Result<Option<SnapGrid>, Error> {
+    /// Prepare a fixed grid if the source precision can represent it.
+    pub fn grid(self, offset_ns: i128, quantum: i128) -> Result<Option<SnapGrid>, Error> {
         if quantum <= 0 || self.step <= 0 || self.step > 7 * NS_DAY || self.step % quantum != 0 {
             return Ok(None);
         }
@@ -202,7 +228,8 @@ impl Snap {
                 .map_err(|_| Error::Capacity("Snap grid overflow"))?,
         }))
     }
-    pub(crate) fn shift(self, start: i128, direction: i64) -> Result<i128, Error> {
+    /// Move a start by the declared number of period steps.
+    pub fn shift(self, start: i128, direction: i64) -> Result<i128, Error> {
         if self.months != 0 {
             self.month_boundary(start, self.months * direction)
         } else {
@@ -211,14 +238,16 @@ impl Snap {
                 .ok_or(Error::Capacity("Snap period overflow"))
         }
     }
-    pub(crate) fn month_boundary(self, start: i128, months: i64) -> Result<i128, Error> {
+    /// Move a calendar start by a given number of months.
+    pub fn month_boundary(self, start: i128, months: i64) -> Result<i128, Error> {
         let f = crate::date_transform::fields(start).map_err(Error::from)?;
         let date = crate::calendar::move_date([f[0], f[1], 1], i128::from(months), 0, None, None)
             .map_err(Error::Capacity)?;
         crate::date_transform::nanos([date[0], date[1], date[2], 0, 0, 0, 0, 0])
             .map_err(Error::from)
     }
-    pub(crate) fn end(self, start: i128) -> Result<i128, Error> {
+    /// Return the exclusive end of an occurrence.
+    pub fn end(self, start: i128) -> Result<i128, Error> {
         if self.width_months != 0 {
             self.month_boundary(start, self.width_months)
         } else {
@@ -230,14 +259,14 @@ impl Snap {
 }
 
 /// Earlier/end or later/start lattice point; capacity is checked at the output.
-pub(crate) fn align(value: i128, unit: i128, end: bool) -> Result<i128, Error> {
+pub fn align(value: i128, unit: i128, end: bool) -> Result<i128, Error> {
     let q = value.div_euclid(unit);
     q.checked_add(i128::from(!end && value.rem_euclid(unit) != 0))
         .and_then(|value| value.checked_mul(unit))
         .ok_or(Error::Capacity("period output overflow"))
 }
 /// Round ties to even; ceil/floor refer to integer wall coordinates here.
-pub(crate) fn rounded(wall: i128, step: i128, mode: u8) -> Result<i128, Error> {
+pub fn rounded(wall: i128, step: i128, mode: u8) -> Result<i128, Error> {
     let q = wall.div_euclid(step);
     let r = wall.rem_euclid(step);
     if r == 0 {
@@ -253,7 +282,7 @@ pub(crate) fn rounded(wall: i128, step: i128, mode: u8) -> Result<i128, Error> {
         .ok_or(Error::Capacity("rounded date overflow"))
 }
 /// Preserve true-instant direction after the caller has resolved a local grid.
-pub(crate) fn direction(value: i128, source: i128, mode: u8) -> bool {
+pub fn direction(value: i128, source: i128, mode: u8) -> bool {
     (mode != 1 || value >= source) && (mode != 2 || value <= source)
 }
 

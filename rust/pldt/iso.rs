@@ -73,7 +73,7 @@ fn column(
                 .enumerate()
             {
                 if let Some(value) = value.filter(|value| !super::text::missing(value)) {
-                    let view = Utf8View::new(value, &mut scratch);
+                    let view = Utf8View::new(value, &mut scratch, crate::parser::text::UNICODE);
                     read(&mut rows, &view, expression, target).map_err(|error| error.at(row))?;
                 } else {
                     rows.missing();

@@ -1,7 +1,10 @@
 //! Pure field merge and local calendar transforms, independent of containers.
 #[derive(Debug)]
-pub(crate) enum Error {
+/// Rejected calendar transform or input outside the supported coordinate range.
+pub enum Error {
+    /// The requested field or transform is invalid.
     Value(String),
+    /// The date exceeds the calendar or arithmetic range.
     Capacity(&'static str),
 }
 const NS_DAY: i128 = 86_400_000_000_000;
@@ -18,7 +21,8 @@ fn compose_wall(date: [i64; 3], clock: i128) -> Result<i128, Error> {
     Ok((i128::from(ordinal) - 719_163) * NS_DAY + clock)
 }
 
-pub(crate) fn fields(ns: i128) -> Result<[i64; 8], Error> {
+/// Split a wall coordinate into calendar fields and separate microsecond and nanosecond components.
+pub fn fields(ns: i128) -> Result<[i64; 8], Error> {
     let (date, clock) = split_wall(ns)?;
     Ok([
         date[0],
@@ -31,7 +35,8 @@ pub(crate) fn fields(ns: i128) -> Result<[i64; 8], Error> {
         (clock % 1000) as i64,
     ])
 }
-pub(crate) fn nanos(f: [i64; 8]) -> Result<i128, Error> {
+/// Convert canonical calendar and clock fields to integer nanoseconds since the epoch.
+pub fn nanos(f: [i64; 8]) -> Result<i128, Error> {
     let clock = ((i128::from(f[3]) * 60 + i128::from(f[4])) * 60 + i128::from(f[5]))
         * 1_000_000_000
         + i128::from(f[6]) * 1000
@@ -39,18 +44,21 @@ pub(crate) fn nanos(f: [i64; 8]) -> Result<i128, Error> {
     compose_wall([f[0], f[1], f[2]], clock)
 }
 
-pub(crate) struct Increment {
+/// Relative calendar and clock displacement prepared for repeated application.
+pub struct Increment {
     months: i128,
     days: i128,
     clock: i128,
 }
 
 impl Increment {
-    pub(crate) fn is_zero(&self) -> bool {
+    /// Return whether every component is zero.
+    pub fn is_zero(&self) -> bool {
         self.months == 0 && self.days == 0 && self.clock == 0
     }
 
-    pub(crate) fn shifts_months_and_days(&self) -> bool {
+    /// Return whether the increment contains a calendar month or whole-day component.
+    pub fn shifts_months_and_days(&self) -> bool {
         // The prepared clock delta belongs to the same calendar shift
         // from each time on a given source day, even across midnight.
         self.months != 0 && self.days != 0
@@ -79,10 +87,8 @@ fn read_increment(subtract: bool, get: impl Fn(usize) -> Option<i64>) -> Result<
     })
 }
 
-pub(crate) fn scalar_increment(
-    kind: &str,
-    get: impl Fn(usize) -> Option<i64>,
-) -> Option<Increment> {
+/// Combine public scalar increment fields using checked calendar and clock arithmetic.
+pub fn scalar_increment(kind: &str, get: impl Fn(usize) -> Option<i64>) -> Option<Increment> {
     match kind {
         "add" | "sub" => read_increment(kind == "sub", get).ok(),
         _ => None,
@@ -90,7 +96,7 @@ pub(crate) fn scalar_increment(
 }
 
 /// Fold a short, purely relative local move once for the whole column.
-pub(crate) fn short_wall_shift(
+pub fn short_wall_shift(
     kind: &str,
     increment: Option<&Increment>,
     scalar_day: impl FnOnce() -> Option<i64>,
@@ -108,12 +114,13 @@ pub(crate) fn short_wall_shift(
 /// A source in either host is at most an i64 second coordinate with a
 /// subday offset. A short shift preserves the old intermediate day capacity.
 #[inline(always)]
-pub(crate) fn shift_wall(wall: i128, delta: i128) -> Result<i128, Error> {
+pub fn shift_wall(wall: i128, delta: i128) -> Result<i128, Error> {
     wall.checked_add(delta)
         .ok_or(Error::Capacity("calendar clock increment overflow"))
 }
 
-pub(crate) fn transform(
+/// Apply one field replacement or additive calendar transform to a local coordinate.
+pub fn transform(
     wall: i128,
     kind: &str,
     increment: Option<&Increment>,
@@ -146,7 +153,7 @@ pub(crate) fn transform(
 
 /// Calendar movement and its established source time within the day.
 /// A caller with immutable scalar arguments may reuse this split for its run.
-pub(crate) fn moved_wall(
+pub fn moved_wall(
     wall: i128,
     kind: &str,
     increment: Option<&Increment>,

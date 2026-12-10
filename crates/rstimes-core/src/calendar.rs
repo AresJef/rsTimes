@@ -4,6 +4,8 @@
 //! weekday adjustment runs last. Internal years may exceed Python's date range,
 //! while integer widths and final Python constructor bounds are checked separately.
 
+pub mod dst;
+
 const OVERFLOW: &str = "integer overflow in Delta date arithmetic";
 const MONTH_STARTS: [i64; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
 
@@ -42,7 +44,7 @@ pub fn days_in_month(year: i64, month: i64) -> i64 {
 /// Month is1..=12 and day is valid in that month; target capacity stays with
 /// the caller. Scalar and column queries need no whole-year ordinal round trip.
 #[inline]
-pub(crate) fn day_of_year(year: i64, month: i64, day: i64) -> i64 {
+pub fn day_of_year(year: i64, month: i64, day: i64) -> i64 {
     MONTH_STARTS[(month - 1) as usize] + day + i64::from(month > 2 && leap(year))
 }
 
@@ -80,7 +82,7 @@ pub fn ordinal(year: i64, month: i64, day: i64) -> i64 {
 /// Month is1..12; day uses the same clamping as the bounded fast path.
 /// # Errors
 /// Rejects unrepresentable calendar intermediates before adding relative days.
-pub(crate) fn checked_ordinal(year: i64, month: i64, day: i64) -> Result<i64, &'static str> {
+pub fn checked_ordinal(year: i64, month: i64, day: i64) -> Result<i64, &'static str> {
     let previous = year.checked_sub(1).ok_or(OVERFLOW)?;
     let before = previous
         .checked_mul(365)
@@ -135,21 +137,21 @@ pub fn from_ordinal(value: i64) -> Result<[i64; 3], &'static str> {
 
 /// Resolve the convenient high day-of-year selection on the shared calendar.
 /// The public caller rejects days below one before entering this function.
-pub(crate) fn year_day_ordinal(year: i64, day: i64) -> Result<i64, &'static str> {
+pub fn year_day_ordinal(year: i64, day: i64) -> Result<i64, &'static str> {
     checked_ordinal(year, 1, 1)?
         .checked_add(day.min(365 + i64::from(leap(year))) - 1)
         .ok_or(OVERFLOW)
 }
 
 /// Prepare the checked January 1 ordinal and number of ISO weeks for the year.
-pub(crate) fn iso_year_start(year: i64) -> Result<(i64, i64), &'static str> {
+pub fn iso_year_start(year: i64) -> Result<(i64, i64), &'static str> {
     let jan1 = checked_ordinal(year, 1, 1)?;
     let wd = jan1.checked_sub(1).ok_or(OVERFLOW)?.rem_euclid(7);
     Ok((jan1, 52 + i64::from(wd == 3 || (wd == 2 && leap(year)))))
 }
 
 /// Convert an already validated ISO week and weekday using their year's ordinal.
-pub(crate) fn iso_ordinal_from_year_start(
+pub fn iso_ordinal_from_year_start(
     jan1: i64,
     week: i64,
     weekday: i64,
@@ -165,7 +167,7 @@ pub(crate) fn iso_ordinal_from_year_start(
 
 /// Resolve an ISO week/day using the actual last week and convenient high limits.
 /// The public caller validates positive week/day; wide years remain supported.
-pub(crate) fn iso_ordinal(year: i64, week: i64, weekday: i64) -> Result<i64, &'static str> {
+pub fn iso_ordinal(year: i64, week: i64, weekday: i64) -> Result<i64, &'static str> {
     let (jan1, last) = iso_year_start(year)?;
     iso_ordinal_from_year_start(jan1, week.min(last), weekday.min(7))
 }
@@ -194,7 +196,7 @@ fn year_add(left: i64, right: i64) -> Result<i64, &'static str> {
 /// # Errors
 /// Returns an error if crossing a year would overflow signed 64-bit storage.
 #[inline(always)]
-pub(crate) fn shift_small_days(
+pub fn shift_small_days(
     mut year: i64,
     mut month: i64,
     mut day: i64,
@@ -233,7 +235,7 @@ pub(crate) fn shift_small_days(
 /// Select the destination month once, clamp its legal day intent, then move days.
 /// Input/selection months and days have already passed their public ranges.
 /// Output capacity belongs to the scalar or array caller, not this calendar.
-pub(crate) fn move_date(
+pub fn move_date(
     date: [i64; 3],
     months: i128,
     days: i128,
@@ -262,7 +264,7 @@ pub(crate) fn move_date(
 }
 
 /// Repeated local time prefers the source actual offset, then the earlier instant.
-pub(crate) fn calendar_repeat(wall: i128, source_offset: i128, first: i128, second: i128) -> i128 {
+pub fn calendar_repeat(wall: i128, source_offset: i128, first: i128, second: i128) -> i128 {
     if wall - second == source_offset {
         second
     } else {
@@ -270,7 +272,7 @@ pub(crate) fn calendar_repeat(wall: i128, source_offset: i128, first: i128, seco
     }
 }
 /// Select the real-gap direction from source offset, then civil movement.
-pub(crate) fn calendar_gap_forward(
+pub fn calendar_gap_forward(
     wall: i128,
     source_wall: i128,
     source_offset: i128,
@@ -287,7 +289,7 @@ pub(crate) fn calendar_gap_forward(
 }
 
 /// Gap alternatives remain in the explicitly selected local calendar day.
-pub(crate) fn calendar_gap_targets(wall: i128, gap: i128, forward: bool) -> [Option<i128>; 2] {
+pub fn calendar_gap_targets(wall: i128, gap: i128, forward: bool) -> [Option<i128>; 2] {
     const DAY: i128 = 86_400_000_000_000;
     let day = wall.div_euclid(DAY);
     let preferred = if forward { gap } else { -gap };
@@ -402,7 +404,7 @@ pub fn apply(
 
 /// Prepare the nonzero whole-hour component of an immutable batch snapshot.
 /// Zero keeps the existing pure-day shortcut; absolute clocks use the full core.
-pub(crate) fn batch_hours(value: &crate::delta::value::DeltaValue) -> Option<i64> {
+pub fn batch_hours(value: &crate::delta::value::DeltaValue) -> Option<i64> {
     if value.clock_ns() != 0
         && !value.absolute().replaces_clock()
         && value.clock_ns().is_multiple_of(3_600_000_000_000)
@@ -417,7 +419,7 @@ pub(crate) fn batch_hours(value: &crate::delta::value::DeltaValue) -> Option<i64
 /// ordinary dates take this path; the full checked kernel remains authoritative
 /// for every unproved intermediate or wide cancellation.
 #[inline(always)]
-pub(crate) fn apply_prepared_relative_hours(
+pub fn apply_prepared_relative_hours(
     value: &crate::delta::value::DeltaValue,
     input: [i64; 7],
     hours: i64,
@@ -446,7 +448,7 @@ pub(crate) fn apply_prepared_relative_hours(
 /// # Errors
 /// Preserves checked calendar overflow; final object capacity belongs to callers.
 #[inline(always)]
-pub(crate) fn apply_hours(
+pub fn apply_hours(
     value: &crate::delta::value::DeltaValue,
     input: [i64; 7],
     sign: i64,

@@ -2,23 +2,12 @@
 use super::arguments::Column;
 use super::common::{missing_mask, vector};
 use crate::epoch::{Options, Unit};
+use crate::error_context::boundary_count_error;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyString};
 
 use crate::boundary_count::{BoundaryIndex, Bucket, CalendarIndex, FixedIndex, TickBucket};
 use crate::temporal_target::{Date, domain, read};
-impl From<crate::boundary_count::Error> for PyErr {
-    fn from(error: crate::boundary_count::Error) -> Self {
-        match error {
-            crate::boundary_count::Error::Value(message) => {
-                crate::error_context::value_error(message)
-            }
-            crate::boundary_count::Error::Capacity(message) => {
-                crate::error_context::overflow(message)
-            }
-        }
-    }
-}
 
 #[pyfunction]
 #[expect(
@@ -47,11 +36,11 @@ fn _pddt_diff<'py>(
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid source date buffer"));
     }
-    let source_unit = Unit::parse(source_unit)?;
+    let source_unit = crate::epoch::parse_unit(source_unit)?;
     let plan = Bucket::parse(unit).map_err(|e| {
         crate::error_context::argument(
             py,
-            PyErr::from(e),
+            boundary_count_error(e),
             ENTRY,
             "unit",
             PyString::new(py, unit).as_any(),
@@ -125,7 +114,7 @@ fn _pddt_diff<'py>(
             // Both columns are length-checked immutable snapshots. Every
             // valid s/ms/us/ns int64 tick fits in i128 nanoseconds, so there
             // is no right-column preparation error to defer into this loop.
-            let scale = Unit::parse(date_unit.unwrap_or(""))?.nanos();
+            let scale = crate::epoch::parse_unit(date_unit.unwrap_or(""))?.nanos();
             let raw = bytes.as_chunks::<8>().0;
             return pack_diff(
                 py,
@@ -232,7 +221,7 @@ fn _pddt_diff<'py>(
         Column::Values(values)
     };
     let scalar_bucket = match &targets {
-        Column::Scalar(Some(d)) => Some(plan.index(d.nanos)?),
+        Column::Scalar(Some(d)) => Some(plan.index(d.nanos).map_err(boundary_count_error)?),
         _ => None,
     };
     let target_at = |i| targets.get(i).map(|date| date.nanos);
@@ -285,17 +274,17 @@ fn pack_diff<'py, I: BoundaryIndex>(
             let result = if tick != i64::MIN
                 && let Some(target) = target_at(i)
             {
-                let left = indexer.source(tick)?;
+                let left = indexer.source(tick).map_err(boundary_count_error)?;
                 let right = if let Some(value) = scalar_bucket {
                     value
                 } else {
-                    indexer.target(target)?
+                    indexer.target(target).map_err(boundary_count_error)?
                 };
                 crate::boundary_count::finish(left, right, absolute, adjustment).map_err(
                     |error| {
                         crate::error_context::location(
                             py,
-                            PyErr::from(error),
+                            boundary_count_error(error),
                             ENTRY,
                             &format!("result[{i}]"),
                         )

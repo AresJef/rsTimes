@@ -17,7 +17,7 @@ fn _pddt_now<'py>(
     zone: Option<&Bound<'py, PyAny>>,
     naive: bool,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let unit = Unit::parse(unit)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     let size = count
         .checked_mul(8)
         .filter(|size| *size <= isize::MAX as usize)
@@ -186,7 +186,7 @@ fn _pddt_numbers<'py>(
     parameter: &str,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
     let kind = Numeric::parse(kind)?;
-    let requested = unit.map(Unit::parse).transpose()?;
+    let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let mut output = NumericRows::new(kind, local);
     if !column && numeric_scalar(data)? {
         let count = size.ok_or_else(|| {
@@ -264,7 +264,7 @@ fn _pddt_number_buffer<'py>(
         ));
     }
     let kind = Numeric::parse(kind)?;
-    let requested = unit.map(Unit::parse).transpose()?;
+    let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let mut output = NumericRows::new(kind, local);
     let mut raw = [0; 8];
     for (index, bytes) in data.as_chunks::<8>().0.iter().enumerate() {

@@ -3,6 +3,7 @@
 //! Instances retain only datetime's native value. Each operation borrows that
 //! value, computes with integers, then creates one result of the requested type.
 
+use crate::calendar::dst;
 use crate::epoch::offset_us;
 use crate::parser::Truth;
 use pyo3::exceptions::{PyKeyError, PyOverflowError};
@@ -880,14 +881,13 @@ fn rounded_target(
                     continue;
                 }
             }
-            let instant = wall - offset;
-            if (mode == 1 && instant < original) || (mode == 2 && instant > original) {
-                continue;
-            }
-            let distance = (instant - original).abs();
-            if best.is_none_or(|(old, _)| distance < old) {
-                best = Some((distance, fold));
-            }
+            dst::consider(
+                &mut best,
+                (i128::from(wall - offset), fold),
+                i128::from(original),
+                mode,
+                dst::Tie::Earlier,
+            );
         }
         return best.map(|(_, fold)| (fields, fold)).ok_or_else(|| {
             crate::error_context::value_error(
@@ -896,37 +896,30 @@ fn rounded_target(
         });
     }
     let (last, first) = gap_edges(wall, after - before, &zone)?;
-    let lower = last.div_euclid(factor) * factor;
-    let upper = first.div_euclid(factor) * factor
-        + if first.rem_euclid(factor) == 0 {
-            0
-        } else {
-            factor
-        };
-    let candidates = [(lower, before), (upper, after)];
+    let [lower, upper] = dst::gap_grid(i128::from(last), i128::from(first), i128::from(factor));
     let mut best = None;
-    for (wall, offset) in candidates {
-        let instant = wall - offset;
-        if (mode == 1 && instant < original) || (mode == 2 && instant > original) {
-            continue;
-        }
-        let distance = (instant - original).abs();
-        // With no representable even target inside a gap, prefer the later equal candidate.
-        if best.is_none_or(|(old, _, _)| distance <= old) {
-            best = Some((distance, wall, 0));
-        }
+    for (wall, offset) in [(lower, before), (upper, after)] {
+        dst::consider(
+            &mut best,
+            (wall - i128::from(offset), wall),
+            i128::from(original),
+            mode,
+            dst::Tie::Later,
+        );
     }
-    let (_, wall, fold) = best.ok_or_else(|| {
+    let (_, wall) = best.ok_or_else(|| {
         crate::error_context::value_error(
             "no valid rounded boundary preserves the requested direction",
         )
     })?;
+    let wall =
+        i64::try_from(wall).map_err(|_| crate::error_context::overflow("rounded date overflow"))?;
     if !existing_wall(wall, &zone)? {
         return Err(crate::error_context::value_error(
             "timezone cannot confirm a valid rounded boundary",
         ));
     }
-    Ok((from_us(wall)?, fold))
+    Ok((from_us(wall)?, 0))
 }
 
 /// Perform one standard fromutc round trip without local-time repair recursion.
@@ -2045,18 +2038,7 @@ pub(crate) fn lookup_default_name(token: &str, weekday: bool) -> i32 {
     crate::parser::config::default_calendar_name(token, weekday)
 }
 
-/// Prepare a boundary name once, keeping month-before-weekday precedence.
-pub(crate) fn boundary_names(token: &str) -> (i32, i32) {
-    let month = lookup_default_name(token, false);
-    (
-        month,
-        if month >= 1 {
-            -1
-        } else {
-            lookup_default_name(token, true)
-        },
-    )
-}
+use rstimes_core::parser::rules::boundary_names;
 
 /// Match a real Unicode name or integer selector against stored calendar fields.
 /// Native dispatch avoids a second Python type test; fake displayed classes
@@ -2105,7 +2087,8 @@ fn _pydt_iso(value: &Bound<'_, PyDateTime>, year_field: bool) -> PyResult<i64> {
     );
     // Native datetime fields already enforce1..9999, so January1 fits ordinal.
     let start = crate::calendar::ordinal(year, 1, 1);
-    let iso = crate::calendar_query::iso_from_start(year, ordinal, start)?;
+    let iso = crate::calendar_query::iso_from_start(year, ordinal, start)
+        .map_err(crate::error_context::calendar_query_error)?;
     Ok(iso[usize::from(!year_field)])
 }
 

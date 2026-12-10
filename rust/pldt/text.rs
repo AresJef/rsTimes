@@ -4,14 +4,16 @@ use super::zones::{Context, Policies, PolicyContext};
 use crate::epoch::Unit;
 use crate::parser::config::{Configs, NativeRegion, NativeRules};
 use crate::parser::fields::{Lenient, Nano, Policy, Strict};
-use crate::parser::formatted::{self, Format, FormatError, FormattedZone};
+use crate::parser::formatted::{self, Format as PythonFormat};
 use crate::parser::native;
 use crate::parser::prepared::{TextContext, TextData};
+use crate::parser::text::UNICODE;
 use crate::temporal_zone::{Zone, ZoneData};
 use polars::prelude::*;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString};
 use pyo3_polars::{PySeries, derive::polars_expr};
+use rstimes_core::parser::formatted::{Format, FormatError, FormattedZone, read_native};
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Deserialize)]
@@ -167,7 +169,7 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
     } else {
         Unit::Second
     });
-    let mut scratch = native::Scratch::default();
+    let mut scratch = native::Scratch::new(crate::parser::text::UNICODE);
     for (row, value) in values.iter().enumerate() {
         let Some(value) = value.filter(|value| !missing(value)) else {
             rows.missing();
@@ -179,7 +181,7 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
                 points.clear();
                 points.extend(value.chars().map(u32::from));
                 let parsed =
-                    formatted::read_native(format, &run.rules, points).map_err(format_error)?;
+                    read_native(format, &run.rules, points, UNICODE).map_err(format_error)?;
                 let zone = match parsed.zone {
                     FormattedZone::Naive => 0,
                     FormattedZone::Offset(offset) => rows.offset(offset)?,
@@ -281,9 +283,16 @@ fn pldt_parse(inputs: &[Series], mut kwargs: Options) -> PolarsResult<Series> {
     let format = if kwargs.format.is_empty() {
         None
     } else {
-        Some(serde_json::from_slice::<Format>(&kwargs.format).map_err(
+        let format = serde_json::from_slice::<Format>(&kwargs.format).map_err(
             |error| polars_err!(ComputeError:"{}: invalid prepared format: {}",entry,error),
-        )?)
+        )?;
+        format
+            .validate()
+            .and_then(|()| format.validate_widths(UNICODE))
+            .map_err(
+                |error| polars_err!(ComputeError:"{}: invalid prepared format: {}",entry,error),
+            )?;
+        Some(format)
     };
     let target = kwargs
         .target
@@ -355,7 +364,7 @@ impl FormatContext {
 #[pyfunction]
 #[pyo3(signature=(format,cfg=None))]
 fn _pldt_prepare_format(
-    format: PyRef<'_, Format>,
+    format: PyRef<'_, PythonFormat>,
     cfg: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<FormatContext> {
     let rules = match cfg.filter(|v| !v.is_none()) {
@@ -374,7 +383,7 @@ fn _pldt_prepare_format(
         None => NativeRules::library(),
     };
     Ok(FormatContext {
-        format: format.clone(),
+        format: format.native.clone(),
         rules,
         custom: cfg.is_some_and(|v| !v.is_none()),
     })
@@ -466,7 +475,7 @@ fn _pldt_format_objects<'py>(
     py: Python<'py>,
     data: &Bound<'py, PyAny>,
     target: &Bound<'py, PyAny>,
-    format: PyRef<'_, Format>,
+    format: PyRef<'_, PythonFormat>,
     unit: Option<&str>,
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,

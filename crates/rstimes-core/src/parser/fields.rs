@@ -7,25 +7,39 @@ use crate::calendar;
 
 /// A token namespace queried at its original position in the scan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Rule {
+pub enum Rule {
+    /// Ignored separator or filler token.
     Jump,
+    /// Token relating a named month to another date field.
     Pertain,
+    /// UTC marker.
     Utc,
+    /// Named fixed offset.
     Tz,
+    /// Named Gregorian month.
     Month,
+    /// Named weekday.
     Weekday,
+    /// Clock-unit token and its unit code.
     Hms,
+    /// Membership query for a clock-unit token.
     HmsContains,
+    /// AM or PM marker.
     Ampm,
 }
 
 /// Failure produced without allocating a Python exception in the core.
 #[derive(Debug)]
-pub(crate) enum ParseError {
+pub enum ParseError {
+    /// Input could not be resolved to valid date/time fields.
     Value(String),
+    /// A field exceeded integer or calendar capacity.
     Overflow(String),
+    /// A parser invariant failed.
     Assertion(String),
+    /// Registered region token was not available.
     UnknownRegion(Vec<u32>),
+    /// More than one incompatible region appeared.
     ConflictingRegions(String, String),
 }
 
@@ -54,25 +68,30 @@ impl std::fmt::Display for ParseError {
 }
 
 /// Result shared by the native grammar and its configuration adapter.
-pub(crate) type ParseResult<T> = Result<T, ParseError>;
+pub type ParseResult<T> = Result<T, ParseError>;
 
 /// Query configuration without exposing a Python container to the grammar.
 ///
 /// Set-like queries return zero or one. Missing mapped values return -1,
 /// except a missing timezone returns -100_000.
-pub(crate) trait RuleLookup {
+pub trait RuleLookup {
+    /// Look up a token in the selected vocabulary namespace.
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32>;
 }
 
 /// Fraction storage is absent from existing microsecond parser policies.
-pub(crate) trait Precision: Default + std::fmt::Debug {
+pub trait Precision: Default + std::fmt::Debug {
+    /// Whether the target can retain submicrosecond precision.
     const NANO: bool;
+    /// Return the submicrosecond nanosecond remainder.
     fn tail(&self) -> i32 {
         0
     }
+    /// Report whether the input carried nanosecond precision.
     fn has_nanos(&self) -> bool {
         false
     }
+    /// Record a fractional tail and its source precision.
     fn set(&mut self, _tail: i32, _nanos: bool) {}
 }
 impl Precision for () {
@@ -81,7 +100,7 @@ impl Precision for () {
 
 /// Only epoch/batch parsing retains the final three digits and source precision.
 #[derive(Debug, Default)]
-pub(crate) struct NanoPrecision {
+pub struct NanoPrecision {
     tail: i32,
     nanos: bool,
 }
@@ -101,7 +120,7 @@ impl Precision for NanoPrecision {
 
 /// Preserve the same grammar and strict tracking with nanosecond precision.
 #[derive(Debug, Default)]
-pub(crate) struct Nano<P: Policy>(P);
+pub struct Nano<P: Policy>(P);
 impl<P: Policy> Policy for Nano<P> {
     const STRICT: bool = P::STRICT;
     type Fraction = NanoPrecision;
@@ -114,8 +133,10 @@ impl<P: Policy> Policy for Nano<P> {
 }
 
 /// Parsing policies select native state without a runtime trait object.
-pub(crate) trait Policy: Default + std::fmt::Debug {
+pub trait Policy: Default + std::fmt::Debug {
+    /// Storage policy for fractional seconds.
     type Fraction: Precision;
+    /// Whether to limit scanning to ISO grammar.
     const ISO_ONLY: bool = false;
     /// Whether explicit fields and conflicts require validation.
     const STRICT: bool;
@@ -131,7 +152,7 @@ pub(crate) trait Policy: Default + std::fmt::Debug {
 
 /// The ordinary path owns no conflict history and requires no destructor.
 #[derive(Debug, Default)]
-pub(crate) struct Lenient;
+pub struct Lenient;
 impl Policy for Lenient {
     type Fraction = ();
     const STRICT: bool = false;
@@ -139,7 +160,7 @@ impl Policy for Lenient {
 
 /// Strict parsing keeps its bookkeeping inline; dates allocate only on repeats.
 #[derive(Debug, Default)]
-pub(crate) struct Strict(StrictTracking);
+pub struct Strict(StrictTracking);
 impl Policy for Strict {
     type Fraction = ();
     const STRICT: bool = true;
@@ -153,7 +174,7 @@ impl Policy for Strict {
 
 /// Restrict a shared grammar policy to a fully recognized ISO prefix.
 #[derive(Debug, Default)]
-pub(crate) struct Iso<P: Policy>(P);
+pub struct Iso<P: Policy>(P);
 impl<P: Policy> Policy for Iso<P> {
     const STRICT: bool = P::STRICT;
     const ISO_ONLY: bool = true;
@@ -171,36 +192,58 @@ impl<P: Policy> Policy for Iso<P> {
 /// -1 means absent for calendar/clock fields. Timezone uses the reference's
 /// separate sentinel so ordinary negative offsets remain representable.
 #[derive(Debug)]
-pub(crate) struct Fields<P: Policy> {
+pub struct Fields<P: Policy> {
     policy: P,
+    /// Precision-specific submicrosecond payload.
     pub fraction: P::Fraction,
     hour_input: i32,
+    /// Pending year, month and day tokens in input order.
     pub ymd: [i32; 3],
+    /// Index of the last pending calendar token.
     pub idx: i32,
+    /// Explicit year slot, when identified.
     pub yidx: i32,
+    /// Explicit month slot, when identified.
     pub midx: i32,
+    /// Explicit day slot, when identified.
     pub didx: i32,
+    /// Whether pending date tokens were assigned calendar roles.
     pub resolved: bool,
+    /// Resolved Gregorian year.
     pub year: i32,
+    /// Resolved Gregorian month.
     pub month: i32,
+    /// Month supplied by a recognized name.
     pub month_override: i32,
+    /// Resolved day of month.
     pub day: i32,
+    /// Recognized hour.
     pub hour: i32,
+    /// Recognized minute.
     pub minute: i32,
+    /// Recognized second.
     pub second: i32,
+    /// Recognized microsecond.
     pub microsecond: i32,
+    /// Optional weekday constraint.
     pub weekday: i32,
+    /// Optional ordinal day of year.
     pub doy: i32,
+    /// AM or PM state.
     pub ampm: i32,
+    /// Signed UTC offset in seconds.
     pub tzoffset: i32,
+    /// Fractional microseconds of the UTC offset.
     pub tzoffset_microsecond: i32,
+    /// Whether the timezone fields have been finalized.
     pub tzoffset_finalized: bool,
+    /// Whether a complete century was supplied.
     pub century_specified: bool,
 }
 
 /// Strict conflict bookkeeping. Calendar snapshots own no recursive state.
 #[derive(Debug)]
-pub(crate) struct StrictTracking {
+pub struct StrictTracking {
     clock_seen: u8,
     pending_hour: i32,
     pending_timezone: i64,
@@ -220,7 +263,7 @@ impl Default for StrictTracking {
 
 /// An earlier explicit date, retained only to check strict duplicate fields.
 #[derive(Debug)]
-pub(crate) struct CalendarSnapshot {
+pub struct CalendarSnapshot {
     ymd: [i32; 3],
     idx: i32,
     yidx: i32,
@@ -282,15 +325,18 @@ impl<P: Policy> Default for Fields<P> {
 
 impl<P: Policy> Fields<P> {
     #[inline]
+    /// Create a parser state with every optional field unset.
     pub fn new() -> Self {
         Self::default()
     }
 
     #[inline]
+    /// Return whether duplicate or conflicting fields are checked strictly.
     pub fn strict(&self) -> bool {
         P::STRICT
     }
 
+    /// Take retained prior calendar candidates for consistency checking.
     pub fn take_prior_dates(&mut self) -> Option<Vec<CalendarSnapshot>> {
         self.policy
             .tracking_mut()
@@ -413,12 +459,14 @@ impl<P: Policy> Fields<P> {
 
     #[cold]
     #[inline(never)]
+    /// Describe a conflicting pair of values for one field.
     pub fn conflict(name: &str, previous: i32, value: i32) -> ParseError {
         ParseError::Value(format!(
             "Conflicting {name} values '{previous}' and '{value}'."
         ))
     }
 
+    /// Check whether a specific clock field was already read.
     pub fn clock_was_seen(&self, flag: i32) -> bool {
         self.policy
             .tracking()
@@ -495,6 +543,7 @@ impl<P: Policy> Fields<P> {
         Ok(())
     }
 
+    /// Record a signed offset and its fractional microseconds.
     pub fn numeric_timezone_parts(&mut self, offset: i32, microsecond: i32) -> ParseResult<()> {
         if self.tzoffset_finalized {
             self.begin_timezone(offset)?;
@@ -511,6 +560,7 @@ impl<P: Policy> Fields<P> {
         Ok(())
     }
 
+    /// Finalize offset sign and resolved timezone metadata.
     pub fn finish_timezone(&mut self) -> ParseResult<()> {
         let current = self.timezone_microseconds();
         if let Some(state) = self
@@ -528,6 +578,7 @@ impl<P: Policy> Fields<P> {
         Ok(())
     }
 
+    /// Apply an AM or PM marker and check it against the clock.
     pub fn apply_ampm(&mut self, value: i32) -> ParseResult<()> {
         if self.strict() && self.ampm != -1 && self.ampm != value {
             return Err(Self::conflict("AM/PM", self.ampm, value));
@@ -586,6 +637,7 @@ impl<P: Policy> Fields<P> {
     }
 
     #[inline(always)]
+    /// Record a numeric date token using its known role and width.
     pub fn set_ymd_int(&mut self, mut flag: i32, mut value: i64) -> ParseResult<bool> {
         if self.idx >= 2 && flag == 0 {
             return Ok(false);
@@ -616,6 +668,7 @@ impl<P: Policy> Fields<P> {
         self.record_ymd(flag, value as i32)
     }
 
+    /// Read code points into a pending date token.
     pub fn set_ymd_str(&mut self, mut flag: i32, token: &[u32]) -> ParseResult<bool> {
         if self.idx >= 2 && flag == 0 {
             return Ok(false);
@@ -674,6 +727,7 @@ impl<P: Policy> Fields<P> {
     }
 
     #[inline(always)]
+    /// Add a valid pending year, month or day candidate.
     pub fn record_ymd(&mut self, flag: i32, value: i32) -> ParseResult<bool> {
         self.resolved = false;
         let index = match flag {
@@ -718,14 +772,17 @@ impl<P: Policy> Fields<P> {
         Ok(true)
     }
 
+    /// Count pending calendar components.
     pub fn ymd_slots_filled(&self) -> i32 {
         self.idx + 1
     }
 
+    /// Count assigned year, month and day roles.
     pub fn ymd_roles_resolved(&self) -> i32 {
         i32::from(self.yidx != -1) + i32::from(self.midx != -1) + i32::from(self.didx != -1)
     }
 
+    /// Check whether a candidate can denote a valid day of month.
     pub fn could_be_day(&self, value: i64) -> bool {
         if self.didx != -1 || value < 1 {
             return false;
@@ -742,6 +799,7 @@ impl<P: Policy> Fields<P> {
         value <= calendar::days_in_month(i64::from(year), month)
     }
 
+    /// Check whether a candidate can denote an ordinal day.
     pub fn could_be_doy(&self, value: i64) -> bool {
         self.doy == -1
             && value >= 1
@@ -751,34 +809,44 @@ impl<P: Policy> Fields<P> {
             && value <= 365 + i64::from(calendar::leap(i64::from(self.ymd[self.yidx as usize])))
     }
 
+    /// Report whether the year is set.
     pub fn is_year_set(&self) -> bool {
         self.yidx != -1 || self.year != -1
     }
+    /// Report whether the month is set.
     pub fn is_month_set(&self) -> bool {
         self.midx != -1 || self.month != -1
     }
+    /// Report whether the day is set.
     pub fn is_day_set(&self) -> bool {
         self.didx != -1 || self.day != -1
     }
+    /// Report whether the hour is set.
     pub fn is_hour_set(&self) -> bool {
         self.hour != -1
     }
+    /// Report whether the minute is set.
     pub fn is_minute_set(&self) -> bool {
         self.minute != -1
     }
+    /// Report whether the second is set.
     pub fn is_second_set(&self) -> bool {
         self.second != -1
     }
+    /// Report whether microseconds are set.
     pub fn is_microsecond_set(&self) -> bool {
         self.microsecond != -1
     }
+    /// Report whether a weekday was captured.
     pub fn is_weekday_set(&self) -> bool {
         self.weekday != -1
     }
+    /// Report whether a numeric offset was captured.
     pub fn is_tzoffset_set(&self) -> bool {
         self.tzoffset != -100_000
     }
 
+    /// Report whether any date or clock fields were recognized.
     pub fn valid(&self) -> bool {
         self.is_year_set()
             || self.is_month_set()

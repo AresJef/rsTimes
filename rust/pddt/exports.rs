@@ -123,7 +123,7 @@ fn _pddt_export<'py>(
     if !data.len().is_multiple_of(8) || kind > 5 {
         return Err(crate::error_context::runtime("invalid export metadata"));
     }
-    let unit = Unit::parse(unit)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     let count = data.len() / 8;
     let aware = zone.is_some_and(|z| !z.is_none());
     let utc_only = kind == 5 || (kind == 0 || kind == 1) && utc || kind == 3 && aware;
@@ -422,7 +422,7 @@ fn _pddt_objects<'py>(
             "invalid object export buffer",
         ));
     }
-    let unit = Unit::parse(unit)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     let view = View::new(py, zone)?;
     let mut options = ObjectOptions {
         class,

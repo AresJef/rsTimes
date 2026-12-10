@@ -40,75 +40,12 @@ pub(crate) fn is_polars_series(value: &Bound<'_, PyAny>) -> bool {
 }
 use pyo3::types::{PyDelta, PyDeltaAccess, PyFloat, PyInt, PyString, PyType};
 
-/// Supported output resolutions, ordered from coarse to fine.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Unit {
-    Second,
-    Millisecond,
-    Microsecond,
-    Nanosecond,
-}
-impl Unit {
-    /// Validate a public unit name before processing any input.
-    pub(crate) fn parse(value: &str) -> PyResult<Self> {
-        match value {
-            "s" => Ok(Self::Second),
-            "ms" => Ok(Self::Millisecond),
-            "us" => Ok(Self::Microsecond),
-            "ns" => Ok(Self::Nanosecond),
-            _ => Err(crate::error_context::value_error(
-                "unit must be 's', 'ms', 'us' or 'ns'",
-            )),
-        }
-    }
-    /// Number of nanoseconds in one tick of this resolution.
-    pub(crate) fn nanos(self) -> i128 {
-        match self {
-            Self::Second => 1_000_000_000,
-            Self::Millisecond => 1_000_000,
-            Self::Microsecond => 1000,
-            Self::Nanosecond => 1,
-        }
-    }
-    /// Project an exact coordinate once, flooring toward the earlier tick.
-    /// A checked narrow coordinate needs no wide division; wide dates retain
-    /// the full integer path and are never constrained to an int64 container.
-    #[inline]
-    fn ticks(self, nanos: i128) -> i128 {
-        if self == Self::Nanosecond {
-            return nanos;
-        }
-        if let Ok(nanos) = i64::try_from(nanos) {
-            return i128::from(match self {
-                Self::Second => nanos.div_euclid(1_000_000_000),
-                Self::Millisecond => nanos.div_euclid(1_000_000),
-                Self::Microsecond => nanos.div_euclid(1000),
-                Self::Nanosecond => nanos,
-            });
-        }
-        if self == Self::Microsecond
-            && let Ok(high) = i64::try_from(nanos >> 10)
-            && let Some(correction) = high
-                .checked_mul(24)
-                .and_then(|value| value.checked_add((nanos & 1023) as i64))
-        {
-            // n = 1024*high + low = 1000*high + (24*high + low).
-            // This exact floor identity also holds for negative n. Ordinary
-            // wide calendar outputs need only one constant native division;
-            // failed intermediate checks retain the original full-width path.
-            return i128::from(high) + i128::from(correction.div_euclid(1000));
-        }
-        nanos.div_euclid(self.nanos())
-    }
-    /// NumPy/pandas spelling for this resolution.
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Second => "s",
-            Self::Millisecond => "ms",
-            Self::Microsecond => "us",
-            Self::Nanosecond => "ns",
-        }
-    }
+pub(crate) use rstimes_core::epoch::Unit;
+
+/// Validate a public unit at the Python boundary.
+#[inline]
+pub(crate) fn parse_unit(value: &str) -> PyResult<Unit> {
+    Unit::parse(value).map_err(crate::error_context::core_error)
 }
 
 /// A prepared public unit, with unknown text deferred to the original value
@@ -165,7 +102,7 @@ impl EpochUnit<'_, '_> {
             Self::Known(unit) => Ok(unit),
             Self::Deferred(text) => {
                 let word = text.to_str()?;
-                Unit::parse(word).map_err(|error| {
+                parse_unit(word).map_err(|error| {
                     crate::error_context::argument(
                         py,
                         error,
@@ -602,59 +539,13 @@ pub(crate) fn numpy_ticks(ticks: i64, code: i32, multiplier: i32) -> PyResult<Pa
     native_datetime_ticks(ticks, code, multiplier)
 }
 
-/// Decode a physically valid native date tick. Its caller has already applied
-/// the source's sentinel or independent validity rule; MIN itself is a value.
+/// Decode a checked native tick before constructing a Python-facing carrier.
 pub(crate) fn native_datetime_ticks(ticks: i64, code: i32, multiplier: i32) -> PyResult<Parsed> {
-    let ticks = crate::numpy_scalar::scaled_ticks(ticks, multiplier)?;
-    let (ns, unit) = match code {
-        0 | 1 => {
-            let months = if code == 0 {
-                ticks
-                    .checked_mul(12)
-                    .ok_or_else(|| crate::error_context::overflow("NumPy year overflow"))?
-            } else {
-                ticks
-            };
-            let year = months
-                .div_euclid(12)
-                .checked_add(1970)
-                .ok_or_else(|| crate::error_context::overflow("NumPy year overflow"))?;
-            let month = (months.rem_euclid(12) + 1) as u8;
-            let ordinal =
-                crate::civil::ordinal(year, month, 1).map_err(crate::error_context::overflow)?;
-            let nanos = ordinal
-                .checked_sub(719_163)
-                .and_then(|days| days.checked_mul(86_400_000_000_000))
-                .ok_or_else(|| crate::error_context::overflow("NumPy datetime epoch overflow"))?;
-            (nanos, Unit::Second)
-        }
-        2 | 4..=10 => {
-            let (scale, unit) = match code {
-                2 => (604_800_000_000_000, Unit::Second),
-                4 => (86_400_000_000_000, Unit::Second),
-                5 => (3_600_000_000_000, Unit::Second),
-                6 => (60_000_000_000, Unit::Second),
-                7 => (1_000_000_000, Unit::Second),
-                8 => (1_000_000, Unit::Millisecond),
-                9 => (1000, Unit::Microsecond),
-                _ => (1, Unit::Nanosecond),
-            };
-            (
-                ticks.checked_mul(scale).ok_or_else(|| {
-                    crate::error_context::overflow("NumPy datetime epoch overflow")
-                })?,
-                unit,
-            )
-        }
-        _ => {
-            return Err(crate::error_context::value_error(
-                "unsupported NumPy datetime unit; use years through nanoseconds",
-            ));
-        }
-    };
+    let decoded = rstimes_core::epoch::decode_numpy_ticks(ticks, code, multiplier)
+        .map_err(crate::error_context::core_error)?;
     Ok(Parsed {
-        nanos: ns,
-        unit,
+        nanos: decoded.nanos,
+        unit: decoded.unit,
         zone: Zone::Naive,
     })
 }

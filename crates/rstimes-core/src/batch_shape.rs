@@ -1,23 +1,34 @@
 //! Scalar roles and strict positional column lengths, independent of containers.
-pub(crate) enum Column<T> {
+/// A scalar operand or complete typed column.
+pub enum Column<T> {
+    /// A single value broadcast to every row.
     Scalar(T),
+    /// One value per row.
     Values(Vec<T>),
 }
 impl<T: Copy> Column<T> {
-    pub(crate) fn scalar(&self) -> Option<T> {
+    /// Borrow the scalar by value when this operand is broadcast.
+    pub fn scalar(&self) -> Option<T> {
         match self {
             Self::Scalar(value) => Some(*value),
             Self::Values(_) => None,
         }
     }
 
-    pub(crate) fn get(&self, row: usize) -> T {
+    /// Read the operand at a validated row index.
+    pub fn get(&self, row: usize) -> T {
         match self {
             Self::Scalar(value) => *value,
             Self::Values(values) => values[row],
         }
     }
-    pub(crate) fn len(&self) -> Option<usize> {
+    /// Report an empty positional column. A scalar can always broadcast.
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Self::Values(values) if values.is_empty())
+    }
+
+    /// Return the length of a column operand, if any.
+    pub fn len(&self) -> Option<usize> {
         match self {
             Self::Scalar(_) => None,
             Self::Values(values) => Some(values.len()),
@@ -25,7 +36,8 @@ impl<T: Copy> Column<T> {
     }
 }
 
-pub(crate) fn length(
+/// Validate that non-scalar operands have a common length.
+pub fn length(
     lengths: impl IntoIterator<Item = Option<usize>>,
     size: Option<usize>,
 ) -> Result<usize, &'static str> {

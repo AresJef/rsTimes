@@ -6,8 +6,6 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyType};
 
-use crate::epoch::Unit;
-
 static ARRAY_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 
 /// Captured at the old snapshot point, before any later Python argument runs.
@@ -135,8 +133,8 @@ fn _pddt_rescale<'py>(
     multiplier: i64,
 ) -> PyResult<Bound<'py, PyBytes>> {
     let data = data.as_slice()?;
-    let source = Unit::parse(source_unit)?.nanos();
-    let target = Unit::parse(target_unit)?.nanos();
+    let source = crate::epoch::parse_unit(source_unit)?.nanos();
+    let target = crate::epoch::parse_unit(target_unit)?.nanos();
     if !data.len().is_multiple_of(8) || multiplier < 1 {
         return Err(crate::error_context::value_error(
             "invalid date buffer or dtype multiplier",

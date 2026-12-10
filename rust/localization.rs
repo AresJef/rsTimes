@@ -1,18 +1,19 @@
 //! Independent Gregorian names and native system timezone discovery.
 //! CLDR is compiled data; neither service imports date classes from this library.
 
+use cldr::ENGLISH as ENGLISH_GROUP;
+pub(crate) use cldr::native_name;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDateAccess, PyDateTime, PyString, PyType, PyTzInfo};
+use rstimes_core::format::localization as cldr;
 use std::sync::OnceLock;
-#[path = "localization_data.rs"]
-mod data;
 static PYTZ_TYPES: PyOnceLock<Vec<Py<PyType>>> = PyOnceLock::new();
 static ENGLISH: PyOnceLock<[Py<PyString>; 19]> = PyOnceLock::new();
 // Only compiled CLDR groups can occupy a slot; arbitrary locale text is never retained.
-static GROUP_NAMES: [PyOnceLock<[Py<PyString>; 19]>; data::GROUPS.len()] =
-    [const { PyOnceLock::new() }; data::GROUPS.len()];
+static GROUP_NAMES: [PyOnceLock<[Py<PyString>; 19]>; cldr::GROUP_COUNT] =
+    [const { PyOnceLock::new() }; cldr::GROUP_COUNT];
 
 /// Adapt only genuine, already loaded pytz types; absence is not cached.
 #[pyfunction]
@@ -131,61 +132,24 @@ fn _localized_name<'py>(
 
 /// Resolve one CLDR group before an array loop, preserving scalar locale rules.
 pub(crate) fn name_group(py: Python<'_>, locale: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
-    let group = if let Some(locale) = locale.filter(|locale| !locale.is_none()) {
-        let text = locale
-            .cast::<PyString>()
-            .map_err(|_| {
-                crate::error_context::type_error(
-                    "locale must be a string identifier or None, for example 'en_US'",
-                )
-            })?
-            .to_str()?;
-        if matches!(text, "en_US" | "en") {
-            data::ENGLISH
-        } else {
-            let code = text.split(['.', '@']).next().unwrap_or("");
-            let mut inline = [0u8; 32];
-            let owned;
-            let key = if code
-                .bytes()
-                .any(|byte| byte == b'_' || byte.is_ascii_uppercase())
-            {
-                // ASCII normalization cannot change the length or any UTF8
-                // multibyte codepoint. Compare bytes directly: str ordering is
-                // the same byte ordering. Long identifiers remain complete.
-                let normalize = |byte: u8| {
-                    if byte == b'_' {
-                        b'-'
-                    } else {
-                        byte.to_ascii_lowercase()
-                    }
-                };
-                if code.len() <= inline.len() {
-                    for (slot, byte) in inline.iter_mut().zip(code.bytes().map(normalize)) {
-                        *slot = byte;
-                    }
-                    &inline[..code.len()]
-                } else {
-                    owned = code.bytes().map(normalize).collect::<Vec<_>>();
-                    owned.as_slice()
-                }
-            } else {
-                code.as_bytes()
-            };
-            match data::LOCALES.binary_search_by(|entry| entry.0.as_bytes().cmp(key)) {
-                Ok(index) => data::LOCALES[index].1,
-                Err(_) => {
-                    return Err(crate::error_context::value_error(format!(
-                        "unknown locale {}; use a supported CLDR identifier such as 'en_US' or 'zh_CN'",
-                        crate::error_context::text_preview(py, text)?,
-                    )));
-                }
-            }
-        }
-    } else {
-        data::ENGLISH
+    let Some(locale) = locale.filter(|locale| !locale.is_none()) else {
+        return Ok(ENGLISH_GROUP);
     };
-    Ok(group)
+    let text = locale
+        .cast::<PyString>()
+        .map_err(|_| {
+            crate::error_context::type_error(
+                "locale must be a string identifier or None, for example 'en_US'",
+            )
+        })?
+        .to_str()?;
+    if let Some(group) = cldr::group(text) {
+        return Ok(group);
+    }
+    Err(crate::error_context::value_error(format!(
+        "unknown locale {}; use a supported CLDR identifier such as 'en_US' or 'zh_CN'",
+        crate::error_context::text_preview(py, text)?,
+    )))
 }
 
 /// Return one compiled wide month or weekday name without parsing locale again.
@@ -194,24 +158,16 @@ pub(crate) fn calendar_name(
     group: usize,
     position: usize,
 ) -> PyResult<Bound<'_, PyString>> {
-    if group == data::ENGLISH {
+    if group == ENGLISH_GROUP {
         let names = ENGLISH.get_or_init(py, || {
-            std::array::from_fn(|index| PyString::new(py, data::GROUPS[group][index]).unbind())
+            std::array::from_fn(|index| PyString::new(py, cldr::names(group)[index]).unbind())
         });
         return Ok(names[position].bind(py).clone());
     }
     let names = GROUP_NAMES[group].get_or_init(py, || {
-        std::array::from_fn(|index| PyString::new(py, data::GROUPS[group][index]).unbind())
+        std::array::from_fn(|index| PyString::new(py, cldr::names(group)[index]).unbind())
     });
     Ok(names[position].bind(py).clone())
-}
-
-/// Immutable compiled names for Python-free native column workers.
-pub(crate) fn native_name(group: usize, position: usize) -> Option<&'static str> {
-    data::GROUPS
-        .get(group)
-        .and_then(|names| names.get(position))
-        .copied()
 }
 
 /// Register the small independent services; registration does not probe local time.

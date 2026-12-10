@@ -1,11 +1,15 @@
 //! Shared pure calendar facts; container, validity and timezone are adapters.
 const DAY: i128 = 86_400_000_000_000;
 #[derive(Debug)]
-pub(crate) enum Error {
+/// Failure while deriving a calendar fact.
+pub enum Error {
+    /// The ordinal or coordinate exceeds the supported range.
     Capacity(&'static str),
+    /// An unsupported const query reached the kernel.
     Internal(&'static str),
 }
-pub(crate) fn iso_at(year: i64, ordinal: i64) -> Result<[i64; 3], Error> {
+/// Return ISO year, week and weekday for the Gregorian date.
+pub fn iso_at(year: i64, ordinal: i64) -> Result<[i64; 3], Error> {
     let start = crate::calendar::checked_ordinal(year, 1, 1).map_err(Error::Capacity)?;
     iso_from_start(year, ordinal, start)
 }
@@ -15,7 +19,7 @@ pub(crate) fn iso_at(year: i64, ordinal: i64) -> Result<[i64; 3], Error> {
 /// # Errors
 /// Preserves capacity errors when resolving an adjacent ISO year.
 #[inline]
-pub(crate) fn iso_from_start(year: i64, ordinal: i64, start: i64) -> Result<[i64; 3], Error> {
+pub fn iso_from_start(year: i64, ordinal: i64, start: i64) -> Result<[i64; 3], Error> {
     let weekday = (ordinal - 1).rem_euclid(7) + 1;
     let mut week = (ordinal - start + 1 - weekday + 10).div_euclid(7);
     let mut iso_year = year;
@@ -49,7 +53,8 @@ const fn long_year_cycle() -> [bool; 400] {
 
 const LONG_YEAR_CYCLE: [bool; 400] = long_year_cycle();
 
-pub(crate) fn long_year(year: i64) -> Result<bool, Error> {
+/// Return whether the ISO year contains week 53.
+pub fn long_year(year: i64) -> Result<bool, Error> {
     if let Ok(bounded) = i32::try_from(year) {
         // The Gregorian400-year cycle also repeats weekdays. This range's
         // January1 always fits the existing ordinal type; preserve the original
@@ -68,13 +73,14 @@ fn leap_count(year: i64) -> i128 {
 /// One resolved local day and its last expensive, target-independent fact.
 /// Clock and external timezone/DST work happen before this cache is consulted.
 #[derive(Clone, Copy)]
-pub(crate) struct DayFactCache {
+pub struct DayFactCache {
     ordinal: i64,
     fields: [i64; 3],
     result: Option<(u8, i64)>,
 }
 
-pub(crate) fn fact<const Q: u8>(
+/// Resolve one calendar fact with a const-specialized query selector.
+pub fn fact<const Q: u8>(
     wall: i128,
     target: Option<i64>,
     cached: &mut Option<DayFactCache>,

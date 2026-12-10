@@ -171,7 +171,7 @@ fn _pddt_strftime<'py>(
         return Err(crate::error_context::runtime("invalid date output buffer"));
     }
     let timestamp = crate::interop::timestamp_class(py)?;
-    let quantum = crate::epoch::Unit::parse(unit)?.nanos();
+    let quantum = crate::epoch::parse_unit(unit)?.nanos();
     let kwargs = PyDict::new(py);
     kwargs.set_item("unit", unit)?;
     kwargs.set_item("tz", zone)?;

@@ -1,5 +1,6 @@
 //! Calendar boundaries and grid/Snap/fraction operations on native columns.
 use super::finish::{Failure, Kind};
+use crate::calendar::dst;
 use crate::epoch::Unit;
 use crate::period::{Period, Snap};
 use crate::temporal_zone::{Candidates, Zone};
@@ -64,11 +65,14 @@ fn _pldt_period_prepare(
 ) -> PyResult<Context> {
     let operation = match kind {
         "boundary" if mode <= 3 => Operation::Boundary {
-            period: Period::parse(token.unwrap_or(""), mode >= 2)?,
+            period: Period::parse(token.unwrap_or(""), mode >= 2)
+                .map_err(crate::error_context::period_error)?,
             mode,
             query,
         },
-        "snap" => Operation::Snap(Period::parse(token.unwrap_or(""), true)?),
+        "snap" => Operation::Snap(
+            Period::parse(token.unwrap_or(""), true).map_err(crate::error_context::period_error)?,
+        ),
         "round" if value > 0 && mode <= 2 => Operation::Round { step: value, mode },
         "fsp" if value >= 0 => Operation::Fsp(value.min(9) as i64),
         _ => {
@@ -222,11 +226,7 @@ fn rounded(wall: i128, source: i128, step: i128, mode: u8, zone: &Zone) -> Resul
             Candidates::Repeated(a, b) => [Some(a), Some(b)],
             Candidates::Gap { .. } => [None, None],
         };
-        choices
-            .into_iter()
-            .flatten()
-            .filter(|value| crate::period::direction(*value, source, mode))
-            .min_by_key(|value| ((*value - source).abs(), *value))
+        dst::occurrence(choices, source, mode)
     };
     let candidate = zone.candidates(wall)?;
     let Candidates::Gap { before, after } = candidate else {
@@ -238,20 +238,13 @@ fn rounded(wall: i128, source: i128, step: i128, mode: u8, zone: &Zone) -> Resul
         });
     };
     let (begin, end) = zone.gap_edges(wall, before, after)?;
-    let lower = (begin - 1).div_euclid(step) * step;
-    let upper = (end.div_euclid(step) + i128::from(end.rem_euclid(step) != 0)) * step;
     let mut best = None;
-    for wall in [lower, upper] {
-        if let Some(value) = select(zone.candidates(wall)?)
-            && best.is_none_or(|previous: i128| {
-                (value - source).abs() < (previous - source).abs()
-                    || ((value - source).abs() == (previous - source).abs() && value > previous)
-            })
-        {
-            best = Some(value)
+    for wall in dst::gap_grid(begin - 1, end, step) {
+        if let Some(instant) = select(zone.candidates(wall)?) {
+            dst::consider(&mut best, (instant, ()), source, mode, dst::Tie::Later);
         }
     }
-    best.ok_or_else(|| {
+    best.map(|(instant, ())| instant).ok_or_else(|| {
         Failure::new(
             Kind::Value,
             "no valid rounded boundary preserves the requested direction",

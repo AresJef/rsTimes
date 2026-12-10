@@ -24,7 +24,7 @@ fn _pddt_strptime<'py>(
     target: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
     let context = Context::prepare(&format, cfg)?;
-    let requested = unit.map(Unit::parse).transpose()?;
+    let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let mut rows = Rows::new(Unit::Microsecond);
     let mut read = |value: &Bound<'py, PyAny>| -> PyResult<()> {
         if let Ok(text) = value.cast::<PyString>() {

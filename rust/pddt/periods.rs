@@ -1,23 +1,16 @@
 //! Native calendar bounds, shared by boundary transforms and direct predicates.
 use super::common::{NS_DAY, pack, pack_error};
 use super::zones::Candidates;
+use crate::calendar::dst;
 use crate::epoch::{Unit, Zone};
+use crate::error_context::period_error;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 pub(super) use crate::period::Period;
 use crate::period::Snap;
-impl From<crate::period::Error> for PyErr {
-    fn from(error: crate::period::Error) -> Self {
-        match error {
-            crate::period::Error::Value(message) => crate::error_context::value_error(message),
-            crate::period::Error::Capacity(message) => crate::error_context::overflow(message),
-            crate::period::Error::Internal(message) => crate::error_context::runtime(message),
-        }
-    }
-}
 fn align(value: i128, unit: Unit, end: bool) -> PyResult<i128> {
-    crate::period::align(value, unit.nanos(), end).map_err(PyErr::from)
+    crate::period::align(value, unit.nanos(), end).map_err(period_error)
 }
 
 /// Actual candidates at a local bound, clipped to this period and output lattice.
@@ -203,8 +196,8 @@ fn _pddt_period<'py>(
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date source buffer"));
     }
-    let period = Period::parse(token, mode >= 2)?;
-    let unit = Unit::parse(unit)?;
+    let period = Period::parse(token, mode >= 2).map_err(period_error)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     let zone = zone.filter(|v| !v.is_none());
     if mode == 2 && !query && zone.is_none() && matches!(period, Period::Day) {
         return naive_day_start(py, data, unit, entry);
@@ -248,11 +241,11 @@ fn _pddt_period<'py>(
             };
             let (lower, upper) = if let Some(bounds) = &mut month_bounds {
                 if wall < bounds.0 || wall >= bounds.1 {
-                    *bounds = period.bounds(wall)?;
+                    *bounds = period.bounds(wall).map_err(period_error)?;
                 }
                 *bounds
             } else {
-                period.bounds(wall)?
+                period.bounds(wall).map_err(period_error)?
             };
             let end = mode % 2 == 1;
             let target = if mode < 2 {
@@ -340,7 +333,7 @@ fn _pddt_fsp<'py>(
     if precision >= 9 {
         return Ok((PyBytes::new(py, data), false));
     }
-    let unit = Unit::parse(unit)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     let factor = 10_i128.pow((9 - precision) as u32);
     let zone = zone.filter(|v| !v.is_none());
     if zone.is_none() {
@@ -397,9 +390,6 @@ fn _pddt_fsp<'py>(
     Ok((pack(py, &values, unit, true, entry)?, changed))
 }
 
-fn direction(value: i128, source: i128, mode: u8) -> bool {
-    crate::period::direction(value, source, mode)
-}
 fn rounded(
     wall: i128,
     source: i128,
@@ -413,11 +403,7 @@ fn rounded(
             Candidates::Repeated(a, b) => [Some(a), Some(b)],
             Candidates::Gap { .. } => [None, None],
         };
-        choices
-            .into_iter()
-            .flatten()
-            .filter(|v| direction(*v, source, mode))
-            .min_by_key(|v| ((*v - source).abs(), *v))
+        dst::occurrence(choices, source, mode)
     };
     let candidate = super::zones::candidates(wall, zone)?;
     let Candidates::Gap { before, after } = candidate else {
@@ -435,20 +421,13 @@ fn rounded(
     )?;
     let last = (i128::from(last) + 1) * 1000 - 1;
     let first = i128::from(first) * 1000;
-    let lower = last.div_euclid(step) * step;
-    let upper = (first.div_euclid(step) + i128::from(first.rem_euclid(step) != 0)) * step;
     let mut best = None;
-    for wall in [lower, upper] {
-        if let Some(value) = select(super::zones::candidates(wall, zone)?)
-            && best.is_none_or(|previous: i128| {
-                (value - source).abs() < (previous - source).abs()
-                    || ((value - source).abs() == (previous - source).abs() && value > previous)
-            })
-        {
-            best = Some(value);
+    for wall in dst::gap_grid(last, first, step) {
+        if let Some(instant) = select(super::zones::candidates(wall, zone)?) {
+            dst::consider(&mut best, (instant, ()), source, mode, dst::Tie::Later);
         }
     }
-    best.ok_or_else(|| {
+    best.map(|(instant, ())| instant).ok_or_else(|| {
         crate::error_context::value_error(
             "no valid rounded boundary preserves the requested direction",
         )
@@ -487,7 +466,8 @@ fn naive_round_ticks<'py>(
             }
             // Both the coordinate and the grid are bounded i64 values. The
             // shared calculation fits i128, so only final projection can fail.
-            let rounded = crate::period::rounded(i128::from(tick), i128::from(step), mode)?;
+            let rounded = crate::period::rounded(i128::from(tick), i128::from(step), mode)
+                .map_err(period_error)?;
             let packed = i64::try_from(rounded)
                 .ok()
                 .filter(|tick| *tick != i64::MIN)
@@ -516,7 +496,7 @@ fn _pddt_round<'py>(
             "invalid rounding grid or mode",
         ));
     }
-    let unit = Unit::parse(unit)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     let zone = zone.filter(|v| !v.is_none());
     if zone.is_none()
         && step % unit.nanos() == 0
@@ -548,7 +528,7 @@ fn _pddt_round<'py>(
                     None,
                 )?
             };
-            let target = crate::period::rounded(wall, step, mode)?;
+            let target = crate::period::rounded(wall, step, mode).map_err(period_error)?;
             if target == wall {
                 values.push(Some(source));
                 return Ok(());
@@ -602,7 +582,7 @@ impl SnapCache {
                 }
             }
         }
-        let values = spec.candidates(start, later, zone, unit)?;
+        let values = snap_candidates(spec, start, later, zone, unit)?;
         if self.enabled {
             self.choices[self.next] = Some(SnapChoice {
                 start,
@@ -615,50 +595,57 @@ impl SnapCache {
     }
 }
 
-impl Snap {
-    fn candidates(
-        self,
-        mut start: i128,
-        later: bool,
-        zone: &Bound<'_, PyAny>,
-        unit: Unit,
-    ) -> PyResult<[Option<i128>; 2]> {
-        for _ in 0..4 {
-            let choices = edge_candidates(start, self.end(start)?, false, zone, unit)?;
-            if choices.iter().any(Option::is_some) {
-                return Ok(choices);
-            }
-            if self.months != 0 {
-                start = self.shift(start, if later { 1 } else { -1 })?;
-                continue;
-            }
-            let Candidates::Gap { before, after } = super::zones::candidates(start, zone)? else {
-                return Err(crate::error_context::value_error(
-                    "no representable adjacent Snap period at this unit",
-                ));
-            };
-            let (last, first) = crate::pydt::gap_edges(
-                i64::try_from(start.div_euclid(1000))
-                    .map_err(|_| crate::error_context::overflow("regional Snap overflow"))?,
-                after - before,
-                zone,
-            )?;
-            let edge = if later {
-                i128::from(first) * 1000
-            } else {
-                (i128::from(last) + 1) * 1000 - 1
-            };
-            let next = start + (edge - start).div_euclid(self.step) * self.step;
-            start = if next == start {
-                self.shift(start, if later { 1 } else { -1 })?
-            } else {
-                next
-            };
+fn snap_candidates(
+    spec: Snap,
+    mut start: i128,
+    later: bool,
+    zone: &Bound<'_, PyAny>,
+    unit: Unit,
+) -> PyResult<[Option<i128>; 2]> {
+    for _ in 0..4 {
+        let choices = edge_candidates(
+            start,
+            spec.end(start).map_err(period_error)?,
+            false,
+            zone,
+            unit,
+        )?;
+        if choices.iter().any(Option::is_some) {
+            return Ok(choices);
         }
-        Err(crate::error_context::value_error(
-            "timezone cannot confirm adjacent existing Snap periods",
-        ))
+        if spec.months != 0 {
+            start = spec
+                .shift(start, if later { 1 } else { -1 })
+                .map_err(period_error)?;
+            continue;
+        }
+        let Candidates::Gap { before, after } = super::zones::candidates(start, zone)? else {
+            return Err(crate::error_context::value_error(
+                "no representable adjacent Snap period at this unit",
+            ));
+        };
+        let (last, first) = crate::pydt::gap_edges(
+            i64::try_from(start.div_euclid(1000))
+                .map_err(|_| crate::error_context::overflow("regional Snap overflow"))?,
+            after - before,
+            zone,
+        )?;
+        let edge = if later {
+            i128::from(first) * 1000
+        } else {
+            (i128::from(last) + 1) * 1000 - 1
+        };
+        let next = start + (edge - start).div_euclid(spec.step) * spec.step;
+        start = if next == start {
+            spec.shift(start, if later { 1 } else { -1 })
+                .map_err(period_error)?
+        } else {
+            next
+        };
     }
+    Err(crate::error_context::value_error(
+        "timezone cannot confirm adjacent existing Snap periods",
+    ))
 }
 
 #[pyfunction]
@@ -674,8 +661,8 @@ fn _pddt_snap<'py>(
         return Err(crate::error_context::runtime("invalid date source buffer"));
     }
     // Validate even empty/all-missing data; the actual alignment uses each row.
-    let period = Period::parse(token, true)?;
-    let unit = Unit::parse(unit)?;
+    let period = Period::parse(token, true).map_err(period_error)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     if matches!(period, Period::Tick(1))
         || matches!(period, Period::Tick(1000)) && unit != Unit::Nanosecond
     {
@@ -688,7 +675,9 @@ fn _pddt_snap<'py>(
     )?;
     let spec = Snap::new(period);
     if let Some(offset) = fixed
-        && let Some(grid) = spec.grid(i128::from(offset) * 1000, unit.nanos())?
+        && let Some(grid) = spec
+            .grid(i128::from(offset) * 1000, unit.nanos())
+            .map_err(period_error)?
     {
         let mut changed = false;
         let output = PyBytes::new_with(py, data.len(), |output| {
@@ -741,8 +730,8 @@ fn _pddt_snap<'py>(
                     None,
                 )?
             };
-            let lower = spec.lower(wall)?;
-            let upper = spec.shift(lower, 1)?;
+            let lower = spec.lower(wall).map_err(period_error)?;
+            let upper = spec.shift(lower, 1).map_err(period_error)?;
             let value = (|| -> PyResult<i128> {
                 if let Some(offset) = fixed {
                     let offset = i128::from(offset) * 1000;
@@ -785,10 +774,12 @@ fn _pddt_snap<'py>(
                         expanded = true;
                         for offset in [start - a, start - b] {
                             let projected = source + offset;
-                            let aligned = spec.period.bounds(projected)?.0;
-                            for candidate in
-                                [spec.shift(aligned, -1)?, aligned, spec.shift(aligned, 1)?]
-                            {
+                            let aligned = spec.period.bounds(projected).map_err(period_error)?.0;
+                            for candidate in [
+                                spec.shift(aligned, -1).map_err(period_error)?,
+                                aligned,
+                                spec.shift(aligned, 1).map_err(period_error)?,
+                            ] {
                                 if !starts.contains(&candidate) {
                                     starts.push(candidate);
                                 }

@@ -154,8 +154,8 @@ fn read_targets(
         let (code, multiplier) = options
             .numpy
             .ok_or_else(|| Failure::new(Kind::Value, "missing NumPy target unit"))?;
-        crate::date_input::scalar_unit(code)
-            .map_err(|e| Failure::new(Kind::Value, e.to_string()))?;
+        rstimes_core::epoch::numpy_date_unit(code)
+            .map_err(|e| Failure::new(Kind::Value, super::input::numpy_epoch_error(e)))?;
         for (row, value) in source
             .i64()
             .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
@@ -165,11 +165,13 @@ fn read_targets(
             let value = value
                 .filter(|v| *v != i64::MIN)
                 .map(|value| {
-                    crate::epoch::native_datetime_ticks(value, code, multiplier)
+                    rstimes_core::epoch::decode_numpy_ticks(value, code, multiplier)
                         .map(|parsed| (parsed.nanos, options.aware))
                 })
                 .transpose()
-                .map_err(|e| Failure::new(Kind::Capacity, e.to_string()).at(row))?;
+                .map_err(|e| {
+                    Failure::new(Kind::Capacity, super::input::numpy_epoch_error(e)).at(row)
+                })?;
             push(value).map_err(|e| e.at(row))?;
         }
     } else {
@@ -202,7 +204,7 @@ fn read_targets(
             }
             DataType::String => {
                 let mut rules = NativeRules::library();
-                let mut scratch = crate::parser::native::Scratch::default();
+                let mut scratch = crate::parser::native::Scratch::new(crate::parser::text::UNICODE);
                 let prepared = crate::parser::native::Options {
                     default: None,
                     yearfirst: None,

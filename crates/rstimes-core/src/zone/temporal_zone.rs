@@ -12,24 +12,37 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
 
+/// Version label of the compiled IANA snapshot.
+pub const DATABASE_VERSION: &str = tzdb_data::VERSION;
+/// Source hash of the compiled IANA snapshot.
+pub const DATABASE_HASH: &str = tzdb_data::VERSION_HASH;
+/// Canonical names and aliases available in the compiled snapshot.
+pub const DATABASE_NAMES: &[&str] = tzdb_data::TZ_NAMES;
+
 const NS_SECOND: i128 = 1_000_000_000;
 const NS_DAY: i128 = 86_400_000_000_000;
 
 /// Portable rule values, owned by an expression or eager preparation.
-#[derive(Clone, Deserialize, Serialize, pyo3::IntoPyObject)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ZoneData {
-    pub(crate) key: String,
+pub struct ZoneData {
+    /// IANA key or fixed-offset label.
+    pub key: String,
     #[serde(deserialize_with = "crate::serde_values::byte_vector")]
-    pub(crate) data: Vec<u8>,
-    pub(crate) fixed_seconds: Option<i32>,
+    /// Immutable TZif payload for a named timezone.
+    pub data: Vec<u8>,
+    /// Known fixed offset in seconds, when no TZif payload is needed.
+    pub fixed_seconds: Option<i32>,
 }
 
 /// Real target-capacity and local-data failures remain distinct at exits.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum ZoneError {
+pub enum ZoneError {
+    /// The prepared timezone or its portable data has the wrong form.
     Type(&'static str),
+    /// The instant or wall coordinate exceeds timezone capacity.
     Capacity(&'static str),
+    /// The requested zone or transition cannot be resolved.
     Value(&'static str),
 }
 impl std::fmt::Display for ZoneError {
@@ -44,10 +57,18 @@ impl std::fmt::Display for ZoneError {
 
 /// Native candidates, ordered by actual UTC time, never by a DST boolean.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Candidates {
+pub enum Candidates {
+    /// One real instant corresponds to the local wall coordinate.
     One(i128),
+    /// Two real instants correspond to the repeated wall coordinate.
     Repeated(i128, i128),
-    Gap { before: i32, after: i32 },
+    /// No instant corresponds to the local coordinate.
+    Gap {
+        /// UTC offset immediately before the transition, in seconds.
+        before: i32,
+        /// UTC offset immediately after the transition, in seconds.
+        after: i32,
+    },
 }
 
 /// The fixed variant never calls the regional backend.
@@ -59,7 +80,7 @@ enum Rules {
 
 /// Cheap immutable rule handle with its explicit portable snapshot.
 #[derive(Clone)]
-pub(crate) struct Zone {
+pub struct Zone {
     key: Arc<str>,
     data: Arc<[u8]>,
     rules: Rules,
@@ -69,7 +90,7 @@ pub(crate) struct Zone {
 static NAMED: OnceLock<RwLock<HashMap<&'static str, Zone>>> = OnceLock::new();
 
 /// Classify an already validated IANA key without creating regional rules.
-pub(crate) fn fixed_name_seconds(key: &str) -> Option<i32> {
+pub fn fixed_name_seconds(key: &str) -> Option<i32> {
     if matches!(
         key,
         "UTC"
@@ -132,7 +153,7 @@ fn civil(wall: i128) -> Result<DateTime, ZoneError> {
 
 impl Zone {
     /// Resolve an actual encoded schema name wholly in native code.
-    pub(crate) fn named(key: &str) -> Result<Self, String> {
+    pub fn named(key: &str) -> Result<Self, String> {
         let cache = NAMED.get_or_init(|| RwLock::new(HashMap::new()));
         if let Some(value) = cache
             .read()
@@ -176,7 +197,7 @@ impl Zone {
         Ok(write.entry(canonical).or_insert(value).clone())
     }
     /// Parse an immutable TZif snapshot or validate an explicitly encoded offset.
-    pub(crate) fn from_data(value: ZoneData) -> Result<Self, String> {
+    pub fn from_data(value: ZoneData) -> Result<Self, String> {
         if value.key.is_empty()
             || value.key.starts_with('/')
             || value.key.split('/').any(|part| part == ".." || part == ".")
@@ -224,11 +245,11 @@ impl Zone {
         })
     }
     /// The real encoded Polars timezone name.
-    pub(crate) fn key(&self) -> &str {
+    pub fn key(&self) -> &str {
         &self.key
     }
     /// Re-export only owned native data; there are no process-global handles.
-    pub(crate) fn snapshot(&self) -> ZoneData {
+    pub fn snapshot(&self) -> ZoneData {
         ZoneData {
             key: self.key.to_string(),
             data: self.data.to_vec(),
@@ -239,18 +260,18 @@ impl Zone {
         }
     }
     /// Fixed offset classification without a regional probe.
-    pub(crate) fn fixed_seconds(&self) -> Option<i32> {
+    pub fn fixed_seconds(&self) -> Option<i32> {
         match self.rules {
             Rules::Fixed(value) => Some(value),
             Rules::Region(_) => None,
         }
     }
     /// UTC to local coordinates, retaining integer precision.
-    pub(crate) fn wall(&self, instant: i128) -> Result<i128, ZoneError> {
+    pub fn wall(&self, instant: i128) -> Result<i128, ZoneError> {
         self.wall_and_offset(instant).map(|(wall, _)| wall)
     }
     /// Read the offset once when the same instant needs both projections.
-    pub(crate) fn wall_and_offset(&self, instant: i128) -> Result<(i128, i32), ZoneError> {
+    pub fn wall_and_offset(&self, instant: i128) -> Result<(i128, i32), ZoneError> {
         let offset = self.offset_seconds(instant)?;
         Ok((Self::apply_offset(instant, offset)?, offset))
     }
@@ -260,7 +281,7 @@ impl Zone {
             .ok_or(ZoneError::Capacity("timezone offset arithmetic overflow"))
     }
     /// Formatting may need a wall coordinate, numeric offset and name together.
-    pub(crate) fn wall_offset_name(&self, instant: i128) -> Result<(i128, i32, String), ZoneError> {
+    pub fn wall_offset_name(&self, instant: i128) -> Result<(i128, i32, String), ZoneError> {
         let (offset, name) = match &self.rules {
             Rules::Fixed(offset) => (*offset, self.abbreviation(instant)?),
             Rules::Region(zone) => {
@@ -272,7 +293,7 @@ impl Zone {
         Ok((Self::apply_offset(instant, offset)?, offset, name))
     }
     /// The local time table uses its original UTC/offset daylight marker.
-    pub(crate) fn wall_daylight(&self, instant: i128) -> Result<(i128, i64), ZoneError> {
+    pub fn wall_daylight(&self, instant: i128) -> Result<(i128, i64), ZoneError> {
         let (offset, daylight) = match &self.rules {
             Rules::Fixed(offset) => (*offset, if *offset == 0 { -1 } else { 0 }),
             Rules::Region(zone) => {
@@ -283,7 +304,8 @@ impl Zone {
         };
         Ok((Self::apply_offset(instant, offset)?, daylight))
     }
-    pub(crate) fn offset_seconds(&self, instant: i128) -> Result<i32, ZoneError> {
+    /// Return the active UTC offset in seconds at this instant.
+    pub fn offset_seconds(&self, instant: i128) -> Result<i32, ZoneError> {
         Ok(match &self.rules {
             Rules::Fixed(value) => *value,
             // TZif transitions have integral-second coordinates. Give the
@@ -294,7 +316,8 @@ impl Zone {
                 .seconds(),
         })
     }
-    pub(crate) fn is_dst(&self, instant: i128) -> Result<bool, ZoneError> {
+    /// Report whether this instant lies in daylight saving time.
+    pub fn is_dst(&self, instant: i128) -> Result<bool, ZoneError> {
         Ok(match &self.rules {
             Rules::Fixed(_) => false,
             Rules::Region(zone) => zone
@@ -303,7 +326,8 @@ impl Zone {
                 .is_dst(),
         })
     }
-    pub(crate) fn abbreviation(&self, instant: i128) -> Result<String, ZoneError> {
+    /// Return the active timezone abbreviation.
+    pub fn abbreviation(&self, instant: i128) -> Result<String, ZoneError> {
         Ok(match &self.rules {
             Rules::Fixed(0) => "UTC".into(),
             Rules::Fixed(offset) => format!(
@@ -318,7 +342,7 @@ impl Zone {
         })
     }
     /// Resolve only actual local ambiguity; simple offsets never allocate dates.
-    pub(crate) fn candidates(&self, wall: i128) -> Result<Candidates, ZoneError> {
+    pub fn candidates(&self, wall: i128) -> Result<Candidates, ZoneError> {
         let offset = match &self.rules {
             Rules::Fixed(offset) => {
                 return wall
@@ -344,7 +368,7 @@ impl Zone {
         }
     }
     /// Obtain exact local gap boundaries from the mature transition iterator.
-    pub(crate) fn gap_edges(
+    pub fn gap_edges(
         &self,
         wall: i128,
         before: i32,

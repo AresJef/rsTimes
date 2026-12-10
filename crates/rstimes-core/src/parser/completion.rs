@@ -4,10 +4,7 @@ use super::fields::{Fields, ParseError, ParseResult, Policy};
 /// Fill only missing YMD, fit an inherited day, and enforce the existing strict
 /// weekday rule. Target date capacity and zone existence belong to the exit.
 #[inline(always)]
-pub(crate) fn complete<P: Policy>(
-    f: &Fields<P>,
-    default: Option<[i32; 3]>,
-) -> ParseResult<[i32; 7]> {
+pub fn complete<P: Policy>(f: &Fields<P>, default: Option<[i32; 3]>) -> ParseResult<[i32; 7]> {
     let yy = if f.is_year_set() {
         f.year
     } else if let Some(date) = default {

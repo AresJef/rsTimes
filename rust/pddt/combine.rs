@@ -182,7 +182,7 @@ fn _pddt_combine<'py>(
     entry: &str,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
     let length = length([date.values.len(), time.values.len()], size)?;
-    let requested = unit.map(Unit::parse).transpose()?;
+    let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let replace = target.is_some_and(|t| !t.is_none());
     let repeat = length > 1
         && !date.today

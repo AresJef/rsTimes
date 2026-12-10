@@ -1,16 +1,14 @@
 //! Function-based date/time parsing and the Python compatibility boundary.
-mod completion;
+pub(crate) use rstimes_core::parser::completion;
 pub(crate) mod config;
-mod core;
-pub(crate) mod fields;
+pub(crate) use rstimes_core::parser::core;
+pub(crate) use rstimes_core::parser::fields;
 pub(crate) mod formatted;
 pub(crate) mod iso_factory;
 pub(crate) mod native;
 mod numbers;
 pub(crate) mod objects;
 pub(crate) mod prepared;
-mod resolve;
-mod scan;
 pub(crate) mod text;
 pub(crate) mod zones;
 
@@ -693,7 +691,7 @@ pub(crate) fn read_collection_fields<P: Policy>(
         options.dayfirst,
         false,
         options.isoformat,
-        Some(&mut scratch.tokens),
+        Some(scratch.tokens()),
     )
     .map_err(native_error)?
     .ok_or_else(|| {
@@ -958,7 +956,7 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
 
 #[cfg(test)]
 mod internal_rules_tests {
-    use super::{config, fields::Rule};
+    use super::fields::Rule;
 
     #[test]
     fn library_module_can_read_defaults_without_python_objects() {
@@ -976,7 +974,10 @@ mod internal_rules_tests {
             (Rule::Month, "unknown", -1),
         ] {
             let token: Vec<u32> = text.chars().map(u32::from).collect();
-            assert_eq!(config::default_lookup(rule, &token), value);
+            assert_eq!(
+                rstimes_core::parser::rules::default_lookup(rule, &token),
+                value
+            );
         }
     }
 }

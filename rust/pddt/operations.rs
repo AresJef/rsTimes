@@ -157,7 +157,7 @@ fn _pddt_transform<'py>(
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date buffer"));
     }
-    let unit = Unit::parse(unit)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     let source = zone.filter(|v| !v.is_none());
     let output = if replace_zone {
         target.filter(|v| !v.is_none())

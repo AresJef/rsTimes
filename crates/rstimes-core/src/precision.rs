@@ -3,13 +3,13 @@
 /// Python timezone offsets are strictly inside one day, in microseconds.
 /// Comparisons alone also handle the full signed64 domain without abs/negation.
 #[inline]
-pub(crate) fn valid_offset_us(value: i64) -> bool {
+pub fn valid_offset_us(value: i64) -> bool {
     -86_400_000_000 < value && value < 86_400_000_000
 }
 
 /// Failure after a real value has reached its final target resolution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TickError {
+pub enum TickError {
     /// An exact conversion would discard a nonzero remainder.
     Precision,
     /// The final tick cannot fit signed64.
@@ -18,14 +18,16 @@ pub(crate) enum TickError {
 
 /// Scalar epoch conversion has a distinct NaN rejection from date-missing input.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum FloatEpochError {
+pub enum FloatEpochError {
+    /// NaN cannot identify a date coordinate.
     NaN,
+    /// The floating-point coordinate exceeds integer capacity.
     Capacity,
 }
 
 /// Preserve whole numeric ticks before the approved fractional floor operation.
 #[inline]
-pub(crate) fn float_epoch_nanos(number: f64, scale: i128) -> Result<i128, FloatEpochError> {
+pub fn float_epoch_nanos(number: f64, scale: i128) -> Result<i128, FloatEpochError> {
     if number.is_nan() {
         return Err(FloatEpochError::NaN);
     }
@@ -45,7 +47,7 @@ pub(crate) fn float_epoch_nanos(number: f64, scale: i128) -> Result<i128, FloatE
 /// This function has no missing sentinel: each container applies that boundary.
 /// Explicit rounding means the earlier tick, including negative epochs.
 #[inline]
-pub(crate) fn epoch_tick(nanos: i128, tick_ns: i128, round_ok: bool) -> Result<i64, TickError> {
+pub fn epoch_tick(nanos: i128, tick_ns: i128, round_ok: bool) -> Result<i64, TickError> {
     debug_assert!(tick_ns > 0);
     if !round_ok && nanos.rem_euclid(tick_ns) != 0 {
         return Err(TickError::Precision);
@@ -54,7 +56,7 @@ pub(crate) fn epoch_tick(nanos: i128, tick_ns: i128, round_ok: bool) -> Result<i
 }
 
 /// Finest storage resolution needed by a duration's actual integer quantum.
-pub(crate) fn quantum_unit(nanos: i128) -> crate::epoch::Unit {
+pub fn quantum_unit(nanos: i128) -> crate::epoch::Unit {
     use crate::epoch::Unit;
     if nanos.rem_euclid(1000) != 0 {
         Unit::Nanosecond

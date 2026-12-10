@@ -292,7 +292,8 @@ fn decode_delta_scalar(value: &Bound<'_, PyAny>, datetime: bool) -> PyResult<Del
         ));
     }
     let unit = scalar.metadata.unit;
-    let ticks = scaled_ticks(scalar.value, scalar.metadata.multiplier)?;
+    let ticks = rstimes_core::epoch::scaled_ticks(scalar.value, scalar.metadata.multiplier)
+        .map_err(crate::error_context::core_error)?;
     if !matches!(unit, 0 | 1 | 2 | 4..=10) {
         return Err(unsupported_unit(unit, datetime));
     }
@@ -538,7 +539,8 @@ pub(crate) fn duration_nanoseconds(value: &Bound<'_, PyAny>) -> PyResult<Option<
             "NumPy NaT has no valid duration",
         ));
     }
-    let ticks = scaled_ticks(scalar.value, scalar.metadata.multiplier)?;
+    let ticks = rstimes_core::epoch::scaled_ticks(scalar.value, scalar.metadata.multiplier)
+        .map_err(crate::error_context::core_error)?;
     let scale = duration_scale(scalar.metadata.unit).ok_or_else(|| {
         crate::error_context::value_error(
             "pandas duration requires a fixed unit from weeks through nanoseconds",
@@ -658,7 +660,8 @@ fn convert_scalar(value: &Bound<'_, PyAny>, datetime: bool) -> PyResult<(i64, bo
     if scalar.metadata.multiplier == 1 {
         return convert_narrow(scalar.value, unit, datetime);
     }
-    let ticks = scaled_ticks(scalar.value, scalar.metadata.multiplier)?;
+    let ticks = rstimes_core::epoch::scaled_ticks(scalar.value, scalar.metadata.multiplier)
+        .map_err(crate::error_context::core_error)?;
     if let Ok(narrow) = i64::try_from(ticks) {
         return convert_narrow(narrow, unit, datetime);
     }
@@ -724,18 +727,6 @@ fn convert_narrow(ticks: i64, unit: i32, datetime: bool) -> PyResult<(i64, bool)
 #[inline]
 fn mul(value: i64, factor: i64) -> PyResult<i64> {
     value.checked_mul(factor).ok_or_else(overflow)
-}
-
-/// Apply NumPy's positive dtype multiplier before precision conversion.
-/// The input widths prove the product fits i128, even when it exceeds i64.
-#[inline]
-pub(crate) fn scaled_ticks(ticks: i64, multiplier: i32) -> PyResult<i128> {
-    if multiplier <= 0 {
-        return Err(crate::error_context::value_error(
-            "invalid NumPy unit multiplier",
-        ));
-    }
-    Ok(i128::from(ticks) * i128::from(multiplier))
 }
 
 /// Construct the same builtin datetime through the initialized public C API.

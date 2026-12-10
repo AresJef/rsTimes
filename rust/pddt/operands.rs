@@ -415,7 +415,7 @@ fn binary<'py, const DYNAMIC: bool>(
             "adding two dates has no date meaning",
         ));
     }
-    let unit = Unit::parse(unit)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     let selected = if operand.kind == 3 {
         unit.max(operand.unit)
     } else {

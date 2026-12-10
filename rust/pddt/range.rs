@@ -1,6 +1,7 @@
 //! Prepared static frequency plans and native range generation.
 use super::common::{Rows, finish, pack_error, pack_tick};
 use crate::epoch::{Parsed, Unit, Zone};
+use crate::error_context::range_generate_error;
 use crate::range_calendar::{Business, Frequency, Kind, Plan};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDelta, PyDeltaAccess, PyDict};
@@ -152,7 +153,7 @@ fn _pddt_frequency(kind: &str, n: i64, props: &Bound<'_, PyDict>) -> PyResult<Pl
     Ok(Plan {
         precision: props
             .get_item("precision")?
-            .map(|v| Unit::parse(v.extract::<&str>()?))
+            .map(|v| crate::epoch::parse_unit(v.extract::<&str>()?))
             .transpose()?
             .unwrap_or(Unit::Second),
         frequency: Frequency {
@@ -243,7 +244,7 @@ fn pack_naive_range<'py>(
     let data = PyBytes::new_with(py, length * 8, |bytes| {
         let mut slots = bytes.as_chunks_mut::<8>().0.iter_mut();
         let mut failure = None;
-        trim = crate::range_generate::generate::<PyErr>(input, |value, _| {
+        trim = crate::range_generate::generate::<GenerateError>(input, |value, _| {
             let slot = slots.next().ok_or_else(|| {
                 crate::error_context::runtime("fixed range exceeded its requested length")
             })?;
@@ -255,7 +256,8 @@ fn pack_naive_range<'py>(
                 }
             }
             Ok(())
-        })?;
+        })
+        .map_err(|error| error.0)?;
         if slots.len() != 0 {
             return Err(crate::error_context::runtime(
                 "fixed range did not reach its requested length",
@@ -447,7 +449,7 @@ fn prepare_endpoints<'py>(
     calendar: bool,
     minimum_unit: Unit,
 ) -> PyResult<Endpoints> {
-    let requested = unit.map(Unit::parse).transpose()?;
+    let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let options = crate::epoch::Options {
         default,
         yearfirst,
@@ -616,7 +618,8 @@ fn _pddt_range_sequence<'py>(
         end.is_some(),
         periods.is_some(),
         plan.is_some(),
-    )?;
+    )
+    .map_err(range_generate_error)?;
     let finest = if start
         .into_iter()
         .chain(end)
@@ -629,7 +632,10 @@ fn _pddt_range_sequence<'py>(
     } else {
         Unit::Microsecond
     };
-    let unit = unit.map(Unit::parse).transpose()?.unwrap_or(finest);
+    let unit = unit
+        .map(crate::epoch::parse_unit)
+        .transpose()?
+        .unwrap_or(finest);
     let input = crate::range_generate::Input {
         start,
         end,
@@ -659,9 +665,11 @@ fn _pddt_range_sequence<'py>(
     if let Some(length) = periods {
         rows.reserve(length)?;
     }
-    let trim = crate::range_generate::generate(input, |value, instant| {
-        append(&mut rows, py, value, unit, instant)
-    })?;
+    let trim = crate::range_generate::generate::<GenerateError>(input, |value, instant| {
+        append(&mut rows, py, value, unit, instant)?;
+        Ok(())
+    })
+    .map_err(|error| error.0)?;
     let (data, unit, zone) = finish(py, rows, Some(unit), target, "Pddt.date_range", &policy)?;
     Ok((data, unit, zone, trim.left, trim.right))
 }
@@ -729,9 +737,12 @@ fn _pddt_range_external<'py>(
             "invalid generated date buffer",
         ));
     }
-    let source = Unit::parse(source)?;
+    let source = crate::epoch::parse_unit(source)?;
     let count = data.len() / 8;
-    let mut selected = unit.map(Unit::parse).transpose()?.unwrap_or(source);
+    let mut selected = unit
+        .map(crate::epoch::parse_unit)
+        .transpose()?
+        .unwrap_or(source);
     let mut rows = Rows::new(selected);
     rows.reserve(count)?;
     let mut first = None;
@@ -791,15 +802,18 @@ pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pddt_range_sequence, module)?)
 }
 
-impl From<crate::range_generate::Error> for PyErr {
+// Keep native generation failures distinct from host localization failures
+// until the same Python boundary that previously accepted both.
+struct GenerateError(PyErr);
+
+impl From<PyErr> for GenerateError {
+    fn from(error: PyErr) -> Self {
+        Self(error)
+    }
+}
+
+impl From<crate::range_generate::Error> for GenerateError {
     fn from(error: crate::range_generate::Error) -> Self {
-        match error {
-            crate::range_generate::Error::Value(message) => {
-                crate::error_context::value_error(message)
-            }
-            crate::range_generate::Error::Capacity(message) => {
-                crate::error_context::overflow(message)
-            }
-        }
+        Self(range_generate_error(error))
     }
 }

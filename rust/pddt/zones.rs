@@ -278,7 +278,7 @@ fn _pddt_wall<'py>(
     zone: &Bound<'py, PyAny>,
     entry: &str,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let unit = Unit::parse(unit)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::value_error("invalid date buffer"));
     }

@@ -13,13 +13,13 @@ use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
-mod fixed;
+use rstimes_core::delta::fixed;
 mod prepare;
 mod runtime;
-pub(crate) mod value;
 pub(crate) use prepare::{
     FixedFractions, RelativeFields, normalize_relative_fields, relative_input,
 };
+pub(crate) use rstimes_core::delta::value;
 pub(crate) use runtime::PreparedAddition;
 
 static NATIVE_TUPLE_HASH: AtomicBool = AtomicBool::new(false);

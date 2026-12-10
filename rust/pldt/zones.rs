@@ -297,8 +297,12 @@ impl Context {
         self.value.fixed_seconds()
     }
     fn plugin_kwargs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        use pyo3::IntoPyObject;
-        self.value.snapshot().into_pyobject(py)
+        let snapshot = self.value.snapshot();
+        let data = PyDict::new(py);
+        data.set_item("key", snapshot.key)?;
+        data.set_item("data", snapshot.data)?;
+        data.set_item("fixed_seconds", snapshot.fixed_seconds)?;
+        Ok(data)
     }
 }
 
@@ -377,9 +381,9 @@ fn _pldt_named_zone_context(key: &str) -> PyResult<Context> {
 #[pyfunction]
 fn _pldt_tzdb_info() -> (&'static str, &'static str, usize) {
     (
-        tzdb_data::VERSION,
-        tzdb_data::VERSION_HASH,
-        tzdb_data::TZ_NAMES.len(),
+        crate::temporal_zone::DATABASE_VERSION,
+        crate::temporal_zone::DATABASE_HASH,
+        crate::temporal_zone::DATABASE_NAMES.len(),
     )
 }
 
@@ -388,7 +392,7 @@ fn _pldt_available_zones() -> Vec<&'static str> {
     static AVAILABLE: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
     AVAILABLE
         .get_or_init(|| {
-            tzdb_data::TZ_NAMES
+            crate::temporal_zone::DATABASE_NAMES
                 .iter()
                 .copied()
                 .filter(|key| {
@@ -500,7 +504,7 @@ fn _pldt_zone_probe(
     policy: PyRef<'_, PolicyContext>,
     unit: &str,
 ) -> PyResult<Vec<Option<i128>>> {
-    let unit = Unit::parse(unit)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     policy.value.check_len(walls.len()).map_err(error)?;
     let mut pending = if policy.value.infer() && zone.value.fixed_seconds().is_none() {
         vec![None; walls.len()]

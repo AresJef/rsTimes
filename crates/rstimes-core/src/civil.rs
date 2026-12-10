@@ -9,17 +9,21 @@ const OVERFLOW: &str = "integer overflow in Delta date arithmetic";
 
 /// Wide calendar fields with a canonical nanosecond clock within one civil day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CivilNs {
-    pub(crate) year: i128,
-    pub(crate) month: u8,
-    pub(crate) day: u8,
-    pub(crate) clock_ns: u64,
+pub struct CivilNs {
+    /// Wide signed Gregorian year.
+    pub year: i128,
+    /// One-based month.
+    pub month: u8,
+    /// One-based day of the month.
+    pub day: u8,
+    /// Nanoseconds elapsed since local midnight.
+    pub clock_ns: u64,
 }
 
 /// Assemble validated civil fields into a wide epoch coordinate. No Python
 /// capacity, timezone interpretation or final-unit rounding belongs here.
 #[inline]
-pub(crate) fn fields_nanos(fields: [i64; 7], tail: i64) -> Result<i128, &'static str> {
+pub fn fields_nanos(fields: [i64; 7], tail: i64) -> Result<i128, &'static str> {
     let [year, month, day, hour, minute, second, microsecond] = fields;
     let ordinal = crate::calendar::checked_ordinal(year, month, day)?;
     Ok((i128::from(ordinal) - 719_163) * NS_PER_DAY
@@ -45,7 +49,7 @@ fn month_length(year: i128, month: u8) -> u8 {
 }
 
 /// Wide ordinal with an ordinary signed64 fast path, sharing the400-year cycle.
-pub(crate) fn ordinal(year: i128, month: u8, day: u8) -> Result<i128, &'static str> {
+pub fn ordinal(year: i128, month: u8, day: u8) -> Result<i128, &'static str> {
     if let Ok(year) = i64::try_from(year)
         && let Ok(value) = crate::calendar::checked_ordinal(year, i64::from(month), i64::from(day))
     {
@@ -62,7 +66,7 @@ pub(crate) fn ordinal(year: i128, month: u8, day: u8) -> Result<i128, &'static s
 }
 
 /// Decode a wide ordinal using the existing bounded Gregorian decoder.
-pub(crate) fn from_ordinal(ordinal: i128) -> Result<(i128, u8, u8), &'static str> {
+pub fn from_ordinal(ordinal: i128) -> Result<(i128, u8, u8), &'static str> {
     if let Ok(value) = i64::try_from(ordinal)
         && let Ok([year, month, day]) = crate::calendar::from_ordinal(value)
     {
@@ -83,14 +87,15 @@ pub(crate) fn from_ordinal(ordinal: i128) -> Result<(i128, u8, u8), &'static str
 /// Callers prove that no absolute fields are set. A failed narrow proof still
 /// delegates to the original wide resolver, including cancelling large values.
 #[derive(Clone, Copy)]
-pub(crate) struct RelativeDateMove {
+pub struct RelativeDateMove {
     years: i64,
     months: i64,
     days: i64,
 }
 
 impl RelativeDateMove {
-    pub(crate) fn prepare(value: &DeltaValue, sign: i64) -> Option<Self> {
+    /// Prepare a delta that moves only the calendar date.
+    pub fn prepare(value: &DeltaValue, sign: i64) -> Option<Self> {
         debug_assert!(matches!(sign, -1 | 1));
         Some(Self {
             years: value.years.checked_mul(sign)?,
@@ -101,7 +106,7 @@ impl RelativeDateMove {
 
     /// Resolve a valid source date and bounded clock carry without wide casts.
     #[inline(always)]
-    pub(crate) fn apply(self, input: [i64; 3], clock_carry: i64) -> Option<[i64; 3]> {
+    pub fn apply(self, input: [i64; 3], clock_carry: i64) -> Option<[i64; 3]> {
         let mut year = input[0].checked_add(self.years)?;
         let mut month = input[1] + self.months;
         if month > 12 {
@@ -142,7 +147,7 @@ fn small_relative_date(
 /// Input fields and direction have already passed the caller's invariants;
 /// clock_carry is the exact bounded day carry from that adapter's clock.
 #[inline(always)]
-pub(crate) fn apply_date(
+pub fn apply_date(
     value: &DeltaValue,
     input: (i128, u8, u8),
     sign: i64,
@@ -216,11 +221,7 @@ pub(crate) fn apply_date(
 }
 
 /// Apply one canonical Delta, preserving ns until a separate final projection.
-pub(crate) fn apply(
-    value: &DeltaValue,
-    input: CivilNs,
-    sign: i64,
-) -> Result<CivilNs, &'static str> {
+pub fn apply(value: &DeltaValue, input: CivilNs, sign: i64) -> Result<CivilNs, &'static str> {
     if !matches!(sign, -1 | 1) {
         return Err(OVERFLOW);
     }
@@ -290,7 +291,7 @@ pub(crate) fn apply(
 
 /// Project an exact clock to microseconds once, with ties to the full even tick.
 /// A day contains an even number of microseconds, so clock parity is sufficient.
-pub(crate) fn project_microseconds(mut value: CivilNs) -> Result<[i64; 7], &'static str> {
+pub fn project_microseconds(mut value: CivilNs) -> Result<[i64; 7], &'static str> {
     let clock = value.clock_ns;
     let quotient = clock / 1000;
     let remainder = clock % 1000;

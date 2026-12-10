@@ -17,7 +17,7 @@ const SIGNED64_BOUND: f64 = 9_223_372_036_854_775_808.0;
 /// An integral product has magnitude below2^50, so the final f64 multiplication
 /// is exact; a rounded-looking product alone never qualifies this path.
 #[inline]
-pub(crate) fn integral_fraction(value: f64, coefficient: u64) -> Option<i64> {
+pub fn integral_fraction(value: f64, coefficient: u64) -> Option<i64> {
     debug_assert!(value.is_finite() && value.abs() < 1.0);
     debug_assert!((1..=604_800_000_000_000).contains(&coefficient));
     let bits = value.to_bits();
@@ -34,7 +34,7 @@ pub(crate) fn integral_fraction(value: f64, coefficient: u64) -> Option<i64> {
 /// Integral products keep their small exact f64 multiply; a genuine fraction
 /// carries the same significand forward instead of decomposing it again.
 #[inline]
-pub(crate) fn first_fraction(value: f64, coefficient: u64) -> (BinaryTerm, bool) {
+pub fn first_fraction(value: f64, coefficient: u64) -> (BinaryTerm, bool) {
     debug_assert!(value.is_finite() && value.abs() < 1.0 && value != 0.0);
     debug_assert!((1..=604_800_000_000_000).contains(&coefficient));
     let bits = value.to_bits();
@@ -61,21 +61,23 @@ pub(crate) fn first_fraction(value: f64, coefficient: u64) -> (BinaryTerm, bool)
 /// One exact dyadic term. Compact sums use checked alignment, with the same
 /// wide accumulator as fallback when exponent distance would lose any bit.
 #[derive(Clone, Copy)]
-pub(crate) struct BinaryTerm {
+pub struct BinaryTerm {
     numerator: i128,
     power: i32,
 }
 
 impl BinaryTerm {
     #[inline]
-    pub(crate) fn integer(value: i64) -> Self {
+    /// Wrap an exact integer as a binary fraction.
+    pub fn integer(value: i64) -> Self {
         Self {
             numerator: i128::from(value),
             power: 0,
         }
     }
 
-    pub(crate) fn scaled(value: f64, coefficient: u64) -> Result<Self, ValueError> {
+    /// Convert a scaled floating-point component into exact binary parts.
+    pub fn scaled(value: f64, coefficient: u64) -> Result<Self, ValueError> {
         let (product, power, negative) = scaled_parts(value, coefficient)?;
         let number = product as i128; // validated product has at most103 bits
         Ok(Self {
@@ -84,7 +86,8 @@ impl BinaryTerm {
         })
     }
 
-    pub(crate) fn combined(self, other: Self) -> Option<Self> {
+    /// Combine two fractions when their common representation fits.
+    pub fn combined(self, other: Self) -> Option<Self> {
         if self.power == other.power {
             return Some(Self {
                 numerator: self.numerator.checked_add(other.numerator)?,
@@ -111,7 +114,8 @@ impl BinaryTerm {
         })
     }
 
-    pub(crate) fn rounded(self, integer_ns: i128) -> Result<i128, ValueError> {
+    /// Round the fraction together with integral nanoseconds using the delta rule.
+    pub fn rounded(self, integer_ns: i128) -> Result<i128, ValueError> {
         if self.power == 0 {
             return integer_ns
                 .checked_add(self.numerator)
@@ -129,11 +133,7 @@ impl BinaryTerm {
 /// Round one exact binary contribution with an integer base, without scratch.
 /// This is the same ns contract as the accumulator, specialized for one float.
 #[cfg(test)]
-pub(crate) fn round_scaled(
-    value: f64,
-    coefficient: u64,
-    integer_ns: i128,
-) -> Result<i128, ValueError> {
+pub fn round_scaled(value: f64, coefficient: u64, integer_ns: i128) -> Result<i128, ValueError> {
     let (product, power, negative) = scaled_parts(value, coefficient)?;
     round_product(product, power, negative, integer_ns)
 }
@@ -204,14 +204,20 @@ fn scaled_parts(value: f64, coefficient: u64) -> Result<(u128, i32, bool), Value
 }
 
 /// Exact signed binary sum of fixed-duration floating contributions.
-pub(crate) struct FixedNsAccumulator {
+pub struct FixedNsAccumulator {
     magnitude: [u64; LIMBS],
     negative: bool,
 }
 
+impl Default for FixedNsAccumulator {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl FixedNsAccumulator {
     /// Empty scratch, created only after encountering a nonintegral float path.
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             magnitude: [0; LIMBS],
             negative: false,
@@ -219,13 +225,13 @@ impl FixedNsAccumulator {
     }
 
     /// Accumulate the actual binary value times its exact integer ns coefficient.
-    pub(crate) fn add(&mut self, value: f64, coefficient: u64) -> Result<(), ValueError> {
+    pub fn add(&mut self, value: f64, coefficient: u64) -> Result<(), ValueError> {
         let (product, power, negative) = scaled_parts(value, coefficient)?;
         self.add_product(product, power, negative)
     }
 
     /// Transfer an exact compact sum without converting it through f64.
-    pub(crate) fn add_term(&mut self, term: BinaryTerm) -> Result<(), ValueError> {
+    pub fn add_term(&mut self, term: BinaryTerm) -> Result<(), ValueError> {
         self.add_product(
             term.numerator.unsigned_abs(),
             term.power,
@@ -304,7 +310,7 @@ impl FixedNsAccumulator {
 
     /// Round once to ns after combining the exact integer contribution.
     /// Ties use the parity of the complete result, including the integer base.
-    pub(crate) fn rounded(&self, integer_ns: i128) -> Result<i128, ValueError> {
+    pub fn rounded(&self, integer_ns: i128) -> Result<i128, ValueError> {
         let mut whole = 0_u128;
         for index in FRACTION_BITS / 64..LIMBS {
             let word = u128::from(self.magnitude[index]);

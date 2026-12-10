@@ -4,10 +4,10 @@
 //! separately. Absolute field presence is intrinsic, including explicit zero.
 
 /// Nanoseconds in one civil day.
-pub(crate) const NS_PER_DAY: i128 = 86_400_000_000_000;
+pub const NS_PER_DAY: i128 = 86_400_000_000_000;
 
 /// Public and serialized field order for the 17 normalized Delta values.
-pub(crate) const FIELD_NAMES: [&str; 17] = [
+pub const FIELD_NAMES: [&str; 17] = [
     "years",
     "months",
     "days",
@@ -30,21 +30,30 @@ pub(crate) const FIELD_NAMES: [&str; 17] = [
 /// An absolute field in canonical, serialized order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
-pub(crate) enum AbsoluteField {
+pub enum AbsoluteField {
+    /// Absolute Gregorian year.
     Year,
+    /// Absolute calendar month.
     Month,
+    /// Absolute day of the month.
     Day,
+    /// Absolute weekday selector.
     Weekday,
+    /// Absolute clock hour.
     Hour,
+    /// Absolute minute.
     Minute,
+    /// Absolute second.
     Second,
+    /// Absolute microsecond component.
     Microsecond,
+    /// Absolute submicrosecond nanosecond component.
     Nanosecond,
 }
 
 impl AbsoluteField {
     /// All fields, in the version-two state order.
-    pub(crate) const ALL: [Self; 9] = [
+    pub const ALL: [Self; 9] = [
         Self::Year,
         Self::Month,
         Self::Day,
@@ -72,10 +81,14 @@ impl AbsoluteField {
 
 /// Native errors; public adapters supply their own exception and context.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ValueError {
+pub enum ValueError {
+    /// The relative value exceeds its integer capacity.
     Overflow,
+    /// NaN is invalid as a numeric delta component.
     NotANumber,
+    /// An absolute field is outside its permitted range.
     AbsoluteRange(AbsoluteField),
+    /// Stored delta fields are not canonical.
     NonCanonical,
 }
 
@@ -84,18 +97,18 @@ pub(crate) enum ValueError {
 /// Each lane stores value+1, or zero when absent. No lane is inferred from
 /// another field, so microsecond=1 does not imply nanosecond=0 in the value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct AbsoluteFields(u128);
+pub struct AbsoluteFields(u128);
 
 const WIDTHS: [u32; 9] = [14, 4, 6, 3, 5, 6, 6, 20, 10];
 const SHIFTS: [u32; 9] = [0, 14, 18, 24, 27, 32, 38, 44, 64];
 
 impl AbsoluteFields {
     /// No absolute replacements.
-    pub(crate) const EMPTY: Self = Self(0);
+    pub const EMPTY: Self = Self(0);
 
     /// Return a field, preserving absent versus explicit zero.
     #[inline]
-    pub(crate) fn get(self, field: AbsoluteField) -> Option<i64> {
+    pub fn get(self, field: AbsoluteField) -> Option<i64> {
         let index = field as usize;
         let lane = if field == AbsoluteField::Nanosecond {
             (self.0 >> 64) as u64 & 1023
@@ -108,11 +121,7 @@ impl AbsoluteFields {
 
     /// Set a validated absolute field; convenience clamping belongs at input.
     #[inline]
-    pub(crate) fn set(
-        &mut self,
-        field: AbsoluteField,
-        value: Option<i64>,
-    ) -> Result<(), ValueError> {
+    pub fn set(&mut self, field: AbsoluteField, value: Option<i64>) -> Result<(), ValueError> {
         let index = field as usize;
         let encoded = if let Some(value) = value {
             let (minimum, maximum) = field.bounds();
@@ -132,7 +141,7 @@ impl AbsoluteFields {
     /// Binding rejects duplicate roles before conversion; aliases are combined
     /// before this call. Existing-value replacements continue to use `set`.
     #[inline]
-    pub(crate) fn insert(&mut self, field: AbsoluteField, value: i64) -> Result<(), ValueError> {
+    pub fn insert(&mut self, field: AbsoluteField, value: i64) -> Result<(), ValueError> {
         debug_assert!(self.get(field).is_none());
         let (minimum, maximum) = field.bounds();
         if !(minimum..=maximum).contains(&value) {
@@ -149,13 +158,13 @@ impl AbsoluteFields {
 
     /// Whether any replacement, including a zero clock field, is present.
     #[inline]
-    pub(crate) fn is_empty(self) -> bool {
+    pub fn is_empty(self) -> bool {
         self.0 == 0
     }
 
     /// Whether any absolute clock lane is present, including explicit zero.
     #[inline]
-    pub(crate) fn replaces_clock(self) -> bool {
+    pub fn replaces_clock(self) -> bool {
         self.0 >> SHIFTS[AbsoluteField::Hour as usize] != 0
     }
 
@@ -189,22 +198,24 @@ impl AbsoluteFields {
 
 /// One immutable canonical Delta value, used by every container adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct DeltaValue {
-    pub(crate) years: i64,
+pub struct DeltaValue {
+    /// Signed whole relative years.
+    pub years: i64,
     months: u8,
-    pub(crate) days: i64,
+    /// Signed whole relative days.
+    pub days: i64,
     clock_ns: u64,
     absolute: AbsoluteFields,
 }
 
 impl DeltaValue {
     /// Empty Delta; no relative quantity and no absolute setting.
-    pub(crate) const ZERO: Self = Self::from_canonical(0, 0, 0, 0, AbsoluteFields::EMPTY);
+    pub const ZERO: Self = Self::from_canonical(0, 0, 0, 0, AbsoluteFields::EMPTY);
 
     /// Store already validated canonical groups. Normalization and public
     /// range checks happen before this private representation boundary.
     #[inline]
-    pub(crate) const fn from_canonical(
+    pub const fn from_canonical(
         years: i64,
         months: u8,
         days: i64,
@@ -225,36 +236,39 @@ impl DeltaValue {
 
     /// The only canonical relative clock, in nanoseconds within its day.
     #[inline]
-    pub(crate) const fn clock_ns(&self) -> u64 {
+    pub const fn clock_ns(&self) -> u64 {
         self.clock_ns
     }
 
     /// Calendar-month remainder, independent of fixed days and clock.
     #[inline]
-    pub(crate) const fn months(&self) -> u8 {
+    pub const fn months(&self) -> u8 {
         self.months
     }
 
     /// Return the independently present absolute fields without re-encoding.
     #[inline]
-    pub(crate) const fn absolute(&self) -> AbsoluteFields {
+    pub const fn absolute(&self) -> AbsoluteFields {
         self.absolute
     }
 
     #[inline]
-    pub(crate) fn set_months(&mut self, months: u8) {
+    /// Set the normalized residual relative months.
+    pub fn set_months(&mut self, months: u8) {
         debug_assert!(months < 12);
         self.months = months;
     }
 
     #[inline]
-    pub(crate) fn set_clock_ns(&mut self, clock_ns: u64) {
+    /// Set the normalized sub-day nanosecond remainder.
+    pub fn set_clock_ns(&mut self, clock_ns: u64) {
         debug_assert!(clock_ns < NS_PER_DAY as u64);
         self.clock_ns = clock_ns;
     }
 
     #[inline]
-    pub(crate) const fn with_absolute(mut self, absolute: AbsoluteFields) -> Self {
+    /// Replace the absolute field overrides of a normalized delta.
+    pub const fn with_absolute(mut self, absolute: AbsoluteFields) -> Self {
         debug_assert!(absolute.0 >> 74 == 0);
         self.absolute = absolute;
         self
@@ -262,7 +276,7 @@ impl DeltaValue {
 
     /// Update one validated lane, keeping representation changes local.
     #[inline]
-    pub(crate) fn set_absolute_field(
+    pub fn set_absolute_field(
         &mut self,
         field: AbsoluteField,
         value: Option<i64>,
@@ -272,7 +286,7 @@ impl DeltaValue {
 
     /// Normalize sufficiently wide totals, then check final signed64 groups.
     #[inline]
-    pub(crate) fn from_totals(
+    pub fn from_totals(
         calendar_months: i128,
         fixed_ns: i128,
         absolute: AbsoluteFields,
@@ -350,21 +364,21 @@ impl DeltaValue {
     /// Full calendar quantity for independent canonical-value test checks.
     #[cfg(test)]
     #[inline]
-    pub(crate) fn calendar_months(self) -> i128 {
+    pub fn calendar_months(self) -> i128 {
         i128::from(self.years) * 12 + i128::from(self.months())
     }
 
     /// Full fixed quantity for canonical-value test checks, safe in i128.
     #[cfg(test)]
     #[inline]
-    pub(crate) fn fixed_ns(self) -> i128 {
+    pub fn fixed_ns(self) -> i128 {
         i128::from(self.days) * NS_PER_DAY + i128::from(self.clock_ns())
     }
 
     /// Combine a wide fixed source after its own safe day/clock split. Calendar
     /// months and independent absolute fields still belong to this Delta.
     #[inline]
-    pub(crate) fn with_fixed_parts(
+    pub fn with_fixed_parts(
         self,
         days: i128,
         clock_ns: u64,
@@ -420,7 +434,7 @@ impl DeltaValue {
     }
 
     /// Add/subtract values with final, rather than narrow intermediate, bounds.
-    pub(crate) fn combine(self, other: Self, subtract: bool) -> Result<Self, ValueError> {
+    pub fn combine(self, other: Self, subtract: bool) -> Result<Self, ValueError> {
         let sign = if subtract { -1 } else { 1 };
         Self::from_near_canonical(
             i128::from(self.years) + i128::from(sign) * i128::from(other.years),
@@ -432,7 +446,7 @@ impl DeltaValue {
     }
 
     /// Negate relative groups while preserving absolute settings.
-    pub(crate) fn negated(self) -> Result<Self, ValueError> {
+    pub fn negated(self) -> Result<Self, ValueError> {
         Self::from_near_canonical(
             -i128::from(self.years),
             -i64::from(self.months()),
@@ -443,7 +457,7 @@ impl DeltaValue {
     }
 
     /// Absolute magnitude by calendar and fixed groups, preserving replacements.
-    pub(crate) fn magnitude(self) -> Result<Self, ValueError> {
+    pub fn magnitude(self) -> Result<Self, ValueError> {
         if self.years >= 0 && self.days >= 0 {
             return Ok(self);
         }
@@ -460,7 +474,7 @@ impl DeltaValue {
 
     /// True for a nonzero relative value or any explicit absolute replacement.
     #[inline]
-    pub(crate) fn is_nonzero(self) -> bool {
+    pub fn is_nonzero(self) -> bool {
         self.years != 0
             || self.months != 0
             || self.days != 0
@@ -470,7 +484,7 @@ impl DeltaValue {
 
     /// Expand only at the explicit version-two state/representation boundary.
     #[inline]
-    pub(crate) fn core17(&self) -> [i64; 17] {
+    pub fn core17(&self) -> [i64; 17] {
         let clock = self.clock_ns();
         let absolute = self.absolute();
         let mut fields = [
@@ -501,7 +515,7 @@ impl DeltaValue {
     }
 
     /// Restore a strictly canonical state; never normalize malformed state.
-    pub(crate) fn from_core17(fields: [i64; 17]) -> Result<Self, ValueError> {
+    pub fn from_core17(fields: [i64; 17]) -> Result<Self, ValueError> {
         let limits = [(1, 11), (3, 23), (4, 59), (5, 59), (6, 999_999), (7, 999)];
         if limits
             .iter()

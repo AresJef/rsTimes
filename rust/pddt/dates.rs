@@ -98,7 +98,7 @@ fn _pddt_date_objects<'py>(
     target: Option<&Bound<'py, PyAny>>,
     entry: &str,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
-    let requested = unit.map(Unit::parse).transpose()?;
+    let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let mut rows = Rows::new(Unit::Second);
     let replace = target.is_some_and(|t| !t.is_none());
     let parameter = match kind {
@@ -203,7 +203,7 @@ fn _pddt_date_buffer<'py>(
     let mut rows = Rows::new(super::prepare::scalar_unit(code)?);
     rows.reserve(data.len() / 8)?;
     let validity = super::validity::TemporalValidity::new(mask, data.len() / 8)?;
-    let requested = unit.map(Unit::parse).transpose()?;
+    let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let source_zone = source_zone.filter(|t| !t.is_none());
     let fixed = if let Some(zone) = source_zone {
         super::common::fixed_offset(py, &Zone::Object(zone.clone().unbind()))?
@@ -285,7 +285,7 @@ fn _pddt_calendar<'py>(
         Rows::check_capacity(length)?;
     }
     rows.reserve(count)?;
-    let requested = unit.map(Unit::parse).transpose()?;
+    let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     for (component, label) in [
         (
             second.as_ref(),

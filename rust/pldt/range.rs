@@ -415,8 +415,11 @@ fn _pldt_range_external<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let output = inclusive(closed).map_err(|error| error.python(py, "Pldt.date_range"))?;
-    let source_unit = Unit::parse(source_unit)?;
-    let mut selected = unit.map(Unit::parse).transpose()?.unwrap_or(source_unit);
+    let source_unit = crate::epoch::parse_unit(source_unit)?;
+    let mut selected = unit
+        .map(crate::epoch::parse_unit)
+        .transpose()?
+        .unwrap_or(source_unit);
     let mut rows = Rows::new(selected);
     let mut first = None;
     let mut last = None;

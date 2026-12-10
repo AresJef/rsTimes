@@ -2,24 +2,27 @@
 
 /// Data failures and violated internal invariants remain separate at adapters.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum InferError {
+pub enum InferError {
+    /// The sequence does not identify an unambiguous occurrence.
     Data(&'static str),
+    /// The prepared inference buffers are inconsistent.
     Internal(&'static str),
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Pending {
+/// Unresolved repeated occurrence and its zone identity.
+pub struct Pending {
+    /// First candidate instant.
     pub first: i128,
+    /// Second candidate instant.
     pub second: i128,
+    /// Index identifying the prepared zone.
     pub zone: usize,
 }
 
 /// Infer within each consecutive ambiguous run in input order, never by sorting.
 /// One non-increasing step separates its first and second actual UTC candidates.
-pub(crate) fn infer(
-    values: &mut [Option<i128>],
-    pending: &[Option<Pending>],
-) -> Result<(), InferError> {
+pub fn infer(values: &mut [Option<i128>], pending: &[Option<Pending>]) -> Result<(), InferError> {
     let mut start = 0;
     while start < pending.len() {
         let Some(first) = pending[start] else {

@@ -504,8 +504,8 @@ fn check_numpy_date_values(
     }
     let scale = if multiplier > 0 && matches!(code, 2 | 4..=10) {
         Some(
-            crate::epoch::native_datetime_ticks(1, code, multiplier)
-                .map_err(|e| Failure::new(Kind::Capacity, e.to_string()))?
+            rstimes_core::epoch::decode_numpy_ticks(1, code, multiplier)
+                .map_err(|e| Failure::new(Kind::Capacity, super::input::numpy_epoch_error(e)))?
                 .nanos,
         )
     } else {
@@ -530,8 +530,8 @@ fn check_numpy_date_values(
             // This is also the cold linear-overflow path, preserving the
             // scalar decoder's exact error rather than inventing a new one.
             Some(
-                crate::epoch::native_datetime_ticks(raw, code, multiplier)
-                    .map_err(|e| Failure::new(Kind::Capacity, e.to_string()))?
+                rstimes_core::epoch::decode_numpy_ticks(raw, code, multiplier)
+                    .map_err(|e| Failure::new(Kind::Capacity, super::input::numpy_epoch_error(e)))?
                     .nanos,
             )
         };

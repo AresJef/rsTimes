@@ -51,7 +51,7 @@ fn native_strings<'py, P: Policy>(
     let mut rows = Rows::new(Unit::Second);
     rows.reserve(source.len())?;
     let mut prepared: Option<(crate::parser::native::Options, FormatRules)> = None;
-    let mut scratch = crate::parser::native::Scratch::default();
+    let mut scratch = crate::parser::native::Scratch::new(crate::parser::text::UNICODE);
     for (index, value) in values.iter().enumerate() {
         let Some(value) = value.filter(|value| !crate::date_input::missing_utf8(value)) else {
             rows.missing();
@@ -138,7 +138,7 @@ fn plain_strings<'py, P: Policy>(
     policy: &super::zones::Policies,
 ) -> PyResult<Prepared<'py>> {
     let mut prepared = None;
-    let mut scratch = crate::parser::native::Scratch::default();
+    let mut scratch = crate::parser::native::Scratch::new(crate::parser::text::UNICODE);
     for (index, item) in values.enumerate() {
         let mut read = || -> PyResult<Option<epoch::Parsed>> {
             if item.is_none() {
@@ -218,7 +218,7 @@ fn _pddt_strings<'py>(
     target: Option<&Bound<'py, PyAny>>,
     entry: &str,
 ) -> PyResult<Option<Prepared<'py>>> {
-    let requested = unit.map(Unit::parse).transpose()?;
+    let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     if let Some(cfg) = cfg.filter(|value| !value.is_none()) {
         cfg.cast::<Configs>().map_err(|_| {
             crate::error_context::expected_type(cfg, entry, "cfg", "a Configs instance or None")
@@ -279,7 +279,7 @@ fn _pddt_prepare<'py>(
     target: Option<&Bound<'py, PyAny>>,
     entry: &str,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
-    let requested = unit.map(Unit::parse).transpose()?;
+    let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     if let Some(cfg) = cfg.filter(|c| !c.is_none()) {
         cfg.cast::<crate::parser::config::Configs>().map_err(|_| {
             crate::error_context::expected_type(cfg, entry, "cfg", "a Configs instance or None")
@@ -287,7 +287,7 @@ fn _pddt_prepare<'py>(
     }
     let mut rows = Rows::new(
         base_unit
-            .map(Unit::parse)
+            .map(crate::epoch::parse_unit)
             .transpose()?
             .unwrap_or(Unit::Second),
     );
@@ -462,7 +462,7 @@ fn _pddt_dates<'py>(
         ));
     }
     let validity = super::validity::TemporalValidity::new(mask, data.len() / 8)?;
-    let requested = unit.map(Unit::parse).transpose()?;
+    let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let mut rows = Rows::new(scalar_unit(code)?);
     let source_zone = source_zone.filter(|z| !z.is_none());
     // A homogeneous native-unit snapshot has one known source role. Decode

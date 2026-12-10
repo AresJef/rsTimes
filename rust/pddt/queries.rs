@@ -2,22 +2,11 @@
 use super::arguments::Integers;
 use super::common::NS_DAY;
 use crate::epoch::{Unit, Zone};
+use crate::error_context::calendar_query_error;
 use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyBytes};
 
 use crate::calendar_query::{fact, iso_at};
-impl From<crate::calendar_query::Error> for PyErr {
-    fn from(error: crate::calendar_query::Error) -> Self {
-        match error {
-            crate::calendar_query::Error::Capacity(message) => {
-                crate::error_context::overflow(message)
-            }
-            crate::calendar_query::Error::Internal(message) => {
-                crate::error_context::runtime(message)
-            }
-        }
-    }
-}
 
 type Output<'py> = (Bound<'py, PyBytes>, Option<Bound<'py, PyBytes>>);
 fn loop_query<'py, const Q: u8>(
@@ -151,7 +140,7 @@ fn loop_query<'py, const Q: u8>(
                         None,
                     )?
                 };
-                let value = fact::<Q>(wall, selected, &mut cached)?;
+                let value = fact::<Q>(wall, selected, &mut cached).map_err(calendar_query_error)?;
                 if boolean {
                     cell[0] = u8::from(value != 0);
                 } else {
@@ -218,7 +207,7 @@ fn iso_table<'py>(
                 }
                 let [year, _, _] =
                     crate::calendar::from_ordinal(day).map_err(crate::error_context::overflow)?;
-                let result = iso_at(year, day)?;
+                let result = iso_at(year, day).map_err(calendar_query_error)?;
                 cached = Some((day, result));
                 Ok(result)
             })()
@@ -245,7 +234,15 @@ fn dense_years<'py>(
         for (i, (tick, out)) in ticks.iter().zip(out.as_chunks_mut::<4>().0).enumerate() {
             let wall = i128::from(i64::from_ne_bytes(*tick)) * scale;
             let year = fact::<200>(wall, None, &mut cached).map_err(|error| {
-                crate::error_context::item(py, PyErr::from(error), entry, "result", i, None, false)
+                crate::error_context::item(
+                    py,
+                    calendar_query_error(error),
+                    entry,
+                    "result",
+                    i,
+                    None,
+                    false,
+                )
             })?;
             // At most i64 milliseconds from the epoch, within about 293M
             // Gregorian years. The signed 32-bit year is always sufficient.
@@ -270,7 +267,7 @@ fn _pddt_query<'py>(
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid query source buffer"));
     }
-    let unit = Unit::parse(unit)?;
+    let unit = crate::epoch::parse_unit(unit)?;
     let zone = zone.filter(|v| !v.is_none());
     if query == 201 {
         let (data, mask) = iso_table(py, data, unit, zone, entry)?;
