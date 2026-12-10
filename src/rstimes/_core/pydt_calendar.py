@@ -412,5 +412,3 @@ class _CalendarMethods(_CalendarBase):
             return _pydt_calendar(self, 9)
         except Exception as error:
             _raise_argument_context(error, "Pydt.day_of_month", "arguments", None)
-
-

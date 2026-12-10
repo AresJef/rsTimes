@@ -117,7 +117,6 @@ def prepare_timezone(value, parameter: str | None="tz"):
 
 import datetime as _dt
 import numpy as np
-from collections.abc import Mapping
 from polars.plugins import register_plugin_function
 from typing import cast, overload
 from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, _SeriesT, pl
@@ -149,8 +148,9 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
     return cast(_SeriesT, target(_pldt_native(source, pl.Series, unit, False, round_ok, as_unit_entry=entry)))
 
 def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, expression):
-    pandas = _pandas_types()
     kind = type(ambiguous)
+    if kind is str or kind is bool:
+        return _pldt_policies(ambiguous, nonexistent), None, False
     if issubclass(kind, pl.Expr):
         if not expression:
             raise _own_error(TypeError("ambiguous Expr is only valid in an Expr call"), "ambiguous", ambiguous)
@@ -163,7 +163,8 @@ def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, ex
         if column.dtype.kind != "b":
             raise _own_error(TypeError("ambiguous array must have Boolean dtype"), "ambiguous", ambiguous)
         return _pldt_policies(ambiguous, nonexistent), None, False
-    if isinstance(ambiguous, (pl.DataFrame, pl.LazyFrame, Mapping, set, frozenset) + pandas.table):
+    pandas = _pandas_types()
+    if isinstance(ambiguous, pandas.rejected_policy):
         raise _own_error(TypeError("ambiguous must be one boolean policy or a one-dimensional boolean collection"), "ambiguous", ambiguous)
     if isinstance(ambiguous, pl.Series) and ambiguous.dtype != pl.Boolean:
         raise _own_error(TypeError("ambiguous Series must have Boolean dtype"), "ambiguous", ambiguous)

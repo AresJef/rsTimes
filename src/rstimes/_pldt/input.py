@@ -7,6 +7,7 @@ import numpy as np
 from collections.abc import Mapping
 from datetime import date, timedelta, timezone
 from polars.plugins import register_plugin_function
+from sys import modules as _SYS_MODULES
 from typing import cast
 from zoneinfo import ZoneInfo
 from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, _SeriesT, _unit, pl
@@ -48,6 +49,7 @@ from .._native import (
 )
 from ..errors import _external_error, _own_error, _raise_argument_context
 from ..parser import Configs
+from . import pandas_interop
 from .pandas_interop import pandas_types as _pandas_types
 from .tz import (
     _timezone_policy,
@@ -125,16 +127,20 @@ def _zone_key(zone):
 
 def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean | None, dayfirst: _Boolean | None, isoformat: _Boolean, strict: _Boolean, cfg, tz, policy):
     """Read source roles once, then produce one native result carrier."""
-    pandas = _pandas_types()
     original = data
     source_type = type(data)
     # Built-in sequences can also be registered as virtual Mapping subclasses.
     if (source_type is list or source_type is tuple) and not issubclass(source_type, Mapping):
+        # A sequence can carry pandas missing markers before the first column
+        # conversion. After publication, its native reader has the real markers.
+        if pandas_interop._pandas is None and "pandas" in _SYS_MODULES:
+            _pandas_types()
         return _pldt_objects(
             data, pl.Series, unit, None, "" if name is None else name,
             default, yearfirst, dayfirst, isoformat, strict, cfg, tz, policy,
         )
-    if issubclass(source_type, (str, bytes, bytearray, date, Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table) or data is None:
+    pandas = _pandas_types()
+    if issubclass(source_type, pandas.rejected_constructor) or data is None:
         raise _own_error(TypeError("data must be a one-dimensional date collection; use [value] for one date"), "data", original)
     source_name = None
     source_zone = None
@@ -249,7 +255,7 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
         unit = _unit(unit, optional=True)
         name = _name(name)
         source_type = type(data)
-        if name is None and issubclass(source_type, (pl.Series,) + pandas.column):
+        if name is None and issubclass(source_type, pandas.named_column):
             name = _name(getattr(data, "name", None))
         compiled = _prepare_format(fmt)
         target = _prepare_zone(tz)
@@ -271,7 +277,7 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
             context = _pldt_prepare_format(compiled, cfg)
             result = _pldt_text(source, output, None, context, unit, target, policy, name)
             return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
-        if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+        if issubclass(source_type, pandas.rejected_collection):
             raise _own_error(TypeError("strptime requires text or a one-dimensional text collection"), "dtstr", data)
         if issubclass(source_type, pl.Series) and cast(pl.Series, data).dtype.base_type() is not pl.Object:
             raise _own_error(TypeError("strptime requires a String or text Object column"), "dtstr", data)
@@ -315,7 +321,7 @@ def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=
         target_zone = _prepare_zone(tz)
         policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
         source_type = type(data)
-        if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+        if issubclass(source_type, pandas.rejected_collection):
             raise _own_error(TypeError("requires a numeric scalar or one-dimensional numeric collection"), "data", data)
         column = False
         source_name = None
@@ -458,7 +464,7 @@ def _iso_factory(cls: type[_SeriesT], data, *, size=None, tz=None, unit=None, na
         target = _prepare_zone(tz)
         policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
         source_type = type(data)
-        if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+        if issubclass(source_type, pandas.rejected_collection):
             raise _own_error(TypeError("requires ISO text or a one-dimensional text collection"), "dtstr", data)
         output = _public.Pldt if cls is _public.Pldt else pl.Series
         column = issubclass(source_type, pandas.column)
@@ -507,7 +513,7 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
         zone = _prepare_zone(tz)
         policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
         source_type = type(data)
-        if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+        if issubclass(source_type, pandas.rejected_collection):
             raise _own_error(TypeError("requires a real date source or one-dimensional date collection"), "data", data)
         target = _public.Pldt if cls is _public.Pldt else pl.Series
         column = False
@@ -634,7 +640,7 @@ def _part_source(value, clock, keep_zone):
     pandas = _pandas_types()
     parameter = "time" if clock else "date"
     source_type = type(value)
-    if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+    if issubclass(source_type, pandas.rejected_collection):
         raise _own_error(TypeError("requires a scalar or one-dimensional date/clock collection"), parameter, value)
     column = False
     name = None
@@ -748,7 +754,7 @@ def _integer_operand(value, entry, parameter):
     """Prepare one scalar/positional integer role and own any literal buffer."""
     pandas = _pandas_types()
     source_type = type(value)
-    if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+    if issubclass(source_type, pandas.rejected_collection):
         raise _own_error(TypeError("requires an integer scalar or one-dimensional integer collection"), parameter, value)
     column = False
     source_name = None

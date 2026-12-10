@@ -58,21 +58,24 @@ def _unit(value, *, optional=False):
 
 def _outer(data, parameter="data"):
     """Recognize actual one-dimensional column types and retain their owners."""
-    pl = loaded_polars()
-    if issubclass(type(data), (str, bytes, bytearray)) or data is None:
+    kind = type(data)
+    if kind is list or kind is tuple:
+        return data, None, None, None, None
+    if issubclass(kind, (str, bytes, bytearray)) or data is None:
         raise _own_error(TypeError("must be a one-dimensional collection; use [value] for one date"), parameter, data)
-    if issubclass(type(data), (pd.DataFrame, pd.MultiIndex)):
+    if issubclass(kind, (pd.DataFrame, pd.MultiIndex)):
         raise _own_error(TypeError("must contain one-dimensional date values, not table or tuple records"), parameter, data)
     source_name = None
     source_zone = None
     hint = None
     values = data
-    if issubclass(type(data), (pd.Series, pd.Index)):
+    if issubclass(kind, (pd.Series, pd.Index)):
         try:
             source_name = data.name
-            values = _index_array(data) if issubclass(type(data), pd.DatetimeIndex) else data.array
+            values = _index_array(data) if issubclass(kind, pd.DatetimeIndex) else data.array
         except Exception as error:
             raise _external_error(error)
+    pl = loaded_polars()
     if pl is not None and issubclass(type(values), pl.Series):
         try:
             source_name = values.name
@@ -120,8 +123,10 @@ def _outer(data, parameter="data"):
     return values, source_zone, source_name, hint, None
 
 def _policies(ambiguous, nonexistent):
-    pl = loaded_polars()
     kind = type(ambiguous)
+    if kind is str or kind is bool:
+        return _pddt_policies(ambiguous, nonexistent)
+    pl = loaded_polars()
     if issubclass(kind, (pd.DataFrame, pd.MultiIndex)):
         raise _own_error(TypeError("must be a boolean scalar, policy string or one-dimensional boolean collection"), "ambiguous", ambiguous)
     if issubclass(kind, (np.ndarray, pd.api.extensions.ExtensionArray)) and ambiguous.ndim != 1:
@@ -132,8 +137,12 @@ def _policies(ambiguous, nonexistent):
 
 def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
              isoformat, strict, cfg, policy, entry):
-    pl = loaded_polars()
-    if type(data) is np.ndarray and data.dtype.kind == "M" and data.ndim == 1:
+    kind = type(data)
+    if kind is list or kind is tuple:
+        packed, selected, zone = _pddt_prepare(data, policy, unit, None, default,
+            yearfirst, dayfirst, isoformat, strict, cfg, target, entry)
+        return _date_ticks(packed, selected), zone, None
+    if kind is np.ndarray and data.dtype.kind == "M" and data.ndim == 1:
         # An exact one-dimensional datetime ndarray already has the shape
         # and owner that _outer would return from np.asarray.
         values, source_zone, name, hint, validity = data, None, None, None, None
@@ -164,9 +173,12 @@ def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
             unit, source_zone, target, entry, validity)
     else:
         native = None
-        if pl is not None and type(values) is pl.Series and values.dtype == pl.String:
-            native = _pddt_strings(values, policy, unit, default,
-                yearfirst, dayfirst, isoformat, strict, cfg, target, entry)
+        values_type = type(values)
+        if values_type is not list and values_type is not tuple:
+            pl = loaded_polars()
+            if pl is not None and values_type is pl.Series and values.dtype == pl.String:
+                native = _pddt_strings(values, policy, unit, default,
+                    yearfirst, dayfirst, isoformat, strict, cfg, target, entry)
         if native is None:
             packed, selected, zone = _pddt_prepare(values, policy, unit, hint, default,
                 yearfirst, dayfirst, isoformat, strict, cfg, target, entry)
