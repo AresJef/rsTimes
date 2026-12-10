@@ -1,0 +1,705 @@
+# Role-specific documentation. Unlisted sections and parameters are inherited.
+# Empty sections remove prose that applies only to the other receiver.
+# These Expr operations document errors raised by Polars during evaluation.
+expr_compute_methods = [
+    "to_monday", "to_tuesday", "to_wednesday", "to_thursday", "to_friday", "to_saturday",
+    "to_sunday", "to_yesterday", "to_tomorrow", "normalize", "year", "month",
+    "day", "hour", "minute", "second", "microsecond", "nanosecond",
+    "weekday", "day_of_year", "days_in_month", "quarter", "millisecond", "is_leap_year",
+    "isoweek", "isoweekday", "days_in_year", "days_bf_year", "days_in_quarter", "days_bf_quarter",
+    "day_of_quarter", "days_bf_month", "day_of_month", "is_long_year", "is_dst", "utcoffset_seconds",
+    "is_past", "is_future", "utctimedf", "toordinal", "time", "ctime",
+    "tzname",
+]
+
+[fragments]
+expr-timestamp-unit = '''
+unit : {"ms", "us", "ns"} or None
+    Choose ms, us or ns for the output. An integer source defaults to us. Give an
+    explicit unit for floating-point seconds. Every value must fit the chosen resolution
+    exactly.'''
+expr-cfg = '''
+cfg : Configs or None
+    Shared Configs word/region rules. None uses the existing defaults; Expr freezes effective
+    rules when it is created.'''
+arithmetic-result = '''
+Self | pl.Series | NotImplementedType
+    The stated native/Python output representation. Genuine external callback choices and
+    exceptions retain their normal protocol.'''
+array-result = '''
+np.ndarray
+    The stated native/Python output representation. Genuine external callback choices and
+    exceptions retain their normal protocol.'''
+date-errors = '''
+TypeError
+    A supplied type, integer/bool protocol or parameter role is unsupported.
+ValueError
+    A field, shape, precision reduction or localization rule is invalid.
+OverflowError
+    The true final result exceeds the current unit/target capacity.'''
+expr-boolean-result = '''
+pl.Expr
+    An Expr producing a Boolean column. With a valid target, a null source date yields False.'''
+expr-compute-errors = '''
+polars.exceptions.ComputeError
+    An expression with unsupported input or an invalid value can fail during
+    planning or evaluation.'''
+expr-notes = '''
+In a Polars query, invalid Python options can fail when the expression is created.
+Polars checks its input types when planning and evaluates values in select or collect.
+An execution error can report a position within its input batch.'''
+expr-planning = '''
+Polars checks its input types when planning and evaluates values in select or collect.
+An execution error can report a position within its input batch.'''
+expr-result = '''
+pl.Expr
+    A native expression evaluated by Polars in select or collect.'''
+fixed-date-result = '''
+Self
+    Date result at the original fixed unit, with genuine subclass rules.'''
+init-result = '''
+None
+    The existing receiver/state/namespace is initialized; no result column is returned.'''
+selector-notes = '''
+Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.'''
+self-date-result = '''
+Self
+    Date result with the requested metadata and validity. Existing operations keep their unit
+    except explicit as_unit; source nulls remain missing and explicit localization policies may
+    add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
+    their actual protocols.'''
+series-result = '''
+pl.Series
+    Native result Series with the operation's dtype and original row order/null role; it is not
+    wrapped as Pldt.'''
+type-errors = '''
+TypeError
+    A supplied type, integer/bool protocol or parameter role is unsupported.
+ValueError
+    A field, shape, precision reduction or localization rule is invalid.
+OverflowError
+    A date falls outside the supported range of its named time zone.
+    The result may also exceed its unit's capacity.'''
+value-errors = '''
+TypeError
+    A supplied type, integer/bool protocol or parameter role is unsupported.
+ValueError
+    A field, shape, precision reduction or localization rule is invalid.
+OverflowError
+    A date falls outside the supported range of its named time zone.'''
+
+[series.add]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series("event", ["2024-01-31 14:30", None]).str.to_datetime(time_unit="us")
+>>> print(source.pldt.add(months=1).isoformat().to_list())
+['2024-02-29T14:30:00', None]
+
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series('event', [1, None], dtype=pl.Datetime('us'))
+>>> dates = source.pldt.add(microseconds=1, nanoseconds=-1000)
+>>> print(dates.to_physical().to_list())
+[1, None]'''
+
+[series.snap]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series("event", ["2024-01-02 11:59", "2024-01-02 12:00", None])
+>>> dates = source.str.to_datetime(time_unit="us").pldt.snap("D")
+>>> print(dates.isoformat().to_list())
+['2024-01-02T00:00:00', '2024-01-03T00:00:00', None]'''
+
+[series.isocalendar]
+Summary = "Read the ISO week fields from a Polars date Series."
+Notes = "Read the Series example at https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-output.html#pldt-series-isocalendar"
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series("event", ["2021-01-01", None]).str.to_datetime(time_unit="us")
+>>> print(source.pldt.isocalendar().to_list())
+[{'year': 2020, 'week': 53, 'day': 5}, None]'''
+
+[series.toseconds]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series('event', [0, None], dtype=pl.Datetime('us', 'Asia/Shanghai'))
+>>> dates = source.pldt.toseconds()
+>>> print(dates.to_list())
+[28800.0, None]'''
+
+[series.tomicroseconds]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series('event', [-1500, None], dtype=pl.Datetime('ns'))
+>>> dates = source.pldt.tomicroseconds()
+>>> print(dates.to_list())
+[-2, None]'''
+
+[series.timestamp]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series('event', [0, None], dtype=pl.Datetime('us', 'Asia/Shanghai'))
+>>> dates = source.pldt.timestamp()
+>>> print(dates.to_list())
+[0.0, None]'''
+
+[series.strftime]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series('event', [123_456_789, None], dtype=pl.Datetime('ns'))
+>>> dates = source.pldt.strftime('%f|%.3f|%.0f')
+>>> print(dates.to_list())
+['123456789|.123|', None]'''
+
+[series.datetime]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series('event', [1234, None], dtype=pl.Datetime('ns'))
+>>> dates = source.pldt.datetime()
+>>> print(type(dates[0]).__name__, dates[0].isoformat(), dates[1])
+Pydt 1970-01-01T00:00:00.000001 None'''
+
+[series.fromisoformat]
+Summary = "Parse complete ISO text into one native date column."
+
+[series.combine]
+Summary = "Use this Series for dates and compose one final native Pldt."
+Examples = '''
+See the complete example at
+https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-factories.html#reader-series-combine-clock'''
+
+[series.fromisocalendar]
+Notes = ""
+
+[series.fromdayofyear]
+Notes = ""
+
+[series.parse]
+Summary = "Parse supported native data into a Pldt without a Python row UDF."
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series('event', ['1970-01-01T00:00:00.000000001', None])
+>>> dates = source.pldt.parse(unit='ns')
+>>> print(dates.to_physical().to_list())
+[1, None]'''
+
+[series.strptime]
+Summary = "Match text using the shared format language and final output unit."
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series('event', ['1970-01-01 00:00:00.123456789', None])
+>>> dates = source.pldt.strptime('%Y-%m-%d %H:%M:%S.%f', unit='ns')
+>>> print(dates.to_physical().to_list())
+[123456789, None]'''
+
+[series.fromseconds]
+Summary = "Build dates from a Series of seconds measured on a local clock."
+Returns = '''
+Pldt
+    A date column with the source nulls in the same positions.'''
+Notes = '''
+A requested unit must represent every result exactly. Use a finer unit
+when seconds carry additional fractional digits. Use fromtimestamp to
+convert POSIX instants into a target timezone.'''
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> seconds = pl.Series("seconds", [1, None, -1])
+>>> dates = seconds.pldt.fromseconds(unit="ms")
+>>> dates.to_physical().to_list()
+[1000, None, -1000]'''
+Raises = ""
+[series.fromseconds.Parameters]
+"tz" = '''
+tz : str, tzinfo or None
+    Attach this zone to the clock fields counted from midnight on 1970-01-01.
+    With None, the clock fields remain timezone-naive.'''
+"unit" = '''
+unit : {"ms", "us", "ns"} or None
+    Store the result at this resolution. The default is "us" or "ns" if
+    any value needs nanosecond precision.'''
+"name" = '''
+name : str or None
+    Use this column name. None keeps the source name.'''
+"ambiguous" = '''
+ambiguous : str, bool or boolean column
+    Choose how to handle a repeated local time. The default raises an error.
+    Use "NaT", "infer", a boolean, or a mask aligned by position.'''
+"nonexistent" = '''
+nonexistent : str or datetime.timedelta
+    Choose how to handle a missing local time. The default raises an error.
+    Use "NaT", "shift_forward", "shift_backward", or one timedelta.'''
+
+[series.frommicroseconds]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series('event', [1, None, -1])
+>>> dates = source.pldt.frommicroseconds(unit='ns')
+>>> print(dates.to_physical().to_list())
+[1000, None, -1000]'''
+
+[series.fromtimestamp]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series('event', [0, None])
+>>> dates = source.pldt.fromtimestamp(tz='Asia/Tokyo', unit='us')
+>>> print(dates.dt.strftime('%Y-%m-%d %H:%M %z').to_list())
+['1970-01-01 09:00 +0900', None]'''
+
+[series.fromdate.Parameters]
+"unit" = '''
+unit : {"ms", "us", "ns"} or None
+    Storage resolution ms/us/ns. Date inputs default to milliseconds. Datetime columns keep
+    their declared unit.'''
+
+[series.fromdatetime.Parameters]
+"unit" = '''
+unit : {"ms", "us", "ns"} or None
+    Storage resolution ms/us/ns. Datetime columns keep their declared unit.'''
+
+[series.as_unit]
+Summary = "Convert Date/Datetime storage with explicit loss permission."
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> values = pl.Series("event", [-1500, None], dtype=pl.Datetime("ns", "UTC"))
+>>> values.pldt.as_unit("us").to_physical().to_list()
+[-2, None]'''
+
+[expr.add]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series("event", ["2024-01-31 14:30", None]).str.to_datetime(time_unit="us")
+>>> frame = source.to_frame()
+>>> expr = pl.col("event").pldt.add(months=1)
+>>> dates = frame.lazy().select(expr).collect()["event"]
+>>> print(dates.dt.strftime("%Y-%m-%dT%H:%M:%S").to_list())
+['2024-02-29T14:30:00', None]
+
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame([pl.Series('event', [1, None], dtype=pl.Datetime('us'))])
+>>> expr = pl.col('event').pldt.add(microseconds=1, nanoseconds=-1000)
+>>> dates = frame.select(expr)['event']
+>>> print(dates.to_physical().to_list())
+[1, None]'''
+
+[expr.snap]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame({"event": ["2024-01-02 11:59", "2024-01-02 12:00", None]})
+>>> expr = pl.col("event").pldt.parse(unit="us").pldt.snap("D")
+>>> print(frame.lazy().select(expr).collect()["event"].dt.strftime("%Y-%m-%dT%H:%M:%S").to_list())
+['2024-01-02T00:00:00', '2024-01-03T00:00:00', None]'''
+
+[expr.isoyear]
+Returns = '''
+pl.Expr
+    An expression that produces an Int64 Series with nulls for missing dates.'''
+Raises = '''
+polars.exceptions.ComputeError
+    A date outside the supported range of its named time zone fails
+    during select or collect. Unsupported input types can fail during planning.'''
+Notes = "[[expr-planning]]"
+
+[expr.is_year]
+Returns = "[[expr-boolean-result]]"
+Raises = '''
+TypeError
+    Unsupported Python arguments, including a literal None target, fail
+    when the expression is created.
+ValueError
+    A field, shape, precision reduction or localization rule is invalid.
+OverflowError
+    The true final result exceeds the current unit/target capacity.
+polars.exceptions.ComputeError
+    If a target expression with a valid dtype yields a null, Polars raises this
+    error while evaluating the rows in select or collect.'''
+Notes = '''
+A scalar applies to each row. A target column must have the source length
+and is paired by position. Schema planning checks the input types, and
+a target error can report a position within the evaluated batch.'''
+[expr.is_year.Parameters]
+"year" = '''
+year : integer or one-dimensional integer collection or polars.Expr
+    An integer year or a same-length integer column paired by position. A valid
+    integer outside the matching range yields False. Strings, booleans and missing targets are invalid.
+    Use an integer-valued expression for a target supplied by the query.'''
+
+[expr.is_month]
+Returns = "[[expr-boolean-result]]"
+Raises = '''
+TypeError
+    Unsupported Python arguments, including a literal None target, fail
+    when the expression is created.
+ValueError
+    A field, shape, precision reduction or localization rule is invalid.
+OverflowError
+    The true final result exceeds the current unit/target capacity.
+polars.exceptions.ComputeError
+    If a target expression with a valid dtype yields a null, Polars raises this
+    error while evaluating the rows in select or collect.'''
+Notes = '''
+A scalar applies to each row. A target column must have the source length
+and is paired by position. Schema planning checks the input types, and
+a target error can report a position within the evaluated batch.'''
+[expr.is_month.Parameters]
+"month" = '''
+month : integer, name or one-dimensional collection or polars.Expr
+    Required month number or name from the default vocabulary. A column pairs by position.'''
+
+[expr.is_day]
+Returns = "[[expr-boolean-result]]"
+Raises = '''
+TypeError
+    Unsupported Python arguments, including a literal None target, fail
+    when the expression is created.
+ValueError
+    A field, shape, precision reduction or localization rule is invalid.
+OverflowError
+    The true final result exceeds the current unit/target capacity.
+polars.exceptions.ComputeError
+    If a target expression with a valid dtype yields a null, Polars raises this
+    error while evaluating the rows in select or collect.'''
+Notes = '''
+A scalar applies to each row. A target column must have the source length
+and is paired by position. Schema planning checks the input types, and
+a target error can report a position within the evaluated batch.'''
+[expr.is_day.Parameters]
+"day" = '''
+day : integer or one-dimensional integer collection or polars.Expr
+    An integer day or a same-length integer column paired by position. A valid
+    integer outside the matching range yields False. Strings, booleans and missing targets are invalid.
+    Use an integer-valued expression for a target supplied by the query.'''
+
+[expr.leap_bt_year]
+Returns = '''
+pl.Expr
+    An Expr producing a nullable integer count. A null source date yields null.'''
+Raises = '''
+TypeError
+    Unsupported Python arguments, including a literal None target, fail
+    when the expression is created.
+ValueError
+    A field, shape, precision reduction or localization rule is invalid.
+OverflowError
+    The true final result exceeds the current unit/target capacity.
+polars.exceptions.ComputeError
+    If a target expression with a valid dtype yields a null, Polars raises this
+    error while evaluating the rows in select or collect.'''
+Notes = '''
+A scalar applies to each row. A target column must have the source length
+and is paired by position. Schema planning checks the input types, and
+a target error can report a position within the evaluated batch.'''
+[expr.leap_bt_year.Parameters]
+"year" = '''
+year : integer or one-dimensional integer collection or polars.Expr
+    Required integer year or an equal-length column of years. Count leap years from the lower year inclusive to the upper year exclusive.'''
+
+[expr.isocalendar]
+Summary = "Build an expression that returns the ISO week fields for each date."
+Returns = '''
+pl.Expr
+    An expression that produces a Struct Series. It keeps the input
+    column name unless you set an alias.
+    The year field uses Int64 and can be negative. The week and day
+    fields use UInt32, in that order after year. A missing date gives a
+    null result. Weekdays run from Monday (1) to Sunday (7).'''
+Raises = '''
+polars.exceptions.ComputeError
+    A date outside the supported range of its named time zone fails
+    during select or collect. Unsupported input types can fail during planning.'''
+Notes = "Read the query example at https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-queries.html#expr-iso-field-structure"
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series("event", ["2021-01-01", None]).str.to_datetime(time_unit="us")
+>>> frame = source.to_frame()
+>>> expr = pl.col("event").pldt.isocalendar()
+>>> print(frame.lazy().select(expr).collect()["event"].to_list())
+[{'year': 2020, 'week': 53, 'day': 5}, None]'''
+
+[expr.timedf]
+Returns = '''
+pl.Expr
+    A native expression. Both select and collect produce one Struct column with nine fields.'''
+Raises = "[[expr-compute-errors]]"
+Notes = "[[expr-planning]]"
+
+[expr.toseconds]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame([pl.Series('event', [0, None], dtype=pl.Datetime('us', 'Asia/Shanghai'))])
+>>> expr = pl.col('event').pldt.toseconds()
+>>> dates = frame.select(expr)['event']
+>>> print(dates.to_list())
+[28800.0, None]'''
+
+[expr.tomicroseconds]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame([pl.Series('event', [-1500, None], dtype=pl.Datetime('ns'))])
+>>> expr = pl.col('event').pldt.tomicroseconds()
+>>> dates = frame.select(expr)['event']
+>>> print(dates.to_list())
+[-2, None]'''
+
+[expr.timestamp]
+Raises = "[[expr-compute-errors]]"
+Notes = '''
+[[expr-planning]]
+An unresolved local time or a date beyond the local zone's range fails during evaluation.'''
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame([pl.Series('event', [0, None], dtype=pl.Datetime('us', 'Asia/Shanghai'))])
+>>> expr = pl.col('event').pldt.timestamp()
+>>> dates = frame.select(expr)['event']
+>>> print(dates.to_list())
+[0.0, None]'''
+
+[expr.values_naive]
+Raises = "[[expr-compute-errors]]"
+Notes = '''
+[[expr-planning]]
+A local wall time beyond the tick unit's range fails during evaluation.'''
+
+[expr.date]
+Raises = "[[expr-compute-errors]]"
+Notes = '''
+[[expr-planning]]
+A local date beyond the native Date range fails during evaluation.'''
+
+[expr.strftime]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame([pl.Series('event', [123_456_789, None], dtype=pl.Datetime('ns'))])
+>>> expr = pl.col('event').pldt.strftime('%f|%.3f|%.0f')
+>>> dates = frame.select(expr)['event']
+>>> print(dates.to_list())
+['123456789|.123|', None]'''
+
+[expr.diff]
+Summary = "Return native Int64 boundary counts in the logical row domain."
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame([pl.Series('event', ['2024-01-03', None]).str.to_datetime(time_unit='us')])
+>>> expr = pl.col('event').pldt.diff('2024-01-01', 'D')
+>>> dates = frame.select(expr)['event']
+>>> print(dates.to_list())
+[2, None]'''
+
+[expr.add_delta]
+Summary = "Build a native Expr from concrete ordinary Delta snapshots."
+Examples = '''
+See the complete example at
+https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-calendar.html#expr-apply-concrete-delta'''
+
+[expr.sub_delta]
+Summary = "Build a native Expr reversing only relative Delta quantities."
+Examples = '''
+See the complete example at
+https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-calendar.html#reader-expr-subtract-delta'''
+
+[expr.replace]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame([pl.Series('event', ['2024-01-31', None]).str.to_datetime(time_unit='us')])
+>>> expr = pl.col('event').pldt.replace(day=28, month=2)
+>>> dates = frame.select(expr)['event']
+>>> print(dates.dt.date().cast(pl.String).to_list())
+['2024-02-28', None]'''
+[expr.fromisoformat]
+Summary = "Parse a strict ISO String Expr with a fixed unit/timezone schema."
+[expr.fromisoformat.Parameters]
+"tz" = '''
+tz : str, datetime.tzinfo or None
+    Use an IANA name, ZoneInfo or a representable standard fixed offset. Give an explicit output
+    timezone if ISO text contains a timezone. This is checked when reading the values.'''
+"unit" = '''
+unit : {"ms", "us", "ns"} or None
+    Use ms/us/ns for String input, including whole-second text and String columns containing
+    only nulls. This is checked when the schema is resolved. A Null input uses milliseconds if
+    no unit is given.'''
+
+[expr.combine]
+Summary = "Compose a date Expr with a native clock, keeping a fixed schema."
+[expr.combine.Parameters]
+"tz" = '''
+tz : str, datetime.tzinfo or None
+    Use an IANA name, ZoneInfo or a representable standard fixed offset. An explicit timezone
+    attaches to the combined local clock. A typed Datetime clock can supply its timezone. If a
+    String clock contains a timezone, give an explicit target.'''
+"unit" = '''
+unit : {"ms", "us", "ns"} or None
+    Choose ms, us or ns. A future clock column of Time, Datetime(ns), String or
+    floating-point seconds requires an explicit unit. A Python time commonly defaults to
+    us. The result must fit the output unit exactly.'''
+
+[expr.parse]
+Summary = "Freeze shared String parsing rules and a static output schema."
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame([pl.Series('event', ['1970-01-01T00:00:00.000000001', None])])
+>>> expr = pl.col('event').pldt.parse(unit='ns')
+>>> dates = frame.select(expr)['event']
+>>> print(dates.to_physical().to_list())
+[1, None]'''
+[expr.parse.Parameters]
+"unit" = '''
+unit : {"ms", "us", "ns"} or None
+    Use ms/us/ns for String input, even for a String column containing only nulls. Without a
+    unit, Datetime keeps its declared unit, Date and Null use milliseconds, and numeric ticks
+    use nanoseconds. A missing unit for String is rejected when the schema is resolved.'''
+"tz" = '''
+tz : str, datetime.tzinfo or None
+    Use an IANA name, ZoneInfo or a representable standard fixed offset. Give an explicit output
+    timezone if text contains a timezone. This is checked when reading the values.'''
+"default" = '''
+default : date-like value or None
+    Supply a complete fallback date. The expression prepares it at creation and uses it
+    for missing calendar fields or a two-digit year. Clock, timezone and fold come from the input.'''
+"cfg" = "[[expr-cfg]]"
+
+[expr.strptime]
+Summary = "Parse text with a format and a known output unit."
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame([pl.Series('event', ['1970-01-01 00:00:00.123456789', None])])
+>>> expr = pl.col('event').pldt.strptime('%Y-%m-%d %H:%M:%S.%f', unit='ns')
+>>> dates = frame.select(expr)['event']
+>>> print(dates.to_physical().to_list())
+[123456789, None]'''
+[expr.strptime.Parameters]
+"fmt" = '''
+fmt : str
+    Parsing format. An active %f reads fractional seconds through nanoseconds. A literal %%f
+    matches text. %Z uses the explicit Configs rules.'''
+"tz" = '''
+tz : str, datetime.tzinfo or None
+    Use an IANA name, ZoneInfo or a representable standard fixed offset. Formats with an active
+    timezone directive require an explicit output timezone when creating the expression.'''
+"unit" = '''
+unit : {"ms", "us", "ns"} or None
+    Use ms/us/ns. An active %f fractional-second directive requires a unit when creating the
+    expression. Formats without that directive default to microseconds, including a literal %%f.
+    Choosing a coarser unit truncates fractional digits at output.'''
+"cfg" = "[[expr-cfg]]"
+
+[expr.fromseconds]
+Summary = "Build a date expression from a column of seconds measured on a local clock."
+Returns = '''
+polars.Expr
+    A native expression that evaluates to dates with the source column name
+    and null positions.'''
+Notes = '''
+A requested unit must represent every result exactly. Use a finer unit
+when seconds carry additional fractional digits. Python option errors can
+occur when the expression is created. Polars reports schema and row errors
+when it plans or evaluates the expression. Use fromtimestamp to convert
+POSIX instants into a target timezone.'''
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame({"seconds": [1, None, -1]})
+>>> expr = pl.col("seconds").pldt.fromseconds(unit="ms")
+>>> dates = frame.select(expr)["seconds"]
+>>> dates.to_physical().to_list()
+[1000, None, -1000]'''
+[expr.fromseconds.Parameters]
+"unit" = '''
+unit : {"ms", "us", "ns"} or None
+    Store the result at this resolution. An integer column defaults to
+    "us". Give a unit for a floating-point column so Polars can plan its dtype.'''
+"ambiguous" = '''
+ambiguous : str, bool or boolean column
+    Choose how to handle a repeated local time. The default raises an error.
+    Use "NaT", "infer", a boolean, or a same-length boolean mask, including a Boolean expression.'''
+
+[expr.frommicroseconds]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame([pl.Series('event', [1, None, -1])])
+>>> expr = pl.col('event').pldt.frommicroseconds(unit='ns')
+>>> dates = frame.select(expr)['event']
+>>> print(dates.to_physical().to_list())
+[1000, None, -1000]'''
+[expr.frommicroseconds.Parameters]
+"unit" = '''
+unit : {"ms", "us", "ns"} or None
+    Choose ms, us or ns for the output. None selects us. The input is an integer
+    microsecond column, and the result must fit the output unit exactly.'''
+
+[expr.fromtimestamp]
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame([pl.Series('event', [0, None])])
+>>> expr = pl.col('event').pldt.fromtimestamp(tz='Asia/Tokyo', unit='us')
+>>> dates = frame.select(expr)['event']
+>>> print(dates.dt.strftime('%Y-%m-%d %H:%M %z').to_list())
+['1970-01-01 09:00 +0900', None]'''
+[expr.fromtimestamp.Parameters]
+"unit" = "[[expr-timestamp-unit]]"
+
+[expr.utcfromtimestamp.Parameters]
+"unit" = "[[expr-timestamp-unit]]"
+
+[expr.as_unit]
+Summary = "Return an Expr with statically selected ms/us/ns resolution."
+Returns = '''
+pl.Expr
+    Native Polars expression. Evaluate it to obtain a Polars Series with the target unit. The
+    column name, timezone and nulls are retained.'''
+Raises = '''
+TypeError
+    Creating the expression rejects an unsupported type for unit or round_ok.
+ValueError
+    Creating the expression rejects any unit string outside ms, us and ns.
+polars.exceptions.ComputeError
+    During select or collect, a value would lose precision with round_ok=False,
+    or would exceed the target unit's capacity even when rounding is allowed.'''
+Notes = '''
+Schema planning for a Datetime input exposes the target unit and preserves
+the timezone without converting any row values. A conversion error can
+report the position within the batch being evaluated.'''
+Examples = '''
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> values = pl.Series("event", [-1500, None], dtype=pl.Datetime("ns", "UTC"))
+>>> frame = pl.DataFrame([values])
+>>> converted = pl.col("event").pldt.as_unit("us")
+>>> frame.select(converted)["event"].to_physical().to_list()
+[-2, None]
+>>> frame.lazy().select(converted).collect()["event"].to_physical().to_list()
+[-2, None]'''
+
+[expr.tz_switch.Parameters]
+"base_tz" = '''
+base_tz : str, datetime.tzinfo or None
+    Source timezone for a naive date when converting to a non-None target. It is required for
+    that conversion. An aware source uses its own timezone. A supplied base_tz is validated
+    before the input schema is known.'''

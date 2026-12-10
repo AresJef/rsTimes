@@ -244,6 +244,8 @@ def main() -> None:
     parser.add_argument("--python-version", choices=("3.12", "3.14", "3.15"), default="3.12")
     parser.add_argument("--evidence-dir", type=Path, default=ROOT / "evidence/typing-pyright")
     args = parser.parse_args()
+    subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools/generate_pldt_stubs.py"),
+                    "--check"], check=True)
     output = args.evidence_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
     executable = ROOT / "tools/typing/node_modules/pyright/index.js"
