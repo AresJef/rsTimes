@@ -50,12 +50,14 @@ if args.expect_version:
 package = Path(rstimes.__file__).parent
 payload_sha256 = {}
 source_package = Path(__file__).resolve().parents[1] / "src/rstimes"
-for source in source_package.iterdir():
-    if source.is_file() and source.suffix not in (".so", ".pyd", ".pyc"):
-        installed = package / source.name
-        assert installed.read_bytes() == source.read_bytes(), source.name
-        payload_sha256[source.name] = hashlib.sha256(installed.read_bytes()).hexdigest()
-for filename in ("__init__.pyi", "delta.pyi", "errors.pyi", "parser.pyi", "pydt.pyi", "pddt.pyi", "py.typed", "_localization_sources.json"):
+for source in sorted(source_package.rglob("*")):
+    relative = source.relative_to(source_package)
+    if source.is_file() and "__pycache__" not in relative.parts and source.suffix not in (".so", ".pyd", ".pyc"):
+        contents = (package / relative).read_bytes()
+        assert contents == source.read_bytes(), relative
+        payload_sha256[relative.as_posix()] = hashlib.sha256(contents).hexdigest()
+for filename in ("__init__.pyi", "delta.pyi", "errors.pyi", "parser.pyi", "pydt.pyi",
+                 "pddt.pyi", "pldt.pyi", "py.typed", "_localization_sources.json"):
     assert (package / filename).is_file(), filename
 distribution_files = distribution("rsTimes").files
 assert distribution_files is not None, "Installed wheel is missing its file manifest"

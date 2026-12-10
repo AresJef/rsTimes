@@ -61,9 +61,28 @@ jobs:
           rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
           rustc --version
           cargo fmt --all -- --check
-          cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked --lib
-          cargo test --release --locked --lib
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked --lib
+          cargo test --workspace --release --locked --lib
+      - name: Verify shared crate isolation and generated Polars stubs
+        run: |
+          core_tree=$(cargo tree -p rstimes-core --locked --target all --prefix none)
+          polars_tree=$(cargo tree -p rstimes-polars --locked --target all --prefix none)
+          if grep -E '^(pyo3|polars)([-_][[:alnum:]_-]+)? v' <<< "$core_tree"; then
+            exit 1
+          fi
+          if grep -E '^(pyo3|numpy)([-_][[:alnum:]_-]+)? v' <<< "$polars_tree"; then
+            exit 1
+          fi
+          python -I -B - <<'PYCODE'
+          from pathlib import Path
+          import re
+
+          for path in Path("crates").rglob("*.rs"):
+              source = path.read_text(encoding="utf-8").replace("#![forbid(unsafe_code)]", "")
+              assert not re.search(r"\bunsafe\b", source), path
+          PYCODE
+          python -I -B tools/generate_pldt_stubs.py --check
 
   native:
     name: CPython ${{ matrix.python.label }} / ${{ matrix.platform.id }}

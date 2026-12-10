@@ -8,7 +8,7 @@
 
 | 目录 / 名称 | 路径 | 归属与隔离策略 |
 | --- | --- | --- |
-| 产品源码与构建配置 | `src/rstimes/`、`rust/`、`Cargo.toml`、`pyproject.toml` | Git 跟踪，全 worktree 独立检出。 |
+| 产品源码与构建配置 | `src/rstimes/`、`crates/`、`rust/`、`Cargo.toml`、`pyproject.toml` | Git 跟踪，全 worktree 独立检出。 |
 | 测试与基准 | `tests/`、`benchmarks/`、`tools/` | Git 跟踪，正式测试、发布校验与性能基准入口。 |
 | 示例与对外文档 | `demo/`、`README.md`、`docs/` | Git 跟踪；`docs/decisions/` 保存现行批准契约，[docs/releases/1.1.1/records/README.md](releases/1.1.1/records/README.md) 保存公开发行记录。 |
 | Orca 只读共享基础设施 | `.local/toolchains`、`.local/cache/cargo`、`.local/adopted`、`.local/releases`、`tools/typing/node_modules` | `.gitignore` 忽略；由 [orca.yaml](../orca.yaml) 通过 `worktree.sharedDirectories` 原生链接至新 worktree（外部克隆无此目录时自动跳过），**只读使用，不得写入污染**。 |
@@ -19,45 +19,57 @@
 
 ## 离线构建与验证闭环（任意 Orca Worktree 开箱可用）
 
-在任意新 Orca worktree（或主工作区）根目录运行以下命令，均复用锁定 Rust 1.99.0 工具链与离线 Cargo 缓存，编译产物隔离写入当前 worktree 的 `.local/cache/target` 与 `.local/runs/`：
+在 Orca worktree 根目录用锁定的 Rust 1.99.0 工具链运行以下命令。Cargo 即使离线也可能更新 `.global-cache`。先用 `cp -RH` 解引用共享目录的顶层符号链接，复制到本次运行独有的 `CARGO_HOME`，再运行 Cargo 或 Maturin。已有私有副本可在同一任务内复用。
 
 ```sh
 export PATH="$PWD/.local/toolchains/rust-1.99.0/bin:$PATH"
-export CARGO_HOME="$PWD/.local/cache/cargo"
+mkdir -p "$PWD/.local/runs"
+run_dir="$(mktemp -d "$PWD/.local/runs/dev.XXXXXX")"
+cp -RH "$PWD/.local/cache/cargo" "$run_dir/cargo"
+export CARGO_HOME="$run_dir/cargo"
 export CARGO_TARGET_DIR="$PWD/.local/cache/target"
+export CARGO_BUILD_JOBS=4
 
 # 1. Rust 质量门禁（与 .github/workflows/build.yml 对齐）
 cargo fmt --all -- --check
-cargo clippy --all-targets --locked --offline -- -D warnings
-cargo test --locked --offline --lib
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline --lib
+cargo test --workspace --release --locked --offline --lib
 
 # 2. 离线构建 release wheel（指定本机目标 Python 解释器）
 PY="${PY:-$(command -v python3.13 || command -v python3)}"
-mkdir -p .local/runs/dev/dist
 .local/toolchains/maturin build --release --locked --offline \
-  -i "$PY" --out .local/runs/dev/dist
+  -i "$PY" --out "$run_dir/dist"
 ```
+
+运行 `python -I -B tools/generate_pldt_stubs.py --check` 核对 Polars 存根，运行 `python -I -B tools/generate_unicode_tables.py --check` 核对 Unicode 表。Unicode 检查可重复传入 `--python /path/to/python`，指定本机六种 ABI 的解释器。
 
 验证新构建的 wheel 时，将其安装到当前 worktree 的隔离环境（如 `.local/runs/dev/venv`），从源码目录外以 `-I -B`（勿设 `PYTHONPATH=src`）核对安装路径、版本与 native SHA-256，再运行回归与检查：
 
 ```sh
+project="$PWD"
+cd "$run_dir"
+
 # 功能回归（对照档加 --with-oracle；核心子集加 --core）
-.local/runs/dev/venv/bin/python -I -B tools/run_release_tests.py --junitxml .local/runs/dev/tests.xml
+"$run_dir/venv/bin/python" -I -B "$project/tools/run_release_tests.py" --junitxml "$run_dir/tests.xml"
 
 # 公开存根与 doctest 检查
-.local/runs/dev/venv/bin/python -I -B tools/check_public_docs.py --evidence-dir .local/runs/dev/public-docs
+"$run_dir/venv/bin/python" -I -B "$project/tools/check_public_docs.py" --evidence-dir "$run_dir/public-docs"
 
 # 锁版 Pyright 静态类型检查（依赖共享的 tools/typing/node_modules 与 Node 26.7.0，详见 docs/type-checking.md）
-.local/runs/dev/typing-venv/bin/python -I -B tools/check_typing.py --evidence-dir .local/runs/dev/typing
+"$run_dir/typing-venv/bin/python" -I -B "$project/tools/check_typing.py" --evidence-dir "$run_dir/typing"
+cd "$project"
 ```
+
+Wave 1 守卫默认从源码与锁文件验证 workspace，wheel 验证环境可以在无 Cargo 的情况下执行。需要同时执行实际 Cargo workspace 与传递依赖检查时，设置 `RSTIMES_VERIFY_CARGO_WORKSPACE=1` 再运行回归，并沿用上面配置的私有 `CARGO_HOME`。
 
 ## 自由线程（3.14t / 3.15t）与 OpenSSL 环境
 
 macOS 上运行自由线程解释器（`3.14.10t` / `3.15.2t`）须指向对应框架目录；核验启动时、导入后、真实计算后三次 `sys._is_gil_enabled()` 均为 `False`（详见 [docs/free-threaded-python.md](free-threaded-python.md)）：
 
 ```sh
-DYLD_FRAMEWORK_PATH="$PWD/.local/toolchains/cpython-3.15.2t" \
-  "$PWD/.local/toolchains/cpython-3.15.2t/Python.framework/Versions/3.15/bin/python3.15t" \
+DYLD_FRAMEWORK_PATH="$(cd "$PWD/.local/toolchains/cpython-3.15.2t" && pwd -P)" \
+  "$PWD/.local/toolchains/cpython-3.15.2t/PythonT.framework/Versions/3.15/bin/python3.15t" \
   -I -B -c "import sys; print(sys.version, sys._is_gil_enabled())"
 ```
 

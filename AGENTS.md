@@ -1,13 +1,13 @@
 # rsTimes 开发指引
 
-rsTimes 是 Python（`src/rstimes/`）与 Rust（`rust/lib.rs`）混合日期库。日常开发从项目根目录开始。
+rsTimes 是 Python（`src/rstimes/`）与 Rust（`crates/`、宿主入口 `rust/lib.rs`）混合日期库。日常开发从项目根目录开始。
 
 ## 1. 开工核验与构建验证
 
 - **保护现场**：开工先查 `git status --short --branch`、`git rev-parse HEAD`。主工作区常含未提交改动，不得未经授权覆盖或还原。
 - **Orca Worktree 与实物核验**：日常任务默认在 Orca 托管 worktree 中开展（[orca.yaml](orca.yaml) 自动共享只读工具链、离线 Cargo 缓存与锁版 Pyright，各 worktree 独立使用各自的 `.local/cache/target` 与 `.local/runs/`，**严禁覆写主工作区 `.local/dev/`**）。验证任意安装或新构建产物时，一律从源码外用 `-I -B`（勿设 `PYTHONPATH=src`）核实包路径、版本与 native SHA-256；实物缺失直接报错，禁止静默换包。
 - **改源码后必走闭环**：默认环境只加载上次安装的包。改 Python 或 Rust 后，须用 `--locked` 重新构建（锁定工具链与离线命令见 [docs/development.md](docs/development.md)）并装入当前 worktree 的 `.local/runs/` 隔离环境（同任务优先复用，结项列出可清理路径待授权），源码外 `-I -B` 核新 native SHA 后再验证：
-  - Rust 质量：`cargo fmt --all -- --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo test --locked --lib`（及 `--release`）
+  - Rust 质量：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo test --workspace --locked --lib`（及 `--release`）
   - 功能回归：[tools/run_release_tests.py](tools/run_release_tests.py)（对照档加 `--with-oracle`）
   - 静态类型：[tools/check_typing.py](tools/check_typing.py)（唯一检查器为锁版 Pyright，详见 [docs/type-checking.md](docs/type-checking.md)）
   - Polars Expr：同时核创建、`collect_schema()`、`select`、lazy `collect`（必要时 `streaming`），选回目标列核值、dtype、名称与有效位
@@ -29,7 +29,7 @@ rsTimes 是 Python（`src/rstimes/`）与 Rust（`rust/lib.rs`）混合日期库
 
 ## 4. 契约、代码与证据索引
 
-改动具体模块前，按需查阅对应现行契约；行为、签名改动同步源码、`.pyi`（改 Polars 公开签名同步 `pldt.pyi` 三处存根块与 `_native.pyi`）、docstring、文档与 demo：
+改动具体模块前，按需查阅对应现行契约；行为、签名改动同步源码、`.pyi`、docstring、文档与 demo。改 Polars 签名时更新 [`tools/stubs/`](tools/stubs/) 中的单源模板与签名来源，生成 `pldt.pyi` 三处存根块与 `_native.pyi`，并运行 `tools/generate_pldt_stubs.py --check`。
 
 | 需要什么 | 去哪里查 |
 | --- | --- |

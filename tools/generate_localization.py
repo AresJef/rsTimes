@@ -16,6 +16,9 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 
+RUST_OUTPUT = Path("crates/rstimes-core/src/format/localization_data.rs")
+
+
 def load_json(archive: tarfile.TarFile, member: str) -> dict:
     """Read one named JSON member without unpacking archive paths."""
     stream = archive.extractfile(member)
@@ -197,7 +200,8 @@ def main(reference: Path, source: Path) -> None:
     for identifier, group in sorted(normalized.items()):
         lines.append(f"    ({rust_string(identifier)}, {group}),")
     lines += ["];", ""]
-    output = source / "rust/localization_data.rs"
+    output = source / RUST_OUTPUT
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines))
     metadata = {"cldr_version": "46.0.0", "weekday_order": weekdays,
                 "full_locales": len(names) - 1, "default_content_locales": len(defaults),

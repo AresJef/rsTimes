@@ -144,13 +144,18 @@ def _installed(command: list[str], output: Path, env: dict[str, str], language: 
     assert completeness["exportedSymbolCounts"]["withUnknownType"] == 0, completeness
     assert completeness["exportedSymbolCounts"]["withAmbiguousType"] == 0, completeness
     assert completeness["completenessScore"] == 1, completeness
+    payload = {}
+    for path in package.rglob("*"):
+        relative = path.relative_to(package)
+        if path.is_file() and "__pycache__" not in relative.parts:
+            if path.suffix in (".py", ".pyi", ".so", ".pyd") or path.name == "py.typed":
+                payload[relative.as_posix()] = _digest(path)
     return {"fixtures": rows, "original_negative_locations": 48,
             "new_negative_locations": 4, "package": str(package),
             "repair_negative_locations": 10,
             "configs_construction_negative_locations": 3,
             "public_types": completeness["exportedSymbolCounts"],
-            "installed_payload": {p.name: _digest(p) for p in package.iterdir()
-                                  if p.suffix in (".py", ".pyi", ".so", ".pyd") or p.name == "py.typed"}}
+            "installed_payload": dict(sorted(payload.items()))}
 
 
 def _statement_lines(path: Path, statement: str) -> list[int]:

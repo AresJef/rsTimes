@@ -125,19 +125,28 @@ def validate_requirements(project, metadata, *, matrix=None):
         assert selected(actual) == selected(expected), (row, extra, actual, expected)
 
 
+def python_payload(package):
+    """List source package files without local Python or native build artifacts."""
+    return sorted(path for path in package.rglob("*")
+                  if path.is_file() and "__pycache__" not in path.relative_to(package).parts
+                  and path.suffix not in (".so", ".pyd", ".pyc"))
+
+
 def production_files():
     """Return all source, resource, metadata and license inputs required to rebuild."""
     files = {ROOT / name for name in (*LICENSES, "Cargo.toml", "Cargo.lock", "build.rs",
                                       "rust-toolchain.toml", "pyproject.toml", "README.md")}
     files.update((ROOT / "rust").rglob("*.rs"))
-    files.update(path for path in (ROOT / "src/rstimes").iterdir()
-                 if path.is_file() and path.suffix not in (".so", ".pyd", ".pyc"))
+    files.update((ROOT / "crates").rglob("*.rs"))
+    files.update((ROOT / "crates").rglob("Cargo.toml"))
+    files.update(python_payload(ROOT / "src/rstimes"))
     return sorted(files)
 
 
 def archive_paths(names):
     """Reject unsafe paths and directories forbidden in a public distribution."""
-    forbidden = {".git", ".local", ".venv", "target", "__pycache__", "experimental", "experiental"}
+    forbidden = {".git", ".local", ".venv", "target", "__pycache__", "experimental", "experiental",
+                 "tests", "docs", "tools", "tasks", "reference", "benchmarks"}
     for name in names:
         parts = PurePosixPath(name).parts
         assert not name.startswith("/") and ".." not in parts, name
@@ -163,9 +172,11 @@ def check_wheel(path, expected_version, *, matrix=None):
         assert description.strip() == (ROOT / "README.md").read_text(encoding='utf-8').strip()
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding='utf-8'))["project"]
         validate_requirements(project, metadata, matrix=matrix)
-        for source in (ROOT / "src/rstimes").iterdir():
-            if source.is_file() and source.suffix not in (".so", ".pyd", ".pyc"):
-                assert archive.read("rstimes/" + source.name) == source.read_bytes(), source.name
+        package = ROOT / "src/rstimes"
+        members = set(names)
+        for source in python_payload(package):
+            name = "rstimes/" + source.relative_to(package).as_posix()
+            assert name in members and archive.read(name) == source.read_bytes(), name
         for filename in LICENSES:
             member, = [name for name in names if name.endswith("/licenses/" + filename)]
             assert archive.read(member) == (ROOT / filename).read_bytes(), filename
@@ -184,10 +195,16 @@ def check_sdist(path, sources):
         archive_paths(names)
         roots = {PurePosixPath(name).parts[0] for name in names}
         prefix, = roots
+        members = set(names)
         for source in sources:
             name = prefix + "/" + source.relative_to(ROOT).as_posix()
-            stream = archive.extractfile(name)
-            assert stream is not None and stream.read() == source.read_bytes(), name
+            assert name in members, name
+            member = archive.getmember(name)
+            assert member.isfile(), name
+            stream = archive.extractfile(member)
+            assert stream is not None, name
+            with stream:
+                assert stream.read() == source.read_bytes(), name
     return {"filename": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "size": path.stat().st_size, "production_inputs_checked": len(sources)}
 
