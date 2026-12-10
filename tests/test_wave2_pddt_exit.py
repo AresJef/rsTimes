@@ -1,14 +1,22 @@
 """Pandas exit snapshots, native fills, and result metadata."""
 
 from concurrent.futures import ThreadPoolExecutor
+import cProfile
 from datetime import date, timedelta, timezone
+from pathlib import Path
+import subprocess
 import sys
 from threading import Barrier
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
 
-pd = pytest.importorskip("pandas")
+from rstimes._core.optional import optional_pandas
+
+pd = optional_pandas()
+if pd is None:
+    pytest.skip("pandas is not installed", allow_module_level=True)
 
 from rstimes import Pddt
 from rstimes._native import _pddt_rescale
@@ -114,3 +122,74 @@ def test_iso_columns_preserve_wide_year_and_independent_missing_masks():
     iso.iloc[1, 1] = 1
     assert pd.isna(iso.day.iloc[1])
     assert pd.isna(iso.year.iloc[1])
+
+
+@pytest.mark.parametrize("offset_us", [1, 7, 128_000])
+@pytest.mark.parametrize("periods", [1_000, 10_000])
+def test_subsecond_business_range_does_not_regenerate_for_frequency(offset_us, periods):
+    freq = pd.offsets.BusinessDay(offset=timedelta(microseconds=offset_us))
+    expected = pd.date_range("2024-01-01", periods=periods, freq=freq, unit="us")
+    with cProfile.Profile() as profile:
+        actual = Pddt.date_range("2024-01-01", periods=periods, freq=freq, name="dates")
+    stats = profile.getstats()
+    assert all(getattr(stat.code, "co_name", None) != "_validate_frequency" for stat in stats)
+    # A cold call can run the small capability probe on three requested rows.
+    assert sum(stat.callcount for stat in stats
+               if getattr(stat.code, "co_name", None) == "_generate_range") <= 4
+    assert type(actual) is Pddt and actual.name == "dates"
+    assert actual.unit == "us" and actual.freq is None
+    assert len(actual) == len(expected) == periods - 1
+    assert actual[0] == expected[0] and actual[-1] == expected[-1]
+    np.testing.assert_array_equal(actual.asi8, expected.asi8)
+
+
+@pytest.mark.parametrize("freq,zone", [
+    ("B", None), ("-2B", None), ("-2h", None), ("W-MON", None),
+    ("ME", None), ("QE-DEC", None), ("YE-DEC", None),
+    ("B", timezone(timedelta(hours=5, minutes=30))),
+    ("B", ZoneInfo("America/New_York")),
+])
+@pytest.mark.parametrize("periods", [2, 7])
+def test_range_frequency_keeps_valid_metadata_in_subclasses(freq, zone, periods):
+    class Derived(Pddt):
+        pass
+
+    options = dict(start="2024-03-07 08:00", periods=periods, freq=freq,
+                   tz=zone, unit="us", name="dates")
+    expected = pd.date_range(**options)
+    actual = Derived.date_range(**options)
+    assert type(actual) is Derived and actual.name == expected.name
+    assert actual.freq == expected.freq and actual.unit == expected.unit
+    assert actual.tz == expected.tz
+    np.testing.assert_array_equal(actual.asi8, expected.asi8)
+
+
+@pytest.mark.parametrize("missing, expected_exit", [("pandas", 5), ("pandas._libs", 2)])
+def test_exit_test_collection_distinguishes_absent_and_broken_pandas(missing, expected_exit, tmp_path):
+    source = """
+import builtins
+import sys
+
+import pytest
+
+missing, target = sys.argv[1:]
+
+real_import = builtins.__import__
+
+def candidate_import(name, globals=None, locals=None, fromlist=(), level=0):
+    caller = (globals or {}).get("__name__")
+    if name == "pandas" and caller in ("rstimes._core.optional", "_pytest.outcomes"):
+        raise ModuleNotFoundError("deliberately missing " + missing, name=missing)
+    return real_import(name, globals, locals, fromlist, level)
+
+builtins.__import__ = candidate_import
+raise SystemExit(pytest.main(["--collect-only", "-rs", "-q", "-p", "no:cacheprovider",
+                              "-o", "addopts=", target]))
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", source, missing, str(Path(__file__).resolve())],
+        cwd=tmp_path, capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == expected_exit, (result.stdout, result.stderr)
+    marker = "pandas is not installed" if missing == "pandas" else "deliberately missing pandas._libs"
+    assert marker in result.stdout

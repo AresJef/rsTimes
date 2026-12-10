@@ -1,5 +1,6 @@
 """Prepare complete static frequency metadata for the native range generator."""
 from datetime import timedelta,timezone
+from functools import cache
 from zoneinfo import ZoneInfo
 from typing import TYPE_CHECKING, Literal, cast
 import sys
@@ -226,7 +227,42 @@ def frequency(value):
     return _pddt_frequency(kind, native_offset.n, props), offset, False
 
 
-def attach_frequency(array, metadata):
+@cache
+def _pandas_caps_calendar_ranges():
+    # Two applications land on Apr 5, but multiplying the offset lands on
+    # Apr 3. A generator with a scaled terminal bound emits only two rows.
+    offset = _o.DateOffset(months=1, days=3)
+    try:
+        return len(pd.date_range("2024-01-28", periods=3, freq=offset)) == 2
+    except (ValueError, OverflowError, TypeError, NotImplementedError):
+        return False
+
+
+def _outside_frequency_range(array, metadata):
+    """Prove a generated naive column cannot match pandas' calendar range."""
+    kind, _ = _NATIVE.get(type(metadata), (None, None))
+    if not _ARRAY_HAS_FREQ or array.tz is not None or kind in ("fixed", "days") or len(array) < 3:
+        return False
+    # The calendar generator only yields rows inside its directional terminal
+    # bound. Check the original start qualifies, since pandas may roll it.
+    try:
+        first, last = array[0], array[-1]
+        if first is pd.NaT or last is pd.NaT:
+            return False
+        end = first + (len(array) - 1) * metadata
+        n = cast("_NativeOffset", metadata).n
+        outside = last > end if n >= 0 else last < end
+        if not outside or not metadata.is_on_offset(first) or not _pandas_caps_calendar_ranges():
+            return False
+        # The validator also accepts a match to its separately inferred
+        # frequency, even when the generated rows cannot match.
+        return array.inferred_freq != metadata.freqstr
+    except (OverflowError, ValueError, TypeError, NotImplementedError):
+        # Speculation about the bound cannot replace the host's real result.
+        return False
+
+
+def attach_frequency(array, metadata, *, generated=False):
     """Retain a standard frequency only when public pandas validation agrees.
 
     Localization may make a regular wall sequence irregular. A failed metadata
@@ -237,6 +273,8 @@ def attach_frequency(array, metadata):
         return None
     if array.tz is not None and type(array.tz) not in (timezone,ZoneInfo):
         # Do not run arbitrary timezone callbacks again just for optional freq.
+        return None
+    if generated and _outside_frequency_range(array, metadata):
         return None
     try:
         if _ARRAY_HAS_FREQ:

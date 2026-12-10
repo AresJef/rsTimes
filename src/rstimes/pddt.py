@@ -55,7 +55,6 @@ from ._pddt.compat import (
     array_storage as _array_storage,
     register_index as _register_index,
 )
-from ._pddt.range import attach_frequency as _range_attach_frequency
 from ._pddt.range import prepared_range_array as _range_prepared_array
 from .parser import Configs
 from ._pddt.state import capture as _capture_state, apply as _apply_state, recipe as _pickle_recipe, copy_value as _copy_value, _definition as _state_definition, register as _register_state
@@ -1424,7 +1423,7 @@ class Pddt(pd.DatetimeIndex):
                         except Exception as error:
                             raise _external_error(error)
             array = _date_array(values, zone)
-            validated_freq = _range_attach_frequency(array, metadata)
+            validated_freq = _range_attach_frequency(array, metadata, generated=True)
             if cls is Pddt and _ARRAY_HAS_FREQ and validated_freq is not None:
                 # The same DatetimeArray holds the frequency validated above.
                 try:
