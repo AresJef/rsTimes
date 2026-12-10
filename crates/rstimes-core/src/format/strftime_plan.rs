@@ -18,12 +18,14 @@ pub enum SystemFormat {
     Codepoints(Vec<u32>),
 }
 impl SystemFormat {
+    #[inline]
     fn push(&mut self, value: char) {
         match self {
             Self::Utf8(out) => out.push(value),
             Self::Codepoints(out) => out.push(u32::from(value)),
         }
     }
+    #[inline]
     fn push_str(&mut self, value: &str) {
         match self {
             Self::Utf8(out) => out.push_str(value),
@@ -166,10 +168,12 @@ impl Plan {
         })
     }
     /// Report whether the plan substitutes one or more directives.
+    #[inline]
     pub fn modified(&self) -> bool {
         self.modified
     }
     /// Report whether any directive requires fractional seconds.
+    #[inline]
     pub fn has_fraction(&self) -> bool {
         self.nodes
             .iter()
@@ -189,6 +193,7 @@ impl Plan {
     pub fn needs_name(&self) -> bool {
         self.nodes.iter().any(|v| matches!(v, Node::Field(b'Z')))
     }
+    #[inline]
     fn fraction(out: &mut impl Write, nanos: u32, digits: u8, dot: bool, default: u8) {
         let digits = if digits == 0 { default } else { digits };
         if dot {
@@ -202,6 +207,7 @@ impl Plan {
         );
     }
     /// Prepare the adjusted format for the system formatter.
+    #[inline]
     pub fn system_format(&self, nanos: u32, default: u8) -> SystemFormat {
         let mut out = SystemFormat::Utf8(String::new());
         for node in &self.nodes {

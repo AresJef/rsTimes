@@ -23,20 +23,24 @@ pub struct Business {
 }
 impl Business {
     /// Return the Monday-zero weekday of an epoch day.
+    #[inline]
     pub fn weekday(day: i128) -> usize {
         ((day.rem_euclid(7) + 3) % 7) as usize
     }
     /// Check whether a day is part of this business calendar.
+    #[inline]
     pub fn valid(&self, day: i64) -> bool {
         self.mask[Self::weekday(i128::from(day))] && self.holidays.binary_search(&day).is_err()
     }
     /// Find the next valid business day in the given direction.
+    #[inline]
     pub fn roll(&self, mut day: i64, direction: i64) -> Result<i64, &'static str> {
         while !self.valid(day) {
             day = day.checked_add(direction).ok_or(OVERFLOW)?;
         }
         Ok(day)
     }
+    #[inline]
     fn before(&self, day: i128) -> i128 {
         let full = day.div_euclid(7);
         let rest = day.rem_euclid(7) as usize;
@@ -52,6 +56,7 @@ impl Business {
         full * count + weekdays - holidays as i128
     }
     /// Move by a signed number of valid business days.
+    #[inline]
     pub fn shift(&self, mut day: i64, mut count: i64) -> Result<i64, &'static str> {
         if !self.valid(day) {
             let direction = if count < 0 { -1 } else { 1 };
