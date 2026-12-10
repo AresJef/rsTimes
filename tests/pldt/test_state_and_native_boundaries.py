@@ -279,12 +279,9 @@ def test_ordinary_native_expr_serialization_keeps_plugin_rules_without_wrapper()
 
 
 def test_other_date_classes_import_a_real_business_column_without_source_construction():
-    from rstimes._core.optional import require_pandas
+    from rstimes._core.optional import optional_pandas
 
-    try:
-        PANDAS = require_pandas()
-    except ImportError:
-        PANDAS = None
+    PANDAS = optional_pandas()
     if PANDAS is None:
         pytest.skip('Pddt requires optional pandas')
     from rstimes import Pddt

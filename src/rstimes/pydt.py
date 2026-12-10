@@ -3227,6 +3227,6 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.__setstate__", "arguments", None)
 
 
-public_method_names("Pydt", _CalendarMethods)
+public_method_names(__name__, "Pydt", _CalendarMethods)
 _DEFAULT_PYDT_NEW = Pydt.__new__
 _pydt_register(Pydt, _timezone)

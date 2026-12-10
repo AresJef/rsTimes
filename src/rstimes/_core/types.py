@@ -21,8 +21,8 @@ def boolean(value, entry, parameter):
     return value if type(value) is bool else _bool_option(value, entry, parameter)
 
 
-def public_method_names(prefix, *owners):
-    """Give Python's argument binder the same public names as the docs."""
+def public_method_names(module: str, prefix: str, *owners: type):
+    """Publish the original functions under their resolvable public names."""
     for owner in owners:
         for name, item in vars(owner).items():
             if name.startswith("_"):
@@ -32,4 +32,5 @@ def public_method_names(prefix, *owners):
             elif type(item) in (classmethod, staticmethod):
                 item = item.__func__
             if type(item) is FunctionType:
+                item.__module__ = module
                 item.__qualname__ = f"{prefix}.{name}"

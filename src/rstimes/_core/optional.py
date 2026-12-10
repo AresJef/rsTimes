@@ -1,19 +1,43 @@
 """Import optional dependencies at their adapter boundary."""
 
 import sys
-from typing import Literal, TYPE_CHECKING
+from types import ModuleType
+from typing import Literal, TYPE_CHECKING, TypeGuard, cast
 
 from .._native import _configure_optional
 from ..errors import _own_error
 
 
-def require_pandas():
+_PANDAS_EXPORTS = (
+    "Series", "Index", "DataFrame", "MultiIndex", "Timestamp", "Timedelta",
+    "NA", "NaT", "__version__", "api", "arrays", "ArrowDtype",
+)
+_POLARS_EXPORTS = (
+    "Series", "DataFrame", "LazyFrame", "Date", "Datetime", "Time", "List",
+    "Array", "Struct", "String", "Duration", "Int64", "__version__",
+)
+_ready_pandas: ModuleType | None = None
+_ready_polars: ModuleType | None = None
+
+
+def require_pandas(requester: str = "Pddt"):
     try:
         import pandas
     except ModuleNotFoundError as error:
         if error.name != "pandas":
             raise
-        raise _own_error(ImportError("Pddt requires pandas; install rstimes[pandas]."))
+        raise _own_error(ImportError(f"{requester} requires pandas; install rstimes[pandas]."))
+    return pandas
+
+
+def optional_pandas():
+    """Return None for a missing top-level package and preserve broken installs."""
+    try:
+        import pandas
+    except ModuleNotFoundError as error:
+        if error.name != "pandas":
+            raise
+        return None
     return pandas
 
 
@@ -27,18 +51,39 @@ def require_polars():
     return polars
 
 
+def _has_exports(module: object, exports: tuple[str, ...]) -> TypeGuard[ModuleType]:
+    if not issubclass(type(module), ModuleType):
+        return False
+    namespace = ModuleType.__getattribute__(cast(ModuleType, module), "__dict__")
+    return all(name in namespace for name in exports)
+
+
 def loaded_pandas():
-    """Return the pandas module already published by Python's import machinery."""
+    """Borrow already published pandas exports without waiting for an import."""
     if TYPE_CHECKING:
         return require_pandas() if "pandas" in sys.modules else None
-    return sys.modules.get("pandas")
+    global _ready_pandas
+    module = sys.modules.get("pandas")
+    if module is _ready_pandas:
+        return module
+    if not _has_exports(module, _PANDAS_EXPORTS):
+        return None
+    _ready_pandas = module
+    return module
 
 
 def loaded_polars():
-    """Return the Polars module already published by Python's import machinery."""
+    """Borrow already published Polars exports without waiting for an import."""
     if TYPE_CHECKING:
         return require_polars() if "polars" in sys.modules else None
-    return sys.modules.get("polars")
+    global _ready_polars
+    module = sys.modules.get("polars")
+    if module is _ready_polars:
+        return module
+    if not _has_exports(module, _POLARS_EXPORTS):
+        return None
+    _ready_polars = module
+    return module
 
 
 def configure_pandas(pd):

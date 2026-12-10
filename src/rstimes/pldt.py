@@ -1710,7 +1710,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         """
         allow = _bool_option(allow_nat_collision, "Pldt.to_pandas", "allow_nat_collision")
         source = _plain_series(self)
-        require_pandas()
+        require_pandas("Pldt.to_pandas")
         result = pl.Series.to_pandas(self, use_pyarrow_extension_array=use_pyarrow_extension_array, **kwargs)  # pyright: ignore[reportArgumentType] -- TY033; see tests/typing/pyright_exceptions.json.
         # This is the actual returned representation, including user callbacks;
         # selecting an Arrow keyword alone is not evidence of preserved validity.
@@ -1931,10 +1931,12 @@ del _module
 
 
 # Keep ordinary Python binding errors on public names without call wrappers.
-public_method_names("Pldt", _TransformMethods, _PeriodMethods, _QueryMethods,
+public_method_names(__name__, "Pldt", _TransformMethods, _PeriodMethods, _QueryMethods,
                     _OutputMethods, _PythonOutputMethods, _TimezoneMetadata)
-public_method_names("Pldt.pldt", _SeriesNamespace)
-public_method_names("Expr.pldt", _ExprNamespace)
+public_method_names(__name__, "Pldt.pldt", _SeriesNamespace)
+# Keep the registered Expr namespace reachable by its qualified pickle name.
+Expr = pl.Expr
+public_method_names(__name__, "Expr.pldt", _ExprNamespace)
 
 if hasattr(pl.Series, "pldt") or hasattr(pl.Expr, "pldt"):
     raise RuntimeError("Cannot register rstimes.pldt: the Polars 'pldt' namespace is already occupied")

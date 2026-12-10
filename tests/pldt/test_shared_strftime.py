@@ -6,12 +6,9 @@ import polars as pl
 import pytest
 
 from rstimes import Pldt, Pydt
-from rstimes._core.optional import require_pandas
+from rstimes._core.optional import optional_pandas
 
-try:
-    pd = require_pandas()
-except ImportError:
-    pd = None
+pd = optional_pandas()
 
 CASES = [('pydt', 'us'), ('pldt', 'ms'), ('pldt', 'us'), ('pldt', 'ns'),
          ('pddt', 's'), ('pddt', 'ms'), ('pddt', 'us'), ('pddt', 'ns')]

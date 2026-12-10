@@ -219,3 +219,217 @@ else:
         timeout=30,
     )
     assert result.returncode == 0, (result.stdout, result.stderr)
+
+
+def _run_isolated(source, cwd, *args):
+    return subprocess.run(
+        [sys.executable, "-I", "-B", "-c", source, *args],
+        cwd=cwd, capture_output=True, text=True, timeout=30,
+    )
+
+
+def test_pddt_does_not_wait_for_partially_initialized_polars(tmp_path):
+    result = _run_isolated("""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+import sys
+
+import pandas as pd
+from rstimes import Pddt
+
+assert "polars" not in sys.modules
+release, published = Event(), Event()
+
+def trace(frame, event, arg):
+    if event == "line" and frame.f_code.co_name == "<module>" and frame.f_globals.get("__name__") == "polars":
+        assert sys.modules["polars"].__dict__ is frame.f_globals
+        assert "Series" not in frame.f_globals
+        published.set()
+        assert release.wait(10)
+        sys.settrace(None)
+        return None
+    return trace
+
+def first_import():
+    sys.settrace(trace)
+    try:
+        import polars
+        return polars
+    finally:
+        sys.settrace(None)
+
+with ThreadPoolExecutor(max_workers=1) as pool:
+    pending = pool.submit(first_import)
+    assert published.wait(10)
+    try:
+        assert Pddt(pd.Series(["2024-01-01"]))[0].year == 2024
+    finally:
+        release.set()
+    pl = pending.result(timeout=10)
+assert Pddt(pl.Series(["2024-01-01"]))[0].year == 2024
+""", tmp_path)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+
+
+def test_passive_module_readiness_does_not_cache_missing_or_replaced_modules(tmp_path):
+    result = _run_isolated("""
+import builtins
+import sys
+from types import ModuleType
+from rstimes._core.optional import loaded_pandas, loaded_polars
+
+real_import = builtins.__import__
+attempts = []
+
+def observe(name, *args, **kwargs):
+    if name in ("pandas", "polars"):
+        attempts.append(name)
+    return real_import(name, *args, **kwargs)
+
+builtins.__import__ = observe
+
+class Impostor:
+    @property
+    def __class__(self):
+        raise AssertionError("passive lookup invoked the object's __class__")
+
+class Module(ModuleType):
+    def __getattribute__(self, name):
+        if name == "__dict__":
+            raise AssertionError("passive lookup invoked the module's __dict__ override")
+        return super().__getattribute__(name)
+
+exports = {
+    "pandas": ("Series", "Index", "DataFrame", "MultiIndex", "Timestamp", "Timedelta",
+               "NA", "NaT", "__version__", "api", "arrays", "ArrowDtype"),
+    "polars": ("Series", "DataFrame", "LazyFrame", "Date", "Datetime", "Time",
+               "List", "Array", "Struct", "String", "Duration", "Int64", "__version__"),
+}
+for name, probe in (("pandas", loaded_pandas), ("polars", loaded_polars)):
+    assert name not in sys.modules and probe() is None
+    sys.modules[name] = Impostor()
+    assert probe() is None
+    first = Module(name)
+    sys.modules[name] = first
+    assert probe() is None
+    for symbol in exports[name]:
+        setattr(first, symbol, object())
+    assert probe() is first
+    second = Module(name)
+    sys.modules[name] = second
+    assert probe() is None
+    for symbol in exports[name]:
+        setattr(second, symbol, object())
+    assert probe() is second
+    sys.modules.pop(name)
+    assert probe() is None
+assert attempts == []
+""", tmp_path)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+
+
+def test_public_python_methods_use_their_public_pickle_paths(tmp_path):
+    result = _run_isolated("""
+from concurrent.futures import ProcessPoolExecutor
+from inspect import getattr_static
+from multiprocessing import get_context
+import pickle
+from types import FunctionType
+
+import polars as pl
+from rstimes import Pddt, Pldt, Pydt
+
+for owner, expected_module in (
+    (Pydt, "rstimes.pydt"), (Pddt, "rstimes.pddt"), (Pldt, "rstimes.pldt"),
+    (Pldt.pldt, "rstimes.pldt"), (pl.Expr.pldt, "rstimes.pldt"),
+):
+    checked = 0
+    for name in dir(owner):
+        if name.startswith("_"):
+            continue
+        descriptor = getattr_static(owner, name)
+        function = descriptor
+        if type(descriptor) is property:
+            function = descriptor.fget
+        elif type(descriptor) in (classmethod, staticmethod):
+            function = descriptor.__func__
+        if type(function) is not FunctionType or not function.__module__.startswith("rstimes."):
+            continue
+        assert function.__module__ == expected_module, (owner, name, function.__module__)
+        checked += 1
+        if type(descriptor) is property:
+            # A property is a value descriptor, and its getter is not the
+            # object reached when pickle resolves the descriptor's name.
+            continue
+        method = getattr(owner, name)
+        restored = pickle.loads(pickle.dumps(method))
+        if type(descriptor) is classmethod:
+            assert restored.__func__ is method.__func__ and restored.__self__ is owner, (owner, name)
+        else:
+            assert restored is method, (owner, name)
+    assert checked > 0, owner
+
+with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
+    scalar = Pydt(2024, 1, 15)
+    column = Pldt(["2024-01-15", None])
+    assert pool.submit(Pydt.days_in_year, scalar).result(10) == 366
+    assert pool.submit(Pydt.is_month, scalar, 1).result(10) is True
+    assert pool.submit(Pldt.is_year, column, 2024).result(10).to_list() == [True, False]
+    assert pool.submit(Pldt.to_first_of, column, "M").result(10).day.to_list() == [1, None]
+""", tmp_path)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+
+
+@pytest.mark.parametrize("module,selection,expected_exit", [
+    ("test_shared_strftime.py", "pddt", 2),
+    ("test_fixed_snap_grid.py", "pddt_seconds", 2),
+    ("test_state_and_native_boundaries.py", "other_date_classes", 1),
+])
+@pytest.mark.parametrize("failure,marker", [
+    ("nested", "pandas._libs missing from installed package"),
+    ("binary", "pandas binary ABI probe failed"),
+])
+def test_pandas_test_lanes_propagate_broken_backends(module, selection, expected_exit, failure, marker, tmp_path):
+    from pathlib import Path
+
+    target = Path(__file__).parent / "pldt" / module
+    result = _run_isolated("""
+import builtins
+import sys
+
+import pytest
+
+target, selection, failure, marker = sys.argv[1:]
+real_import = builtins.__import__
+
+def candidate_import(name, globals=None, locals=None, fromlist=(), level=0):
+    if name == "pandas" and (globals or {}).get("__name__") == "rstimes._core.optional":
+        if failure == "nested":
+            raise ModuleNotFoundError(marker, name="pandas._libs")
+        raise ImportError(marker)
+    return real_import(name, globals, locals, fromlist, level)
+
+builtins.__import__ = candidate_import
+raise SystemExit(pytest.main(["-rs", "-q", "-p", "no:cacheprovider", "-o", "addopts=", target, "-k", selection]))
+""", tmp_path, str(target), selection, failure, marker)
+    assert result.returncode == expected_exit, (result.stdout, result.stderr)
+    assert marker in result.stdout, (result.stdout, result.stderr)
+
+
+def test_to_pandas_names_the_requesting_entry_when_pandas_is_missing(tmp_path):
+    result = _run_isolated("""
+import sys
+
+from rstimes import Pldt
+
+assert "pandas" not in sys.modules
+sys.modules["pandas"] = None
+try:
+    Pldt([0], unit="us").to_pandas()
+except ImportError as error:
+    assert "Pldt.to_pandas requires pandas" in str(error)
+    assert "rstimes[pandas]" in str(error)
+else:
+    raise AssertionError("to_pandas accepted a missing pandas dependency")
+""", tmp_path)
+    assert result.returncode == 0, (result.stdout, result.stderr)

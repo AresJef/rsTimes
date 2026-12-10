@@ -6,12 +6,9 @@ import polars as pl
 import pytest
 
 from rstimes import Pldt
-from rstimes._core.optional import require_pandas
+from rstimes._core.optional import optional_pandas
 
-try:
-    PANDAS = require_pandas()
-except ImportError:
-    PANDAS = None
+PANDAS = optional_pandas()
 
 
 QUANTUM = {"s": 10**9, "ms": 10**6, "us": 1000, "ns": 1}
