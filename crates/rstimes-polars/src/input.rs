@@ -445,7 +445,11 @@ pub fn visit_ticks(
             .datetime()
             .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
             .physical();
-        if values.null_count() == 0 {
+        if values.chunks().len() == 1 && values.null_count() == 0 {
+            for (row, &value) in values.data_views().next().into_iter().flatten().enumerate() {
+                push(row, Some(value))?;
+            }
+        } else if values.null_count() == 0 {
             for (row, value) in values.into_no_null_iter().enumerate() {
                 push(row, Some(value))?;
             }

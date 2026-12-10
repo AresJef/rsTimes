@@ -86,13 +86,18 @@ fn meta(source: &Field, options: &Options) -> Result<Field, Failure> {
         ),
         _ => return Err(Failure::new(Kind::Value, "unknown calendar query")),
     };
+    validate_version(options)?;
+    Ok(Field::new(source.name().clone(), dtype))
+}
+
+fn validate_version(options: &Options) -> Result<(), Failure> {
     if options.version != crate::wire::VERSION {
         return Err(Failure::new(
             Kind::Value,
             "unsupported query preparation version",
         ));
     }
-    Ok(Field::new(source.name().clone(), dtype))
+    Ok(())
 }
 use super::input::visit_nanos as visit;
 fn single<const Q: u8>(
@@ -205,10 +210,74 @@ fn single<const Q: u8>(
         integers.finish().into_series()
     })
 }
+struct TableRow {
+    day: [i64; 3],
+    day_of_year: i16,
+    weekday: i8,
+    clock: i64,
+    daylight: i8,
+}
+
+fn visit_table<const ISO: bool>(
+    source: &Series,
+    zone: Option<&Zone>,
+    utc: bool,
+    mut append: impl FnMut(Option<TableRow>),
+) -> Result<(), Failure> {
+    // Consecutive instants often share a local day. Clock and DST still
+    // depend on each instant, including within a repeated local hour.
+    let mut cached_day = None;
+    visit(source, |row, value| {
+        let Some(instant) = value else {
+            append(None);
+            return Ok(());
+        };
+        let result = (|| {
+            let (wall, daylight) = match zone {
+                Some(zone) if ISO => (zone.wall(instant)?, -1),
+                Some(zone) => zone.wall_daylight(instant)?,
+                None => (instant, if utc { 0 } else { -1 }),
+            };
+            let ordinal = i64::try_from(wall.div_euclid(DAY) + 719_163)
+                .map_err(|_| Failure::new(Kind::Capacity, "calendar day overflow"))?;
+            let (day, day_of_year, weekday) = match cached_day {
+                Some((previous, facts)) if previous == ordinal => facts,
+                _ => {
+                    let date = rstimes_core::calendar::from_ordinal(ordinal)
+                        .map_err(|e| Failure::new(Kind::Capacity, e))?;
+                    let facts = if ISO {
+                        (crate::calendar_query::iso_at(date[0], ordinal)?, 0, 0)
+                    } else {
+                        let first = rstimes_core::calendar::checked_ordinal(date[0], 1, 1)
+                            .map_err(|e| Failure::new(Kind::Capacity, e))?;
+                        // Ordinal and first are in the same Gregorian year.
+                        (
+                            date,
+                            (ordinal - first + 1) as i16,
+                            (ordinal - 1).rem_euclid(7) as i8,
+                        )
+                    };
+                    cached_day = Some((ordinal, facts));
+                    facts
+                }
+            };
+            append(Some(TableRow {
+                day,
+                day_of_year,
+                weekday,
+                clock: if ISO { 0 } else { wall.rem_euclid(DAY) as i64 },
+                daylight: daylight as i8,
+            }));
+            Ok(())
+        })();
+        result.map_err(|e: Failure| e.at(row))
+    })
+}
+
 fn table(source: &Series, options: &Options) -> Result<Series, Failure> {
-    let iso = options.code == 201;
-    let utc = options.code == 203;
     let name = temporal(&Field::new(source.name().clone(), source.dtype().clone()))?.cloned();
+    validate_version(options)?;
+    let utc = options.code == 203;
     let zone = if utc {
         None
     } else {
@@ -217,92 +286,83 @@ fn table(source: &Series, options: &Options) -> Result<Series, Failure> {
             .transpose()
             .map_err(|e| Failure::new(Kind::Value, e))?
     };
-    let names: Vec<&str> = if iso {
-        ISO_FIELDS.into_iter().map(|(name, _)| name).collect()
-    } else {
-        TIME_NAMES.to_vec()
-    };
-    let mut builders: Vec<_> = names
-        .iter()
-        .map(|name| PrimitiveChunkedBuilder::<Int64Type>::new((*name).into(), source.len()))
-        .collect();
-    // Consecutive instants often share a local day. Cache only its requested
-    // calendar facts; clock fields and DST remain specific to each instant.
-    let mut cached_day: Option<(i64, [i64; 3], i64)> = None;
-    visit(source, |row, value| {
-        let Some(instant) = value else {
-            for builder in &mut builders {
-                builder.append_null();
-            }
-            return Ok(());
-        };
-        let result = (|| {
-            let (wall, daylight) = match &zone {
-                Some(zone) if iso => (zone.wall(instant)?, -1),
-                Some(zone) => zone.wall_daylight(instant)?,
-                None => (instant, if utc { 0 } else { -1 }),
-            };
-            let ordinal = i64::try_from(wall.div_euclid(DAY) + 719_163)
-                .map_err(|_| Failure::new(Kind::Capacity, "calendar day overflow"))?;
-            let (day_fields, first) = match cached_day {
-                Some((day, fields, first)) if day == ordinal => (fields, first),
-                _ => {
-                    let date = rstimes_core::calendar::from_ordinal(ordinal)
-                        .map_err(|e| Failure::new(Kind::Capacity, e))?;
-                    let (fields, first) = if iso {
-                        (crate::calendar_query::iso_at(date[0], ordinal)?, 0)
-                    } else {
-                        let first = rstimes_core::calendar::checked_ordinal(date[0], 1, 1)
-                            .map_err(|e| Failure::new(Kind::Capacity, e))?;
-                        (date, first)
-                    };
-                    cached_day = Some((ordinal, fields, first));
-                    (fields, first)
-                }
-            };
-            if iso {
-                for (builder, value) in builders.iter_mut().zip(day_fields) {
-                    builder.append_value(value);
-                }
+    let len = source.len();
+    if options.code == 201 {
+        let mut year = PrimitiveChunkedBuilder::<Int64Type>::new(ISO_FIELDS[0].0.into(), len);
+        let [mut week, mut day] =
+            [1, 2].map(|i| PrimitiveChunkedBuilder::<UInt32Type>::new(ISO_FIELDS[i].0.into(), len));
+        visit_table::<true>(source, zone.as_ref(), false, |row| {
+            if let Some(row) = row {
+                // ISO week and weekday are bounded by 53 and 7 respectively.
+                year.append_value(row.day[0]);
+                week.append_value(row.day[1] as u32);
+                day.append_value(row.day[2] as u32);
             } else {
-                let clock = wall.rem_euclid(DAY);
+                year.append_null();
+                week.append_null();
+                day.append_null();
+            }
+        })?;
+        finish_table(
+            source,
+            [
+                year.finish().into_series(),
+                week.finish().into_series(),
+                day.finish().into_series(),
+            ],
+        )
+    } else {
+        let mut year = PrimitiveChunkedBuilder::<Int64Type>::new(TIME_NAMES[0].into(), len);
+        let mut narrow = [1, 2, 3, 4, 5, 6]
+            .map(|i| PrimitiveChunkedBuilder::<Int8Type>::new(TIME_NAMES[i].into(), len));
+        let mut yday = PrimitiveChunkedBuilder::<Int16Type>::new(TIME_NAMES[7].into(), len);
+        let mut dst = PrimitiveChunkedBuilder::<Int8Type>::new(TIME_NAMES[8].into(), len);
+        visit_table::<false>(source, zone.as_ref(), utc, |row| {
+            if let Some(row) = row {
+                let seconds = row.clock / 1_000_000_000;
+                year.append_value(row.day[0]);
                 let values = [
-                    day_fields[0],
-                    day_fields[1],
-                    day_fields[2],
-                    (clock / 3_600_000_000_000) as i64,
-                    (clock / 60_000_000_000 % 60) as i64,
-                    (clock / 1_000_000_000 % 60) as i64,
-                    (ordinal - 1).rem_euclid(7),
-                    ordinal - first + 1,
-                    daylight,
+                    row.day[1] as i8,
+                    row.day[2] as i8,
+                    (seconds / 3_600) as i8,
+                    (seconds / 60 % 60) as i8,
+                    (seconds % 60) as i8,
+                    row.weekday,
                 ];
-                for (builder, value) in builders.iter_mut().zip(values) {
+                for (builder, value) in narrow.iter_mut().zip(values) {
                     builder.append_value(value);
                 }
+                yday.append_value(row.day_of_year);
+                dst.append_value(row.daylight);
+            } else {
+                year.append_null();
+                for builder in &mut narrow {
+                    builder.append_null();
+                }
+                yday.append_null();
+                dst.append_null();
             }
-            Ok(())
-        })();
-        result.map_err(|e: Failure| e.at(row))
-    })?;
-    let mut columns = Vec::with_capacity(names.len());
-    for (index, builder) in builders.into_iter().enumerate() {
-        let column = builder.finish().into_series();
-        let dtype = if iso {
-            ISO_FIELDS[index].1.clone()
-        } else {
-            match index {
-                0 => DataType::Int64,
-                7 => DataType::Int16,
-                _ => DataType::Int8,
-            }
-        };
-        columns.push(
-            column
-                .strict_cast(&dtype)
-                .map_err(|e| Failure::new(Kind::Capacity, e.to_string()))?,
-        );
+        })?;
+        let [month, mday, hour, minute, second, weekday] =
+            narrow.map(|builder| builder.finish().into_series());
+        finish_table(
+            source,
+            [
+                year.finish().into_series(),
+                month,
+                mday,
+                hour,
+                minute,
+                second,
+                weekday,
+                yday.finish().into_series(),
+                dst.finish().into_series(),
+            ],
+        )
     }
+}
+
+fn finish_table<const N: usize>(source: &Series, columns: [Series; N]) -> Result<Series, Failure> {
     let validity = columns[0].chunks()[0].validity().cloned();
     Ok(
         StructChunked::from_series(source.name().clone(), source.len(), columns.iter())
@@ -320,13 +380,13 @@ pub fn execute(
     if inputs.len() != 1 + usize::from(targeted(options.code)) {
         return Err(Failure::new(Kind::Value, "invalid query input count"));
     }
+    if matches!(options.code, 201..=203) {
+        return table(&inputs[0], options);
+    }
     meta(
         &Field::new(inputs[0].name().clone(), inputs[0].dtype().clone()),
         options,
     )?;
-    if options.code >= 201 {
-        return table(&inputs[0], options);
-    }
     macro_rules! dispatch{($($id:literal),*)=>{match options.code{$($id=>single::<$id>(inputs,options,local_rules),)*_=>Err(Failure::new(Kind::Value,"unknown query code"))}};}
     dispatch!(
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,

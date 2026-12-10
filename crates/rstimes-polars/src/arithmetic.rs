@@ -40,9 +40,7 @@ impl Wire {
     /// Decode the prepared record into its native value.
     pub fn native(&self) -> Result<Value, Failure> {
         Ok(match self {
-            Self::Delta(value) => Value::Delta(DeltaValue::from_core17(*value).map_err(|_| {
-                Failure::new(Kind::Value, "invalid prepared Delta canonical fields")
-            })?),
+            Self::Delta(value) => Value::Delta(canonical_delta(*value)?),
             Self::Span(value) => Value::Span(*value),
             Self::Date(value, aware) => Value::Date(*value, *aware),
             Self::Missing(kind) => Value::Missing(*kind),
@@ -58,6 +56,11 @@ impl Wire {
         }
     }
 }
+fn canonical_delta(fields: [i64; 17]) -> Result<DeltaValue, Failure> {
+    DeltaValue::from_core17(fields)
+        .map_err(|_| Failure::new(Kind::Value, "invalid prepared Delta canonical fields"))
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Prepared temporal operand and scalar or positional shape metadata.
@@ -325,6 +328,10 @@ pub fn finish(
     dtype: DataType,
 ) -> Result<Series, Failure> {
     let physical = Int64Chunked::from_iter_options(source.name().clone(), values.into_iter());
+    typed_result(physical, dtype)
+}
+
+fn typed_result(physical: Int64Chunked, dtype: DataType) -> Result<Series, Failure> {
     match dtype {
         DataType::Datetime(unit, zone) => Ok(physical.into_datetime(unit, zone).into_series()),
         DataType::Duration(unit) => Ok(physical.into_duration(unit).into_series()),
@@ -344,25 +351,25 @@ pub fn calculate(
 ) -> Result<Series, Failure> {
     let (unit, dtype) = result_meta(source.dtype(), data, subtract, return_only)?;
     if !data.scalar && data.values.len() != source.len() {
-        return Err(Failure::new(
-            Kind::Value,
-            "arithmetic operand collection must equal the complete source length; length-one collections are not scalar",
-        ));
+        return Err(operand_length_error());
+    }
+    if data.scalar && !return_only {
+        let value = data.values[0].native()?;
+        let zone = arithmetic_zone(source)?;
+        return calculate_rows(source, unit, dtype, |row, tick| {
+            arithmetic_at(row, tick, &value, zone.as_ref(), subtract)
+        });
     }
     let values = data
         .values
         .iter()
         .map(Wire::native)
         .collect::<Result<Vec<_>, _>>()?;
-    let zone = date_meta(source.dtype())?
-        .1
-        .map(|key| Zone::named(key.as_str()))
-        .transpose()
-        .map_err(|m| Failure::new(Kind::Value, m))?;
-    let mut output = Vec::with_capacity(source.len());
+    let zone = arithmetic_zone(source)?;
     if return_only {
         // The callback already computed absolute dates, including its own nulls.
         // `one` ignores the source coordinate for dates in this projection mode.
+        let mut output = Vec::with_capacity(source.len());
         for (row, value) in values.iter().enumerate() {
             output.push(
                 one(0, value, zone.as_ref(), false, true)
@@ -373,28 +380,57 @@ pub fn calculate(
         }
         return finish(source, output, dtype);
     }
+    calculate_rows(source, unit, dtype, |row, tick| {
+        arithmetic_at(row, tick, &values[row], zone.as_ref(), subtract)
+    })
+}
+
+fn arithmetic_zone(source: &Series) -> Result<Option<Zone>, Failure> {
+    date_meta(source.dtype())?
+        .1
+        .map(|key| Zone::named(key.as_str()))
+        .transpose()
+        .map_err(|m| Failure::new(Kind::Value, m))
+}
+
+fn arithmetic_at(
+    row: usize,
+    tick: Option<i128>,
+    other: &Value,
+    zone: Option<&Zone>,
+    subtract: bool,
+) -> Result<Option<i128>, Failure> {
+    if let Value::Date(_, aware) = other
+        && *aware != zone.is_some()
+    {
+        return Err(Failure::new(
+            Kind::Type,
+            "date domains must have matching timezone awareness",
+        )
+        .at(row));
+    }
+    Ok(tick
+        .map(|source| one(source, other, zone, subtract, false))
+        .transpose()?
+        .flatten())
+}
+
+fn calculate_rows(
+    source: &Series,
+    unit: Unit,
+    dtype: DataType,
+    mut calculate: impl FnMut(usize, Option<i128>) -> Result<Option<i128>, Failure>,
+) -> Result<Series, Failure> {
+    let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
     super::input::visit_nanos(source, |row, value| {
-        let other = &values[if data.scalar { 0 } else { row }];
-        if let Value::Date(_, aware) = other
-            && *aware != zone.is_some()
-        {
-            return Err(Failure::new(
-                Kind::Type,
-                "date domains must have matching timezone awareness",
-            )
-            .at(row));
-        }
-        output.push(
-            value
-                .map(|source| one(source, other, zone.as_ref(), subtract, return_only))
-                .transpose()?
-                .flatten()
-                .map(|value| project(value, unit, row))
+        output.append_option(
+            calculate(row, value)?
+                .map(|v| project(v, unit, row))
                 .transpose()?,
         );
         Ok(())
     })?;
-    finish(source, output, dtype)
+    typed_result(output.finish(), dtype)
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -406,72 +442,157 @@ pub struct Options {
     entry: String,
     scalar: bool,
 }
-fn prepared_delta(kwargs: &mut Options, source: Option<&Series>) -> Result<Data, Failure> {
-    if kwargs.version != crate::wire::VERSION {
+fn check_version(version: u8) -> Result<(), Failure> {
+    if version != crate::wire::VERSION {
         return Err(Failure::new(
             Kind::Value,
             "unsupported Delta plugin preparation version",
         ));
     }
-    if kwargs.scalar {
-        let data: Data = std::mem::take(&mut kwargs.prepared)
-            .into_value()
-            .map_err(|e| Failure::new(Kind::Value, e.to_string()))?;
-        if data.version != crate::wire::VERSION
-            || data.kind != 1
-            || !data.scalar
-            || data.values.len() != 1
-        {
-            return Err(Failure::new(
-                Kind::Value,
-                "requires one ordinary Delta snapshot",
-            ));
-        }
-        return Ok(data);
-    }
-    let mut values = Vec::new();
-    if let Some(source) = source {
-        let bytes = source.binary().map_err(|_| {
-            Failure::new(Kind::Type, "prepared Delta companion requires Binary dtype")
-        })?;
-        values.reserve(source.len());
-        for (row, value) in bytes.iter().enumerate() {
-            let value = value.ok_or_else(|| {
-                Failure::new(Kind::Type, "Delta increments cannot be missing").at(row)
-            })?;
-            let fields = crate::wire::unpack_delta(value).map_err(|e| e.at(row))?;
-            values.push(Wire::Delta(fields));
-        }
-    }
-    Ok(Data {
-        version: 1,
-        kind: 1,
-        unit: "s".into(),
-        scalar: false,
-        domain: None,
-        values,
-    })
+    Ok(())
 }
+
+fn prepared_scalar(prepared: crate::wire::Payload<Data>) -> Result<Data, Failure> {
+    let data: Data = prepared
+        .into_value()
+        .map_err(|e| Failure::new(Kind::Value, e.to_string()))?;
+    if data.version != crate::wire::VERSION
+        || data.kind != 1
+        || !data.scalar
+        || data.values.len() != 1
+    {
+        return Err(Failure::new(
+            Kind::Value,
+            "requires one ordinary Delta snapshot",
+        ));
+    }
+    Ok(data)
+}
+
+fn delta_meta(source: &DataType) -> Result<(Unit, DataType), Failure> {
+    let (unit, zone) = date_meta(source)?;
+    Ok((
+        unit,
+        DataType::Datetime(super::input::resolution(unit), zone.cloned()),
+    ))
+}
+
+fn operand_length_error() -> Failure {
+    Failure::new(
+        Kind::Value,
+        "arithmetic operand collection must equal the complete source length; length-one collections are not scalar",
+    )
+}
+
+fn delta_shape(source: &Series, len: usize) -> Result<(), Failure> {
+    if source.len() != len {
+        return Err(operand_length_error());
+    }
+    Ok(())
+}
+
+fn delta_fields(bytes: Option<&[u8]>, row: usize) -> Result<[i64; 17], Failure> {
+    let bytes = bytes
+        .ok_or_else(|| Failure::new(Kind::Type, "Delta increments cannot be missing").at(row))?;
+    crate::wire::unpack_delta(bytes).map_err(|e| e.at(row))
+}
+
+fn delta_column(source: &Series, target: &Series, subtract: bool) -> Result<Series, Failure> {
+    let bytes = target
+        .binary()
+        .map_err(|_| Failure::new(Kind::Type, "prepared Delta companion requires Binary dtype"))?;
+    let result = (|| {
+        let (unit, dtype) = delta_meta(source.dtype())?;
+        delta_shape(source, bytes.len())?;
+        let zone = arithmetic_zone(source)?;
+        let mut values = bytes.iter();
+        calculate_rows(source, unit, dtype, |row, tick| {
+            let bytes = values.next().ok_or_else(|| {
+                Failure::new(Kind::Runtime, "validated Delta companion length was lost")
+            })?;
+            let delta = Value::Delta(canonical_delta(delta_fields(bytes, row)?)?);
+            arithmetic_at(row, tick, &delta, zone.as_ref(), subtract)
+        })
+    })();
+    result.or_else(|error| delta_column_error(source, bytes, error))
+}
+
+#[cold]
+fn delta_column_error(
+    source: &Series,
+    bytes: &BinaryChunked,
+    error: Failure,
+) -> Result<Series, Failure> {
+    // The original batch validated all record layouts before shape, then all
+    // canonical values before timezone or arithmetic. Replay validation only
+    // on failure to preserve which error wins without storing decoded records.
+    for (row, value) in bytes.iter().enumerate() {
+        delta_fields(value, row)?;
+    }
+    delta_meta(source.dtype())?;
+    delta_shape(source, bytes.len())?;
+    for (row, value) in bytes.iter().enumerate() {
+        canonical_delta(delta_fields(value, row)?)?;
+    }
+    Err(error)
+}
+
 /// Infer the output field from input fields and validated plugin arguments.
-pub fn output_field(fields: &[Field], mut kwargs: Options) -> PolarsResult<Field> {
+pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
     polars_ensure!(fields.len()==if kwargs.scalar{1}else{2},InvalidOperation:"invalid Delta plugin input count");
     if !kwargs.scalar {
         polars_ensure!(fields[1].dtype()==&DataType::Binary,InvalidOperation:"Delta companion requires native Binary dtype")
     }
-    let data = prepared_delta(&mut kwargs, None).map_err(|e| e.polars(&kwargs.entry))?;
-    let (_, dtype) = result_meta(fields[0].dtype(), &data, kwargs.subtract, false)
-        .map_err(|e| e.polars(&kwargs.entry))?;
+    let dtype = (|| {
+        check_version(kwargs.version)?;
+        let (_, dtype) = if kwargs.scalar {
+            let data = prepared_scalar(kwargs.prepared)?;
+            result_meta(fields[0].dtype(), &data, kwargs.subtract, false)?
+        } else {
+            delta_meta(fields[0].dtype())?
+        };
+        Ok::<_, Failure>(dtype)
+    })()
+    .map_err(|e| e.polars(&kwargs.entry))?;
     Ok(Field::new(fields[0].name().clone(), dtype))
 }
+
 /// Evaluate the delta expression on native Series.
-pub fn pldt_delta(inputs: &[Series], mut kwargs: Options) -> PolarsResult<Series> {
+pub fn pldt_delta(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
     polars_ensure!(inputs.len()==if kwargs.scalar{1}else{2},InvalidOperation:"invalid Delta plugin input count");
-    let data = prepared_delta(&mut kwargs, inputs.get(1)).map_err(|e| e.polars(&kwargs.entry))?;
-    calculate(&inputs[0], &data, kwargs.subtract, false).map_err(|e| e.polars(&kwargs.entry))
+    (|| {
+        check_version(kwargs.version)?;
+        if kwargs.scalar {
+            let data = prepared_scalar(kwargs.prepared)?;
+            calculate(&inputs[0], &data, kwargs.subtract, false)
+        } else {
+            delta_column(&inputs[0], &inputs[1], kwargs.subtract)
+        }
+    })()
+    .map_err(|e| e.polars(&kwargs.entry))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn malformed_delta_record_precedes_an_earlier_result_overflow() {
+        use super::*;
+        let source = Int64Chunked::from_slice_options("time".into(), &[Some(i64::MAX), None])
+            .into_datetime(TimeUnit::Nanoseconds, None)
+            .into_series();
+        let delta =
+            DeltaValue::from_totals(0, 1, rstimes_core::delta::value::AbsoluteFields::EMPTY)
+                .unwrap();
+        let mut target = BinaryChunkedBuilder::new("delta".into(), 2);
+        target.append_value(crate::wire::pack_delta(&delta.core17()));
+        target.append_value([0]);
+        let error = delta_column(&source, &target.finish().into_series(), false)
+            .err()
+            .unwrap();
+        assert_eq!(error.row, Some(1));
+        assert_eq!(&*error.message, "invalid canonical Delta record length");
+    }
+
     #[test]
     fn delta_companion_rejects_unknown_outer_and_snapshot_versions() {
         use super::*;

@@ -96,6 +96,8 @@ pub enum TickBucket {
     Scale(i128),
     /// Divide native ticks by an integral step.
     Divide(i64),
+    /// Resolve Monday-based weeks through integral native days.
+    Week(i64),
     /// Resolve the boundary through the Gregorian calendar.
     Calendar(Bucket, Unit),
 }
@@ -107,6 +109,7 @@ impl TickBucket {
         match bucket {
             Bucket::Fixed(step) if unit.nanos() >= step => Self::Scale(unit.nanos() / step),
             Bucket::Fixed(step) => Self::Divide((step / unit.nanos()) as i64),
+            Bucket::Week => Self::Week((NS_DAY / unit.nanos()) as i64),
             _ => Self::Calendar(bucket, unit),
         }
     }
@@ -115,6 +118,7 @@ impl TickBucket {
         match self {
             Self::Scale(factor) => Ok(i128::from(tick) * factor),
             Self::Divide(divisor) => Ok(i128::from(tick.div_euclid(divisor))),
+            Self::Week(day) => Ok(i128::from((tick.div_euclid(day) + 3).div_euclid(7))),
             Self::Calendar(bucket, unit) => bucket.index(i128::from(tick) * unit.nanos()),
         }
     }
