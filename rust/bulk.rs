@@ -6,18 +6,131 @@
 
 use crate::delta::{Delta, PreparedAddition};
 
-use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{PyDate, PyDateTime, PyDelta, PyList, PyString, PyTuple};
+use pyo3::{PyTypeInfo, ffi};
+use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-// These types remain alive through CPython/PyO3's interpreter type caches.
-// The batch holds the GIL and never writes their pointers or shares the table.
+#[inline(always)]
+fn type_ptr(object: &Bound<'_, PyAny>) -> *mut ffi::PyTypeObject {
+    // SAFETY: the attached Bound keeps the object alive for the type read.
+    unsafe { ffi::Py_TYPE(object.as_ptr()) }
+}
+
+// Each pointer denotes the ready type for T in the current interpreter.
+// CPython's datetime capsule and PyO3's class cache retain these types.
+struct ExactType<T>(*mut ffi::PyTypeObject, PhantomData<fn() -> T>);
+
+impl<T: PyTypeInfo> ExactType<T> {
+    #[inline(always)]
+    fn of(py: Python<'_>) -> Self {
+        Self(T::type_object_raw(py), PhantomData)
+    }
+
+    #[inline(always)]
+    fn has_instance(&self, object: &Bound<'_, PyAny>) -> bool {
+        // SAFETY: the attached Bound and interpreter-owned type are both live.
+        unsafe { ffi::PyObject_TypeCheck(object.as_ptr(), self.0) != 0 }
+    }
+}
+
+impl ExactType<Delta> {
+    #[inline(always)]
+    fn from_receiver(receiver: &Bound<'_, Delta>) -> (Self, bool) {
+        // SAFETY: the receiver is live and attached. Both checks compare real
+        // type identity, including the installed conventional-GIL cache.
+        let exact = unsafe { crate::protocol::is_cached_exact_delta(receiver.as_ptr()) }
+            || receiver.is_exact_instance_of::<Delta>();
+        let ty = if exact {
+            Self(type_ptr(receiver.as_any()), PhantomData)
+        } else {
+            Self::of(receiver.py())
+        };
+        (ty, exact)
+    }
+
+    #[inline(always)]
+    fn allocate<'py>(&self, py: Python<'py>, value: Delta) -> PyResult<Bound<'py, PyAny>> {
+        // SAFETY: this is the attached interpreter's ready exact Delta type.
+        // The SDK initializes its complete payload and returns an owned
+        // reference on success, which is transferred to Bound.
+        unsafe {
+            let pointer = crate::protocol::new_delta(py, value, self.0)?;
+            Ok(Bound::from_owned_ptr(py, pointer))
+        }
+    }
+}
+
+// Read the actual type once and keep it paired with the same operand.
+struct Operand<'a, 'py> {
+    value: &'a Bound<'py, PyAny>,
+    actual: *mut ffi::PyTypeObject,
+}
+
+impl<'a, 'py> Operand<'a, 'py> {
+    #[inline(always)]
+    fn new(value: &'a Bound<'py, PyAny>) -> Self {
+        Self {
+            value,
+            actual: type_ptr(value),
+        }
+    }
+
+    #[inline(always)]
+    fn cast<T: PyTypeInfo>(&self, exact: &ExactType<T>) -> Option<&'a Bound<'py, T>> {
+        if self.actual != exact.0 {
+            return None;
+        }
+        // SAFETY: the exact ready type proves T's layout for this live operand.
+        // The cast sites use only Delta and builtin date/time types, whose
+        // instances cannot switch class. No Python dispatch occurs here.
+        Some(unsafe { self.value.cast_unchecked::<T>() })
+    }
+}
+
+#[inline(always)]
+fn datetime_api<'py>(_: Python<'py>) -> Option<&'py ffi::PyDateTime_CAPI> {
+    // SAFETY: module registration initializes the datetime capsule, which owns
+    // the table for this interpreter. If unavailable, callers use PyO3 types.
+    unsafe { ffi::PyDateTimeAPI().as_ref() }
+}
+
 struct Types {
-    delta: *mut ffi::PyTypeObject,
-    datetime: *mut ffi::PyTypeObject,
-    date: *mut ffi::PyTypeObject,
-    duration: *mut ffi::PyTypeObject,
+    delta: ExactType<Delta>,
+    datetime: ExactType<PyDateTime>,
+    date: ExactType<PyDate>,
+    duration: ExactType<PyDelta>,
+}
+
+#[cfg(not(Py_GIL_DISABLED))]
+#[inline(always)]
+unsafe fn borrow_list_item<'a, 'py>(
+    values: &'a Bound<'py, PyList>,
+    index: usize,
+) -> Borrowed<'a, 'py, PyAny> {
+    // SAFETY: the caller holds the GIL and checked the live length without
+    // intervening Python code. Finish all reads or take ownership of the item
+    // before a callback or allocation can remove it from the list.
+    unsafe {
+        Borrowed::from_ptr(
+            values.py(),
+            ffi::PyList_GET_ITEM(values.as_ptr(), index as isize),
+        )
+    }
+}
+
+#[inline(always)]
+fn python_add<'py>(
+    left: &Bound<'py, PyAny>,
+    right: &Bound<'py, Delta>,
+) -> PyResult<Bound<'py, PyAny>> {
+    // SAFETY: the caller keeps both operands alive across the callback.
+    // PyNumber_Add does not steal inputs and returns an owned result or null.
+    unsafe {
+        Bound::from_owned_ptr_or_err(left.py(), ffi::PyNumber_Add(left.as_ptr(), right.as_ptr()))
+    }
+    .map_err(crate::error_context::external)
 }
 
 /// Shared batch context, kept visible to the loop rather than behind a closure call.
@@ -40,13 +153,7 @@ impl<'py> Batch<'_, 'py> {
     /// Propagates the same PyO3 allocation and initialization errors as Bound::new.
     #[inline(always)]
     fn allocate_delta(&self, value: Delta) -> PyResult<Bound<'py, PyAny>> {
-        // SAFETY: types.delta is the ready exact Delta type from py.get_type;
-        // the GIL and interpreter cache keep it live. This pinned SDK helper
-        // initializes the complete Rust payload and all Python storage; no
-        // private payload offsets or allocator layout are reproduced here.
-        let pointer =
-            unsafe { crate::protocol::new_delta(self.slf.py(), value, self.types.delta)? };
-        Ok(unsafe { Bound::from_owned_ptr(self.slf.py(), pointer) })
+        self.types.delta.allocate(self.slf.py(), value)
     }
 
     /// Compute an item from primitive native data, preserving foreign callbacks.
@@ -55,21 +162,16 @@ impl<'py> Batch<'_, 'py> {
     #[inline(always)]
     fn add(&self, value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         if self.native {
-            // SAFETY: value is owned for this call. Exact type equality below
-            // establishes the native layout before each unchecked borrowed cast.
-            let actual = unsafe { ffi::Py_TYPE(value.as_ptr()) };
-            if actual == self.types.delta {
-                return self.allocate_delta(
-                    self.addition
-                        .add_delta(unsafe { value.cast_unchecked::<Delta>() }.get())?,
-                );
+            let operand = Operand::new(value);
+            if let Some(delta) = operand.cast(&self.types.delta) {
+                return self.allocate_delta(self.addition.add_delta(delta.get())?);
             }
-            if actual == self.types.datetime {
+            if let Some(datetime) = operand.cast(&self.types.datetime) {
                 return crate::interop::apply_builtin_datetime_batch(
                     self.fields,
                     self.empty,
                     value,
-                    unsafe { value.cast_unchecked::<PyDateTime>() },
+                    datetime,
                     1,
                     self.hours,
                     self.relative_date,
@@ -78,21 +180,18 @@ impl<'py> Batch<'_, 'py> {
                     crate::error_context::runtime("Datetime kernel returned no result")
                 });
             }
-            if actual == self.types.date {
+            if let Some(date) = operand.cast(&self.types.date) {
                 return crate::interop::apply_date_only_fields(
                     self.fields,
                     self.empty,
                     value,
-                    unsafe { value.cast_unchecked::<PyDate>() },
+                    date,
                     1,
                 )?
                 .ok_or_else(|| crate::error_context::runtime("Date kernel returned no result"));
             }
-            if actual == self.types.duration {
-                return self.allocate_delta(
-                    self.addition
-                        .add_duration(unsafe { value.cast_unchecked::<PyDelta>() })?,
-                );
+            if let Some(duration) = operand.cast(&self.types.duration) {
+                return self.allocate_delta(self.addition.add_duration(duration)?);
             }
         }
         if self.native
@@ -136,16 +235,7 @@ impl<'py> Batch<'_, 'py> {
         // reads before allocation and do not call user arithmetic methods.
         crate::interop::reject_nat(value, "Delta.apply_many", "value")?;
         let value = value.clone();
-        // SAFETY: Both operands are live owned/borrowed Bound values. PyNumber_Add
-        // performs full Python reflected dispatch and returns a new reference or
-        // null with an exception; it never steals either operand reference.
-        unsafe {
-            Bound::from_owned_ptr_or_err(
-                self.slf.py(),
-                ffi::PyNumber_Add(value.as_ptr(), self.slf.as_ptr()),
-            )
-        }
-        .map_err(crate::error_context::external)
+        python_add(&value, self.slf)
     }
 }
 
@@ -169,12 +259,7 @@ fn fill_list<'py, const NATIVE: bool>(
         // before borrowing this slot; foreign dispatch owns it before calling
         // Python, and native kernels finish reads before any allocation.
         #[cfg(not(Py_GIL_DISABLED))]
-        let value = unsafe {
-            Borrowed::from_ptr(
-                values.py(),
-                ffi::PyList_GET_ITEM(values.as_ptr(), index as isize),
-            )
-        };
+        let value = unsafe { borrow_list_item(values, index) };
         #[cfg(Py_GIL_DISABLED)]
         let value = values.get_item(index)?;
         let result = if NATIVE {
@@ -216,7 +301,7 @@ fn fill_arithmetic_list<'py>(
     slf: &Bound<'py, Delta>,
     values: &Bound<'py, PyList>,
     addition: &PreparedAddition,
-    arithmetic_types: (*mut ffi::PyTypeObject, *mut ffi::PyTypeObject),
+    arithmetic_types: (ExactType<Delta>, ExactType<PyDelta>),
     numpy: Option<crate::numpy_scalar::ExactTypes>,
     mut output: Output<'py>,
     first: &Bound<'py, PyAny>,
@@ -224,16 +309,12 @@ fn fill_arithmetic_list<'py>(
     let (delta_type, duration_type) = arithmetic_types;
     // The first item was already taken before preparation/output allocation.
     // Keep that object even if a collection callback changed the live list.
-    let actual = unsafe { ffi::Py_TYPE(first.as_ptr()) };
+    let operand = Operand::new(first);
     let first_result = (|| -> PyResult<Bound<'py, PyAny>> {
-        Ok(if actual == delta_type || actual == duration_type {
-            let result = if actual == delta_type {
-                addition.add_delta(unsafe { first.cast_unchecked::<Delta>() }.get())
-            } else {
-                addition.add_duration(unsafe { first.cast_unchecked::<PyDelta>() })
-            }?;
-            let pointer = unsafe { crate::protocol::new_delta(slf.py(), result, delta_type)? };
-            unsafe { Bound::from_owned_ptr(slf.py(), pointer) }
+        Ok(if let Some(delta) = operand.cast(&delta_type) {
+            delta_type.allocate(slf.py(), addition.add_delta(delta.get())?)?
+        } else if let Some(duration) = operand.cast(&duration_type) {
+            delta_type.allocate(slf.py(), addition.add_duration(duration)?)?
         } else {
             first.add(slf).map_err(crate::error_context::external)?
         })
@@ -255,20 +336,14 @@ fn fill_arithmetic_list<'py>(
         // before allocation. Other items enter the ordinary loop at this index,
         // retaining Batch::add's callback ownership.
         #[cfg(not(Py_GIL_DISABLED))]
-        let value = unsafe {
-            Borrowed::from_ptr(
-                values.py(),
-                ffi::PyList_GET_ITEM(values.as_ptr(), index as isize),
-            )
-        };
+        let value = unsafe { borrow_list_item(values, index) };
         #[cfg(Py_GIL_DISABLED)]
         let value = values.get_item(index)?;
-        let actual = unsafe { ffi::Py_TYPE(value.as_ptr()) };
-        let result = if actual == delta_type {
-            addition.add_delta(unsafe { value.cast_unchecked::<Delta>() }.get())
-        } else if actual == duration_type {
-            let duration = unsafe { value.cast_unchecked::<PyDelta>() };
-            addition.add_duration(&duration)
+        let operand = Operand::new(&value);
+        let result = if let Some(delta) = operand.cast(&delta_type) {
+            addition.add_delta(delta.get())
+        } else if let Some(duration) = operand.cast(&duration_type) {
+            addition.add_duration(duration)
         } else {
             break;
         }
@@ -286,10 +361,7 @@ fn fill_arithmetic_list<'py>(
                 false,
             )
         })?;
-        // SAFETY: delta_type is the ready exact Delta type; all input reads
-        // finished before the SDK allocator initializes the complete payload.
-        let pointer = unsafe { crate::protocol::new_delta(slf.py(), result, delta_type)? };
-        output.push(unsafe { Bound::from_owned_ptr(slf.py(), pointer) })?;
+        output.push(delta_type.allocate(slf.py(), result)?)?;
         index += 1;
     }
     if index >= values.len() {
@@ -300,8 +372,8 @@ fn fill_arithmetic_list<'py>(
     let fields = slf.get().native_value();
     let types = Types {
         delta: delta_type,
-        datetime: slf.py().get_type::<PyDateTime>().as_type_ptr(),
-        date: slf.py().get_type::<PyDate>().as_type_ptr(),
+        datetime: ExactType::of(slf.py()),
+        date: ExactType::of(slf.py()),
         duration: duration_type,
     };
     let batch = Batch {
@@ -338,26 +410,19 @@ fn fill_foreign_list<'py, const DATE: bool, const RELATIVE: bool>(
     let py = values.py();
     let relative_type = crate::interop::exact_relative_type(py).unwrap_or(std::ptr::null_mut());
     let relative_keys = RELATIVE.then(|| crate::interop::relative_keys(py));
-    let date_type = if DATE {
-        py.get_type::<PyDate>().as_type_ptr()
-    } else {
-        std::ptr::null_mut()
-    };
+    let date_type = DATE.then(|| ExactType::<PyDate>::of(py));
     // used is also the number of consumed inputs; callbacks can change Python
     // lists, but cannot change this Rust counter. Keep only one live index.
     while output.used < values.len() {
         // SAFETY: The GIL and freshly checked live size protect the slot.
         // Its new reference survives callbacks which remove it from the list.
         #[cfg(not(Py_GIL_DISABLED))]
-        let item =
-            unsafe { ffi::Py_NewRef(ffi::PyList_GET_ITEM(values.as_ptr(), output.used as isize)) };
+        let value = unsafe { borrow_list_item(values, output.used) }.to_owned();
         #[cfg(Py_GIL_DISABLED)]
-        let item = values.get_item(output.used)?.into_ptr();
-        let result = if DATE && unsafe { ffi::PyObject_TypeCheck(item, date_type) } != 0 {
-            let value = unsafe { Borrowed::from_ptr(py, item) };
+        let value = values.get_item(output.used)?;
+        let result = if date_type.as_ref().is_some_and(|ty| ty.has_instance(&value)) {
             add_date_subclass(batch, &value)
-        } else if RELATIVE && unsafe { ffi::Py_TYPE(item) } == relative_type {
-            let value = unsafe { Borrowed::from_ptr(py, item) };
+        } else if RELATIVE && type_ptr(&value) == relative_type {
             add_relative(
                 batch,
                 &value,
@@ -366,17 +431,12 @@ fn fill_foreign_list<'py, const DATE: bool, const RELATIVE: bool>(
                     .ok_or_else(|| crate::error_context::runtime("Missing relative names"))?,
             )
         } else {
-            let value = unsafe { Borrowed::from_ptr(py, item) };
-            crate::interop::reject_nat(&value, "Delta.apply_many", "value").and_then(|()| {
-                let result = unsafe { ffi::PyNumber_Add(item, slf.as_ptr()) };
-                unsafe { Bound::from_owned_ptr_or_err(py, result) }
-                    .map_err(crate::error_context::external)
-            })
+            crate::interop::reject_nat(&value, "Delta.apply_many", "value")
+                .and_then(|()| python_add(&value, slf))
         };
         // Keep the current item alive while formatting failure context. Python
         // callbacks may already have removed this item from the input list.
         let result = result.map_err(|error| {
-            let value = unsafe { Borrowed::from_ptr(py, item) };
             crate::error_context::item(
                 py,
                 error,
@@ -388,7 +448,7 @@ fn fill_foreign_list<'py, const DATE: bool, const RELATIVE: bool>(
             )
         });
         // Preserve error-fetch-before-destructor ordering of the Bound path.
-        unsafe { ffi::Py_DECREF(item) };
+        drop(value);
         output.push(result?)?;
     }
     output.finish()
@@ -409,15 +469,8 @@ fn add_date_subclass<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     crate::interop::reject_nat(value, "Delta.apply_many", "value")?;
     let slf = batch.slf;
-    // SAFETY: Caller owns both objects, has checked actual date inheritance and
-    // exact Delta identity, and holds the GIL. The ready type owns its slots.
-    if let Some(slot) = addition_slot(value) {
-        let result = unsafe { slot(value.as_ptr(), slf.as_ptr()) };
-        if result != unsafe { ffi::Py_NotImplemented() } {
-            return unsafe { Bound::from_owned_ptr_or_err(slf.py(), result) }
-                .map_err(crate::error_context::external);
-        }
-        unsafe { ffi::Py_DECREF(result) };
+    if let Some(result) = first_addition_turn(value, slf)? {
+        return Ok(result);
     }
     catch_unwind(AssertUnwindSafe(|| {
         if let Ok(dt) = value.cast::<PyDateTime>() {
@@ -446,19 +499,12 @@ fn add_relative<'py>(
     value: &Bound<'py, PyAny>,
     keys: &[Py<PyString>; 16],
 ) -> PyResult<Bound<'py, PyAny>> {
-    // SAFETY: The GIL and the caller's strong references protect the current
-    // type and its live slots. The unrelated exact Delta takes the second turn.
-    if let Some(slot) = addition_slot(value) {
-        let result = unsafe { slot(value.as_ptr(), batch.slf.as_ptr()) };
-        if result != unsafe { ffi::Py_NotImplemented() } {
-            return unsafe { Bound::from_owned_ptr_or_err(batch.slf.py(), result) }
-                .map_err(crate::error_context::external);
-        }
-        unsafe { ffi::Py_DECREF(result) };
+    if let Some(result) = first_addition_turn(value, batch.slf)? {
+        return Ok(result);
     }
     catch_unwind(AssertUnwindSafe(|| {
         if crate::interop::exact_relative_type(value.py())
-            .is_some_and(|class| unsafe { ffi::Py_TYPE(value.as_ptr()) } == class)
+            .is_some_and(|class| type_ptr(value) == class)
         {
             let fields = crate::interop::relative_fields_named(value, keys)?;
             batch.allocate_delta(batch.addition.add_fields(fields)?)
@@ -505,25 +551,21 @@ pub(crate) fn apply<'py>(
     let addition = PreparedAddition::new(slf.get());
     // The installed exact-base cache already proves the receiver's live type;
     // other builds and subclasses retain the normal SDK identity lookup.
-    let exact_delta = unsafe { crate::protocol::is_cached_exact_delta(slf.as_ptr()) }
-        || slf.is_exact_instance_of::<Delta>();
+    let (delta_type, exact_delta) = ExactType::from_receiver(slf);
     if exact_delta && values.is_exact_instance_of::<PyList>() {
         let values = values.cast::<PyList>()?;
         if !values.is_empty() {
-            // SAFETY: exact_delta proves the registered base receiver. Reuse the
-            // initialized public datetime capsule without repeated type preparation.
-            let delta_type = unsafe { ffi::Py_TYPE(slf.as_ptr()) };
-            let duration_type = match unsafe { ffi::PyDateTimeAPI().as_ref() } {
-                Some(api) => api.DeltaType,
-                None => py.get_type::<PyDelta>().as_type_ptr(),
+            let duration_type = match datetime_api(py) {
+                Some(api) => ExactType(api.DeltaType, PhantomData),
+                None => ExactType::of(py),
             };
             // SAFETY: The nonempty exact list owns its first item under the GIL.
             // This selects a loop only; each later item is checked independently.
             let initial = first
                 .as_ref()
                 .ok_or_else(|| crate::error_context::runtime("missing initial list item"))?;
-            let actual = unsafe { ffi::Py_TYPE(initial.as_ptr()) };
-            if actual == delta_type || actual == duration_type {
+            let actual = type_ptr(initial);
+            if actual == delta_type.0 || actual == duration_type.0 {
                 // Capture existing NumPy identities before any result allocation,
                 // preserving the original first-item preparation across callbacks.
                 // Exact arithmetic inputs reuse the proven native identities.
@@ -546,24 +588,18 @@ pub(crate) fn apply<'py>(
     }
     let fields = slf.get().native_value();
     let empty = !slf.get().__bool__();
-    let delta_type = if exact_delta {
-        // SAFETY: The exact live receiver owns this ready base type.
-        unsafe { ffi::Py_TYPE(slf.as_ptr()) }
-    } else {
-        py.get_type::<Delta>().as_type_ptr()
-    };
-    let types = match unsafe { ffi::PyDateTimeAPI().as_ref() } {
+    let types = match datetime_api(py) {
         Some(api) => Types {
             delta: delta_type,
-            datetime: api.DateTimeType,
-            date: api.DateType,
-            duration: api.DeltaType,
+            datetime: ExactType(api.DateTimeType, PhantomData),
+            date: ExactType(api.DateType, PhantomData),
+            duration: ExactType(api.DeltaType, PhantomData),
         },
         None => Types {
             delta: delta_type,
-            datetime: py.get_type::<PyDateTime>().as_type_ptr(),
-            date: py.get_type::<PyDate>().as_type_ptr(),
-            duration: py.get_type::<PyDelta>().as_type_ptr(),
+            datetime: ExactType::of(py),
+            date: ExactType::of(py),
+            duration: ExactType::of(py),
         },
     };
     let capacity = if values.is_exact_instance_of::<PyList>() {
@@ -591,10 +627,15 @@ pub(crate) fn apply<'py>(
         let first = first
             .as_ref()
             .ok_or_else(|| crate::error_context::runtime("missing initial list item"))?;
-        // SAFETY: The owned first object is live and its actual type is read only.
-        let actual = unsafe { ffi::Py_TYPE(first.as_ptr()) };
+        let actual = type_ptr(first);
         numpy.as_ref().is_some_and(|types| types.matches(first))
-            || [types.delta, types.datetime, types.date, types.duration].contains(&actual)
+            || [
+                types.delta.0,
+                types.datetime.0,
+                types.date.0,
+                types.duration.0,
+            ]
+            .contains(&actual)
     } else {
         exact_delta
     };
@@ -653,15 +694,15 @@ pub(crate) fn apply<'py>(
             fill_list::<true>(&batch, values, output, usize::from(first.is_some()))
         } else {
             if exact_delta
-                && first.as_ref().is_some_and(
-                    |item| unsafe { ffi::PyObject_TypeCheck(item.as_ptr(), types.date) } != 0,
-                )
+                && first
+                    .as_ref()
+                    .is_some_and(|item| types.date.has_instance(item))
             {
                 fill_foreign_list::<true, false>(&batch, values, output)
             } else if exact_delta
                 && first.as_ref().is_some_and(|item| {
                     crate::interop::exact_relative_type(py)
-                        .is_some_and(|class| unsafe { ffi::Py_TYPE(item.as_ptr()) == class })
+                        .is_some_and(|class| type_ptr(item) == class)
                 })
             {
                 fill_foreign_list::<false, true>(&batch, values, output)
@@ -740,7 +781,8 @@ impl<'py> Output<'py> {
         let list = PyList::empty(py);
         #[cfg(not(Py_GIL_DISABLED))]
         let list = {
-            // Input list/tuple length already fits Py_ssize_t.
+            // SAFETY: The input length fits Py_ssize_t. PyList_New returns a
+            // new reference or null with an exception, both handled by Bound.
             let list =
                 unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyList_New(length as isize))? }
                     .cast_into::<PyList>()?;
@@ -824,11 +866,38 @@ impl<'py> Output<'py> {
     }
 }
 
+/// Invoke the first turn when the caller has established Python's operand order.
+#[inline(always)]
+fn first_addition_turn<'py>(
+    left: &Bound<'py, PyAny>,
+    right: &Bound<'py, Delta>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let Some(slot) = addition_slot(left) else {
+        return Ok(None);
+    };
+    // SAFETY: the attached thread holds both operands alive across the numeric
+    // slot. The slot returns a new reference, including for NotImplemented,
+    // or null with an exception. Consume that reference exactly once.
+    unsafe {
+        let result = slot(left.as_ptr(), right.as_ptr());
+        if result == ffi::Py_NotImplemented() {
+            ffi::Py_DECREF(result);
+            Ok(None)
+        } else {
+            Bound::from_owned_ptr_or_err(left.py(), result)
+                .map(Some)
+                .map_err(crate::error_context::external)
+        }
+    }
+}
+
 /// Read a real numeric addition slot without direct mutable type-field access on t.
 fn addition_slot(value: &Bound<'_, PyAny>) -> Option<ffi::binaryfunc> {
     #[cfg(Py_GIL_DISABLED)]
     {
-        let slot = unsafe { ffi::PyType_GetSlot(value.get_type().as_type_ptr(), ffi::Py_nb_add) };
+        let ty = value.get_type();
+        // SAFETY: ty owns a reference to the live type during the SDK lookup.
+        let slot = unsafe { ffi::PyType_GetSlot(ty.as_type_ptr(), ffi::Py_nb_add) };
         if slot.is_null() {
             None
         } else {
@@ -839,7 +908,6 @@ fn addition_slot(value: &Bound<'_, PyAny>) -> Option<ffi::binaryfunc> {
     #[cfg(not(Py_GIL_DISABLED))]
     {
         // SAFETY: the conventional GIL protects the retained value's live slots.
-        let number = unsafe { (*ffi::Py_TYPE(value.as_ptr())).tp_as_number };
-        unsafe { number.as_ref() }.and_then(|number| number.nb_add)
+        unsafe { (*type_ptr(value)).tp_as_number.as_ref() }.and_then(|number| number.nb_add)
     }
 }
