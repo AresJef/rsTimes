@@ -17,11 +17,12 @@ def plain_series(value):
     if pl is None:
         raise RuntimeError("Polars Series type is unavailable")
     kind = type(value)
-    if kind not in (pl.Series, _BASE) and issubclass(kind, pl.Series):
+    series = pl.Series
+    if kind is not series and kind is not _BASE and issubclass(kind, series):
         # Public host methods capture _s once and return an independent base
         # shell. Unlike SDK exchange, this also preserves Object payloads.
-        return pl.Series.to_frame(value).to_series()
-    return pl.Series(value)
+        return series.to_frame(value).to_series()
+    return series(value)
 
 
 def null_bytes(series):

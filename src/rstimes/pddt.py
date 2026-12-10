@@ -22,7 +22,6 @@ configure_pandas(pd)
 from ._native import (
     _pddt_result_type,
     _pddt_rescale,
-    _pddt_data,
     _pddt_register,
     _pddt_check_policies,
     _pddt_wall,
@@ -44,6 +43,7 @@ from ._pddt.range import (
     mature_units as _range_mature_units,
 )
 from ._pddt.buffer import (
+    snapshot_ticks as _snapshot_ticks,
     pack_ticks as _pack_ticks,
     restore_ticks as _restore_ticks,
     date_ticks as _date_ticks,
@@ -55,7 +55,7 @@ from ._pddt.compat import (
     array_storage as _array_storage,
     register_index as _register_index,
 )
-from ._pddt.range import attach_generated_frequency as _range_attach_generated_frequency
+from ._pddt.range import attach_frequency as _range_attach_frequency
 from ._pddt.range import prepared_range_array as _range_prepared_array
 from .parser import Configs
 from ._pddt.state import capture as _capture_state, apply as _apply_state, recipe as _pickle_recipe, copy_value as _copy_value, _definition as _state_definition, register as _register_state
@@ -274,8 +274,8 @@ class Pddt(pd.DatetimeIndex):
             policy = _policies(ambiguous, nonexistent)
             target = None if tz is None else _timezone(tz, "tz")
             input_type = type(data)
-            if (_PREPARED_RANGE_ARRAY is not None
-                    and input_type is np.ndarray and cls is Pddt and target is None and freq is None
+            if (input_type is np.ndarray and _PREPARED_RANGE_ARRAY is not None
+                    and cls is Pddt and target is None and freq is None
                     and data.ndim == 1):
                 dtype = data.dtype
                 source_unit = _NAIVE_DATETIME_UNITS.get(dtype)
@@ -430,7 +430,7 @@ class Pddt(pd.DatetimeIndex):
             source_unit = array.unit
             if unit == source_unit:
                 return self
-            packed = _pddt_rescale(_pddt_data(array.asi8), source_unit, unit,
+            packed = _pddt_rescale(_snapshot_ticks(array.asi8, native_fallback=True), source_unit, unit,
                                   round_ok, "Pddt.as_unit")
             values = _date_ticks(packed, unit)
             return _finish(type(self), values, zone=array.tz, name=self.name)
@@ -682,7 +682,7 @@ class Pddt(pd.DatetimeIndex):
                 base = _timezone(base_tz, "base_tz")
                 values = _localize_values(values, base, policy, "Pddt.tz_switch")
             if naive:
-                packed = _pddt_wall(_pack_ticks(values.view("int64")), array.unit, target, "Pddt.tz_switch")
+                packed = _pddt_wall(_snapshot_ticks(values.view("int64")), array.unit, target, "Pddt.tz_switch")
                 values = _date_ticks(packed, array.unit)
                 target = None
             return _finish(type(self), values, zone=target, name=self.name)
@@ -1404,7 +1404,7 @@ class Pddt(pd.DatetimeIndex):
                 except Exception as error:
                     raise _external_error(error)
                 packed, selected, zone, left, right = _pddt_range_external(inputs,
-                    _pack_ticks(external.asi8), external.unit, policy, inclusive,
+                    _snapshot_ticks(external.asi8), external.unit, policy, inclusive,
                     unit or minimum_unit, unit is None and minimum_unit is not None)
             else:
                 packed, selected, zone, left, right = _pddt_range(start, end, periods,
@@ -1424,7 +1424,7 @@ class Pddt(pd.DatetimeIndex):
                         except Exception as error:
                             raise _external_error(error)
             array = _date_array(values, zone)
-            validated_freq = _range_attach_generated_frequency(array, metadata)
+            validated_freq = _range_attach_frequency(array, metadata)
             if cls is Pddt and _ARRAY_HAS_FREQ and validated_freq is not None:
                 # The same DatetimeArray holds the frequency validated above.
                 try:
@@ -2337,7 +2337,7 @@ class Pddt(pd.DatetimeIndex):
                 return self
             if type(self) is Pddt and self.tz is None and precision>=_STORAGE_FRACTION_DIGITS[self.unit]:
                 return self
-            packed,changed=_pddt_fsp(_pack_ticks(self.asi8),self.unit,self.tz,precision,"Pddt.fsp")
+            packed,changed=_pddt_fsp(_snapshot_ticks(self.asi8),self.unit,self.tz,precision,"Pddt.fsp")
             return _finish_period_values(self, packed) if changed else self
         except Exception as error:
             _raise_argument_context(error,"Pddt.fsp","precision",precision)
@@ -2450,7 +2450,7 @@ class Pddt(pd.DatetimeIndex):
         try:
             if not is_text(unit):
                 raise _own_error(TypeError("must be a unit or stored month/weekday name"),"unit",unit)
-            packed,changed=_pddt_snap(_pack_ticks(self.asi8),self.unit,self.tz,unit,"Pddt.snap")
+            packed,changed=_pddt_snap(_snapshot_ticks(self.asi8),self.unit,self.tz,unit,"Pddt.snap")
             if not changed:
                 return self
             array=_date_array(_date_ticks(packed, self.unit),self.tz)

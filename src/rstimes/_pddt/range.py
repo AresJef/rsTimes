@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Literal, cast
 import sys
 import re
 import numpy as np
-from .compat import pd, _ARRAY_HAS_FREQ, _PREPARED_RANGE_ARRAY, _PINNED_ARRAY_VALIDATORS
+from .compat import pd, _ARRAY_HAS_FREQ, _PREPARED_RANGE_ARRAY
 from .._native import _pddt_frequency
 from ..errors import _own_error, _external_error
 
@@ -29,12 +29,7 @@ if TYPE_CHECKING:
         kwds: dict[str, object]
         n: int
 
-    class _BusinessDayOffset(_NativeOffset, Protocol):
-        offset: timedelta
-
 _INVALID_METADATA=(ValueError,)
-_ZERO_DURATION = timedelta(0)
-_ONE_SECOND = timedelta(seconds=1)
 if pd is not None:
     # pandas2 already owns these actual optional backend exception types.
     # Do not import or require pytz in a pandas3 environment.
@@ -281,35 +276,6 @@ def prepared_range_array(values, metadata):
     if max(abs(int(ticks[0])), abs(int(ticks[-1]))) >= 8_000_000_000_000_000:
         return None
     return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
-
-
-def attach_generated_frequency(array, metadata):
-    """Avoid regenerating a known-invalid forward, naive business range."""
-    if (
-        _PINNED_ARRAY_VALIDATORS
-        and type(metadata) is _o.BusinessDay
-        and metadata.n == 1
-        and not cast("_NativeOffset", metadata).normalize
-        and array.tz is None
-        and array.unit in ("us", "ns")
-        and len(array) >= 3
-    ):
-        offset = cast("_BusinessDayOffset", metadata).offset
-        if type(offset) is not timedelta or not _ZERO_DURATION < offset < _ONE_SECOND:
-            return attach_frequency(array, metadata)
-        try:
-            first, last = array[0], array[-1]
-            # These validators generate from the first row to the endpoint
-            # implied by the actual length. A tick beyond that endpoint
-            # cannot occur in the regenerated range. Retain their separate
-            # inferred-frequency shortcut and the validator for all other cases.
-            if 1 <= first.year <= last.year < 9999:
-                end = first + (len(array) - 1) * metadata
-                if last > end and array.inferred_freq != metadata.freqstr:
-                    return None
-        except (OverflowError, ValueError):
-            pass
-    return attach_frequency(array, metadata)
 
 
 def rounding_step(value):

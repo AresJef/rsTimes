@@ -723,13 +723,14 @@ fn _pddt_range_endpoints<'py>(
 fn _pddt_range_external<'py>(
     py: Python<'py>,
     inputs: PyRef<'_, Endpoints>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     source: &str,
     policy: PyRef<'_, super::zones::Policies>,
     inclusive: &str,
     unit: Option<&str>,
     infer: bool,
 ) -> PyResult<RangeOutput<'py>> {
+    let data = data.as_slice()?;
     let (left, right) =
         crate::range_calendar::inclusive(inclusive).map_err(crate::error_context::value_error)?;
     if !data.len().is_multiple_of(8) {

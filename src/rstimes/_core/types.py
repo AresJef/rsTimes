@@ -7,13 +7,14 @@ from .._native import _bool_option
 
 
 def is_text(value: object) -> TypeGuard[str]:
-    return issubclass(type(value), str)
+    kind = type(value)
+    return kind is str or issubclass(kind, str)
 
 
 def is_integer(value: object) -> TypeGuard[int]:
     """Accept actual integer subclasses while excluding bool."""
     kind = type(value)
-    return kind is not bool and issubclass(kind, int)
+    return kind is int or (kind is not bool and issubclass(kind, int))
 
 
 def boolean(value, entry, parameter):

@@ -1,6 +1,7 @@
 //! Exact boundary counts, with once-prepared native scalar or positional targets.
 use super::arguments::Column;
-use super::common::{missing_mask, vector};
+use super::buffer::run_native;
+use super::common::{try_missing_mask, vector};
 use crate::epoch::{Options, Unit};
 use crate::error_context::boundary_count_error;
 use pyo3::prelude::*;
@@ -17,7 +18,7 @@ use crate::temporal_target::{Date, domain, read};
 #[pyo3(signature=(data,source_unit,aware,target,column,unit,absolute,inclusive,buffer=None,storage=None,date_unit=None,multiplier=1,target_zone=None,target_mask=None))]
 fn _pddt_diff<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     source_unit: &str,
     aware: bool,
     target: &Bound<'py, PyAny>,
@@ -25,13 +26,14 @@ fn _pddt_diff<'py>(
     unit: &str,
     absolute: bool,
     inclusive: &str,
-    buffer: Option<&[u8]>,
+    buffer: Option<super::buffer::InputBytes<'py>>,
     storage: Option<&str>,
     date_unit: Option<&str>,
     multiplier: i32,
     target_zone: Option<&Bound<'py, PyAny>>,
     target_mask: Option<&[u8]>,
 ) -> PyResult<(Bound<'py, PyBytes>, Option<Bound<'py, PyBytes>>)> {
+    let data = data.as_slice()?;
     const ENTRY: &str = "Pddt.diff";
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid source date buffer"));
@@ -77,7 +79,8 @@ fn _pddt_diff<'py>(
         cfg: None,
         input_unit: Unit::Second,
     };
-    let targets = if let Some(bytes) = buffer {
+    let targets = if let Some(bytes) = &buffer {
+        let bytes = bytes.as_slice()?;
         if bytes.len() % 8 != 0
             || bytes.len() / 8 != count
             || target_mask
@@ -250,10 +253,10 @@ fn _pddt_diff<'py>(
     }
 }
 
-fn pack_diff<'py, I: BoundaryIndex>(
+fn pack_diff<'py, I: BoundaryIndex + Send>(
     py: Python<'py>,
     data: &[u8],
-    target_at: impl Fn(usize) -> Option<i128>,
+    target_at: impl Fn(usize) -> Option<i128> + Sync,
     mut indexer: I,
     scalar_bucket: Option<i128>,
     absolute: bool,
@@ -262,41 +265,52 @@ fn pack_diff<'py, I: BoundaryIndex>(
     const ENTRY: &str = "Pddt.diff";
     let count = data.len() / 8;
     let mut mask = None;
+    enum DiffError {
+        Index(crate::boundary_count::Error),
+        Result(usize, crate::boundary_count::Error),
+        Memory,
+    }
     let packed = PyBytes::new_with(py, data.len(), |out| {
-        for (i, (bytes, out)) in data
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .zip(out.as_chunks_mut::<8>().0.iter_mut())
-            .enumerate()
-        {
-            let tick = i64::from_ne_bytes(*bytes);
-            let result = if tick != i64::MIN
-                && let Some(target) = target_at(i)
+        let fill = || {
+            for (i, (bytes, out)) in data
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .zip(out.as_chunks_mut::<8>().0)
+                .enumerate()
             {
-                let left = indexer.source(tick).map_err(boundary_count_error)?;
-                let right = if let Some(value) = scalar_bucket {
-                    value
+                let tick = i64::from_ne_bytes(*bytes);
+                let result = if tick != i64::MIN
+                    && let Some(target) = target_at(i)
+                {
+                    let left = indexer.source(tick).map_err(DiffError::Index)?;
+                    let right = if let Some(value) = scalar_bucket {
+                        value
+                    } else {
+                        indexer.target(target).map_err(DiffError::Index)?
+                    };
+                    crate::boundary_count::finish(left, right, absolute, adjustment)
+                        .map_err(|error| DiffError::Result(i, error))?
                 } else {
-                    indexer.target(target).map_err(boundary_count_error)?
+                    try_missing_mask(&mut mask, count, i).map_err(|_| DiffError::Memory)?;
+                    0
                 };
-                crate::boundary_count::finish(left, right, absolute, adjustment).map_err(
-                    |error| {
-                        crate::error_context::location(
-                            py,
-                            boundary_count_error(error),
-                            ENTRY,
-                            &format!("result[{i}]"),
-                        )
-                    },
-                )?
-            } else {
-                missing_mask(&mut mask, count, i)?;
-                0
-            };
-            out.copy_from_slice(&result.to_ne_bytes());
-        }
-        Ok(())
+                *out = result.to_ne_bytes();
+            }
+            Ok(())
+        };
+        run_native(py, data.len(), fill).map_err(|error| match error {
+            DiffError::Index(error) => boundary_count_error(error),
+            DiffError::Result(i, error) => crate::error_context::location(
+                py,
+                boundary_count_error(error),
+                ENTRY,
+                &format!("result[{i}]"),
+            ),
+            DiffError::Memory => {
+                pyo3::exceptions::PyMemoryError::new_err("cannot allocate date-query output")
+            }
+        })
     })?;
     Ok((packed, mask.map(|m| PyBytes::new(py, &m))))
 }

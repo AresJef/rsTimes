@@ -429,7 +429,7 @@ fn _pddt_prepare<'py>(
 #[pyo3(signature=(data,policy,source,multiplier=1,unit=None,source_zone=None,target=None,entry="Pddt",mask=None))]
 fn _pddt_dates<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     policy: PyRef<'_, super::zones::Policies>,
     source: &str,
     multiplier: i32,
@@ -439,6 +439,7 @@ fn _pddt_dates<'py>(
     entry: &str,
     mask: Option<&[u8]>,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
+    let data = data.as_slice()?;
     let code = match source {
         "Y" => 0,
         "M" => 1,

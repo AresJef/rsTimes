@@ -18,8 +18,18 @@ pub(super) fn vector<T>(count: usize) -> PyResult<Vec<T>> {
 }
 
 pub(super) fn missing_mask(mask: &mut Option<Vec<u8>>, count: usize, index: usize) -> PyResult<()> {
+    try_missing_mask(mask, count, index)
+        .map_err(|_| pyo3::exceptions::PyMemoryError::new_err("cannot allocate date-query output"))
+}
+
+pub(super) fn try_missing_mask(
+    mask: &mut Option<Vec<u8>>,
+    count: usize,
+    index: usize,
+) -> Result<(), std::collections::TryReserveError> {
     if mask.is_none() {
-        let mut values = vector(count)?;
+        let mut values = Vec::new();
+        values.try_reserve_exact(count)?;
         values.resize(count, 0);
         *mask = Some(values);
     }
