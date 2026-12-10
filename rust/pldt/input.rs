@@ -25,7 +25,7 @@ pub(super) fn selected(unit: Option<&str>) -> PyResult<Option<Unit>> {
     }).transpose()
 }
 
-fn scale_error(error: ScaleError, row: usize) -> PyErr {
+fn scale_error(py: Python<'_>, error: ScaleError, row: usize) -> PyErr {
     let error = match error {
         ScaleError::Precision => crate::error_context::value_error(
             "source precision cannot fit the selected unit without loss; use a finer unit or explicitly request as_unit(round_ok=True)",
@@ -34,7 +34,7 @@ fn scale_error(error: ScaleError, row: usize) -> PyErr {
             "date exceeds the selected unit capacity; choose a coarser supported unit; seconds-only sources may require keeping their NumPy or Pddt representation",
         ),
     };
-    Python::attach(|py| crate::error_context::location(py, error, "Pldt", &format!("data[{row}]")))
+    crate::error_context::location(py, error, "Pldt", &format!("data[{row}]"))
 }
 
 fn native_error(error: PolarsError) -> PyErr {
@@ -128,7 +128,7 @@ fn _pldt_native<'py>(
                             chosen,
                             false,
                         )
-                        .map_err(|error| scale_error(error, row))?,
+                        .map_err(|error| scale_error(py, error, row))?,
                     ),
                 };
                 output.append_option(result);
