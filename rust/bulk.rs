@@ -38,10 +38,7 @@ impl<T: PyTypeInfo> ExactType<T> {
 impl ExactType<Delta> {
     #[inline(always)]
     fn from_receiver(receiver: &Bound<'_, Delta>) -> (Self, bool) {
-        // SAFETY: the receiver is live and attached. Both checks compare real
-        // type identity, including the installed conventional-GIL cache.
-        let exact = unsafe { crate::protocol::is_cached_exact_delta(receiver.as_ptr()) }
-            || receiver.is_exact_instance_of::<Delta>();
+        let exact = receiver.is_exact_instance_of::<Delta>();
         let ty = if exact {
             Self(type_ptr(receiver.as_any()), PhantomData)
         } else {

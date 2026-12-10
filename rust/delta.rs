@@ -9,8 +9,6 @@ use pyo3::types::{
     PyType,
 };
 use std::borrow::Cow;
-#[cfg(not(Py_GIL_DISABLED))]
-use std::cell::OnceCell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use rstimes_core::delta::fixed;
@@ -23,60 +21,6 @@ pub(crate) use rstimes_core::delta::value;
 pub(crate) use runtime::PreparedAddition;
 
 static NATIVE_TUPLE_HASH: AtomicBool = AtomicBool::new(false);
-/// Own one display string only on the registered ordinary-GIL base path.
-/// Other runtimes never access this cell. PyO3 retains responsibility for the
-/// owned string's destruction, including deferred decref outside an attachment.
-#[cfg(not(Py_GIL_DISABLED))]
-struct RepresentationCache(OnceCell<Py<PyString>>);
-// The t build never retains a GIL-dependent cell, even while an external module
-// transiently enables the GIL. Its existing uncached repr path remains native.
-#[cfg(Py_GIL_DISABLED)]
-struct RepresentationCache;
-// SAFETY: get/set are private unsafe entry points. Their callers prove the
-// registered non-free-threaded GIL path before every access, retain the instance,
-// and never keep a cell borrow across a Python call or a discarded value's Drop.
-#[cfg(not(Py_GIL_DISABLED))]
-unsafe impl Sync for RepresentationCache {}
-
-impl RepresentationCache {
-    const fn new() -> Self {
-        #[cfg(not(Py_GIL_DISABLED))]
-        {
-            Self(OnceCell::new())
-        }
-        #[cfg(Py_GIL_DISABLED)]
-        {
-            Self
-        }
-    }
-
-    /// Clone a saved string without exposing a cell borrow.
-    /// # Safety
-    /// The caller holds the conventional GIL and a live registered base instance.
-    #[inline(always)]
-    unsafe fn get<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyString>> {
-        #[cfg(not(Py_GIL_DISABLED))]
-        {
-            self.0.get().map(|text| text.bind(py).clone())
-        }
-        #[cfg(Py_GIL_DISABLED)]
-        {
-            let _ = py;
-            None
-        }
-    }
-
-    /// Save the first completed display; drop a reentrant loser's value normally.
-    /// # Safety
-    /// The same GIL qualification must be checked after formatting callbacks.
-    #[inline(always)]
-    unsafe fn set(&self, _py: Python<'_>, text: Py<PyString>) {
-        #[cfg(not(Py_GIL_DISABLED))]
-        let _ = self.0.set(text);
-        #[cfg(Py_GIL_DISABLED)]
-        drop(text);
-    }
-}
 
 /// Enable allocation-free integer tuple hashing only for the verified interpreter.
 ///
@@ -200,7 +144,6 @@ pub(crate) fn configure_hash(py: Python<'_>) {
 pub struct Delta {
     value: value::DeltaValue,
     hash_code: AtomicIsize,
-    representation: RepresentationCache,
 }
 /// Read an integer without accepting truncating float or text conversions.
 ///
@@ -344,39 +287,16 @@ fn exact_representation<'py>(
     Ok(unsafe { value.cast_into_unchecked::<PyString>() })
 }
 
-/// Format only after the exact immutable display cache missed. Keep its larger
-/// snapshot/name/formatting frame out of the ordinary cached repr call.
+/// Format through the exact native path or the subclass's observable lookup.
 #[cold]
 #[inline(never)]
-fn uncached_representation<'py>(
-    slf: &Bound<'py, Delta>,
-    cached_exact: bool,
-) -> PyResult<Bound<'py, PyString>> {
+fn representation<'py>(slf: &Bound<'py, Delta>) -> PyResult<Bound<'py, PyString>> {
     let py = slf.py();
-    let exact = cached_exact || slf.is_exact_instance_of::<Delta>();
+    let exact = slf.is_exact_instance_of::<Delta>();
     let fields = slf.get().snapshot();
     let names = &value::FIELD_NAMES;
     if exact {
-        // Only the immutable base caches its own display. Subclasses keep
-        // their observable name lookups. A Python string has no back-edge
-        // to this value; PyO3 drops the owned reference before storage reuse.
-        // Compute before claiming the one-time cell. This avoids detaching
-        // for uncontended first formatting and permits safe reentrant lookup.
-        // A reentrant winner has the same immutable fields; set() then drops
-        // the unused owned string without replacing the saved one.
-        let text = exact_representation(py, &fields, names)?.unbind();
-        // Formatting can reenter or destroy the cache owner. Recheck its
-        // GIL qualification before touching the cell; otherwise return the
-        // complete string through the standard SDK ownership path.
-        if !unsafe { crate::protocol::is_cached_exact_delta(slf.as_ptr()) } {
-            return Ok(text.into_bound(py));
-        }
-        // SAFETY: the refreshed qualification and live slf prove the GIL
-        // contract. Neither cell operation retains a borrow across callbacks.
-        unsafe { slf.get().representation.set(py, text) };
-        return unsafe { slf.get().representation.get(py) }.ok_or_else(|| {
-            crate::error_context::runtime("Delta representation was not initialized")
-        });
+        return exact_representation(py, &fields, names);
     }
     // Subclasses retain observable class/name lookup and Unicode conversion.
     let class_name = slf
@@ -854,14 +774,7 @@ impl Delta {
     /// Zero relative fields and unset absolute fields are omitted; weekdays use MO
     /// through SU. __str__ resolves to the same representation.
     pub(crate) fn __repr__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyString>> {
-        let py = slf.py();
-        // SAFETY: slf owns a live instance. A registered cache type proves the
-        // conventional GIL path; SDK exact-type fallback never grants cell access.
-        let cached_exact = unsafe { crate::protocol::is_cached_exact_delta(slf.as_ptr()) };
-        if cached_exact && let Some(text) = unsafe { slf.get().representation.get(py) } {
-            return Ok(text);
-        }
-        uncached_representation(slf, cached_exact)
+        representation(slf)
     }
 
     /// Add a Delta, timedelta, relativedelta, date/datetime or NumPy scalar.

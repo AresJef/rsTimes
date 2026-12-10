@@ -19,12 +19,6 @@ use std::ptr;
 use std::sync::OnceLock;
 static ORIGINAL_NEW: OnceLock<ffi::newfunc> = OnceLock::new();
 
-/// Keep callers on the generic allocation path after removing storage reuse.
-#[inline(always)]
-pub(crate) unsafe fn is_cached_exact_delta(_receiver: *mut ffi::PyObject) -> bool {
-    false
-}
-
 static ORIGINAL_FACTORY: OnceLock<ffi::PyCFunctionFastWithKeywords> = OnceLock::new();
 static FACTORY_OWNER: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static FACTORY_METHOD: OnceLock<FactoryMethod> = OnceLock::new();
@@ -966,27 +960,6 @@ unsafe extern "C" fn getter<const INDEX: usize>(
 /// exceptions and Rust panics are translated before crossing the ABI.
 unsafe extern "C" fn representation(receiver: *mut ffi::PyObject) -> *mut ffi::PyObject {
     let py = unsafe { Python::assume_attached() };
-    if unsafe { is_cached_exact_delta(receiver) } {
-        // SAFETY: the live exact registered base holds the conventional GIL.
-        // Frozen payload access and cloning an owned string cannot allocate or
-        // invoke Python. Keep all fallible formatting off this small hot frame.
-        let value = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
-        if let Some(text) = unsafe { value.get().cached_representation(py) } {
-            return text.into_ptr();
-        }
-    }
-    unsafe { representation_uncached(py, receiver) }
-}
-
-/// Format through the full checked implementation after a cache miss.
-/// # Safety
-/// receiver has the same live attached-Delta contract as representation.
-#[cold]
-#[inline(never)]
-unsafe fn representation_uncached(
-    py: Python<'_>,
-    receiver: *mut ffi::PyObject,
-) -> *mut ffi::PyObject {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         let receiver = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
         Delta::__repr__(&receiver).map(Bound::into_ptr)

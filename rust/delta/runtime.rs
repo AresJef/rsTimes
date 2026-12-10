@@ -2,9 +2,9 @@
 
 use super::prepare::{self, RelativeFields};
 use super::value::{AbsoluteField as Field, DeltaValue};
-use super::{Delta, NATIVE_TUPLE_HASH, RepresentationCache};
+use super::{Delta, NATIVE_TUPLE_HASH};
 use pyo3::prelude::*;
-use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyString, PyTimeAccess, PyTuple};
+use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyTimeAccess, PyTuple};
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 impl Delta {
@@ -14,7 +14,6 @@ impl Delta {
         Self {
             value,
             hash_code: AtomicIsize::new(-1),
-            representation: RepresentationCache::new(),
         }
     }
 
@@ -176,7 +175,6 @@ impl Delta {
         Self {
             value: self.value,
             hash_code: AtomicIsize::new(self.cached_hash()),
-            representation: RepresentationCache::new(),
         }
     }
 
@@ -252,16 +250,6 @@ impl Delta {
     /// Return the immutable hash cache; -1 means not calculated.
     pub(crate) fn cached_hash(&self) -> isize {
         self.hash_code.load(Ordering::Relaxed)
-    }
-
-    /// Clone a cached display under the caller's ordinary-GIL qualification.
-    /// # Safety
-    /// The same live exact-type/GIL checks as RepresentationCache must hold.
-    pub(crate) unsafe fn cached_representation<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> Option<Bound<'py, PyString>> {
-        unsafe { self.representation.get(py) }
     }
 
     /// Native CPython3.13 tuple hashing, over the complete17-field new state.
