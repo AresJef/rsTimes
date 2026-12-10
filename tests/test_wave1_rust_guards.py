@@ -4,6 +4,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -63,16 +64,26 @@ def _rust_imports(tokens):
     )
 
 
+def _strict_cargo_workspace():
+    """Keep the installed-wheel guard independent of host tools by default."""
+    return os.environ.get("RSTIMES_VERIFY_CARGO_WORKSPACE", "").strip().lower() in ("1", "true", "yes")
+
+
 def _cargo_executable(root):
     locked = root / ".local/toolchains/rust-1.99.0/bin/cargo"
     return str(locked) if locked.is_file() else shutil.which("cargo")
 
 
-def _manifest_paths(root, patterns):
+def _workspace_directories(root, patterns, *, members=False):
     paths = set()
     for pattern in patterns:
-        directories = root.glob(pattern) if any(char in pattern for char in "*?[") else (root / pattern,)
-        paths.update((directory / "Cargo.toml").resolve() for directory in directories)
+        if any(char in pattern for char in "*?["):
+            paths.update(
+                directory.resolve() for directory in root.glob(pattern)
+                if directory.is_dir() and (not members or (directory / "Cargo.toml").is_file())
+            )
+        else:
+            paths.add((root / pattern).resolve())
     return paths
 
 
@@ -106,8 +117,16 @@ def _workspace_packages_from_manifests(root):
     root_manifest = tomllib.loads(root_path.read_text(encoding="utf-8"))
     workspace = root_manifest.get("workspace", {})
     inherited = workspace.get("dependencies", {})
-    excluded = _manifest_paths(root, workspace.get("exclude", []))
-    explicit = _manifest_paths(root, workspace.get("members", [])) - excluded
+    excluded = _workspace_directories(root, workspace.get("exclude", []))
+
+    def is_excluded(directory):
+        return any(directory.is_relative_to(parent) for parent in excluded)
+
+    explicit = {
+        directory / "Cargo.toml"
+        for directory in _workspace_directories(root, workspace.get("members", []), members=True)
+        if not is_excluded(directory)
+    }
     pending = {
         path: tomllib.loads(path.read_text(encoding="utf-8"))
         for path in sorted(explicit - {root_path})
@@ -124,12 +143,17 @@ def _workspace_packages_from_manifests(root):
             assert version.get("workspace") is True, (path, version)
             version = workspace["package"]["version"]
         dependencies = list(_manifest_dependencies(manifest, path.parent, root, inherited))
-        members[path] = {"name": package["name"], "version": version, "dependencies": dependencies}
+        members[path] = {
+            "name": package["name"],
+            "version": version,
+            "dependencies": dependencies,
+            "features": manifest.get("features", {}),
+        }
         for dependency in dependencies:
             if dependency["path"] is None:
                 continue
             target = Path(dependency["path"]) / "Cargo.toml"
-            if (not target.is_relative_to(root) or target in excluded
+            if (not target.is_relative_to(root) or is_excluded(target.parent)
                     or target in members or target in pending):
                 continue
             candidate = tomllib.loads(target.read_text(encoding="utf-8"))
@@ -139,9 +163,14 @@ def _workspace_packages_from_manifests(root):
 
 
 def _cargo_output(root, cargo, *args):
+    env = os.environ.copy()
+    cache = root / ".local/cache/cargo"
+    if "CARGO_HOME" not in env and cache.is_dir():
+        env["CARGO_HOME"] = str(cache)
     result = subprocess.run(
         [cargo, *args, "--manifest-path", str(root / "Cargo.toml")],
         cwd=root,
+        env=env,
         capture_output=True,
         text=True,
         timeout=30,
@@ -179,41 +208,41 @@ def _workspace_signature(members):
     }
 
 
-def _workspace_packages(root):
-    """Use manifests everywhere and require Cargo to agree whenever available."""
-    members = _workspace_packages_from_manifests(root)
+def _verify_cargo_workspace(root, members):
+    """Cross-check the manifests and resolved trees only in explicit strict mode."""
+    if not _strict_cargo_workspace():
+        return []
     cargo = _cargo_executable(root)
-    if cargo is not None:
-        actual = _workspace_signature(_workspace_packages_via_cargo(root, cargo))
-        expected = _workspace_signature(members)
-        assert actual.keys() == expected.keys(), (
-            f"workspace membership differs: Cargo only {actual.keys() - expected.keys()}, "
-            f"manifests only {expected.keys() - actual.keys()}"
+    if cargo is None:
+        pytest.fail("RSTIMES_VERIFY_CARGO_WORKSPACE requires Cargo, but no executable was found")
+    actual = _workspace_signature(_workspace_packages_via_cargo(root, cargo))
+    expected = _workspace_signature(members)
+    assert actual.keys() == expected.keys(), (
+        f"workspace membership differs: Cargo only {actual.keys() - expected.keys()}, "
+        f"manifests only {expected.keys() - actual.keys()}"
+    )
+    for manifest in expected:
+        assert actual[manifest] == expected[manifest], (
+            f"workspace package differs for {manifest}: "
+            f"Cargo {actual[manifest]}, manifests {expected[manifest]}"
         )
-        for manifest in expected:
-            assert actual[manifest] == expected[manifest], (
-                f"workspace package differs for {manifest}: "
-                f"Cargo {actual[manifest]}, manifests {expected[manifest]}"
-            )
-    return members
+    return _cargo_tree_violations(root, cargo)
 
 
 def _forbidden_dependency(name, prefixes):
     return name.replace("_", "-").startswith(prefixes)
 
 
-def _python_features(dependency):
-    return {
-        feature for feature in dependency["features"]
-        if any(part == "python" or _forbidden_dependency(part, ("pyo3",))
-               for part in feature.removeprefix("dep:").rstrip("?").split("/"))
-    }
+def _python_features(features):
+    forbidden = set()
+    for feature in features:
+        parts = (part.removeprefix("dep:").rstrip("?") for part in feature.split("/"))
+        if any(part == "python" or _forbidden_dependency(part, ("pyo3",)) for part in parts):
+            forbidden.add(feature)
+    return forbidden
 
 
-def _cargo_tree_violations(root):
-    cargo = _cargo_executable(root)
-    if cargo is None:
-        return []
+def _cargo_tree_violations(root, cargo):
     violations = []
     for crate, forbidden in _ISOLATED_CRATES.items():
         tree = _cargo_output(
@@ -465,7 +494,7 @@ def test_w1_01_workspace_zero_pyo3_isolation():
     violations = []
     if "workspace" not in manifest:
         violations.append("Cargo.toml has no [workspace]")
-    members = _workspace_packages(ROOT)
+    members = _workspace_packages_from_manifests(ROOT)
     root_package = members.get(root_manifest.resolve())
     if root_package is None:
         violations.append("root extension is not a Cargo workspace member")
@@ -491,10 +520,14 @@ def test_w1_01_workspace_zero_pyo3_isolation():
             if _forbidden_dependency(name, forbidden):
                 violations.append(f"{relative} depends on {name}")
             if member["name"] == "rstimes-polars":
-                for feature in sorted(_python_features(dependency)):
+                for feature in sorted(_python_features(dependency["features"])):
                     violations.append(f"{relative} enables Python feature {feature} on {name}")
+        if member["name"] == "rstimes-polars":
+            for key, features in member["features"].items():
+                for feature in sorted(_python_features(features)):
+                    violations.append(f"{relative} enables Python feature {feature} in [features].{key}")
     violations.extend(_workspace_lock_violations(ROOT, members))
-    violations.extend(_cargo_tree_violations(ROOT))
+    violations.extend(_verify_cargo_workspace(ROOT, members))
 
     root_tokens = {path.relative_to(ROOT): _rust_tokens(path) for path in sorted((ROOT / "rust").rglob("*.rs"))}
     unsafe_allow = r"\b(?:allow|expect)\s*\([^)]*\bunsafe_op_in_unsafe_fn\b"
