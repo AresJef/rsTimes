@@ -8,7 +8,7 @@ const DAY: i128 = 86_400_000_000_000;
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
 use pyo3::prelude::*;
-use pyo3::types::PyDelta;
+use pyo3::types::{PyBytes, PyDelta};
 use pyo3_polars::PySeries;
 #[pyclass(frozen, skip_from_py_object, name = "_PldtOperand")]
 struct Operand {
@@ -50,13 +50,15 @@ impl Operand {
     fn scalar(&self) -> bool {
         self.data.scalar
     }
-    fn plugin_data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    fn plugin_data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         if !self.callbacks.is_empty() {
             return Err(crate::error_context::type_error(
                 "dynamic Python arithmetic is not supported by native Expr; use ordinary Delta values or integer named add/sub",
             ));
         }
-        super::wire_kwargs(py, &self.data)
+        let bytes = rstimes_polars::wire::encode(&self.data)
+            .map_err(|error| crate::error_context::runtime(error.to_string()))?;
+        Ok(PyBytes::new(py, &bytes))
     }
 }
 fn prepare(
