@@ -21,7 +21,7 @@ from .._native import (
     _pddt_strings,
 )
 from ..errors import _external_error, _own_error
-from .buffer import date_ticks as _date_ticks, pack_ticks as _pack_ticks, pack_validity as _pack_validity
+from .buffer import date_ticks as _date_ticks, pack_ticks as _pack_ticks, pack_validity as _pack_validity, snapshot_ticks as _snapshot_ticks
 from .compat import index_array as _index_array, pd, _Unit
 
 if TYPE_CHECKING:
@@ -169,7 +169,7 @@ def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
                 if validity is not None:
                     _pddt_check_native_dates(values.view("int64"), validity, entry)
                 return values.copy() if copy else values, target if target is not None else source_zone, name
-        packed, selected, zone = _pddt_dates(_pack_ticks(values), policy, source, multiplier,
+        packed, selected, zone = _pddt_dates(_snapshot_ticks(values), policy, source, multiplier,
             unit, source_zone, target, entry, validity)
     else:
         native = None

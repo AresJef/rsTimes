@@ -48,14 +48,14 @@ fn kind(v: &Value) -> u8 {
     reason = "One operand preparation boundary over optional native temporal storage"
 )]
 #[pyo3(signature=(data,column,length,entry,subtract=false,reflected=false,buffer=None,storage=None,source=None,multiplier=1,source_zone=None,mask=None))]
-fn _pddt_operand(
-    data: &Bound<'_, PyAny>,
+fn _pddt_operand<'py>(
+    data: &Bound<'py, PyAny>,
     column: bool,
     length: usize,
     entry: &str,
     subtract: bool,
     reflected: bool,
-    buffer: Option<&[u8]>,
+    buffer: Option<super::buffer::InputBytes<'py>>,
     storage: Option<&str>,
     source: Option<&str>,
     multiplier: i32,
@@ -64,7 +64,8 @@ fn _pddt_operand(
 ) -> PyResult<Option<Operand>> {
     let py = data.py();
     let mut unit = Unit::Second;
-    if let Some(bytes) = buffer {
+    if let Some(bytes) = &buffer {
+        let bytes = bytes.as_slice()?;
         if bytes.len() % 8 != 0 {
             return Err(crate::error_context::runtime("invalid operand buffer"));
         }
@@ -267,13 +268,14 @@ type Output<'py> = (Bound<'py, PyBytes>, &'static str, bool, bool);
 #[pyfunction]
 fn _pddt_binary<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
     operand: PyRef<'_, Operand>,
     subtract: bool,
     entry: &str,
 ) -> PyResult<Output<'py>> {
+    let data = data.as_slice()?;
     if operand.callbacks.is_empty() {
         binary::<false>(py, data, unit, zone, &operand, subtract, entry)
     } else {
@@ -339,26 +341,26 @@ fn fixed_hours<'py>(
 ) -> PyResult<(Bound<'py, PyBytes>, bool)> {
     let mut changed = false;
     let result = PyBytes::new_with(py, data.len(), |output| {
-        for (i, (input, out)) in data
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .zip(output.as_chunks_mut::<8>().0.iter_mut())
-            .enumerate()
-        {
-            let tick = i64::from_ne_bytes(*input);
-            let value = if tick == i64::MIN {
-                tick
-            } else {
-                (|| {
+        let fill = || {
+            for (i, (input, out)) in data
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .zip(output.as_chunks_mut::<8>().0.iter_mut())
+                .enumerate()
+            {
+                let tick = i64::from_ne_bytes(*input);
+                let value = if tick == i64::MIN {
+                    tick
+                } else {
+                    (|| {
                     let wall = i128::from(tick) * unit.nanos() + i128::from(offset) * 1000;
                     let source_day = wall.div_euclid(NS_DAY);
                     // An i64 tick at s/ms/us/ns plus an i64 microsecond offset
                     // gives |source_day| < 2^47. This source ordinal fits i64;
                     // subsequent calendar movement and final ticks still check.
                     let ordinal = (source_day + 719_163) as i64;
-                    let date = crate::calendar::from_ordinal(ordinal)
-                        .map_err(crate::error_context::overflow)?;
+                    let date = crate::calendar::from_ordinal(ordinal)?;
                     let hour = (wall.rem_euclid(NS_DAY) / 3_600_000_000_000) as i64;
                     let (output, _) = crate::calendar::apply_hours(
                         fields,
@@ -367,33 +369,36 @@ fn fixed_hours<'py>(
                         true,
                         hours,
                     )
-                    .map_err(crate::error_context::overflow)?;
+                    ?;
                     let day = crate::civil::ordinal(
                         i128::from(output[0]),
                         output[1] as u8,
                         output[2] as u8,
                     )
-                    .map_err(crate::error_context::overflow)? - 719_163;
+                    ? - 719_163;
                     let movement = ((day - source_day) * 24 + i128::from(output[3] - hour))
                         .checked_mul(3_600_000_000_000 / unit.nanos())
                         .and_then(|delta| i128::from(tick).checked_add(delta));
                     movement
                         .and_then(|value| i64::try_from(value).ok())
                         .filter(|value| *value != i64::MIN)
-                        .ok_or_else(|| {
-                            crate::error_context::overflow(
-                                "date is outside the requested unit; explicitly choose a coarser unit",
-                            )
-                        })
+                        .ok_or("date is outside the requested unit; explicitly choose a coarser unit")
                 })()
-                .map_err(|e| {
-                    crate::error_context::location(py, e, entry, &format!("result[{i}]"))
-                })?
-            };
-            changed |= value != tick;
-            out.copy_from_slice(&value.to_ne_bytes());
-        }
-        Ok(())
+                .map_err(|error| (i, error))?
+                };
+                changed |= value != tick;
+                out.copy_from_slice(&value.to_ne_bytes());
+            }
+            Ok(())
+        };
+        super::buffer::run_native(py, data.len(), fill).map_err(|(i, error)| {
+            crate::error_context::location(
+                py,
+                crate::error_context::overflow(error),
+                entry,
+                &format!("result[{i}]"),
+            )
+        })
     })?;
     Ok((result, changed))
 }

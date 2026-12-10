@@ -146,60 +146,78 @@ fn _pddt_rescale<'py>(
     // The quotient of two supported tick quanta fits i64. Keep the wide
     // path for non-divisible scales and finer output, including multipliers.
     let divisor = (target % scale == 0).then_some((target / scale) as i64);
+    use crate::precision::TickError;
+    enum RescaleError {
+        Overflow,
+        Tick(usize, TickError),
+    }
     PyBytes::new_with(py, data.len(), |output| {
-        for (index, (input, output)) in data
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .zip(output.as_chunks_mut::<8>().0.iter_mut())
-            .enumerate()
-        {
-            let mut raw = [0; 8];
-            raw.copy_from_slice(input);
-            let tick = i64::from_ne_bytes(raw);
-            let converted = if tick == i64::MIN {
-                tick
-            } else {
-                let converted = if let Some(divisor) = divisor {
-                    if !round_ok && tick % divisor != 0 {
-                        Err(crate::precision::TickError::Precision)
-                    } else {
-                        Ok(tick.div_euclid(divisor))
-                    }
+        let fill = || {
+            for (index, (input, output)) in data
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .zip(output.as_chunks_mut::<8>().0)
+                .enumerate()
+            {
+                let tick = i64::from_ne_bytes(*input);
+                let value = if tick == i64::MIN {
+                    tick
                 } else {
-                    let nanos = i128::from(tick).checked_mul(scale).ok_or_else(|| {
-                        crate::error_context::overflow("date unit conversion overflow")
-                    })?;
-                    crate::precision::epoch_tick(nanos, target, round_ok)
+                    let converted = if let Some(divisor) = divisor {
+                        if !round_ok && tick % divisor != 0 {
+                            Err(TickError::Precision)
+                        } else {
+                            Ok(tick.div_euclid(divisor))
+                        }
+                    } else {
+                        let nanos = i128::from(tick)
+                            .checked_mul(scale)
+                            .ok_or(RescaleError::Overflow)?;
+                        crate::precision::epoch_tick(nanos, target, round_ok)
+                    };
+                    match converted {
+                        Ok(i64::MIN) => return Err(RescaleError::Tick(index, TickError::Capacity)),
+                        Ok(value) => value,
+                        Err(error) => return Err(RescaleError::Tick(index, error)),
+                    }
                 };
-                match converted {
-                    Err(crate::precision::TickError::Precision) => {
-                        return Err(crate::error_context::location(
-                            py,
-                            crate::error_context::value_error(
-                                "cannot preserve the date at this unit; choose a finer unit or explicitly allow rounding",
-                            ),
-                            entry,
-                            &format!("data[{index}]"),
-                        ));
-                    }
-                    Err(crate::precision::TickError::Capacity) | Ok(i64::MIN) => {
-                        return Err(crate::error_context::location(
-                            py,
-                            crate::error_context::overflow(
-                                "date is outside the requested unit range; choose a coarser unit",
-                            ),
-                            entry,
-                            &format!("data[{index}]"),
-                        ));
-                    }
-                    Ok(value) => value,
+                *output = value.to_ne_bytes();
+            }
+            Ok(())
+        };
+        run_native(py, data.len(), fill).map_err(|error| {
+            let (index, error) = match error {
+                RescaleError::Overflow => {
+                    return crate::error_context::overflow("date unit conversion overflow");
                 }
+                RescaleError::Tick(index, TickError::Precision) => (index,
+                    crate::error_context::value_error(
+                        "cannot preserve the date at this unit; choose a finer unit or explicitly allow rounding",
+                    )),
+                RescaleError::Tick(index, TickError::Capacity) => (index,
+                    crate::error_context::overflow(
+                        "date is outside the requested unit range; choose a coarser unit",
+                    )),
             };
-            output.copy_from_slice(&converted.to_ne_bytes());
-        }
-        Ok(())
+            crate::error_context::location(py, error, entry, &format!("data[{index}]"))
+        })
     })
+}
+
+/// Keep tiny loops attached. Large fills only receive native fields and
+/// immutable input slices or exclusive, unpublished output storage.
+#[inline]
+pub(super) fn run_native<T: Send>(
+    py: Python<'_>,
+    input_bytes: usize,
+    run: impl FnOnce() -> T + Send,
+) -> T {
+    if input_bytes >= 16_384 * 8 {
+        py.detach(run)
+    } else {
+        run()
+    }
 }
 
 /// Register the small buffer boundary without changing scalar parser semantics.

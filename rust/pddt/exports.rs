@@ -108,18 +108,36 @@ fn write_seconds(data: &[u8], out: &mut [u8], convert: impl Fn(i64) -> f64) {
     }
 }
 
+fn write_numeric(out: &mut [u8], nanos: i128, kind: u8) -> Result<(), &'static str> {
+    match kind {
+        1 => {
+            let value = i64::try_from(nanos.div_euclid(1000))
+                .map_err(|_| "microseconds exceed int64 capacity")?;
+            out.copy_from_slice(&value.to_ne_bytes());
+        }
+        2 => {
+            let value = i64::try_from(nanos.div_euclid(NS_DAY) + 719_163)
+                .map_err(|_| "ordinal exceeds int64 capacity")?;
+            out.copy_from_slice(&value.to_ne_bytes());
+        }
+        _ => out.copy_from_slice(&seconds_float(nanos, 1_000_000_000).to_ne_bytes()),
+    }
+    Ok(())
+}
+
 type Output<'py> = (Bound<'py, PyBytes>, Option<Bound<'py, PyBytes>>);
 #[pyfunction]
 #[pyo3(signature=(data,unit,zone,kind,entry,utc=false))]
 fn _pddt_export<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
     kind: u8,
     entry: &str,
     utc: bool,
 ) -> PyResult<Output<'py>> {
+    let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) || kind > 5 {
         return Err(crate::error_context::runtime("invalid export metadata"));
     }
@@ -134,10 +152,53 @@ fn _pddt_export<'py>(
     let mut mask = None;
     let mut fixed_dst = None;
     let packed = PyBytes::new_with(py, size, |out| {
+        if kind <= 2
+            && let Some(offset) = view.fixed
+        {
+            let fill = || {
+                for (row, (raw, cell)) in data
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .zip(out.as_chunks_mut::<8>().0)
+                    .enumerate()
+                {
+                    let tick = i64::from_ne_bytes(*raw);
+                    if tick == i64::MIN {
+                        if kind == 0 {
+                            *cell = f64::NAN.to_ne_bytes();
+                        } else {
+                            super::common::try_missing_mask(&mut mask, count, row)
+                                .map_err(|_| None)?;
+                        }
+                        continue;
+                    }
+                    let nanos = i128::from(tick) * unit.nanos() + i128::from(offset) * 1000;
+                    write_numeric(cell, nanos, kind).map_err(|error| Some((row, error)))?;
+                }
+                Ok(())
+            };
+            return super::buffer::run_native(py, data.len(), fill).map_err(|error| match error {
+                Some((row, message)) => crate::error_context::item(
+                    py,
+                    crate::error_context::overflow(message),
+                    entry,
+                    "result",
+                    row,
+                    None,
+                    false,
+                ),
+                None => {
+                    pyo3::exceptions::PyMemoryError::new_err("cannot allocate date-query output")
+                }
+            });
+        }
         let local_zone = if kind == 3 {
             if aware {
                 // The source already stores actual UTC instants.
-                write_zero_offset_seconds(data, out, unit);
+                super::buffer::run_native(py, data.len(), || {
+                    write_zero_offset_seconds(data, out, unit)
+                });
                 return Ok(());
             }
             let Some(first) = data
@@ -162,7 +223,9 @@ fn _pddt_export<'py>(
             if fixed == Some(0) {
                 let (missing, remaining) = out.split_at_mut(first * 8);
                 missing.as_chunks_mut::<8>().0.fill(f64::NAN.to_ne_bytes());
-                write_zero_offset_seconds(&data[first * 8..], remaining, unit);
+                super::buffer::run_native(py, data.len(), || {
+                    write_zero_offset_seconds(&data[first * 8..], remaining, unit)
+                });
                 return Ok(());
             }
             Some((zone, fixed))
@@ -219,18 +282,8 @@ fn _pddt_export<'py>(
                 } else {
                     local.nanos
                 };
-                if kind == 0 || kind == 3 {
-                    out.copy_from_slice(&seconds_float(ns, 1_000_000_000).to_ne_bytes());
-                } else if kind == 1 {
-                    let value = i64::try_from(ns.div_euclid(1000)).map_err(|_| {
-                        crate::error_context::overflow("microseconds exceed int64 capacity")
-                    })?;
-                    out.copy_from_slice(&value.to_ne_bytes());
-                } else if kind == 2 {
-                    let value = i64::try_from(ns.div_euclid(NS_DAY) + 719_163).map_err(|_| {
-                        crate::error_context::overflow("ordinal exceeds int64 capacity")
-                    })?;
-                    out.copy_from_slice(&value.to_ne_bytes());
+                if kind <= 3 {
+                    write_numeric(out, ns, kind).map_err(crate::error_context::overflow)?;
                 } else {
                     let f = super::operations::fields(ns)?;
                     let ordinal = crate::calendar::checked_ordinal(f[0], f[1], f[2])
@@ -408,7 +461,7 @@ fn objects<'py, const K: u8>(
 #[pyo3(signature=(data,unit,zone,kind,entry,class=None,option=None,timespec=None))]
 fn _pddt_objects<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
     kind: u8,
@@ -417,6 +470,7 @@ fn _pddt_objects<'py>(
     option: Option<&Bound<'py, PyAny>>,
     timespec: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyList>> {
+    let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime(
             "invalid object export buffer",

@@ -1,11 +1,12 @@
 """Prepare complete static frequency metadata for the native range generator."""
 from datetime import timedelta,timezone
+from functools import cache
 from zoneinfo import ZoneInfo
 from typing import TYPE_CHECKING, Literal, cast
 import sys
 import re
 import numpy as np
-from .compat import pd, _ARRAY_HAS_FREQ, _PREPARED_RANGE_ARRAY, _PINNED_ARRAY_VALIDATORS
+from .compat import pd, _ARRAY_HAS_FREQ, _PREPARED_RANGE_ARRAY
 from .._native import _pddt_frequency
 from ..errors import _own_error, _external_error
 
@@ -29,12 +30,7 @@ if TYPE_CHECKING:
         kwds: dict[str, object]
         n: int
 
-    class _BusinessDayOffset(_NativeOffset, Protocol):
-        offset: timedelta
-
 _INVALID_METADATA=(ValueError,)
-_ZERO_DURATION = timedelta(0)
-_ONE_SECOND = timedelta(seconds=1)
 if pd is not None:
     # pandas2 already owns these actual optional backend exception types.
     # Do not import or require pytz in a pandas3 environment.
@@ -231,7 +227,45 @@ def frequency(value):
     return _pddt_frequency(kind, native_offset.n, props), offset, False
 
 
-def attach_frequency(array, metadata):
+@cache
+def _pandas_caps_calendar_ranges():
+    # Two applications land on Apr 5, but multiplying the offset lands on
+    # Apr 3. A generator with a scaled terminal bound emits only two rows.
+    offset = _o.DateOffset(months=1, days=3)
+    try:
+        return len(pd.date_range("2024-01-28", periods=3, freq=offset)) == 2
+    except (ValueError, OverflowError, TypeError, NotImplementedError):
+        return False
+
+
+def _outside_frequency_range(array, metadata):
+    """Prove a generated naive column cannot match pandas' calendar range."""
+    kind, _ = _NATIVE.get(type(metadata), (None, None))
+    if not _ARRAY_HAS_FREQ or array.tz is not None or kind in ("fixed", "days") or len(array) < 3:
+        return False
+    # Discrete native steps without a clock offset compose directly.
+    if kind is not None and not cast("_NativeOffset", metadata).kwds.get("offset"):
+        return False
+    # The calendar generator only yields rows inside its directional terminal
+    # bound. Check the original start qualifies, since pandas may roll it.
+    try:
+        first, last = array[0], array[-1]
+        if first is pd.NaT or last is pd.NaT:
+            return False
+        end = first + (len(array) - 1) * metadata
+        n = cast("_NativeOffset", metadata).n
+        outside = last > end if n >= 0 else last < end
+        if not outside or not metadata.is_on_offset(first) or not _pandas_caps_calendar_ranges():
+            return False
+        # The validator also accepts a match to its separately inferred
+        # frequency, even when the generated rows cannot match.
+        return array.inferred_freq != metadata.freqstr
+    except (OverflowError, ValueError, TypeError, NotImplementedError):
+        # Speculation about the bound cannot replace the host's real result.
+        return False
+
+
+def attach_frequency(array, metadata, *, generated=False):
     """Retain a standard frequency only when public pandas validation agrees.
 
     Localization may make a regular wall sequence irregular. A failed metadata
@@ -242,6 +276,8 @@ def attach_frequency(array, metadata):
         return None
     if array.tz is not None and type(array.tz) not in (timezone,ZoneInfo):
         # Do not run arbitrary timezone callbacks again just for optional freq.
+        return None
+    if generated and _outside_frequency_range(array, metadata):
         return None
     try:
         if _ARRAY_HAS_FREQ:
@@ -281,35 +317,6 @@ def prepared_range_array(values, metadata):
     if max(abs(int(ticks[0])), abs(int(ticks[-1]))) >= 8_000_000_000_000_000:
         return None
     return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
-
-
-def attach_generated_frequency(array, metadata):
-    """Avoid regenerating a known-invalid forward, naive business range."""
-    if (
-        _PINNED_ARRAY_VALIDATORS
-        and type(metadata) is _o.BusinessDay
-        and metadata.n == 1
-        and not cast("_NativeOffset", metadata).normalize
-        and array.tz is None
-        and array.unit in ("us", "ns")
-        and len(array) >= 3
-    ):
-        offset = cast("_BusinessDayOffset", metadata).offset
-        if type(offset) is not timedelta or not _ZERO_DURATION < offset < _ONE_SECOND:
-            return attach_frequency(array, metadata)
-        try:
-            first, last = array[0], array[-1]
-            # These validators generate from the first row to the endpoint
-            # implied by the actual length. A tick beyond that endpoint
-            # cannot occur in the regenerated range. Retain their separate
-            # inferred-frequency shortcut and the validator for all other cases.
-            if 1 <= first.year <= last.year < 9999:
-                end = first + (len(array) - 1) * metadata
-                if last > end and array.inferred_freq != metadata.freqstr:
-                    return None
-        except (OverflowError, ValueError):
-            pass
-    return attach_frequency(array, metadata)
 
 
 def rounding_step(value):

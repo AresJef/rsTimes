@@ -106,37 +106,7 @@ fn naive_day_start<'py>(
     // Every supported storage unit divides a day exactly. Rounding down on
     // this lattice also floors times before the epoch to their own midnight.
     let day = (NS_DAY / unit.nanos()) as i64;
-    let ticks = data.as_chunks::<8>().0;
-    let Some(first) = ticks.iter().position(|raw| {
-        let value = i64::from_ne_bytes(*raw);
-        value != i64::MIN && value.rem_euclid(day) != 0
-    }) else {
-        return Ok((PyBytes::new(py, &[]), false));
-    };
-    let changed = PyBytes::new_with(py, data.len(), |output| {
-        output[..first * 8].copy_from_slice(&data[..first * 8]);
-        for (index, (raw, slot)) in ticks
-            .iter()
-            .zip(output.as_chunks_mut::<8>().0.iter_mut())
-            .enumerate()
-            .skip(first)
-        {
-            let value = i64::from_ne_bytes(*raw);
-            let lower = if value == i64::MIN {
-                i64::MIN
-            } else {
-                value
-                    .checked_sub(value.rem_euclid(day))
-                    .filter(|tick| *tick != i64::MIN)
-                    .ok_or_else(|| {
-                        pack_error(py, crate::precision::TickError::Capacity, entry, index)
-                    })?
-            };
-            *slot = lower.to_ne_bytes();
-        }
-        Ok(())
-    })?;
-    Ok((changed, true))
+    naive_floor_ticks(py, data, day, entry)
 }
 
 fn naive_floor_ticks<'py>(
@@ -146,34 +116,39 @@ fn naive_floor_ticks<'py>(
     entry: &str,
 ) -> PyResult<Output<'py>> {
     let ticks = data.as_chunks::<8>().0;
-    let Some(first) = ticks.iter().position(|raw| {
-        let value = i64::from_ne_bytes(*raw);
-        value != i64::MIN && value.rem_euclid(step) != 0
-    }) else {
+    let find = || {
+        ticks.iter().position(|raw| {
+            let value = i64::from_ne_bytes(*raw);
+            value != i64::MIN && value.rem_euclid(step) != 0
+        })
+    };
+    let Some(first) = super::buffer::run_native(py, data.len(), find) else {
         return Ok((PyBytes::new(py, &[]), false));
     };
     let changed = PyBytes::new_with(py, data.len(), |output| {
-        output[..first * 8].copy_from_slice(&data[..first * 8]);
-        for (index, (raw, slot)) in ticks
-            .iter()
-            .zip(output.as_chunks_mut::<8>().0.iter_mut())
-            .enumerate()
-            .skip(first)
-        {
-            let value = i64::from_ne_bytes(*raw);
-            let lower = if value == i64::MIN {
-                i64::MIN
-            } else {
-                value
-                    .checked_sub(value.rem_euclid(step))
-                    .filter(|tick| *tick != i64::MIN)
-                    .ok_or_else(|| {
-                        pack_error(py, crate::precision::TickError::Capacity, entry, index)
-                    })?
-            };
-            *slot = lower.to_ne_bytes();
-        }
-        Ok(())
+        let fill = || {
+            output[..first * 8].copy_from_slice(&data[..first * 8]);
+            for (index, (raw, slot)) in ticks
+                .iter()
+                .zip(output.as_chunks_mut::<8>().0)
+                .enumerate()
+                .skip(first)
+            {
+                let value = i64::from_ne_bytes(*raw);
+                let lower = if value == i64::MIN {
+                    i64::MIN
+                } else {
+                    value
+                        .checked_sub(value.rem_euclid(step))
+                        .filter(|tick| *tick != i64::MIN)
+                        .ok_or(index)?
+                };
+                *slot = lower.to_ne_bytes();
+            }
+            Ok(())
+        };
+        super::buffer::run_native(py, data.len(), fill)
+            .map_err(|index| pack_error(py, crate::precision::TickError::Capacity, entry, index))
     })?;
     Ok((changed, true))
 }
@@ -185,7 +160,7 @@ fn naive_floor_ticks<'py>(
 )]
 fn _pddt_period<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
     token: &str,
@@ -193,6 +168,7 @@ fn _pddt_period<'py>(
     query: bool,
     entry: &str,
 ) -> PyResult<Output<'py>> {
+    let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date source buffer"));
     }
@@ -316,12 +292,13 @@ fn _pddt_period<'py>(
 #[pyfunction]
 fn _pddt_fsp<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
     precision: i64,
     entry: &str,
 ) -> PyResult<Output<'py>> {
+    let data = data.as_slice()?;
     if precision < 0 {
         return Err(crate::error_context::value_error(
             "precision must be nonnegative",
@@ -445,38 +422,51 @@ fn naive_round_ticks<'py>(
         return naive_floor_ticks(py, data, step, entry);
     }
     let ticks = data.as_chunks::<8>().0;
-    let Some(first) = ticks.iter().position(|raw| {
-        let tick = i64::from_ne_bytes(*raw);
-        tick != i64::MIN && tick % step != 0
-    }) else {
+    let find = || {
+        ticks.iter().position(|raw| {
+            let tick = i64::from_ne_bytes(*raw);
+            tick != i64::MIN && tick % step != 0
+        })
+    };
+    let Some(first) = super::buffer::run_native(py, data.len(), find) else {
         return Ok((PyBytes::new(py, &[]), false));
     };
+    enum RoundError {
+        Period(crate::period::Error),
+        Capacity(usize),
+    }
     let output = PyBytes::new_with(py, data.len(), |output| {
-        output[..first * 8].copy_from_slice(&data[..first * 8]);
-        for (index, (raw, slot)) in ticks
-            .iter()
-            .zip(output.as_chunks_mut::<8>().0.iter_mut())
-            .enumerate()
-            .skip(first)
-        {
-            let tick = i64::from_ne_bytes(*raw);
-            if tick == i64::MIN {
-                *slot = *raw;
-                continue;
+        let fill = || {
+            output[..first * 8].copy_from_slice(&data[..first * 8]);
+            for (index, (raw, slot)) in ticks
+                .iter()
+                .zip(output.as_chunks_mut::<8>().0.iter_mut())
+                .enumerate()
+                .skip(first)
+            {
+                let tick = i64::from_ne_bytes(*raw);
+                if tick == i64::MIN {
+                    *slot = *raw;
+                    continue;
+                }
+                // Both the coordinate and the grid are bounded i64 values. The
+                // shared calculation fits i128, so only final projection can fail.
+                let rounded = crate::period::rounded(i128::from(tick), i128::from(step), mode)
+                    .map_err(RoundError::Period)?;
+                let packed = i64::try_from(rounded)
+                    .ok()
+                    .filter(|tick| *tick != i64::MIN)
+                    .ok_or(RoundError::Capacity(index))?;
+                *slot = packed.to_ne_bytes();
             }
-            // Both the coordinate and the grid are bounded i64 values. The
-            // shared calculation fits i128, so only final projection can fail.
-            let rounded = crate::period::rounded(i128::from(tick), i128::from(step), mode)
-                .map_err(period_error)?;
-            let packed = i64::try_from(rounded)
-                .ok()
-                .filter(|tick| *tick != i64::MIN)
-                .ok_or_else(|| {
-                    pack_error(py, crate::precision::TickError::Capacity, entry, index)
-                })?;
-            *slot = packed.to_ne_bytes();
-        }
-        Ok(())
+            Ok(())
+        };
+        super::buffer::run_native(py, data.len(), fill).map_err(|error| match error {
+            RoundError::Period(error) => period_error(error),
+            RoundError::Capacity(index) => {
+                pack_error(py, crate::precision::TickError::Capacity, entry, index)
+            }
+        })
     })?;
     Ok((output, true))
 }
@@ -484,13 +474,14 @@ fn naive_round_ticks<'py>(
 #[pyfunction]
 fn _pddt_round<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
     step: i128,
     mode: u8,
     entry: &str,
 ) -> PyResult<Output<'py>> {
+    let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) || step <= 0 || mode > 2 {
         return Err(crate::error_context::value_error(
             "invalid rounding grid or mode",
@@ -651,12 +642,13 @@ fn snap_candidates(
 #[pyfunction]
 fn _pddt_snap<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
     token: &str,
     entry: &str,
 ) -> PyResult<Output<'py>> {
+    let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date source buffer"));
     }
@@ -681,27 +673,41 @@ fn _pddt_snap<'py>(
     {
         let mut changed = false;
         let output = PyBytes::new_with(py, data.len(), |output| {
-            for (row, (input, output)) in data
-                .as_chunks::<8>()
-                .0
-                .iter()
-                .zip(output.as_chunks_mut::<8>().0.iter_mut())
-                .enumerate()
-            {
-                let tick = i64::from_ne_bytes(*input);
-                let value = if tick == i64::MIN {
-                    tick
-                } else {
-                    let candidate = grid.nearest(tick);
-                    i64::try_from(candidate).ok().filter(|value| *value != i64::MIN).ok_or_else(|| {
-                        crate::error_context::item(py, crate::error_context::overflow(
-                            "date is outside the requested unit; explicitly choose a coarser unit"), entry, "result", row, None, false)
-                    })?
-                };
-                changed |= value != tick;
-                output.copy_from_slice(&value.to_ne_bytes());
-            }
-            Ok(())
+            let fill = || {
+                for (row, (input, output)) in data
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .zip(output.as_chunks_mut::<8>().0)
+                    .enumerate()
+                {
+                    let tick = i64::from_ne_bytes(*input);
+                    let value = if tick == i64::MIN {
+                        tick
+                    } else {
+                        i64::try_from(grid.nearest(tick))
+                            .ok()
+                            .filter(|value| *value != i64::MIN)
+                            .ok_or(row)?
+                    };
+                    changed |= value != tick;
+                    *output = value.to_ne_bytes();
+                }
+                Ok(())
+            };
+            super::buffer::run_native(py, data.len(), fill).map_err(|row| {
+                crate::error_context::item(
+                    py,
+                    crate::error_context::overflow(
+                        "date is outside the requested unit; explicitly choose a coarser unit",
+                    ),
+                    entry,
+                    "result",
+                    row,
+                    None,
+                    false,
+                )
+            })
         })?;
         return Ok((output, changed));
     }

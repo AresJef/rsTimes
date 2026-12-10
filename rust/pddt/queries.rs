@@ -1,12 +1,13 @@
 //! Direct native calendar queries with independent date validity.
-use super::arguments::Integers;
-use super::common::NS_DAY;
+use super::arguments::{Column, Integers};
+use super::buffer::{InputBytes, run_native};
+use super::common::{NS_DAY, try_missing_mask};
 use crate::epoch::{Unit, Zone};
 use crate::error_context::calendar_query_error;
 use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyBytes};
 
-use crate::calendar_query::{fact, iso_at};
+use crate::calendar_query::{Error, fact, iso_at};
 
 type Output<'py> = (Bound<'py, PyBytes>, Option<Bound<'py, PyBytes>>);
 fn loop_query<'py, const Q: u8>(
@@ -31,6 +32,41 @@ fn loop_query<'py, const Q: u8>(
     let size = count
         .checked_mul(width)
         .ok_or_else(|| crate::error_context::overflow("query result is too large"))?;
+    if let Some(offset) = fixed
+        && !matches!(Q, 12 | 106..=108)
+    {
+        let target = target.map(|target| &target.0);
+        let mut mask = None;
+        let bytes = PyBytes::new_with(py, size, |out| {
+            let fill = || {
+                let mut cached = None;
+                for (row, (raw, cell)) in data
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .zip(out.chunks_exact_mut(width))
+                    .enumerate()
+                {
+                    let selected = query_target(target, row)?;
+                    let tick = i64::from_ne_bytes(*raw);
+                    if tick == i64::MIN {
+                        if !boolean {
+                            try_missing_mask(&mut mask, count, row)
+                                .map_err(|_| QueryError::Memory(row))?;
+                        }
+                        continue;
+                    }
+                    let wall = i128::from(tick) * unit.nanos() + i128::from(offset) * 1000;
+                    let value = fact::<Q>(wall, selected, &mut cached)
+                        .map_err(|error| QueryError::Calendar(row, error))?;
+                    write_query_cell(cell, value, boolean);
+                }
+                Ok(())
+            };
+            run_native(py, data.len(), fill).map_err(|error: QueryError| error.attached(py, entry))
+        })?;
+        return Ok((bytes, mask.map(|values| PyBytes::new(py, &values))));
+    }
     let mut mask: Option<Vec<u8>> = None;
     let mut now = None;
     let mut fixed_dst = None;
@@ -47,13 +83,8 @@ fn loop_query<'py, const Q: u8>(
             let raw: [u8; 8] = *bytes;
             let ticks = i64::from_ne_bytes(raw);
             (|| -> PyResult<()> {
-                let selected = target
-                    .map(|t| {
-                        t.0.get(i).ok_or_else(|| {
-                            crate::error_context::type_error("query targets cannot be missing")
-                        })
-                    })
-                    .transpose()?;
+                let selected = query_target(target.map(|target| &target.0), i)
+                    .map_err(QueryError::exception)?;
                 if ticks == i64::MIN {
                     if boolean {
                         cell[0] = 0;
@@ -141,11 +172,7 @@ fn loop_query<'py, const Q: u8>(
                     )?
                 };
                 let value = fact::<Q>(wall, selected, &mut cached).map_err(calendar_query_error)?;
-                if boolean {
-                    cell[0] = u8::from(value != 0);
-                } else {
-                    cell.copy_from_slice(&value.to_ne_bytes());
-                }
+                write_query_cell(cell, value, boolean);
                 Ok(())
             })()
             .map_err(|error| {
@@ -157,6 +184,100 @@ fn loop_query<'py, const Q: u8>(
     Ok((bytes, mask.map(|m| PyBytes::new(py, &m))))
 }
 
+enum QueryError {
+    MissingTarget(usize),
+    Calendar(usize, Error),
+    Memory(usize),
+}
+
+impl QueryError {
+    fn row(&self) -> usize {
+        match self {
+            Self::MissingTarget(row) | Self::Calendar(row, _) | Self::Memory(row) => *row,
+        }
+    }
+
+    fn exception(self) -> PyErr {
+        match self {
+            Self::MissingTarget(_) => {
+                crate::error_context::type_error("query targets cannot be missing")
+            }
+            Self::Calendar(_, error) => calendar_query_error(error),
+            Self::Memory(_) => {
+                pyo3::exceptions::PyMemoryError::new_err("cannot allocate date-query output")
+            }
+        }
+    }
+
+    fn attached(self, py: Python<'_>, entry: &str) -> PyErr {
+        let row = self.row();
+        crate::error_context::item(py, self.exception(), entry, "result", row, None, false)
+    }
+}
+
+fn query_target(
+    target: Option<&Column<Option<i64>>>,
+    row: usize,
+) -> Result<Option<i64>, QueryError> {
+    target
+        .map(|values| values.get(row).ok_or(QueryError::MissingTarget(row)))
+        .transpose()
+}
+
+fn write_query_cell(cell: &mut [u8], value: i64, boolean: bool) {
+    if boolean {
+        cell[0] = u8::from(value != 0);
+    } else {
+        cell.copy_from_slice(&value.to_ne_bytes());
+    }
+}
+
+fn iso_fields(wall: i128, cached: &mut Option<(i64, [i64; 3])>) -> Result<[i64; 3], Error> {
+    let day = i64::try_from(wall.div_euclid(NS_DAY) + 719_163)
+        .map_err(|_| Error::Capacity("calendar day overflow"))?;
+    if let Some((previous, fields)) = cached
+        && *previous == day
+    {
+        return Ok(*fields);
+    }
+    let [year, _, _] = crate::calendar::from_ordinal(day).map_err(Error::Capacity)?;
+    let fields = iso_at(year, day)?;
+    *cached = Some((day, fields));
+    Ok(fields)
+}
+
+/// Write the final column dtypes in contiguous sections of the output.
+fn fill_iso<E>(
+    data: &[u8],
+    output: &mut [u8],
+    unit: Unit,
+    mask: &mut Option<Vec<u8>>,
+    mut wall: impl FnMut(i128, usize) -> Result<i128, E>,
+    error: impl Fn(QueryError) -> E,
+) -> Result<(), E> {
+    let count = data.len() / 8;
+    let (years, tail) = output.split_at_mut(count * 8);
+    let (weeks, days) = tail.split_at_mut(count * 4);
+    let years = years.as_chunks_mut::<8>().0;
+    let weeks = weeks.as_chunks_mut::<4>().0;
+    let days = days.as_chunks_mut::<4>().0;
+    let mut cached = None;
+    for (row, raw) in data.as_chunks::<8>().0.iter().enumerate() {
+        let tick = i64::from_ne_bytes(*raw);
+        if tick == i64::MIN {
+            try_missing_mask(mask, count, row).map_err(|_| error(QueryError::Memory(row)))?;
+            continue;
+        }
+        let local = wall(i128::from(tick) * unit.nanos(), row)?;
+        let [year, week, day] = iso_fields(local, &mut cached)
+            .map_err(|cause| error(QueryError::Calendar(row, cause)))?;
+        years[row] = year.to_ne_bytes();
+        weeks[row] = (week as u32).to_ne_bytes();
+        days[row] = (day as u32).to_ne_bytes();
+    }
+    Ok(())
+}
+
 fn iso_table<'py>(
     py: Python<'py>,
     data: &[u8],
@@ -166,59 +287,49 @@ fn iso_table<'py>(
 ) -> PyResult<Output<'py>> {
     let count = data.len() / 8;
     let size = count
-        .checked_mul(24)
+        .checked_mul(16)
         .ok_or_else(|| crate::error_context::overflow("ISO table is too large"))?;
     let fixed = super::common::fixed_offset(
         py,
         &zone.map_or(Zone::Naive, |z| Zone::Object(z.clone().unbind())),
     )?;
-    let mut cached = None;
     let mut mask = None;
     let packed = PyBytes::new_with(py, size, |out| {
-        for (i, (bytes, row)) in data
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .zip(out.as_chunks_mut::<24>().0.iter_mut())
-            .enumerate()
-        {
-            let tick = i64::from_ne_bytes(*bytes);
-            if tick == i64::MIN {
-                super::common::missing_mask(&mut mask, count, i)?;
-                continue;
-            }
-            let result = (|| {
-                let value = i128::from(tick) * unit.nanos();
-                let wall = if let Some(offset) = fixed {
-                    value + i128::from(offset) * 1000
-                } else {
-                    super::zones::utc_wall(
-                        value,
-                        zone.ok_or_else(|| crate::error_context::runtime("missing ISO region"))?,
-                        None,
-                    )?
-                };
-                let day = i64::try_from(wall.div_euclid(NS_DAY) + 719_163)
-                    .map_err(|_| crate::error_context::overflow("calendar day overflow"))?;
-                if let Some((previous, fields)) = cached
-                    && previous == day
-                {
-                    return Ok(fields);
-                }
-                let [year, _, _] =
-                    crate::calendar::from_ordinal(day).map_err(crate::error_context::overflow)?;
-                let result = iso_at(year, day).map_err(calendar_query_error)?;
-                cached = Some((day, result));
-                Ok(result)
-            })()
-            .map_err(|error| {
-                crate::error_context::item(py, error, entry, "result", i, None, false)
-            })?;
-            for (cell, value) in row.as_chunks_mut::<8>().0.iter_mut().zip(result) {
-                cell.copy_from_slice(&value.to_ne_bytes());
-            }
+        if let Some(offset) = fixed {
+            run_native(py, data.len(), || {
+                fill_iso(
+                    data,
+                    out,
+                    unit,
+                    &mut mask,
+                    |nanos, _| Ok(nanos + i128::from(offset) * 1000),
+                    |error| error,
+                )
+            })
+            .map_err(|error| match error {
+                QueryError::Memory(_) => error.exception(),
+                _ => error.attached(py, entry),
+            })
+        } else {
+            fill_iso(
+                data,
+                out,
+                unit,
+                &mut mask,
+                |nanos, row| {
+                    let result = zone
+                        .ok_or_else(|| crate::error_context::runtime("missing ISO region"))
+                        .and_then(|zone| super::zones::utc_wall(nanos, zone, None));
+                    result.map_err(|error| {
+                        crate::error_context::item(py, error, entry, "result", row, None, false)
+                    })
+                },
+                |error| match error {
+                    QueryError::Memory(_) => error.exception(),
+                    _ => error.attached(py, entry),
+                },
+            )
         }
-        Ok(())
     })?;
     Ok((packed, mask.map(|m| PyBytes::new(py, &m))))
 }
@@ -231,24 +342,18 @@ fn dense_years<'py>(
     let mut cached = None;
     let scale = unit.nanos();
     PyByteArray::new_with(py, ticks.len() * 4, |out| {
-        for (i, (tick, out)) in ticks.iter().zip(out.as_chunks_mut::<4>().0).enumerate() {
-            let wall = i128::from(i64::from_ne_bytes(*tick)) * scale;
-            let year = fact::<200>(wall, None, &mut cached).map_err(|error| {
-                crate::error_context::item(
-                    py,
-                    calendar_query_error(error),
-                    entry,
-                    "result",
-                    i,
-                    None,
-                    false,
-                )
-            })?;
-            // At most i64 milliseconds from the epoch, within about 293M
-            // Gregorian years. The signed 32-bit year is always sufficient.
-            *out = (year as i32).to_ne_bytes();
-        }
-        Ok(())
+        let fill = || {
+            for (i, (tick, out)) in ticks.iter().zip(out.as_chunks_mut::<4>().0).enumerate() {
+                let wall = i128::from(i64::from_ne_bytes(*tick)) * scale;
+                let year = fact::<200>(wall, None, &mut cached)
+                    .map_err(|error| QueryError::Calendar(i, error))?;
+                // At most i64 milliseconds from the epoch. An i32 year fits.
+                *out = (year as i32).to_ne_bytes();
+            }
+            Ok(())
+        };
+        run_native(py, std::mem::size_of_val(ticks), fill)
+            .map_err(|error: QueryError| error.attached(py, entry))
     })
 }
 
@@ -256,7 +361,7 @@ fn dense_years<'py>(
 #[pyo3(signature=(data,unit,zone,query,entry,target=None))]
 fn _pddt_query<'py>(
     py: Python<'py>,
-    data: super::buffer::InputBytes<'py>,
+    data: InputBytes<'py>,
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
     query: u8,

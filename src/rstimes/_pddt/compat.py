@@ -30,12 +30,31 @@ def register_index(cls: type[pd.DatetimeIndex]):
 
 
 _ARRAY_HAS_FREQ = hasattr(pd.arrays.DatetimeArray, "freq")
-_PINNED_ARRAY_VALIDATORS = _ARRAY_HAS_FREQ and pd.__version__ in {"2.3.3", "3.0.6"}
-# These versions use the same factory internally after frequency validation.
-_PREPARED_RANGE_ARRAY = (
-    getattr(pd.arrays.DatetimeArray, "_simple_new", None)
-    if _PINNED_ARRAY_VALIDATORS else None
-)
+def _prepared_array_factory():
+    # Only the older pandas layout stores validated frequency on the array.
+    # Verify the factory can carry that metadata while sharing exact ticks.
+    factory = getattr(pd.arrays.DatetimeArray, "_simple_new", None)
+    if not _ARRAY_HAS_FREQ or factory is None:
+        return None
+    values = np.arange(2, dtype="int64").view("datetime64[us]")
+    freq = pd.offsets.Micro()
+    try:
+        result = factory(values, freq=freq, dtype=values.dtype)
+        utc_dtype = pd.DatetimeTZDtype(unit="us", tz=timezone.utc)
+        utc = factory(values, freq=None, dtype=utc_dtype)
+    except (TypeError, ValueError, AttributeError, AssertionError):
+        return None
+    if (type(result) is pd.arrays.DatetimeArray and result.dtype == values.dtype
+            and getattr(result, "freq", None) is freq
+            and np.shares_memory(getattr(result, "asi8", None), values)
+            and type(utc) is pd.arrays.DatetimeArray and utc.dtype == utc_dtype
+            and getattr(utc, "freq", freq) is None
+            and np.shares_memory(getattr(utc, "asi8", None), values)):
+        return factory
+    return None
+
+
+_PREPARED_RANGE_ARRAY = _prepared_array_factory()
 # pandas 2.0 ignores a non-ns unit for integer+timezone dtype construction.
 _TZ_TICKS_UNIT_SAFE = pd.array(np.array([1], dtype="int64"),
     dtype=pd.DatetimeTZDtype(unit="us", tz=timezone.utc), copy=False).unit == "us"

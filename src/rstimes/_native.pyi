@@ -243,7 +243,7 @@ def _localized_name(value: datetime, locale: object | None, weekday: bool) -> st
     :returns: str; errors preserve the native or external exception contract.
     """
 
-def _pddt_binary(data: bytes, unit: str, zone: object | None, operand: _PddtOperand, subtract: bool, entry: str) -> tuple[bytes, _Unit, bool, bool]:
+def _pddt_binary(data: _InputBytes, unit: str, zone: object | None, operand: _PddtOperand, subtract: bool, entry: str) -> tuple[bytes, _Unit, bool, bool]:
     """Execute the checked private native boundary for _pddt_binary.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -330,7 +330,7 @@ evaluation point; read-only flags alone never establish immutability.
     :returns: _InputBytes; errors preserve the native or external exception contract.
     """
 
-def _pddt_date_buffer(data: bytes, policy: _PddtPolicies, kind: str, source: str, multiplier: int = 1, unit: str | None = None, source_zone: object | None = None, target: object | None = None, entry: str = 'Pddt', mask: bytes | None = None) -> tuple[bytes, _Unit, tzinfo | None]:
+def _pddt_date_buffer(data: _InputBytes, policy: _PddtPolicies, kind: str, source: str, multiplier: int = 1, unit: str | None = None, source_zone: object | None = None, target: object | None = None, entry: str = 'Pddt', mask: bytes | None = None) -> tuple[bytes, _Unit, tzinfo | None]:
     """Execute the checked private native boundary for _pddt_date_buffer.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -360,7 +360,7 @@ def _pddt_date_objects(data: object, policy: _PddtPolicies, kind: str, size: int
     :returns: tuple[bytes, _Unit, tzinfo | None]; errors preserve the native or external exception contract.
     """
 
-def _pddt_dates(data: bytes, policy: _PddtPolicies, source: str, multiplier: int = 1, unit: str | None = None, source_zone: object | None = None, target: object | None = None, entry: str = 'Pddt', mask: bytes | None = None) -> tuple[bytes, _Unit, tzinfo | None]:
+def _pddt_dates(data: _InputBytes, policy: _PddtPolicies, source: str, multiplier: int = 1, unit: str | None = None, source_zone: object | None = None, target: object | None = None, entry: str = 'Pddt', mask: bytes | None = None) -> tuple[bytes, _Unit, tzinfo | None]:
     """Decode a homogeneous owned date snapshot without creating scalar objects.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -375,7 +375,7 @@ def _pddt_dates(data: bytes, policy: _PddtPolicies, source: str, multiplier: int
     :returns: tuple[bytes, _Unit, tzinfo | None]; errors preserve the native or external exception contract.
     """
 
-def _pddt_diff(data: bytes, source_unit: str, aware: bool, target: object, column: bool, unit: str, absolute: bool, inclusive: str, buffer: bytes | None = None, storage: str | None = None, date_unit: str | None = None, multiplier: int = 1, target_zone: object | None = None, target_mask: bytes | None = None) -> tuple[bytes, bytes | None]:
+def _pddt_diff(data: _InputBytes, source_unit: str, aware: bool, target: object, column: bool, unit: str, absolute: bool, inclusive: str, buffer: _InputBytes | None = None, storage: str | None = None, date_unit: str | None = None, multiplier: int = 1, target_zone: object | None = None, target_mask: bytes | None = None) -> tuple[bytes, bytes | None]:
     """Execute the checked private native boundary for _pddt_diff.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -395,7 +395,7 @@ def _pddt_diff(data: bytes, source_unit: str, aware: bool, target: object, colum
     :returns: tuple[bytes, bytes | None]; errors preserve the native or external exception contract.
     """
 
-def _pddt_export(data: bytes, unit: str, zone: object | None, kind: int, entry: str, utc: bool = False) -> tuple[bytes, bytes | None]:
+def _pddt_export(data: _InputBytes, unit: str, zone: object | None, kind: int, entry: str, utc: bool = False) -> tuple[bytes, bytes | None]:
     """Execute the checked private native boundary for _pddt_export.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -416,7 +416,7 @@ def _pddt_frequency(kind: str, n: int, props: dict[str, object]) -> _RangeFreque
     :returns: _RangeFrequency; errors preserve the native or external exception contract.
     """
 
-def _pddt_fsp(data: bytes, unit: str, zone: object | None, precision: int, entry: str) -> tuple[bytes, bool]:
+def _pddt_fsp(data: _InputBytes, unit: str, zone: object | None, precision: int, entry: str) -> tuple[bytes, bool]:
     """Execute the checked private native boundary for _pddt_fsp.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -481,7 +481,7 @@ def _pddt_numbers(data: object, policy: _PddtPolicies, kind: str, size: int | No
     :returns: tuple[bytes, _Unit, tzinfo | None]; errors preserve the native or external exception contract.
     """
 
-def _pddt_objects(data: bytes, unit: str, zone: object | None, kind: int, entry: str, cls: object | None = None, /, option: object | None = None, timespec: object | None = None) -> list[object]:
+def _pddt_objects(data: _InputBytes, unit: str, zone: object | None, kind: int, entry: str, cls: object | None = None, /, option: object | None = None, timespec: object | None = None) -> list[object]:
     """Execute the checked private native boundary for _pddt_objects.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -495,7 +495,7 @@ def _pddt_objects(data: bytes, unit: str, zone: object | None, kind: int, entry:
     :returns: list[object]; errors preserve the native or external exception contract.
     """
 
-def _pddt_operand(data: object, column: bool, length: int, entry: str, subtract: bool = False, reflected: bool = False, buffer: bytes | None = None, storage: str | None = None, source: str | None = None, multiplier: int = 1, source_zone: object | None = None, mask: bytes | None = None) -> _PddtOperand | None:
+def _pddt_operand(data: object, column: bool, length: int, entry: str, subtract: bool = False, reflected: bool = False, buffer: _InputBytes | None = None, storage: str | None = None, source: str | None = None, multiplier: int = 1, source_zone: object | None = None, mask: bytes | None = None) -> _PddtOperand | None:
     """Execute the checked private native boundary for _pddt_operand.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -530,7 +530,7 @@ def _pddt_parts(data: object, resolver: object, clock: bool, column: bool, entry
     :returns: _PddtParts; errors preserve the native or external exception contract.
     """
 
-def _pddt_period(data: bytes, unit: str, zone: object | None, token: str, mode: int, query: bool, entry: str) -> tuple[bytes, bool]:
+def _pddt_period(data: _InputBytes, unit: str, zone: object | None, token: str, mode: int, query: bool, entry: str) -> tuple[bytes, bool]:
     """Execute the checked private native boundary for _pddt_period.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -620,7 +620,7 @@ def _pddt_range_endpoints(start: object | None, end: object | None, policy: _Pdd
     :returns: _PddtRangeEndpoints; errors preserve the native or external exception contract.
     """
 
-def _pddt_range_external(inputs: _PddtRangeEndpoints, data: bytes, source: str, policy: _PddtPolicies, inclusive: str, unit: str | None = None, infer: bool = False) -> tuple[bytes, _Unit, tzinfo | None, int, int]:
+def _pddt_range_external(inputs: _PddtRangeEndpoints, data: _InputBytes, source: str, policy: _PddtPolicies, inclusive: str, unit: str | None = None, infer: bool = False) -> tuple[bytes, _Unit, tzinfo | None, int, int]:
     """Execute the checked private native boundary for _pddt_range_external.
 
     :param inputs: Prepared inputs input; native validation and ownership rules apply.
@@ -679,7 +679,7 @@ def _pddt_result_type(value: object, cls: type[object], /, base: type[object]) -
     :returns: bool; errors preserve the native or external exception contract.
     """
 
-def _pddt_round(data: bytes, unit: str, zone: object | None, step: int, mode: int, entry: str) -> tuple[bytes, bool]:
+def _pddt_round(data: _InputBytes, unit: str, zone: object | None, step: int, mode: int, entry: str) -> tuple[bytes, bool]:
     """Execute the checked private native boundary for _pddt_round.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -691,7 +691,7 @@ def _pddt_round(data: bytes, unit: str, zone: object | None, step: int, mode: in
     :returns: tuple[bytes, bool]; errors preserve the native or external exception contract.
     """
 
-def _pddt_snap(data: bytes, unit: str, zone: object | None, token: str, entry: str) -> tuple[bytes, bool]:
+def _pddt_snap(data: _InputBytes, unit: str, zone: object | None, token: str, entry: str) -> tuple[bytes, bool]:
     """Execute the checked private native boundary for _pddt_snap.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -746,7 +746,7 @@ def _pddt_strptime(data: object, format: _StrptimeFormat, policy: _PddtPolicies,
     :returns: tuple[bytes, _Unit, tzinfo | None]; errors preserve the native or external exception contract.
     """
 
-def _pddt_transform(data: bytes, unit: str, zone: object | None, kind: str, components: list[_PddtIntegers], entry: str, policy: _PddtPolicies | None = None, target: object | None = None, replace_zone: bool = False) -> tuple[bytes, _Unit, tzinfo | None, bool]:
+def _pddt_transform(data: _InputBytes, unit: str, zone: object | None, kind: str, components: list[_PddtIntegers], entry: str, policy: _PddtPolicies | None = None, target: object | None = None, replace_zone: bool = False) -> tuple[bytes, _Unit, tzinfo | None, bool]:
     """Execute the checked private native boundary for _pddt_transform.
 
     :param data: Prepared data input; native validation and ownership rules apply.
@@ -761,7 +761,7 @@ def _pddt_transform(data: bytes, unit: str, zone: object | None, kind: str, comp
     :returns: tuple[bytes, _Unit, tzinfo | None, bool]; errors preserve the native or external exception contract.
     """
 
-def _pddt_wall(data: bytes, unit: str, zone: object, entry: str) -> bytes:
+def _pddt_wall(data: _InputBytes, unit: str, zone: object, entry: str) -> bytes:
     """Decode actual UTC instants to local fields; pure fixed offsets avoid carriers.
 
     :param data: Prepared data input; native validation and ownership rules apply.

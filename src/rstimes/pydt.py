@@ -880,9 +880,12 @@ class Pydt(_PydtBase, _CalendarMethods):
         https://aresjef.github.io/rsTimes/1.1.1/guides/pydt-interop.html#reader-pydt-datetime-source-zone
         """
         try:
-            if not issubclass(type(dt), datetime):
+            kind = type(dt)
+            if tz is None and cls is Pydt and kind is Pydt:
+                return dt
+            if not issubclass(kind, datetime):
                 raise _own_error(TypeError("must be datetime.datetime"), "dt", dt)
-            if tz is None and type(dt) is cls:
+            if tz is None and kind is cls:
                 return dt
             return _pydt_copy_datetime(cls, dt, None if tz is None else _timezone(tz))
         except Exception as error:
@@ -3145,9 +3148,10 @@ class Pydt(_PydtBase, _CalendarMethods):
             The specification is not a real string or string subclass.
         """
         try:
-            if type(fmt) is str:
+            kind = type(fmt)
+            if kind is str:
                 empty = not fmt
-            elif issubclass(type(fmt), str):
+            elif issubclass(kind, str):
                 empty = str.__len__(fmt) == 0
             else:
                 raise _own_error(TypeError("must be str"), "fmt", fmt)

@@ -183,7 +183,7 @@ pub(super) fn numpy_code(source: &str) -> PyResult<i32> {
 #[pyo3(signature=(data,policy,kind,source,multiplier=1,unit=None,source_zone=None,target=None,entry="Pddt",mask=None))]
 fn _pddt_date_buffer<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     policy: PyRef<'_, super::zones::Policies>,
     kind: &str,
     source: &str,
@@ -194,6 +194,7 @@ fn _pddt_date_buffer<'py>(
     entry: &str,
     mask: Option<&[u8]>,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
+    let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) || multiplier < 1 {
         return Err(crate::error_context::runtime(
             "invalid native date metadata",

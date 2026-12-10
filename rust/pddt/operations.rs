@@ -1,5 +1,6 @@
 //! Native field/relative transforms over one immutable date-buffer snapshot.
 use super::arguments::Integers;
+use super::buffer::run_native;
 use super::common::{NS_DAY, Rows, finish, pack, pack_error, pack_tick};
 use super::zones::{Candidates, Policies};
 use crate::date_transform::{self, Increment};
@@ -144,7 +145,7 @@ type Output<'py> = (Bound<'py, PyBytes>, &'static str, Py<PyAny>, bool);
 #[pyo3(signature=(data,unit,zone,kind,components,entry,policy=None,target=None,replace_zone=false))]
 fn _pddt_transform<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::buffer::InputBytes<'py>,
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
     kind: &str,
@@ -154,6 +155,7 @@ fn _pddt_transform<'py>(
     target: Option<&Bound<'py, PyAny>>,
     replace_zone: bool,
 ) -> PyResult<Output<'py>> {
+    let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date buffer"));
     }
@@ -265,11 +267,7 @@ fn _pddt_transform<'py>(
                     })
                 }),
             };
-            let changed = if count >= 16_384 {
-                py.detach(|| fill(output))
-            } else {
-                fill(output)
-            };
+            let changed = run_native(py, data.len(), || fill(output));
             changed_any |= changed.map_err(|error| match error {
                 FillError::Transform(row, error) => crate::error_context::location(
                     py,

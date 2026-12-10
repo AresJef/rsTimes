@@ -13,7 +13,6 @@ from .._core.types import boolean as _boolean, is_text
 from .._native import (
     _pddt_binary,
     _pddt_calendar,
-    _pddt_data,
     _pddt_date_buffer,
     _pddt_date_objects,
     _pddt_diff,
@@ -34,7 +33,7 @@ from ..pydt import Pydt
 from .buffer import (
     boolean_ticks as _boolean_ticks, date_ticks as _date_ticks,
     duration_ticks as _duration_ticks, int_ticks as _int_ticks,
-    pack_ticks as _pack_ticks, read_ticks as _read_ticks,
+    snapshot_ticks as _snapshot_ticks, read_ticks as _read_ticks,
 )
 from .compat import pd, array_storage as _array_storage, _ARRAY_HAS_FREQ, _date_array, _finish, _wrap, index_array as _index_array
 from .input import (
@@ -55,6 +54,7 @@ from .range import (
 
 if TYPE_CHECKING:
     from .._backend_types import _PandasTicks, _PandasDateTicks
+    from .._native import _InputBytes
 
 
 _PddtT = TypeVar("_PddtT", bound=pd.DatetimeIndex)
@@ -62,7 +62,7 @@ _PddtT = TypeVar("_PddtT", bound=pd.DatetimeIndex)
 class _DiffLayout(TypedDict, total=False):
     """Exact optional metadata passed to the native difference boundary."""
 
-    buffer: bytes
+    buffer: _InputBytes
     storage: str
     date_unit: str
     multiplier: int
@@ -147,7 +147,7 @@ def _from_dates(cls, data, size, tz, unit, name, ambiguous, nonexistent, kind, e
             source, multiplier = np.datetime_data(values.dtype)
             if not values.dtype.isnative:
                 values = values.astype(values.dtype.newbyteorder("="))
-            packed, selected, zone = _pddt_date_buffer(_pack_ticks(values), policy, kind,
+            packed, selected, zone = _pddt_date_buffer(_snapshot_ticks(values), policy, kind,
                 source, multiplier, unit, source_zone, target, entry, validity)
         else:
             if issubclass(type(values), (np.ndarray, pd.api.extensions.ExtensionArray)) and values.dtype.kind not in (("O", "U") if kind == "iso" else ("O",)):
@@ -182,7 +182,7 @@ def _transformed(self, kind, specifications, entry, policy=None, target=None, re
     length = len(self)
     components = [_component(value, length, entry, name, optional, names, low, high)
         for value, name, optional, names, low, high in specifications]
-    packed, selected, zone, changed = _pddt_transform(_pack_ticks(self.asi8),
+    packed, selected, zone, changed = _pddt_transform(_snapshot_ticks(self.asi8),
         self.unit, self.tz, kind, components, entry, policy, target, replace_zone)
     if not changed:
         return self
@@ -257,7 +257,7 @@ def _binary(self, other, subtract=False, reflected=False):
             unit, multiplier = np.datetime_data(source.dtype)
             if not source.dtype.isnative:
                 source = source.astype(source.dtype.newbyteorder("="))
-            native = (_pack_ticks(source), source.dtype.kind, unit, multiplier, source_zone, validity)
+            native = (_snapshot_ticks(source), source.dtype.kind, unit, multiplier, source_zone, validity)
         elif issubclass(type(source), (np.ndarray, pd.api.extensions.ExtensionArray)) and source.dtype.kind not in ("O",):
             parent = pd.DatetimeIndex.__sub__ if subtract else pd.DatetimeIndex.__radd__ if reflected else pd.DatetimeIndex.__add__
             try:
@@ -279,7 +279,7 @@ def _binary(self, other, subtract=False, reflected=False):
             raise _external_error(error)
     if operand.date and not subtract:
         return NotImplemented
-    packed, unit, duration, changed = _pddt_binary(_pack_ticks(self.asi8),
+    packed, unit, duration, changed = _pddt_binary(_snapshot_ticks(self.asi8),
         self.unit, self.tz, operand, subtract, entry)
     if duration:
         return pd.TimedeltaIndex(_duration_ticks(packed, unit), name=self.name)
@@ -303,7 +303,7 @@ def _period(self: object, unit: str, mode: int, query: Literal[True], entry: str
 def _period(self, unit, mode, query, entry):
     if not is_text(unit):
         raise _own_error(TypeError("must be a period string or a supported stored name"), "unit", unit)
-    packed, changed = _pddt_period(_pack_ticks(self.asi8), self.unit, self.tz,
+    packed, changed = _pddt_period(_snapshot_ticks(self.asi8), self.unit, self.tz,
         unit, mode, query, entry)
     if query:
         return pd.Index(_boolean_ticks(packed),name=entry.rsplit(".",1)[-1])
@@ -326,7 +326,7 @@ def _finish_period_values(self, packed):
 
 def _rounded(self, freq, mode, entry):
     step=_rounding_step(freq)
-    packed,changed=_pddt_round(_pack_ticks(self.asi8),self.unit,self.tz,step,mode,entry)
+    packed,changed=_pddt_round(_snapshot_ticks(self.asi8),self.unit,self.tz,step,mode,entry)
     return _finish_period_values(self, packed) if changed else self
 
 @overload
@@ -340,25 +340,23 @@ def _calendar_query(self: object, code: int, entry: str, target: object = _UNSET
 
 def _calendar_query(self, code, entry, target=_UNSET, parameter=None, names=0):
     prepared=None if target is _UNSET else _component(target,len(self),entry,parameter,False,names)
-    # Copy at most one cache line for an exact tiny ndarray; its complete
-    # immutable-buffer proof costs more than this snapshot. Read the actual
-    # source once; ndarray subclasses and larger columns keep the old protocol.
-    data=self.asi8
-    source=_pack_ticks(data) if type(data) is np.ndarray and data.size<=8 else _pddt_data(data)
+    source=_snapshot_ticks(self.asi8, native_fallback=True)
     unit=self.unit
     packed,mask=_pddt_query(source,unit,self.tz,code,entry,prepared)
     if type(packed) is bytearray:
         return pd.Index(_read_ticks(packed, "int32"),name=self.name)
     if 100<=code<200:
         return pd.Index(_boolean_ticks(packed),name=entry.rsplit(".",1)[-1])
-    values=_int_ticks(packed)
     missing=None if mask is None else _boolean_ticks(mask)
     if code==201:
-        values=values.reshape((-1,3))
-        columns={}
-        for i,name in enumerate(("year","week","day")):
-            columns[name] = _native_integer_array(values[:, i], "int64" if i == 0 else "uint32", missing)
+        count = len(packed) // 16
+        columns = {}
+        for name, dtype, offset in (("year", "int64", 0), ("week", "uint32", count * 8),
+                                    ("day", "uint32", count * 12)):
+            values = _read_ticks(packed, dtype, count=count, offset=offset)
+            columns[name] = _native_integer_array(values, dtype, missing)
         return pd.DataFrame(columns, index=self, copy=False)
+    values=_int_ticks(packed)
     if code==200:
         if missing is not None:
             values=values.astype("float64");values[missing]=np.nan
@@ -378,7 +376,7 @@ def _difference(self,dtobj,unit,absolute,inclusive):
     for name,value in (("unit",unit),("inclusive",inclusive)):
         if not issubclass(type(value), str):
             raise _own_error(TypeError("must be a string"),name,value)
-    source=_pack_ticks(self.asi8)
+    source=_snapshot_ticks(self.asi8)
     known=issubclass(type(dtobj), (list,tuple,dict,set,frozenset,np.ndarray,pd.Series,pd.Index,pd.api.extensions.ExtensionArray))
     if pl is not None:
         known=known or issubclass(type(dtobj), (pl.Series,pl.DataFrame,pl.LazyFrame))
@@ -391,7 +389,7 @@ def _difference(self,dtobj,unit,absolute,inclusive):
         and type(_array_storage(other)) is np.ndarray
     ):
         # The original role is a same-unit NumPy view of these exact ticks.
-        metadata = {"buffer":_pack_ticks(cast("_PandasDateTicks", other).asi8), "storage":"M", "date_unit":other.unit, "multiplier":1}
+        metadata = {"buffer":_snapshot_ticks(cast("_PandasDateTicks", other).asi8), "storage":"M", "date_unit":other.unit, "multiplier":1}
     elif known:
         try:
             prepared=_outer(dtobj,"dtobj")
@@ -402,7 +400,7 @@ def _difference(self,dtobj,unit,absolute,inclusive):
             date_unit,multiplier=np.datetime_data(values.dtype)
             if not values.dtype.isnative:
                 values=values.astype(values.dtype.newbyteorder("="))
-            metadata={"buffer":_pack_ticks(values),"storage":"M","date_unit":date_unit,"multiplier":multiplier,"target_zone":zone,"target_mask":validity}
+            metadata={"buffer":_snapshot_ticks(values),"storage":"M","date_unit":date_unit,"multiplier":multiplier,"target_zone":zone,"target_mask":validity}
         else:
             values,_,_,native=_numeric_values(prepared,dtobj,"dtobj",True)
             if native is not None:
@@ -425,7 +423,7 @@ def _native_integer_array(values, dtype, missing):
     return pd.arrays.IntegerArray(data, validity, copy=False)
 
 def _numeric_export(self,kind,entry,utc=False):
-    packed,mask=_pddt_export(_pack_ticks(self.asi8),self.unit,self.tz,kind,entry,utc)
+    packed,mask=_pddt_export(_snapshot_ticks(self.asi8),self.unit,self.tz,kind,entry,utc)
     values=_read_ticks(packed, "float64" if kind in (0,3) else "int64")
     missing=None if mask is None else _boolean_ticks(mask)
     if kind>=4:
@@ -446,7 +444,7 @@ def _object_export(self: object, kind: Literal[0, 1, 2, 3], entry: str, option: 
 def _object_export(self: object, kind: Literal[4, 5, 6, 7, 8], entry: str, option: object = None, timespec: object = None) -> pd.Index: ...
 
 def _object_export(self,kind,entry,option=None,timespec=None):
-    values=_pddt_objects(_pack_ticks(self.asi8),self.unit,self.tz,kind,entry,Pydt if kind==0 else None,option,timespec)
+    values=_pddt_objects(_snapshot_ticks(self.asi8),self.unit,self.tz,kind,entry,Pydt if kind==0 else None,option,timespec)
     if kind<=3:
         return np.asarray(values,dtype=object)
     return pd.Index(values,dtype=object if kind==4 else None,name="tzname" if kind==4 else self.name)
