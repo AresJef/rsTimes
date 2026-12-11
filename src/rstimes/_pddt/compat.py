@@ -55,9 +55,6 @@ def _prepared_array_factory():
 
 
 _PREPARED_RANGE_ARRAY = _prepared_array_factory()
-# pandas 2.0 ignores a non-ns unit for integer+timezone dtype construction.
-_TZ_TICKS_UNIT_SAFE = pd.array(np.array([1], dtype="int64"),
-    dtype=pd.DatetimeTZDtype(unit="us", tz=timezone.utc), copy=False).unit == "us"
 
 
 def index_array(index):
@@ -77,11 +74,9 @@ def _date_array(values, zone):
             zone = _timezone(zone, "tzinfo")
         if zone is None:
             return pd.array(values, copy=False)
-        if _TZ_TICKS_UNIT_SAFE:
-            unit = cast(_Unit, np.datetime_data(values.dtype)[0])
-            return pd.array(values.view("int64"),
-                dtype=pd.DatetimeTZDtype(unit=unit, tz=zone), copy=False)
-        return pd.array(values, copy=False).tz_localize(timezone.utc).tz_convert(zone)
+        unit = cast(_Unit, np.datetime_data(values.dtype)[0])
+        return pd.array(values.view("int64"),
+            dtype=pd.DatetimeTZDtype(unit=unit, tz=zone), copy=False)
     except Exception as error:
         raise _external_error(error)
 

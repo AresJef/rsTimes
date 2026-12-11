@@ -48,3 +48,27 @@ def test_frequency_core_and_underscore_business_state_remain_separate():
         assert result.freq == pd.offsets.Day() and result.name == "events"
         assert result.unit == "us" and result._business == [1]
         np.testing.assert_array_equal(result.asi8, x.asi8)
+
+
+@pytest.mark.parametrize("freq,metadata", [
+    ("60s", pd.offsets.Second(60)),
+    ("60min", pd.offsets.Minute(60)),
+    ("1h0ms", pd.offsets.Milli(3_600_000)),
+    ("QS-FEB", pd.offsets.QuarterBegin(startingMonth=2)),
+    ("LWOM-FRI", pd.offsets.LastWeekOfMonth(weekday=4)),
+    ("SME-1", pd.offsets.SemiMonthEnd(day_of_month=1)),
+])
+def test_string_range_keeps_native_frequency_metadata(freq, metadata):
+    result = Pddt.date_range("2024-01-10", periods=4, freq=freq, unit="us")
+    assert result.freq == metadata
+    assert type(result.freq) is type(metadata)
+
+
+@pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
+def test_aware_range_preserves_integer_storage_unit(unit):
+    stamp = np.datetime64("1969-12-31T23:59:59", unit)
+    result = Pddt.date_range(stamp, periods=1, tz="America/New_York", unit=unit)
+    expected_utc = np.datetime64("1970-01-01T04:59:59", unit)
+    assert result.unit == unit
+    assert str(result.tz) == "America/New_York"
+    assert result.asi8.tolist() == [int(expected_utc.astype("int64"))]

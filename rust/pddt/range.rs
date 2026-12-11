@@ -116,15 +116,10 @@ fn _pddt_frequency(kind: &str, n: i64, props: &Bound<'_, PyDict>) -> PyResult<Pl
         },
         "semi" => {
             let day = integer(props, "day", 15)?;
-            if !(1..=27).contains(&day) {
-                return Err(crate::error_context::value_error(
-                    "semi-month day anchor must be in 1..27",
-                ));
-            }
-            Kind::Semi {
-                start: boolean(props, "start", false)?,
-                day,
-            }
+            let start = boolean(props, "start", false)?;
+            crate::range_calendar::validate_semi_month(start, day)
+                .map_err(crate::range_frequency::frequency_error)?;
+            Kind::Semi { start, day }
         }
         "wom" => {
             let week = integer(props, "week", 0)?;
@@ -151,6 +146,7 @@ fn _pddt_frequency(kind: &str, n: i64, props: &Bound<'_, PyDict>) -> PyResult<Pl
         ));
     }
     Ok(Plan {
+        metadata_scale: 0,
         precision: props
             .get_item("precision")?
             .map(|v| crate::epoch::parse_unit(v.extract::<&str>()?))
@@ -194,7 +190,7 @@ fn pack_linear_naive_range<'py>(
         return Ok(None);
     }
     let nanos = match frequency.kind {
-        Kind::Fixed(3_600_000_000_000) => 3_600_000_000_000,
+        Kind::Fixed(step) if step > 0 && step % input.unit.nanos() == 0 => step,
         Kind::Days if frequency.n == 1 => super::common::NS_DAY,
         _ => return Ok(None),
     };
@@ -210,10 +206,11 @@ fn pack_linear_naive_range<'py>(
         // error ordering and location of the first unrepresentable row.
         return Ok(None);
     };
-    // The selected hour or day is an exact multiple of every supported
-    // storage unit. A monotone sequence between these two valid ticks
-    // cannot overflow or collide with the reserved missing value.
-    let step = (nanos / input.unit.nanos()) as i64;
+    // Every intermediate tick lies between the two representable endpoints.
+    // A positive step can span more than i64::MAX ticks across zero.
+    let Ok(step) = u64::try_from(nanos / input.unit.nanos()) else {
+        return Ok(None);
+    };
     let bytes = PyBytes::new_with(py, length * 8, |bytes| {
         let Some((final_slot, preceding)) = bytes.as_chunks_mut::<8>().0.split_last_mut() else {
             return Err(crate::error_context::runtime("missing linear range output"));
@@ -221,7 +218,7 @@ fn pack_linear_naive_range<'py>(
         let mut tick = first;
         for slot in preceding {
             *slot = tick.to_ne_bytes();
-            tick += step;
+            tick = tick.wrapping_add_unsigned(step);
         }
         *final_slot = last.to_ne_bytes();
         Ok(())
@@ -778,18 +775,13 @@ fn _pddt_range_external<'py>(
         };
         append(&mut rows, py, known.unwrap_or(ns), source, known.is_some())?;
     }
-    let (mut trim_left, mut trim_right) = (0, 0);
-    if inputs.coordinates[0].is_some() && inputs.coordinates[0] == inputs.coordinates[1] {
-        if !left && !right {
-            trim_left = usize::from(count > 0);
-            trim_right = usize::from(count > 1);
-        }
-    } else {
-        trim_left = usize::from(!left && first.is_some() && first == inputs.coordinates[0]);
-        trim_right = usize::from(
-            !right && last.is_some() && last == inputs.coordinates[1] && count > trim_left,
-        );
-    }
+    let (trim_left, trim_right) = crate::range_generate::trim_external_bounds(
+        inputs.coordinates,
+        first,
+        last,
+        count,
+        (left, right),
+    );
     let target = (!inputs.zone.bind(py).is_none()).then(|| inputs.zone.bind(py));
     let (data, unit, zone) = finish(py, rows, Some(selected), target, "Pddt.date_range", &policy)?;
     Ok((data, unit, zone, trim_left, trim_right))
