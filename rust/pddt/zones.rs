@@ -22,6 +22,18 @@ impl Policies {
     pub fn is_scalar(&self) -> bool {
         self.0.is_scalar()
     }
+    #[inline]
+    pub fn localize(
+        &self,
+        wall: i128,
+        zone: &HostRegion<'_, '_>,
+        unit: Unit,
+        index: usize,
+        zone_id: usize,
+        pending: &mut [Option<Pending>],
+    ) -> PyResult<Option<i128>> {
+        self.0.localize(wall, zone, unit, index, zone_id, pending)
+    }
     pub fn check_len(&self, length: usize) -> PyResult<()> {
         if matches!(self.0.ambiguous, Ambiguous::Mask) && self.0.mask.len() != length {
             return Err(crate::error_context::value_error(format!(
@@ -60,7 +72,7 @@ pub(super) fn localize(
     zone_id: usize,
     pending: &mut [Option<Pending>],
 ) -> PyResult<Option<i128>> {
-    policy.0.localize(
+    policy.localize(
         wall,
         &HostRegion::column(zone),
         unit,

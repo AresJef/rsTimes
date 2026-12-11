@@ -117,6 +117,24 @@ impl RegionalZone for Zone {
     fn wall(&self, instant: i128) -> Result<i128, Self::Error> {
         Zone::wall(self, instant).map_err(Self::zone_error)
     }
+
+    #[inline]
+    fn boundary_wall(
+        &self,
+        aligned: i128,
+        candidate: i128,
+        wall: i128,
+    ) -> Result<i128, Self::Error> {
+        // A civil candidate can still lie beyond jiff's narrower UTC range.
+        if aligned == candidate
+            && (jiff::Timestamp::MIN.as_nanosecond()..=jiff::Timestamp::MAX.as_nanosecond())
+                .contains(&aligned)
+        {
+            Ok(wall)
+        } else {
+            Zone::wall(self, aligned).map_err(Self::zone_error)
+        }
+    }
 }
 
 /// A selected real occurrence and its corresponding local clock.

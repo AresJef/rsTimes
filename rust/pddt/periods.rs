@@ -425,8 +425,8 @@ fn _pddt_round<'py>(
         py,
         &zone.map_or(Zone::Naive, |z| Zone::Object(z.clone().unbind())),
     )?;
-    let reusable = fixed.is_none() && zone.is_some_and(crate::host_zone::reusable_region);
     let region = zone.map(HostRegion::column);
+    let reusable = fixed.is_none() && region.as_ref().is_some_and(HostRegion::is_exact_zoneinfo);
     let mut previous_wall = None;
     let mut previous_candidates = None;
     let mut values = Vec::with_capacity(data.len() / 8);
@@ -558,9 +558,9 @@ fn _pddt_snap<'py>(
         })?;
         return Ok((output, changed));
     }
-    let reusable = fixed.is_none() && zone.is_some_and(crate::host_zone::reusable_region);
-    let mut cache = SnapCache::new(reusable);
     let region = zone.map(HostRegion::column);
+    let reusable = fixed.is_none() && region.as_ref().is_some_and(HostRegion::is_exact_zoneinfo);
+    let mut cache = SnapCache::new(reusable);
     let mut previous_wall = None;
     let mut values = Vec::with_capacity(data.len() / 8);
     let mut changed = false;

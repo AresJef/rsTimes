@@ -11,6 +11,9 @@ use rstimes_core::zone::temporal_zone::ZoneError;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::Mutex;
+
+const MIN_DATETIME_NS: i128 = -62_135_596_800_000_000_000;
+const MAX_DATETIME_NS: i128 = 253_402_300_799_999_999_999;
 /// Necessary dynamic protocol carrier, offset and wall value from one conversion.
 pub(crate) fn utc_local<'py>(
     ns: i128,
@@ -54,6 +57,7 @@ struct ScalarOffsets {
 /// A host-owned timezone. The generic core never receives the Python object itself.
 pub(crate) struct HostRegion<'a, 'py> {
     zone: &'a Bound<'py, PyAny>,
+    exact_zoneinfo: bool,
     scalar: bool,
     latest: Cell<Option<ScalarOffsets>>,
 }
@@ -63,6 +67,7 @@ impl<'a, 'py> HostRegion<'a, 'py> {
     pub(crate) fn column(zone: &'a Bound<'py, PyAny>) -> Self {
         Self {
             zone,
+            exact_zoneinfo: pydt::is_exact_zoneinfo(zone),
             scalar: false,
             latest: Cell::new(None),
         }
@@ -71,9 +76,15 @@ impl<'a, 'py> HostRegion<'a, 'py> {
     pub(crate) fn scalar(zone: &'a Bound<'py, PyAny>) -> Self {
         Self {
             zone,
+            exact_zoneinfo: pydt::is_exact_zoneinfo(zone),
             scalar: true,
             latest: Cell::new(None),
         }
+    }
+
+    #[inline]
+    pub(crate) fn is_exact_zoneinfo(&self) -> bool {
+        self.exact_zoneinfo
     }
 
     #[inline(always)]
@@ -119,7 +130,7 @@ impl<'a, 'py> HostRegion<'a, 'py> {
         wall: i128,
         before: i64,
         after: i64,
-        fields: [i64; 7],
+        fields: &[i64; 7],
         carrier: &Bound<'py, PyDateTime>,
     ) -> PyResult<Candidates> {
         let zone = self.zone;
@@ -130,7 +141,7 @@ impl<'a, 'py> HostRegion<'a, 'py> {
         // utcoffset a second time for the same probe.
         let valid = |offset| -> PyResult<bool> {
             let back = pydt::roundtrip_offset(carrier, zone, offset)?;
-            Ok(pydt::parts(back.cast::<pyo3::types::PyDateTime>()?) == fields)
+            Ok(&pydt::parts(back.cast::<pyo3::types::PyDateTime>()?) == fields)
         };
         let a = valid(before)?;
         let b = if self.scalar && (before == after || a && pydt::uses_builtin_fromutc(zone)?) {
@@ -207,10 +218,10 @@ impl RegionalZone for HostRegion<'_, '_> {
                 ))
             };
         };
-        if pydt::is_exact_zoneinfo(zone) || pydt::standard_region(zone)? {
+        if self.exact_zoneinfo || pydt::standard_region(zone)? {
             return Ok(ordered_candidates(wall, before, after));
         }
-        self.custom_candidates(wall, before, after, fields, &carrier)
+        self.custom_candidates(wall, before, after, &fields, &carrier)
     }
 
     fn boundary_candidates(&self, wall: i128) -> PyResult<Candidates> {
@@ -228,6 +239,7 @@ impl RegionalZone for HostRegion<'_, '_> {
                 .latest
                 .get()
                 .is_some_and(|probe| probe.offsets.is_some())
+            && !self.exact_zoneinfo
             && !pydt::standard_region(self.zone)?
         {
             let (fields, carrier) = self.carrier(selected.wall)?;
@@ -254,10 +266,14 @@ impl RegionalZone for HostRegion<'_, '_> {
         utc_local(instant, self.zone).map(|(_, _, wall)| wall)
     }
 
+    #[inline]
     fn boundary_wall(&self, aligned: i128, candidate: i128, wall: i128) -> PyResult<i128> {
-        if self.scalar && aligned.div_euclid(1000) == candidate.div_euclid(1000) {
-            // datetime sees only a microsecond. Keep its established wall fields
-            // even when the equivalent UTC carrier lies beyond its civil years.
+        if (self.scalar
+            || self.exact_zoneinfo && (MIN_DATETIME_NS..=MAX_DATETIME_NS).contains(&aligned))
+            && aligned.div_euclid(1000) == candidate.div_euclid(1000)
+        {
+            // datetime sees only a microsecond. Scalar operations also retain
+            // the wall fields when the equivalent UTC carrier is out of range.
             Ok(wall + (aligned - candidate))
         } else {
             self.wall(aligned)
@@ -265,8 +281,7 @@ impl RegionalZone for HostRegion<'_, '_> {
     }
 
     fn wall_limits(&self) -> Option<(i128, i128)> {
-        self.scalar
-            .then_some((-62_135_596_800_000_000_000, 253_402_300_799_999_999_999))
+        self.scalar.then_some((MIN_DATETIME_NS, MAX_DATETIME_NS))
     }
 }
 
@@ -358,19 +373,6 @@ fn zone_origins(py: Python<'_>, base: &Bound<'_, PyType>) -> PyResult<&'static Z
             entries: Mutex::new(VecDeque::new()),
         })
     })
-}
-
-/// Admit only exact named ZoneInfo instances to a column's local result cache.
-pub(crate) fn reusable_region(zone: &Bound<'_, PyAny>) -> bool {
-    let py = zone.py();
-    pydt::zoneinfo_class(py)
-        .filter(|base| zone.get_type().is(*base))
-        .is_some_and(|base| {
-            // A failed optional provenance check leaves the original protocol in use.
-            zone_origins(py, base)
-                .and_then(|origin| origin.named(zone))
-                .unwrap_or(false)
-        })
 }
 
 impl ZoneOrigins {

@@ -89,6 +89,71 @@ def test_scalar_regional_boundary_at_year_one_preserves_wall_capacity():
     assert value.floor("D").replace(tzinfo=None) == expected
 
 
+def test_exact_zone_boundaries_preserve_both_datetime_endpoints():
+    pytest.importorskip("pandas")
+    from rstimes import Pddt
+
+    early = Pydt(1, 1, 1, 12, tzinfo="Asia/Shanghai")
+    assert early.to_start_of("D").year == early.snap("D").year == 1
+    assert early.to_end_of("D").replace(tzinfo=None) == datetime(1, 1, 1, 23, 59, 59, 999999)
+    early_column = Pddt([early], unit="us")
+    for method in ("snap", "to_start_of"):
+        with pytest.raises(OverflowError, match="UTC years 1 through 9999"):
+            getattr(early_column, method)("D")
+    assert early_column.to_end_of("D").asi8.tolist() == [-62_135_539_543_000_001]
+
+    late = Pydt(9999, 12, 31, tzinfo="America/New_York")
+    assert late.snap("D") == late.to_start_of("D") == late
+    assert late.to_end_of("D").replace(tzinfo=None) == datetime.max
+    late_column = Pddt([late], unit="us")
+    assert late_column.snap("D").asi8.tolist() == late_column.to_start_of("D").asi8.tolist()
+    with pytest.raises(OverflowError, match="UTC years 1 through 9999"):
+        late_column.to_end_of("D")
+
+
+def test_native_regional_boundary_still_checks_the_jiff_utc_endpoint():
+    pytest.importorskip("polars")
+    from rstimes import Pldt
+
+    value = Pldt(["9999-12-30 12:00"], tz="America/New_York", unit="us")
+    assert value.to_start_of("D").to_physical().to_list() == [253_402_146_000_000_000]
+    for method in ("snap", "to_end_of"):
+        with pytest.raises(OverflowError, match="native timezone backend range"):
+            getattr(value, method)("D")
+
+
+def test_distinct_dst_snap_matches_utc_start_distances_in_both_columns():
+    pytest.importorskip("pandas")
+    pl = pytest.importorskip("polars")
+    from rstimes import Pddt, Pldt
+
+    utc = timezone.utc
+    zone = ZoneInfo("America/New_York")
+    epoch = datetime(1970, 1, 1, tzinfo=utc)
+    anchors = (datetime(2024, 3, 9, tzinfo=utc), datetime(2024, 11, 2, tzinfo=utc))
+    values = [anchor + timedelta(minutes=37 * i) for anchor in anchors for i in range(128)]
+    assert len(values) == len(set(values))
+    expected = []
+    for instant in values:
+        local = instant.astimezone(zone)
+        lower = local.replace(hour=0, minute=0, second=0, microsecond=0, fold=0)
+        upper = lower + timedelta(days=1)
+        left, right = (value.astimezone(utc) for value in (lower, upper))
+        winner = left if instant - left < right - instant else right
+        expected.append((winner - epoch) // timedelta(microseconds=1))
+
+    dates = Pddt(values, unit="us", name="stamp").tz_convert(zone)
+    series = Pldt(values, unit="us", name="stamp").tz_convert(zone)
+    assert dates.snap("D").asi8.tolist() == expected
+    assert series.snap("D").to_physical().to_list() == expected
+    expression = pl.col("stamp").pldt.snap("D")
+    frame = pl.DataFrame({"stamp": series})
+    lazy = frame.lazy().select(expression)
+    assert lazy.collect_schema()["stamp"] == series.dtype
+    assert frame.select(expression)["stamp"].to_physical().to_list() == expected
+    assert lazy.collect(engine="streaming")["stamp"].to_physical().to_list() == expected
+
+
 @pytest.mark.parametrize("fold", [0, 1])
 @pytest.mark.parametrize("fail_selected", [False, True])
 def test_scalar_clock_boundary_validates_only_the_selected_fold(fold, fail_selected):

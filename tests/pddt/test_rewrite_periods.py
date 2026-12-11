@@ -272,6 +272,43 @@ def test_repeated_instants_keep_same_key_file_zone_periods(method):
         assert result.tzinfo is zone and result.asi8.tolist() == [expected] * 2
 
 
+def test_transform_roles_and_zero_components_are_safe_in_parallel(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from rstimes._pddt import ops
+
+    monkeypatch.setattr(ops, "_TRANSFORM_ROLES", {})
+    source = Pddt(["2024-03-09 12:34", None], tz="America/New_York", unit="us", name="stamp")
+    missing = -2**63
+    expected = {
+        "add": pd.Timestamp("2024-03-10 16:34Z"),
+        "sub": pd.Timestamp("2024-03-08 17:34Z"),
+        "replace": pd.Timestamp("2024-03-09 14:34Z"),
+    }
+    start = Barrier(6, timeout=30)
+
+    def transform(index):
+        method = list(expected)[index % len(expected)]
+        start.wait()
+        if method == "replace":
+            result = source.pddt.replace(hour=9)
+            with pytest.raises(ValueError, match=r"day.*inclusive range"):
+                source.pddt.replace(day=32, hour=24)
+        else:
+            operation = getattr(source, method)
+            result = operation(days=1)
+            with pytest.raises(TypeError, match=rf"Pddt\.{method}.*days.*bool"):
+                operation(days=False, hours=1.5)
+            assert operation() is source
+        tick = expected[method].as_unit("us").asm8.view("i8")
+        assert result.asi8.tolist() == [tick, missing]
+        assert result.tzinfo is source.tzinfo and result.unit == "us" and result.name == "stamp"
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(transform, range(6)))
+    assert set(ops._TRANSFORM_ROLES) == set(expected)
+
+
 def test_snap_all_554_approved_names_have_independent_calendar_expectations():
     from pathlib import Path
     from datetime import datetime,timedelta
