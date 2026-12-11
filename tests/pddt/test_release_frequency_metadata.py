@@ -106,6 +106,8 @@ def test_range_preserves_literal_precision_when_pandas_offset_fits():
 
 
 @pytest.mark.parametrize("freq,unit,offset", [
+    ("1h", "us", pd.offsets.Hour()),
+    ("-1h", "us", pd.offsets.Hour(-1)),
     ("1min", "us", pd.offsets.Minute()),
     ("1h30min", "us", pd.offsets.Minute(90)),
     ("-1h30min", "us", pd.offsets.Minute(-90)),
@@ -159,6 +161,8 @@ class _CustomFrequencyString(str):
     {"tz": "UTC"},
     {"freq": "ns", "unit": "ns", "start": np.datetime64(2**63 - 2, "ns"), "periods": 2},
     {"freq": "-1ns", "unit": "ns", "start": np.datetime64(-(2**63) + 2, "ns"), "periods": 2},
+    {"freq": "ns", "unit": "ns", "start": np.datetime64(8 * 10**18 - 2, "ns"), "periods": 2},
+    {"freq": pd.offsets.Nano(2**52), "unit": "ns", "start": 0, "periods": 2},
     {"periods": 0},
 ])
 def test_unproven_metadata_reaches_the_public_validator(monkeypatch, kwargs):
@@ -177,14 +181,18 @@ def test_unproven_metadata_reaches_the_public_validator(monkeypatch, kwargs):
     assert (result.freq, result.freqstr) == (expected.freq, expected.freqstr)
 
 
-@pytest.mark.parametrize("replacement", [pd.offsets.Hour(), pd.offsets.Minute(30)])
-def test_replaced_metadata_is_validated_against_the_generated_values(monkeypatch, replacement):
+@pytest.mark.parametrize("source,replacement", [
+    ("60min", pd.offsets.Hour()),
+    ("60min", pd.offsets.Minute(30)),
+    ("1h", pd.offsets.Minute(60)),
+])
+def test_replaced_metadata_is_validated_against_the_generated_values(monkeypatch, source, replacement):
     from rstimes import pddt as pddt_module
     from rstimes._pddt import range as range_module
 
-    plan, _, _ = range_module.frequency("60min")
+    plan, _, _ = range_module.frequency(source)
     monkeypatch.setattr(pddt_module, "_range_frequency", lambda _: (plan, replacement, False))
-    args = dict(start="2024-01-10", periods=4, freq="60min", unit="us")
+    args = dict(start="2024-01-10", periods=4, freq=source, unit="us")
     monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", None)
     expected = Pddt.date_range(**args)
 
