@@ -268,10 +268,7 @@ impl RegionalZone for HostRegion<'_, '_> {
 
     #[inline]
     fn boundary_wall(&self, aligned: i128, candidate: i128, wall: i128) -> PyResult<i128> {
-        if (self.scalar
-            || self.exact_zoneinfo && (MIN_DATETIME_NS..=MAX_DATETIME_NS).contains(&aligned))
-            && aligned.div_euclid(1000) == candidate.div_euclid(1000)
-        {
+        if self.scalar && aligned.div_euclid(1000) == candidate.div_euclid(1000) {
             // datetime sees only a microsecond. Scalar operations also retain
             // the wall fields when the equivalent UTC carrier is out of range.
             Ok(wall + (aligned - candidate))

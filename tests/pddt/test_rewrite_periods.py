@@ -197,6 +197,68 @@ def test_snap_considers_both_repeated_starts_and_skips_entire_missing_days():
     assert x.snap("h")[0].hour==3
 
 
+@pytest.mark.parametrize("unit,scale", [("us", 10**6), ("ns", 10**9)])
+@pytest.mark.parametrize("method,seconds,offsets", [
+    ("to_start_of", -1200, (-3600, 0, -7200)),
+    ("to_end_of", -3600, (-3600, -1800, -7200)),
+])
+def test_boundary_projects_aligned_candidates_through_the_original_file_zone(unit, scale, method, seconds, offsets):
+    from datetime import datetime
+    from io import BytesIO
+    from struct import pack
+    from zoneinfo import ZoneInfo
+
+    header = pack(">4sc15x6I", b"TZif", b"\0", 0, 0, 0, 2, 3, 6)
+    transitions = pack(">2i2B", -1800, 1800, 1, 2)
+    types = b"".join(pack(">iBB", offset, 0, i * 2) for i, offset in enumerate(offsets))
+    zone = ZoneInfo.from_file(BytesIO(header + transitions + types + b"A\0B\0C\0"), key="America/New_York")
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    instant = epoch + timedelta(seconds=seconds)
+    source = Pddt([instant], unit=unit).tz_convert(zone)
+    result = getattr(source, method)("h")
+    expected = 3600 * scale - int(method == "to_end_of")
+    assert result.tz is zone and result.unit == unit and result.asi8.tolist() == [expected]
+
+    actual_us = int(result.asi8[0]) // (scale // 10**6)
+    wall = (epoch + timedelta(microseconds=actual_us)).astimezone(zone).replace(tzinfo=None)
+    lower = instant.astimezone(zone).replace(minute=0, second=0, microsecond=0, tzinfo=None)
+    assert lower <= wall < lower + timedelta(hours=1)
+    assert wall == lower + (timedelta(hours=1, microseconds=-1) if method == "to_end_of" else timedelta())
+
+
+def test_nuuk_october_2023_boundaries_project_inside_the_source_hour():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo("America/Nuuk")
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    start = datetime(2023, 10, 28, 20, tzinfo=timezone.utc)
+    instants = [start + timedelta(minutes=15 * i) for i in range(57)]
+    source = Pddt(instants, unit="us").tz_convert(zone)
+    for method in ("to_start_of", "to_end_of"):
+        ticks = getattr(source, method)("h").asi8.tolist()
+        for instant, tick in zip(instants, ticks, strict=True):
+            lower = instant.astimezone(zone).replace(minute=0, second=0, microsecond=0, tzinfo=None)
+            actual = (epoch + timedelta(microseconds=tick)).astimezone(zone).replace(tzinfo=None)
+            assert lower <= actual < lower + timedelta(hours=1)
+
+
+@pytest.mark.parametrize("descending", [False, True])
+@pytest.mark.parametrize("key,walls,expected", [
+    ("America/New_York", [f"2024-03-{day:02d} 09:00" for day in range(5, 16)],
+     [f"2024-03-{day:02d} 00:00" for day in range(5, 16)]),
+    ("Pacific/Apia", ["2011-12-29 09:00", "2011-12-29 12:00", "2011-12-31 10:00", "2011-12-31 20:00"],
+     ["2011-12-29 00:00", "2011-12-31 00:00", "2011-12-31 00:00", "2012-01-01 00:00"]),
+])
+def test_snap_reuses_adjacent_verified_boundaries_in_both_orders(descending, key, walls, expected):
+    order = slice(None, None, -1 if descending else 1)
+    source = Pddt(walls[order], tz=key, unit="us", name="stamp")
+    result = source.snap("D")
+    ticks = Pddt(expected[order], tz=key, unit="us").asi8.tolist()
+    assert result.asi8.tolist() == ticks
+    assert result.name == source.name and result.dtype == source.dtype
+
+
 def test_snap_losing_far_boundary_does_not_cause_false_ns_overflow():
     x=Pddt(np.array([-2**63+1,2**63-1],dtype="i8").view("datetime64[ns]"))
     got=x.snap("Y")

@@ -117,24 +117,6 @@ impl RegionalZone for Zone {
     fn wall(&self, instant: i128) -> Result<i128, Self::Error> {
         Zone::wall(self, instant).map_err(Self::zone_error)
     }
-
-    #[inline]
-    fn boundary_wall(
-        &self,
-        aligned: i128,
-        candidate: i128,
-        wall: i128,
-    ) -> Result<i128, Self::Error> {
-        // A civil candidate can still lie beyond jiff's narrower UTC range.
-        if aligned == candidate
-            && (jiff::Timestamp::MIN.as_nanosecond()..=jiff::Timestamp::MAX.as_nanosecond())
-                .contains(&aligned)
-        {
-            Ok(wall)
-        } else {
-            Zone::wall(self, aligned).map_err(Self::zone_error)
-        }
-    }
 }
 
 /// A selected real occurrence and its corresponding local clock.
@@ -296,13 +278,14 @@ pub fn fixed_snap(
 struct Start {
     wall: i128,
     later: bool,
+    shifted: bool,
     choices: [Option<Resolved>; 2],
 }
 
-/// Two recently resolved starts for one Snap operation and immutable timezone.
+/// Three recently resolved starts for one Snap operation and immutable timezone.
 pub struct SnapCache {
     enabled: bool,
-    entries: [Option<Start>; 2],
+    entries: [Option<Start>; 3],
     next: usize,
 }
 
@@ -311,7 +294,7 @@ impl SnapCache {
     pub const fn new(enabled: bool) -> Self {
         Self {
             enabled,
-            entries: [None; 2],
+            entries: [None; 3],
             next: 0,
         }
     }
@@ -325,20 +308,22 @@ impl SnapCache {
         zone: &Z,
         quantum: i128,
     ) -> Result<[Option<Resolved>; 2], Z::Error> {
+        if !self.enabled {
+            return adjacent(spec, wall, later, zone, quantum).map(|(choices, _)| choices);
+        }
         for entry in self.entries.iter().flatten() {
-            if entry.wall == wall && entry.later == later {
+            if entry.wall == wall && (!entry.shifted || entry.later == later) {
                 return Ok(entry.choices);
             }
         }
-        let choices = adjacent(spec, wall, later, zone, quantum)?;
-        if self.enabled {
-            self.entries[self.next] = Some(Start {
-                wall,
-                later,
-                choices,
-            });
-            self.next ^= 1;
-        }
+        let (choices, shifted) = adjacent(spec, wall, later, zone, quantum)?;
+        self.entries[self.next] = Some(Start {
+            wall,
+            later,
+            shifted,
+            choices,
+        });
+        self.next = (self.next + 1) % self.entries.len();
         Ok(choices)
     }
 }
@@ -349,13 +334,12 @@ fn adjacent<Z: RegionalZone>(
     later: bool,
     zone: &Z,
     quantum: i128,
-) -> Result<[Option<Resolved>; 2], Z::Error> {
-    let direction = if later { 1 } else { -1 };
-    for _ in 0..4 {
+) -> Result<([Option<Resolved>; 2], bool), Z::Error> {
+    for attempt in 0..4 {
         let end = spec.end(start).map_err(Z::period_error)?;
         let choices = edges((start, end), false, zone, quantum, Z::candidates)?;
         if choices.iter().any(Option::is_some) {
-            return Ok(if spec.period.clock() {
+            let choices = if spec.period.clock() {
                 choices
             } else {
                 [
@@ -365,8 +349,11 @@ fn adjacent<Z: RegionalZone>(
                         .min_by_key(|value| value.instant),
                     None,
                 ]
-            });
+            };
+            // The first attempt depends only on the requested wall period.
+            return Ok((choices, attempt > 0));
         }
+        let direction = if later { 1 } else { -1 };
         if spec.months != 0 {
             start = spec.shift(start, direction).map_err(Z::period_error)?;
             continue;
@@ -517,4 +504,101 @@ pub fn automatic_local<const RETAIN_DAY: bool, Z: RegionalZone>(
     Err(Z::zone_error(ZoneError::Value(
         "the selected calendar day has no valid local result; choose another date",
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::period::Period;
+    use crate::zone::temporal_zone::ZoneData;
+
+    const SECOND: i128 = 1_000_000_000;
+
+    #[test]
+    fn native_boundary_projects_through_two_close_offset_changes() {
+        let mut data = b"TZif".to_vec();
+        data.extend([0; 16]);
+        for count in [0_i32, 0, 0, 2, 3, 6] {
+            data.extend(count.to_be_bytes());
+        }
+        for instant in [-1800_i32, 1800] {
+            data.extend(instant.to_be_bytes());
+        }
+        data.extend([1, 2]);
+        for (offset, abbreviation) in [(-7200_i32, 0), (0, 2), (-7200, 4)] {
+            data.extend(offset.to_be_bytes());
+            data.extend([0, abbreviation]);
+        }
+        data.extend(b"A\0B\0C\0");
+        let zone = Zone::from_data(ZoneData {
+            key: "Test/CloseTransitions".into(),
+            data,
+            fixed_seconds: None,
+        })
+        .unwrap();
+        let hour = 3600 * SECOND;
+        let source = -1800 * SECOND;
+        let wall = zone.wall(source).unwrap();
+        let bounds = Period::Tick(hour).bounds(wall).unwrap();
+        assert_eq!(bounds, (-hour, 0));
+        assert_eq!(zone.wall(-hour).unwrap(), -3 * hour);
+        for quantum in [1, 1000] {
+            let selected = boundary(
+                bounds,
+                false,
+                true,
+                || Ok(Some(wall - source)),
+                &zone,
+                quantum,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!((selected.instant, selected.wall), (hour, -hour));
+            assert_eq!(zone.wall(selected.instant).unwrap(), selected.wall);
+        }
+    }
+
+    #[test]
+    fn snap_cache_reuses_unshifted_starts_in_both_directions() {
+        let zone = Zone::named("America/New_York").unwrap();
+        let spec = Snap::new(Period::Day);
+        let mut cache = SnapCache::new(true);
+        for wall in [0, DAY, 2 * DAY] {
+            let [Some(first), None] = cache.choices(spec, wall, true, &zone, 1000).unwrap() else {
+                panic!("expected one calendar start");
+            };
+            assert_eq!(zone.wall(first.instant).unwrap(), wall);
+        }
+        assert_eq!(cache.next, 0);
+        for wall in [2 * DAY, DAY, 0] {
+            let [Some(first), None] = cache.choices(spec, wall, false, &zone, 1000).unwrap() else {
+                panic!("expected the cached calendar start");
+            };
+            assert_eq!(first.wall, wall);
+            assert_eq!(cache.next, 0);
+        }
+    }
+
+    #[test]
+    fn snap_cache_keeps_missing_day_search_directions_separate() {
+        let zone = Zone::named("Pacific/Apia").unwrap();
+        let spec = Snap::new(Period::Day);
+        let missing = 1_325_203_200 * SECOND;
+        for later in [true, false] {
+            let mut cache = SnapCache::new(true);
+            for direction in [later, !later, later, !later] {
+                let [Some(choice), None] = cache
+                    .choices(spec, missing, direction, &zone, 1000)
+                    .unwrap()
+                else {
+                    panic!("expected an adjacent existing calendar start");
+                };
+                let expected = missing + if direction { DAY } else { -DAY };
+                assert_eq!(choice.wall, expected);
+                assert_eq!(zone.wall(choice.instant).unwrap(), expected);
+            }
+            assert_eq!(cache.next, 2);
+            assert!(cache.entries.iter().flatten().all(|entry| entry.shifted));
+        }
+    }
 }
