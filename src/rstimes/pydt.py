@@ -3174,7 +3174,7 @@ class Pydt(_PydtBase, _CalendarMethods):
     def __reduce__(self):
         """Return the versioned pickle representation."""
         try:
-            return _pydt_reduce(self, _restore_pydt, False)
+            return _pydt_reduce(self, _restore_pydt)
         except Exception as error:
             _raise_argument_context(error, "Pydt.__reduce__", "arguments", None)
 

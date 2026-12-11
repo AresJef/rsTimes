@@ -1019,29 +1019,6 @@ def _pldt_iso_objects(data: object, target: type[_SeriesT], unit: str | None, tz
     :returns: _SeriesT; errors preserve the native or external exception contract.
     """
 
-def _pldt_native_zone_rules(value: object, base: type, storage_type: type) -> bool:
-    """Check inherited IANA methods, provenance lookup and real storage.
-
-    Parameters
-    ----------
-    value : object
-        ZoneInfo subclass instance prepared as a target.
-    base : type
-        Original standard ZoneInfo type.
-    storage_type : type
-        Builtin get-set descriptor type.
-
-    Returns
-    -------
-    bool
-        True when native provenance, live methods, _unpickle lookup and storage
-        retain named IANA rules. File-origin objects return False before aliases.
-        Mutable class capabilities and business owners are never cached.
-        Only immutable origin flags use bounded weak identities, without
-        retaining owners or invoking their hash/equality protocols.
-    """
-    ...
-
 def _pldt_named_zone_context(key: str) -> _PldtZoneContext:
     """Execute the checked private native boundary for _pldt_named_zone_context.
 
@@ -1060,7 +1037,7 @@ def _pldt_as_unit(source: pl.Series, target: type[_SeriesT], unit: str, round_ok
     """Convert a native date column's resolution while retaining its independent validity."""
     ...
 
-def _pldt_native(source: pl.Series, target: type[_SeriesT], unit: str | None = None, copy: bool | np.bool_ = ..., round_ok: bool | np.bool_ = ..., numpy_date: tuple[int, int] | None = None, numpy_zone: str | None = None, tz: _PldtZoneContext | None = None, policy: _PldtPolicyContext | None = None, *, as_unit_entry: str | None = None) -> _SeriesT:
+def _pldt_native(source: pl.Series, target: type[_SeriesT], unit: str | None = None, copy: bool | np.bool_ = ..., round_ok: bool | np.bool_ = ..., numpy_date: tuple[int, int] | None = None, numpy_zone: str | None = None, tz: _PldtZoneContext | None = None, policy: _PldtPolicyContext | None = None) -> _SeriesT:
     """Read known native dtype and metadata once, without Python scalar dates.
 
     :param source: Prepared source input; native validation and ownership rules apply.
@@ -1467,16 +1444,6 @@ def _pldt_zone_context(key: str, data: bytes, fixed_seconds: int | None) -> _Pld
     :returns: _PldtZoneContext; errors preserve the native or external exception contract.
     """
 
-def _pldt_zone_probe(walls: list[int | None], zone: _PldtZoneContext, policy: _PldtPolicyContext, unit: str) -> list[int | None]:
-    """Minimal private candidate proof path; public column wiring shares this data.
-
-    :param walls: Prepared walls input; native validation and ownership rules apply.
-    :param zone: Prepared zone input; native validation and ownership rules apply.
-    :param policy: Prepared policy input; native validation and ownership rules apply.
-    :param unit: Prepared unit input; native validation and ownership rules apply.
-    :returns: list[int | None]; errors preserve the native or external exception contract.
-    """
-
 def _pydt_add(value: _DateT, subtract: bool, years: SupportsIndex, quarters: SupportsIndex, months: SupportsIndex, weeks: SupportsIndex, days: SupportsIndex, hours: SupportsIndex, minutes: SupportsIndex, seconds: SupportsIndex, milliseconds: SupportsIndex, microseconds: SupportsIndex) -> _DateT:
     """Normalize relative integers before sharing Delta's checked calendar algorithm.
 
@@ -1839,14 +1806,6 @@ def _pydt_leaps(value: datetime, year: SupportsIndex) -> int:
     :returns: int; errors preserve the native or external exception contract.
     """
 
-def _pydt_lookup(token: object, weekday: bool) -> int:
-    """Query immutable default month/weekday vocabulary, without Python Configs.
-
-    :param token: Prepared token input; native validation and ownership rules apply.
-    :param weekday: Prepared weekday input; native validation and ownership rules apply.
-    :returns: int; errors preserve the native or external exception contract.
-    """
-
 def _pydt_matches(value: datetime, query: int, expected: SupportsIndex) -> bool:
     """Test integer calendar fields with the frozen convenience conversion.
 
@@ -1908,13 +1867,12 @@ def _pydt_offset_seconds(value: datetime) -> int | None:
     :returns: int | None; errors preserve the native or external exception contract.
     """
 
-def _pydt_reduce(value: datetime, restore: object, check_reduce: bool) -> str | tuple[object, ...]:
+def _pydt_reduce(value: datetime, restore: object) -> tuple[object, ...]:
     """Build one date-first recipe using live definitions and normal user callbacks.
 
     :param value: Prepared value input; native validation and ownership rules apply.
     :param restore: Prepared restore input; native validation and ownership rules apply.
-    :param check_reduce: Prepared check_reduce input; native validation and ownership rules apply.
-    :returns: str | tuple[object, ...]; errors preserve the native or external exception contract.
+    :returns: tuple[object, ...]; errors preserve the native or external exception contract.
     """
 
 def _pydt_register(cls: type[object], /, resolve_timezone: object) -> None:

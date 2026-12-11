@@ -2,7 +2,7 @@
 use crate::delta::Delta;
 use crate::epoch::{Options, Unit, Zone};
 use pyo3::prelude::*;
-use pyo3::types::{PyDate, PyDelta, PyDeltaAccess};
+use pyo3::types::{PyDate, PyDelta};
 #[derive(Clone, Copy)]
 pub(crate) enum Value {
     Delta(crate::delta::value::DeltaValue),
@@ -64,12 +64,8 @@ pub(crate) fn read(value: &Bound<'_, PyAny>, unit: &mut Unit) -> PyResult<Option
         return Ok(Some(Value::Delta(delta.get().native_value())));
     }
     if let Ok(delta) = value.cast::<PyDelta>() {
-        let ns = if let Some(v) = crate::interop::duration_nanoseconds(value)? {
-            v
-        } else {
-            (i128::from(delta.get_days()) * 86400 + i128::from(delta.get_seconds())) * 1_000_000_000
-                + i128::from(delta.get_microseconds()) * 1000
-        };
+        let ns = crate::interop::duration_nanoseconds(value)?
+            .unwrap_or_else(|| crate::numeric_epoch::timedelta_nanoseconds(delta));
         return Ok(Some(Value::Span(ns)));
     }
     if let Some((ticks, code, multiplier)) = crate::numpy_scalar::duration_ticks(value)? {
@@ -200,15 +196,4 @@ fn inherits_stdlib_span_slot(
         };
         left.is_some() && left.map(|f| f as usize) == right.map(|f| f as usize)
     }
-}
-
-// The current operand collector already bypasses its cache on version zero.
-// Keep these adapters until the Wave B integration removes that collector cache.
-pub(crate) fn protocol_version(_value: &Bound<'_, PyAny>, _name: &str) -> PyResult<u32> {
-    Ok(0)
-}
-
-#[inline]
-pub(crate) unsafe fn current_protocol_version(_class: *mut pyo3::ffi::PyTypeObject) -> u32 {
-    0
 }

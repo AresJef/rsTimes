@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, _SeriesT, _unit as validate_unit, pl
 from .. import pldt as _public
 from .._core.formatting import prepare_format as _prepare_format
-from .._core.localization import local_timezone as _local_zone, resolve_timezone as _resolve_zone
+from .._core.localization import fixed_offset_to_iana, local_timezone as _local_zone, resolve_timezone as _resolve_zone
 from .._core.polars_interop import plain_series as _plain_series
 from .._core.types import is_text
 from .._native import (
@@ -118,11 +118,11 @@ def _zone_key(zone):
     if isinstance(zone, ZoneInfo):
         return _prepare_zone(zone, "data").key
     if isinstance(zone, timezone):
-        seconds = zone.utcoffset(None).total_seconds()
-        if seconds == 0:
-            return "UTC"
-        if seconds % 3600 == 0:
-            return "Etc/GMT" + ("-" if seconds > 0 else "+") + str(abs(int(seconds)) // 3600)
+        delta = zone.utcoffset(None)
+        offset_us = (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+        key = fixed_offset_to_iana(offset_us)
+        if key is not None:
+            return key
     raise _own_error(TypeError("this source timezone cannot be represented by Polars; select a supported target tz"), "data", zone)
 
 def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean | None, dayfirst: _Boolean | None, isoformat: _Boolean, strict: _Boolean, cfg, tz, policy):

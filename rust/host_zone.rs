@@ -3,8 +3,7 @@ use crate::pydt;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyString, PyType, PyWeakrefMethods,
-    PyWeakrefReference,
+    PyDateTime, PyDelta, PyDict, PyString, PyType, PyWeakrefMethods, PyWeakrefReference,
 };
 use rstimes_core::zone::policies::{Ambiguous, Nonexistent, Policies};
 use rstimes_core::zone::regional::{Candidates, RegionalZone, Resolved};
@@ -318,10 +317,8 @@ pub(crate) fn decode_policies(
         let delta = nonexistent.cast::<PyDelta>().map_err(|_| {
             crate::error_context::type_error("nonexistent requires a supported policy string or one timedelta")
         })?;
-        policy.shift_ns = crate::interop::duration_nanoseconds(nonexistent)?.unwrap_or_else(|| {
-            (i128::from(delta.get_days()) * 86_400 + i128::from(delta.get_seconds())) * 1_000_000_000
-                + i128::from(delta.get_microseconds()) * 1000
-        });
+        policy.shift_ns = crate::interop::duration_nanoseconds(nonexistent)?
+            .unwrap_or_else(|| crate::numeric_epoch::timedelta_nanoseconds(delta));
         Ok(Nonexistent::Shift)
     })().map_err(|error| crate::error_context::argument(py, error, entry, "nonexistent", nonexistent))?;
     Ok(policy)
@@ -496,12 +493,7 @@ pub(crate) fn daylight_marker(adjustment: &Bound<'_, PyAny>) -> PyResult<i64> {
     } else {
         crate::interop::duration_nanoseconds(adjustment)?
     };
-    let nanos = nanos.unwrap_or_else(|| {
-        (i128::from(duration.get_days()) * 86_400_000_000
-            + i128::from(duration.get_seconds()) * 1_000_000
-            + i128::from(duration.get_microseconds()))
-            * 1000
-    });
+    let nanos = nanos.unwrap_or_else(|| crate::numeric_epoch::timedelta_nanoseconds(duration));
     if !(-86_400_000_000_000 < nanos && nanos < 86_400_000_000_000) {
         return Err(crate::error_context::value_error(
             "dst() must be strictly between -24 and +24 hours",

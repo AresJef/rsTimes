@@ -19,7 +19,6 @@ type RegionMethod = (Py<PyAny>, ffi::PyCFunction);
 pub(super) static REGION_METHODS: PyOnceLock<Option<[RegionMethod; 2]>> = PyOnceLock::new();
 pub(super) static UTC_REGIONS: PyOnceLock<Vec<Py<PyAny>>> = PyOnceLock::new();
 pub(super) static SUB: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-static ORIGINAL_REDUCE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static OBJECT_STATE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(super) static TZINFO_FROMUTC: std::sync::OnceLock<ffi::PyCFunction> =
     std::sync::OnceLock::new();
@@ -36,12 +35,6 @@ pub(super) fn _pydt_register(
         ));
     }
     CLASS.get_or_try_init(class.py(), || -> PyResult<_> { Ok(class.clone().unbind()) })?;
-    let registered = CLASS
-        .get(class.py())
-        .ok_or_else(|| crate::error_context::runtime("Pydt class is unavailable"))?;
-    let original = crate::protocol::method_definition(registered.bind(class.py()), "__reduce__")?
-        .ok_or_else(|| crate::error_context::runtime("Pydt reduction is unavailable"))?;
-    let _ = ORIGINAL_REDUCE.set(class.py(), original.unbind());
     crate::python_cache::get_or_prepare(&OBJECT_STATE, class.py(), || {
         Ok::<_, PyErr>(
             class
@@ -85,20 +78,8 @@ pub(crate) fn is_exact(value: &Bound<'_, PyAny>) -> bool {
 pub(super) fn _pydt_reduce<'py>(
     value: &Bound<'py, PyDateTime>,
     restore: &Bound<'py, PyAny>,
-    check_reduce: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = value.py();
-    let original = ORIGINAL_REDUCE
-        .get(py)
-        .ok_or_else(|| crate::error_context::runtime("Pydt state methods are unavailable"))?;
-    if check_reduce
-        && crate::protocol::method_definition(&value.get_type(), "__reduce__")?
-            .is_none_or(|method| !method.is(original.bind(py)))
-    {
-        return value
-            .call_method0("__reduce__")
-            .map_err(crate::error_context::external);
-    }
     let fields = PyTuple::new(py, parts(value))?;
     let zone = _pydt_stored_timezone(value);
     let fold = i32::from(value.get_fold());

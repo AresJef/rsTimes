@@ -102,7 +102,7 @@ from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, 
 from .. import pldt as _public
 from .._core.localization import local_timezone as _local_zone, named_timezone as _named_zone
 from .._core.polars_interop import plain_series as _plain_series
-from .._native import _bool_option, _pldt_available_zones, _pldt_native, _pldt_policies, _pldt_timezone
+from .._native import _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_policies, _pldt_timezone
 from ..errors import _own_error, _raise_argument_context
 from . import _unit
 from .pandas_interop import pandas_types as _pandas_types
@@ -123,8 +123,8 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
     round_ok = _bool_option(round_ok, entry, "round_ok")
     target = type(source) if isinstance(source, _public.Pldt) else _public.Pldt
     if target is _public.Pldt:
-        return cast(_SeriesT, _pldt_native(source, _public.Pldt, unit, False, round_ok, as_unit_entry=entry))
-    return cast(_SeriesT, target(_pldt_native(source, pl.Series, unit, False, round_ok, as_unit_entry=entry)))
+        return cast(_SeriesT, _pldt_as_unit(source, _public.Pldt, unit, round_ok, entry=entry))
+    return cast(_SeriesT, target(_pldt_as_unit(source, pl.Series, unit, round_ok, entry=entry)))
 
 def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, expression):
     kind = type(ambiguous)

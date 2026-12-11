@@ -2,11 +2,13 @@
 use super::arguments::Integers;
 use super::buffer::run_native;
 use super::common::{NS_DAY, Rows, finish, pack, pack_error, pack_tick};
-use super::zones::{Candidates, Policies};
+use super::zones::Policies;
 use crate::date_transform::{self, Increment};
 use crate::epoch::{Parsed, Unit, Zone};
+use crate::host_zone::HostRegion;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
+use rstimes_core::zone::regional;
 
 fn transform_error(error: crate::date_transform::Error) -> PyErr {
     match error {
@@ -26,51 +28,7 @@ pub(super) fn automatic(
     source_wall: i128,
     zone: &Bound<'_, PyAny>,
 ) -> PyResult<i128> {
-    let select = |c: Candidates| match c {
-        Candidates::One(v) => Some(v),
-        Candidates::Repeated(a, b) => Some(crate::calendar::calendar_repeat(
-            wall,
-            source_wall - source,
-            a,
-            b,
-        )),
-        Candidates::Gap { .. } => None,
-    };
-    let candidate = super::zones::candidates(wall, zone)?;
-    let Candidates::Gap { before, after } = candidate else {
-        return select(candidate)
-            .ok_or_else(|| crate::error_context::runtime("missing automatic candidate"));
-    };
-    let gap = i128::from(after - before) * 1000;
-    let forward = crate::calendar::calendar_gap_forward(
-        wall,
-        source_wall,
-        source_wall - source,
-        i128::from(before) * 1000,
-        i128::from(after) * 1000,
-    );
-    for shifted in crate::calendar::calendar_gap_targets(wall, gap, forward)
-        .into_iter()
-        .flatten()
-    {
-        let candidate = super::zones::candidates(shifted, zone)?;
-        let value = match candidate {
-            Candidates::One(v) => Some(v),
-            Candidates::Repeated(a, b) => Some(crate::calendar::calendar_repeat(
-                shifted,
-                source_wall - source,
-                a,
-                b,
-            )),
-            Candidates::Gap { .. } => None,
-        };
-        if let Some(value) = value {
-            return Ok(value);
-        }
-    }
-    Err(crate::error_context::value_error(
-        "the selected calendar day has no valid local result; choose another date",
-    ))
+    regional::automatic(wall, source, source_wall, &HostRegion::column(zone))
 }
 
 fn transformed(

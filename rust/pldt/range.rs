@@ -9,6 +9,7 @@ use crate::range_generate::{self, Input};
 use crate::temporal_zone::Zone;
 use pyo3::prelude::*;
 use pyo3_polars::PySeries;
+use rstimes_core::zone::etc_gmt::fixed_offset_to_iana;
 const NS_DAY: i128 = 86_400_000_000_000;
 
 #[derive(Clone)]
@@ -34,21 +35,12 @@ impl Source {
             Self::Naive => Ok(None),
             Self::Region(zone) => Ok(Some(zone.clone())),
             Self::Offset(offset) => {
-                if offset % 3_600_000_000 != 0 {
-                    return Err(Failure::new(
+                let key = fixed_offset_to_iana(*offset).ok_or_else(|| {
+                    Failure::new(
                         ErrorKind::Value,
                         "source offset cannot be represented by a Polars timezone; pass explicit tz",
-                    ));
-                }
-                let key = if *offset == 0 {
-                    "UTC".to_owned()
-                } else {
-                    format!(
-                        "Etc/GMT{}{}",
-                        if *offset > 0 { "-" } else { "+" },
-                        offset.unsigned_abs() / 3_600_000_000
                     )
-                };
+                })?;
                 Zone::named(&key)
                     .map(Some)
                     .map_err(|message| Failure::new(ErrorKind::Value, message))

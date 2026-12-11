@@ -3,9 +3,10 @@ use super::finish::{Failure, Kind, Rows};
 use super::zones::Policies;
 use crate::batch_shape::Column;
 use crate::date_transform;
-use crate::temporal_zone::{Candidates, Zone, ZoneData};
+use crate::temporal_zone::{Zone, ZoneData};
 use polars::prelude::*;
 use rstimes_core::error::native_text_preview;
+use rstimes_core::zone::regional;
 use serde::Deserialize;
 use std::borrow::Borrow;
 
@@ -179,39 +180,7 @@ pub fn automatic(
     source_wall: i128,
     zone: &Zone,
 ) -> Result<i128, Failure> {
-    let source_offset = source_wall - instant;
-    let select = |wall, a, b| rstimes_core::calendar::calendar_repeat(wall, source_offset, a, b);
-    let candidate = zone.candidates(wall)?;
-    let Candidates::Gap { before, after } = candidate else {
-        return Ok(match candidate {
-            Candidates::One(value) => value,
-            Candidates::Repeated(a, b) => select(wall, a, b),
-            Candidates::Gap { .. } => unreachable!(),
-        });
-    };
-    let before = i128::from(before) * 1_000_000_000;
-    let after = i128::from(after) * 1_000_000_000;
-    let forward = rstimes_core::calendar::calendar_gap_forward(
-        wall,
-        source_wall,
-        source_offset,
-        before,
-        after,
-    );
-    for shifted in rstimes_core::calendar::calendar_gap_targets(wall, after - before, forward)
-        .into_iter()
-        .flatten()
-    {
-        match zone.candidates(shifted)? {
-            Candidates::One(value) => return Ok(value),
-            Candidates::Repeated(a, b) => return Ok(select(shifted, a, b)),
-            Candidates::Gap { .. } => {}
-        }
-    }
-    Err(Failure::new(
-        Kind::Value,
-        "the selected calendar day has no valid local result; choose another date",
-    ))
+    regional::automatic(wall, instant, source_wall, zone).map_err(Failure::from)
 }
 /// Apply the prepared date transform to typed positional inputs.
 pub fn transform<C: Borrow<Column<Option<i64>>>>(

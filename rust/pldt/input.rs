@@ -75,7 +75,7 @@ fn _pldt_as_unit<'py>(
     clippy::too_many_arguments,
     reason = "One native dtype/unit/timezone preparation boundary"
 )]
-#[pyo3(signature=(source,target,unit=None,copy=Truth(false),round_ok=Truth(false),numpy_date=None,numpy_zone=None,tz=None,policy=None,*,as_unit_entry=None))]
+#[pyo3(signature=(source,target,unit=None,copy=Truth(false),round_ok=Truth(false),numpy_date=None,numpy_zone=None,tz=None,policy=None))]
 fn _pldt_native<'py>(
     source: PySeries,
     target: &Bound<'py, PyAny>,
@@ -86,16 +86,10 @@ fn _pldt_native<'py>(
     numpy_zone: Option<&str>,
     tz: Option<PyRef<'_, Context>>,
     policy: Option<PyRef<'_, PolicyContext>>,
-    as_unit_entry: Option<&str>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let source = source.0;
     let requested = selected(unit)?;
-    if let Some(entry) = as_unit_entry {
-        let unit = requested
-            .ok_or_else(|| crate::error_context::value_error("as_unit requires a target unit"))?;
-        return convert_unit(&source, target, unit, round_ok.0, entry);
-    }
     let strict;
     let policy = if let Some(value) = policy.as_ref() {
         &value.value

@@ -4,9 +4,7 @@ use super::common::{NS_DAY, pack};
 use crate::delta::Delta;
 use crate::epoch::{Unit, Zone};
 pub(super) use crate::temporal_operand::numpy_code;
-use crate::temporal_operand::{
-    Value, column_callback, native_span, overridden, protocol_version, read, span_scale,
-};
+use crate::temporal_operand::{Value, column_callback, native_span, overridden, read, span_scale};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDelta, PyDict};
 
@@ -179,7 +177,6 @@ fn _pddt_operand<'py>(
         py.get_type::<PyDelta>(),
         crate::interop::timedelta_type(py),
     );
-    let mut previous: Option<(Py<pyo3::types::PyType>, u32, Option<&'static str>)> = None;
     for (i, value) in iterator.enumerate() {
         let value = value
             .map_err(crate::error_context::external)
@@ -202,26 +199,7 @@ fn _pddt_operand<'py>(
         {
             None
         } else {
-            let version = unsafe { crate::temporal_operand::current_protocol_version(actual) };
-            if let Some((class, cached_version, decision)) = &previous
-                && version != 0
-                && version == *cached_version
-                && class.as_ptr() == actual.cast()
-            {
-                *decision
-            } else {
-                let decision = column_callback(&value, &parsed, subtract, reflected, &bases)?;
-                let name = if reflected {
-                    "__add__"
-                } else if subtract {
-                    "__rsub__"
-                } else {
-                    "__radd__"
-                };
-                let version = protocol_version(&value, name)?;
-                previous = Some((value.get_type().unbind(), version, decision));
-                decision
-            }
+            column_callback(&value, &parsed, subtract, reflected, &bases)?
         };
         if let Some(name) = callback {
             callbacks.push((i, value.clone().unbind(), name));

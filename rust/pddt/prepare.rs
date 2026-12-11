@@ -440,23 +440,13 @@ fn _pddt_dates<'py>(
     mask: Option<&[u8]>,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
     let data = data.as_slice()?;
-    let code = match source {
-        "Y" => 0,
-        "M" => 1,
-        "W" => 2,
-        "D" => 4,
-        "h" => 5,
-        "m" => 6,
-        "s" => 7,
-        "ms" => 8,
-        "us" => 9,
-        "ns" => 10,
-        _ => {
-            return Err(crate::error_context::value_error(
-                "unsupported NumPy date unit; use years through nanoseconds",
-            ));
-        }
-    };
+    use rstimes_core::epoch::NumpyUnit;
+
+    let source = NumpyUnit::from_name(source).ok_or_else(|| {
+        crate::error_context::value_error(
+            "unsupported NumPy date unit; use years through nanoseconds",
+        )
+    })?;
     if !data.len().is_multiple_of(8) || multiplier < 1 {
         return Err(crate::error_context::value_error(
             "invalid date buffer metadata",
@@ -464,12 +454,20 @@ fn _pddt_dates<'py>(
     }
     let validity = super::validity::TemporalValidity::new(mask, data.len() / 8)?;
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
-    let mut rows = Rows::new(scalar_unit(code)?);
+    let mut rows = Rows::new(source.resolution());
     let source_zone = source_zone.filter(|z| !z.is_none());
     // A homogeneous native-unit snapshot has one known source role. Decode
     // its ticks directly; mixed zones and calendar units keep full preparation.
-    let native_scale = (multiplier == 1 && source_zone.is_none() && (7..=10).contains(&code))
-        .then_some(rows.unit.nanos());
+    let native_scale = (multiplier == 1
+        && source_zone.is_none()
+        && matches!(
+            source,
+            NumpyUnit::Second
+                | NumpyUnit::Millisecond
+                | NumpyUnit::Microsecond
+                | NumpyUnit::Nanosecond
+        ))
+    .then_some(rows.unit.nanos());
     let mut raw = [0; 8];
     for (index, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
         raw.copy_from_slice(bytes);
@@ -487,7 +485,7 @@ fn _pddt_dates<'py>(
             continue;
         }
         let mut parsed =
-            epoch::native_datetime_ticks(ticks, code, multiplier).map_err(|error| {
+            epoch::native_datetime_ticks(ticks, source as i32, multiplier).map_err(|error| {
                 crate::error_context::location(py, error, entry, &format!("data[{index}]"))
             })?;
         if let Some(zone) = source_zone {
