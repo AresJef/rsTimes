@@ -7,7 +7,9 @@ use crate::error_context::boundary_count_error;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyString};
 
-use crate::boundary_count::{BoundaryIndex, Bucket, CalendarIndex, FixedIndex, TickBucket};
+use crate::boundary_count::{
+    BoundaryIndex, Bucket, CalendarIndex, FixedIndex, Inclusive, TickBucket,
+};
 use crate::temporal_target::{Date, domain, read};
 
 #[pyfunction]
@@ -48,20 +50,17 @@ fn _pddt_diff<'py>(
             PyString::new(py, unit).as_any(),
         )
     })?;
-    let adjustment = match inclusive {
-        "one" => 0,
-        "both" => 1,
-        "neither" => -1,
-        _ => {
-            return Err(crate::error_context::argument(
+    let adjustment = Inclusive::parse(inclusive)
+        .map_err(|error| {
+            crate::error_context::argument(
                 py,
-                crate::error_context::value_error("inclusive must be 'one', 'both' or 'neither'"),
+                boundary_count_error(error),
                 ENTRY,
                 "inclusive",
                 PyString::new(py, inclusive).as_any(),
-            ));
-        }
-    };
+            )
+        })?
+        .adjustment();
     if target.is_instance_of::<PyBytes>() || target.is_instance_of::<pyo3::types::PyByteArray>() {
         return Err(crate::error_context::type_error(
             "byte strings are not date targets",

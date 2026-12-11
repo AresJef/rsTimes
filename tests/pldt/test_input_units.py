@@ -233,6 +233,30 @@ def test_as_unit_reports_the_public_round_ok_argument(entry):
         )
 
 
+@pytest.mark.parametrize("entry", ["Pldt.as_unit", "Series.pldt.as_unit"])
+def test_as_unit_eager_reports_dtype_and_unit_validation(entry):
+    invalid = pl.Series("event", [1])
+    source = invalid.cast(pl.Datetime("us"))
+    if entry == "Pldt.as_unit":
+        # Exercise the method's defensive dtype check with an unbound receiver.
+        bad_dtype = lambda: Pldt.as_unit(invalid, "us")
+        convert = Pldt(source).as_unit
+    else:
+        bad_dtype = lambda: invalid.pldt.as_unit("us")
+        convert = source.pldt.as_unit
+    with pytest.raises(TypeError, match="requires a Date/Datetime source") as caught:
+        bad_dtype()
+    assert str(caught.value).startswith(f"{entry}(): data=")
+    for unit, error_type, detail in (
+        (1, TypeError, "must be a string"),
+        ("s", ValueError, "Polars has no Datetime(s)"),
+    ):
+        with pytest.raises(error_type) as caught:
+            convert(unit)
+        assert str(caught.value).startswith(f"{entry}(): unit=")
+        assert detail in str(caught.value)
+
+
 @pytest.mark.parametrize("zone", [None, "UTC"])
 @pytest.mark.parametrize(("via_namespace", "entry"), [
     (False, "Pldt.as_unit"),
@@ -365,7 +389,7 @@ def test_as_unit_expr_error_keeps_the_verified_batch_local_position():
     lazy = frame.lazy().select(expr)
     assert lazy.collect_schema()["event"] == pl.Datetime("us", "UTC")
     for execute in (lambda: frame.select(expr), lazy.collect):
-        with pytest.raises(pl.exceptions.ComputeError, match=r"batch item 0.*round_ok=True"):
+        with pytest.raises(pl.exceptions.ComputeError, match=r"Expr\.pldt\.as_unit: batch item 0.*round_ok=True"):
             execute()
 
 
@@ -376,7 +400,7 @@ def test_as_unit_expr_capacity_error_keeps_the_verified_batch_local_position():
     lazy = frame.lazy().select(expr)
     assert lazy.collect_schema()["event"] == pl.Datetime("ns")
     for execute in (lambda: frame.select(expr), lazy.collect):
-        with pytest.raises(pl.exceptions.ComputeError, match=r"batch item 0 exceeds target capacity"):
+        with pytest.raises(pl.exceptions.ComputeError, match=r"Expr\.pldt\.as_unit: batch item 0 exceeds target capacity"):
             execute()
 
 

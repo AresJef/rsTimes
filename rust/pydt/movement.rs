@@ -6,15 +6,18 @@ use super::epoch::from_us;
 use super::fields::{_pydt_stored_timezone, parts};
 use super::inputs::{FieldIndex, Integer};
 use super::state::CLASS;
-use super::timezone::{ordinary_zone, utc_offset, wall_us};
+use super::timezone::{
+    builtin_fromutc, builtin_with_fold, ordinary_zone, roundtrip_method, roundtrip_offset,
+    utc_offset, wall_us,
+};
 use crate::epoch::offset_us;
-use crate::host_zone::HostRegion;
+use crate::host_zone::{HostRegion, custom_candidates_from_validity};
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyDateTime;
 use pyo3::types::PyTimeAccess;
-use rstimes_core::zone::regional;
+use rstimes_core::zone::regional::{self, Candidates};
 
 /// Build an exact Pydt through datetime's C API; child classes keep construction hooks.
 pub(super) fn result<'py>(
@@ -84,7 +87,7 @@ pub(super) fn calendar_target<const RETAIN_DAY: bool>(
     }
     let wall = i128::from(wall_us(fields)) * 1000;
     let source_wall = i128::from(wall_us(parts(original))) * 1000;
-    let region = HostRegion::scalar(tz);
+    let region = HostRegion::<true>::new_scalar(tz);
     let (local, instant) =
         regional::automatic_local::<RETAIN_DAY, _>(wall, source_wall, &region, || {
             Ok(offset_us(&utc_offset(original)?)?.map(|offset| i128::from(offset) * 1000))
@@ -98,6 +101,50 @@ pub(super) fn calendar_target<const RETAIN_DAY: bool>(
         )?
     };
     Ok((selected, region.selected_fold(local, instant)?.unwrap_or(0)))
+}
+
+type CalendarProbe = (Option<(i64, i64)>, Candidates);
+
+impl<const CALENDAR: bool> HostRegion<'_, '_, CALENDAR> {
+    // Calendar movement observes fold 0 before consulting the opposite fold.
+    #[inline(never)]
+    pub(crate) fn custom_calendar_probe(
+        wall: i128,
+        fields: &[i64; 7],
+        carrier: &Bound<'_, PyDateTime>,
+        zone: &Bound<'_, PyAny>,
+    ) -> PyResult<CalendarProbe> {
+        let Some(before) = offset_us(&utc_offset(carrier)?)? else {
+            return Ok((None, Candidates::One(wall)));
+        };
+        let method = zone
+            .getattr(pyo3::intern!(zone.py(), "fromutc"))
+            .map_err(crate::error_context::external)?;
+        let back = roundtrip_method(carrier, zone, before, &method)?;
+        let back = back.cast::<PyDateTime>()?;
+        let same_wall = &parts(back) == fields;
+        let first = Candidates::One(wall - i128::from(before) * 1000);
+        if same_wall && !back.get_fold() && builtin_fromutc(zone, &method) {
+            return Ok((Some((before, before)), first));
+        }
+
+        let opposite = builtin_with_fold(carrier, true)?;
+        let Some(after) = offset_us(&utc_offset(&opposite)?)? else {
+            return Ok((None, Candidates::One(wall)));
+        };
+        let first_valid = same_wall && offset_us(&utc_offset(back)?)? == Some(before);
+        let offsets = Some((before, after));
+        if first_valid && before == after {
+            return Ok((offsets, first));
+        }
+        let later = roundtrip_offset(&opposite, zone, after)?;
+        let later = later.cast::<PyDateTime>()?;
+        let second_valid =
+            &parts(later) == fields && offset_us(&utc_offset(later)?)? == Some(after);
+        let candidates =
+            custom_candidates_from_validity(wall, before, after, first_valid, second_valid)?;
+        Ok((offsets, candidates))
+    }
 }
 
 /// Keep short date movements on fields without adding work to ordinal-validated shifts.

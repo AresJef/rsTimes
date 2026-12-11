@@ -268,15 +268,8 @@ pub(super) fn _pydt_diff(
     };
     let left = count(value, off1)?;
     let right = count(other, off2)?;
-    let adjustment = match inclusive {
-        "one" => 0,
-        "both" => 1,
-        "neither" => -1,
-        _ => {
-            return Err(crate::error_context::value_error(
-                "inclusive must be one, both or neither",
-            ));
-        }
-    };
+    let adjustment = boundary_count::Inclusive::parse(inclusive)
+        .map_err(count_error)?
+        .adjustment();
     boundary_count::finish(left, right, absolute, adjustment).map_err(count_error)
 }

@@ -329,14 +329,14 @@ pub fn output_field(fields: &[Field], options: ConvertOptions) -> PolarsResult<F
     polars_ensure!(options.version==crate::wire::VERSION,InvalidOperation:"unsupported rstimes kwargs version");
     let unit = storage_unit(&options.unit)
         .map(resolution)
-        .ok_or_else(|| polars_err!(InvalidOperation:"Pldt.as_unit: unit must be ms/us/ns"))?;
+        .ok_or_else(|| polars_err!(InvalidOperation:"Expr.pldt.as_unit: unit must be ms/us/ns"))?;
     let source = fields
         .first()
-        .ok_or_else(|| polars_err!(InvalidOperation:"Pldt.as_unit requires one source"))?;
+        .ok_or_else(|| polars_err!(InvalidOperation:"Expr.pldt.as_unit requires one source"))?;
     let zone = match source.dtype() {
         DataType::Datetime(_, zone) => zone.clone(),
         DataType::Date => None,
-        _ => polars_bail!(InvalidOperation:"Pldt.as_unit requires Date/Datetime"),
+        _ => polars_bail!(InvalidOperation:"Expr.pldt.as_unit requires Date/Datetime"),
     };
     Ok(Field::new(
         source.name().clone(),
@@ -385,20 +385,20 @@ pub fn as_unit(source: &Series, target: Unit, round_ok: bool) -> Result<Series, 
 pub fn pldt_as_unit(inputs: &[Series], kwargs: ConvertOptions) -> PolarsResult<Series> {
     polars_ensure!(kwargs.version==crate::wire::VERSION,InvalidOperation:"unsupported rstimes kwargs version");
     let [source] = inputs else {
-        polars_bail!(InvalidOperation:"Pldt.as_unit requires one source");
+        polars_bail!(InvalidOperation:"Expr.pldt.as_unit requires one source");
     };
     let target = storage_unit(&kwargs.unit)
-        .ok_or_else(|| polars_err!(InvalidOperation:"Pldt.as_unit: unit must be ms/us/ns"))?;
+        .ok_or_else(|| polars_err!(InvalidOperation:"Expr.pldt.as_unit: unit must be ms/us/ns"))?;
     as_unit(source, target, kwargs.round_ok).map_err(|error| match (error.tick(), error.row) {
         (Some(ScaleError::Precision), Some(row)) => polars_err!(
-            ComputeError: "Pldt.as_unit: batch item {} cannot preserve precision; choose round_ok=True explicitly",
+            ComputeError: "Expr.pldt.as_unit: batch item {} cannot preserve precision; choose round_ok=True explicitly",
             row
         ),
         (Some(ScaleError::Capacity), Some(row)) => polars_err!(
-            ComputeError: "Pldt.as_unit: batch item {} exceeds target capacity",
+            ComputeError: "Expr.pldt.as_unit: batch item {} exceeds target capacity",
             row
         ),
-        _ => error.polars("Pldt.as_unit"),
+        _ => error.polars("Expr.pldt.as_unit"),
     })
 }
 

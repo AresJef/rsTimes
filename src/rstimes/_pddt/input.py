@@ -7,7 +7,7 @@ from typing import Literal, cast, overload, TYPE_CHECKING
 from .._core.localization import resolve_timezone as _timezone
 from .._core.optional import loaded_polars
 from .._core.polars_interop import null_bytes as _polars_null_bytes, plain_series as _plain_series
-from .._core.types import is_text, is_known_collection
+from .._core.types import is_text, is_known_collection, validate_unit
 from .._native import (
     _integer_arg,
     _pddt_check_native_dates,
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from polars import Datetime as _PolarsDatetime
 
 
-_UNITS = ("s", "ms", "us", "ns")
+_UNITS: tuple[_Unit, ...] = ("s", "ms", "us", "ns")
 
 _NAIVE_DATETIME_UNITS = {np.dtype(f"datetime64[{unit}]"): unit for unit in _UNITS}
 
@@ -45,14 +45,7 @@ def _unit(value: object, *, optional: Literal[True]) -> _Unit | None: ...
 def _unit(value, *, optional=False):
     if value is None and optional:
         return None
-    if type(value) is not str:
-        if not is_text(value):
-            raise _own_error(TypeError("must be a string unit"), "unit", value)
-        value = str.__str__(value)
-    valid = value in _UNITS
-    if not valid:
-        raise _own_error(ValueError("must be 's', 'ms', 'us' or 'ns'"), "unit", value)
-    return value
+    return validate_unit(value, _UNITS, "must be a string unit", "must be 's', 'ms', 'us' or 'ns'")
 
 def _outer(data, parameter="data"):
     """Recognize actual one-dimensional column types and retain their owners."""

@@ -123,12 +123,15 @@ pub(crate) fn regional_offsets(
         }?;
         offset_us(&result)
     };
-    let (before, after) = if value.get_fold() {
-        (read_offset(&opposite)?, read_offset(value)?)
+    let (first, second) = if value.get_fold() {
+        (&opposite, value)
     } else {
-        (read_offset(value)?, read_offset(&opposite)?)
+        (value, &opposite)
     };
-    Ok(before.zip(after))
+    let Some(before) = read_offset(first)? else {
+        return Ok(None);
+    };
+    Ok(read_offset(second)?.map(|after| (before, after)))
 }
 
 /// Whether the resolved live method is datetime's default fromutc.
@@ -136,8 +139,12 @@ pub(crate) fn uses_builtin_fromutc(tz: &Bound<'_, PyAny>) -> PyResult<bool> {
     let method = tz
         .getattr(pyo3::intern!(tz.py(), "fromutc"))
         .map_err(crate::error_context::external)?;
+    Ok(builtin_fromutc(tz, &method))
+}
+
+pub(super) fn builtin_fromutc(tz: &Bound<'_, PyAny>, method: &Bound<'_, PyAny>) -> bool {
     // SAFETY: only a live, bound C method passes the predicate and receiver test.
-    Ok(unsafe {
+    unsafe {
         ffi::PyCFunction_Check(method.as_ptr()) != 0
             && ffi::PyCFunction_GetSelf(method.as_ptr()) == tz.as_ptr()
             && ffi::PyCFunction_GetFunction(method.as_ptr()).is_some_and(|actual| {
@@ -145,7 +152,7 @@ pub(crate) fn uses_builtin_fromutc(tz: &Bound<'_, PyAny>) -> PyResult<bool> {
                     .get()
                     .is_some_and(|base| std::ptr::fn_addr_eq(actual, *base))
             })
-    })
+    }
 }
 
 /// An unmodified ZoneInfo subtype has the same fold rules as its base. Keep

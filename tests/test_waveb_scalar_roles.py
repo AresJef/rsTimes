@@ -6,7 +6,7 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from rstimes import Configs, Pddt, Pldt
+from rstimes import Configs, Pddt, Pldt, Pydt, _native
 from rstimes.errors import ParseError
 from rstimes._native import _pldt_as_unit
 from rstimes._pddt.ops import _transformed
@@ -191,3 +191,36 @@ def test_configured_default_and_text_use_the_same_frozen_expr_rules(strict):
     assert source.pldt.parse(default="14 Jan 2024", cfg=cfg, strict=strict).to_list() == [
         datetime(2024, 7, 14, 12, 30), datetime(2024, 7, 14), None,
     ]
+
+
+def test_inclusive_boundary_difference_across_scalar_eager_and_lazy():
+    start, end = datetime(2024, 1, 1), datetime(2024, 1, 4)
+    scalar, pandas = Pydt(2024, 1, 4), Pddt([end], unit="us")
+    polars = Pldt([end], unit="us", name="event")
+    for inclusive, expected in (("one", 3), ("both", 4), ("neither", 2)):
+        assert scalar.diff(start, "D", inclusive=inclusive) == expected
+        assert pandas.diff(start, "D", inclusive=inclusive).tolist() == [expected]
+        assert polars.pldt.diff(start, "D", inclusive=inclusive).to_list() == [expected]
+        query = polars.to_frame().lazy().select(pl.col("event").pldt.diff(start, "D", inclusive=inclusive))
+        assert query.collect()["event"].to_list() == [expected]
+
+    for diff in (scalar.diff, pandas.diff, polars.pldt.diff):
+        with pytest.raises(ValueError, match="inclusive.*'one'.*'both'.*'neither'"):
+            diff(start, "D", inclusive="One")
+
+
+def test_numpy_date_codes_cover_array_conversion_and_generic_nat():
+    from rstimes._pldt.input import _NUMPY_DATE_CODES
+
+    units = ("Y", "M", "W", "D", "h", "m", "s", "ms", "us", "ns")
+    expected = dict(zip(units, (0, 1, 2, 4, 5, 6, 7, 8, 9, 10), strict=True))
+    expected["generic"] = 14
+    assert _NUMPY_DATE_CODES == _native._numpy_date_codes() == expected
+
+    for unit in units:
+        data = np.array(["2024-01-01"], dtype=f"datetime64[{unit}]")
+        result = Pldt.fromdatetime64(data)
+        expected_wall = data[0].astype("datetime64[us]").item()
+        assert result.to_list() == [expected_wall]
+    nat = np.array([-(2**63)], dtype=np.int64).view("datetime64")
+    assert Pldt.fromdatetime64(nat).to_list() == [None]

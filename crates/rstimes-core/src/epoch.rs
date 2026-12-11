@@ -76,67 +76,66 @@ impl Unit {
     }
 }
 
-/// Supported NumPy temporal units, using their public dtype codes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(i32)]
-pub enum NumpyUnit {
-    /// NumPy `Y` unit.
-    Year = 0,
-    /// NumPy `M` unit.
-    Month = 1,
-    /// NumPy `W` unit.
-    Week = 2,
-    /// NumPy `D` unit.
-    Day = 4,
-    /// NumPy `h` unit.
-    Hour = 5,
-    /// NumPy `m` unit.
-    Minute = 6,
-    /// NumPy `s` unit.
-    Second = 7,
-    /// NumPy `ms` unit.
-    Millisecond = 8,
-    /// NumPy `us` unit.
-    Microsecond = 9,
-    /// NumPy `ns` unit.
-    Nanosecond = 10,
+/// NumPy's unitless datetime dtype, used for NaT.
+pub const NUMPY_GENERIC_CODE: i32 = 14;
+
+macro_rules! numpy_units {
+    ($( $(#[$doc:meta])* $variant:ident = $code:literal => $name:literal ),+ $(,)?) => {
+        /// Supported NumPy temporal units, using their public dtype codes.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(i32)]
+        pub enum NumpyUnit {
+            $( $(#[$doc])* $variant = $code, )+
+        }
+
+        impl NumpyUnit {
+            /// Supported date dtypes, including the generic NaT dtype.
+            pub const DATE_CODES: &[(&str, i32)] =
+                &[$(($name, $code),)+ ("generic", NUMPY_GENERIC_CODE)];
+
+            /// Identify a supported unit from its native dtype code.
+            pub fn from_code(code: i32) -> Option<Self> {
+                match code {
+                    $($code => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+
+            /// Identify a supported unit from its dtype spelling.
+            pub fn from_name(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+numpy_units! {
+    /// Calendar years.
+    Year = 0 => "Y",
+    /// Calendar months.
+    Month = 1 => "M",
+    /// Weeks.
+    Week = 2 => "W",
+    /// Days.
+    Day = 4 => "D",
+    /// Hours.
+    Hour = 5 => "h",
+    /// Minutes.
+    Minute = 6 => "m",
+    /// Seconds.
+    Second = 7 => "s",
+    /// Milliseconds.
+    Millisecond = 8 => "ms",
+    /// Microseconds.
+    Microsecond = 9 => "us",
+    /// Nanoseconds.
+    Nanosecond = 10 => "ns",
 }
 
 impl NumpyUnit {
-    /// Identify a supported unit from its native dtype code.
-    pub fn from_code(code: i32) -> Option<Self> {
-        Some(match code {
-            0 => Self::Year,
-            1 => Self::Month,
-            2 => Self::Week,
-            4 => Self::Day,
-            5 => Self::Hour,
-            6 => Self::Minute,
-            7 => Self::Second,
-            8 => Self::Millisecond,
-            9 => Self::Microsecond,
-            10 => Self::Nanosecond,
-            _ => return None,
-        })
-    }
-
-    /// Identify a supported unit from its dtype spelling.
-    pub fn from_name(name: &str) -> Option<Self> {
-        Some(match name {
-            "Y" => Self::Year,
-            "M" => Self::Month,
-            "W" => Self::Week,
-            "D" => Self::Day,
-            "h" => Self::Hour,
-            "m" => Self::Minute,
-            "s" => Self::Second,
-            "ms" => Self::Millisecond,
-            "us" => Self::Microsecond,
-            "ns" => Self::Nanosecond,
-            _ => return None,
-        })
-    }
-
     /// Finest supported output resolution for a tick in this dtype.
     pub fn resolution(self) -> Unit {
         match self {
@@ -226,7 +225,7 @@ pub struct DecodedEpoch {
 /// Classify a NumPy date dtype, including the generic NaT code.
 #[inline]
 pub fn numpy_date_unit(code: i32) -> Result<Unit, CoreError> {
-    if code == 14 {
+    if code == NUMPY_GENERIC_CODE {
         // The generic dtype is used by NaT, which callers handle separately.
         return Ok(Unit::Second);
     }

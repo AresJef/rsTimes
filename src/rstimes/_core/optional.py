@@ -47,7 +47,7 @@ def require_polars():
     except ModuleNotFoundError as error:
         if error.name != "polars":
             raise
-        raise ImportError('Pldt requires Polars; install "rstimes[polars]".')
+        raise _own_error(ImportError('Pldt requires Polars; install "rstimes[polars]".'))
     return polars
 
 

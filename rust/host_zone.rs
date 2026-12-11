@@ -55,7 +55,7 @@ struct ScalarOffsets {
 }
 
 /// A host-owned timezone. The generic core never receives the Python object itself.
-pub(crate) struct HostRegion<'a, 'py> {
+pub(crate) struct HostRegion<'a, 'py, const CALENDAR: bool = false> {
     zone: &'a Bound<'py, PyAny>,
     exact_zoneinfo: bool,
     scalar: bool,
@@ -74,6 +74,12 @@ impl<'a, 'py> HostRegion<'a, 'py> {
     }
 
     pub(crate) fn scalar(zone: &'a Bound<'py, PyAny>) -> Self {
+        Self::new_scalar(zone)
+    }
+}
+
+impl<'a, 'py, const CALENDAR: bool> HostRegion<'a, 'py, CALENDAR> {
+    pub(crate) fn new_scalar(zone: &'a Bound<'py, PyAny>) -> Self {
         Self {
             zone,
             exact_zoneinfo: pydt::is_exact_zoneinfo(zone),
@@ -134,8 +140,6 @@ impl<'a, 'py> HostRegion<'a, 'py> {
         carrier: &Bound<'py, PyDateTime>,
     ) -> PyResult<Candidates> {
         let zone = self.zone;
-        let left = wall - i128::from(before) * 1000;
-        let right = wall - i128::from(after) * 1000;
         // A real custom protocol may not follow ZoneInfo's offset ordering.
         // Validate candidates through the already-consumed offsets, without asking
         // utcoffset a second time for the same probe.
@@ -149,20 +153,30 @@ impl<'a, 'py> HostRegion<'a, 'py> {
         } else {
             valid(after)?
         };
-        match (a, b) {
-            (true, true) if left != right => {
-                Ok(Candidates::Repeated(left.min(right), left.max(right)))
-            }
-            (true, _) => Ok(Candidates::One(left)),
-            (_, true) => Ok(Candidates::One(right)),
-            _ if before != after => Ok(Candidates::Gap {
-                before: before.min(after),
-                after: before.max(after),
-            }),
-            _ => Err(crate::error_context::value_error(
-                "timezone cannot confirm any existing local date",
-            )),
-        }
+        custom_candidates_from_validity(wall, before, after, a, b)
+    }
+}
+
+pub(crate) fn custom_candidates_from_validity(
+    wall: i128,
+    before: i64,
+    after: i64,
+    first_valid: bool,
+    second_valid: bool,
+) -> PyResult<Candidates> {
+    let left = wall - i128::from(before) * 1000;
+    let right = wall - i128::from(after) * 1000;
+    match (first_valid, second_valid) {
+        (true, true) if left != right => Ok(Candidates::Repeated(left.min(right), left.max(right))),
+        (true, _) => Ok(Candidates::One(left)),
+        (_, true) => Ok(Candidates::One(right)),
+        _ if before != after => Ok(Candidates::Gap {
+            before: before.min(after),
+            after: before.max(after),
+        }),
+        _ => Err(crate::error_context::value_error(
+            "timezone cannot confirm any existing local date",
+        )),
     }
 }
 
@@ -187,7 +201,7 @@ pub(crate) fn zone_error(error: ZoneError) -> PyErr {
     }
 }
 
-impl RegionalZone for HostRegion<'_, '_> {
+impl<const CALENDAR: bool> RegionalZone for HostRegion<'_, '_, CALENDAR> {
     type Error = PyErr;
 
     fn zone_error(error: ZoneError) -> Self::Error {
@@ -202,6 +216,14 @@ impl RegionalZone for HostRegion<'_, '_> {
     fn candidates(&self, wall: i128) -> PyResult<Candidates> {
         let zone = self.zone;
         let (fields, carrier) = self.carrier(wall)?;
+        if CALENDAR && !self.exact_zoneinfo && !pydt::standard_region(zone)? {
+            let (offsets, candidates) = Self::custom_calendar_probe(wall, &fields, &carrier, zone)?;
+            self.latest.set(Some(ScalarOffsets {
+                wall_us: wall.div_euclid(1000),
+                offsets,
+            }));
+            return Ok(candidates);
+        }
         let offsets = pydt::regional_offsets(&carrier, zone)?;
         if self.scalar {
             self.latest.set(Some(ScalarOffsets {
@@ -218,7 +240,7 @@ impl RegionalZone for HostRegion<'_, '_> {
                 ))
             };
         };
-        if self.exact_zoneinfo || pydt::standard_region(zone)? {
+        if CALENDAR || self.exact_zoneinfo || pydt::standard_region(zone)? {
             return Ok(ordered_candidates(wall, before, after));
         }
         self.custom_candidates(wall, before, after, &fields, &carrier)

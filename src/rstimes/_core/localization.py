@@ -8,8 +8,10 @@ from os import environ
 from zoneinfo import ZoneInfo
 from typing import overload
 
-from .._native import (_local_timezone_name, _localized_name, _resolve_optional_timezone,
-                      _local_timezone_identity, _publish_local_timezone_identity)
+from .._native import (
+    _fixed_offset_to_iana, _local_timezone_identity, _local_timezone_name,
+    _localized_name, _publish_local_timezone_identity, _resolve_optional_timezone, _utc_aliases,
+)
 from ..errors import _own_error, _external_error, _preview, _raise_argument_context
 
 
@@ -39,19 +41,12 @@ def local_timezone() -> ZoneInfo:
     return zone if winner == name else _local_from_name(winner)
 
 
-_UTC_ALIASES = frozenset({"z", "utc", "gmt", "gmt0", "gmt+0", "gmt-0", "zulu",
-                         "universal", "greenwich", "etc/utc", "etc/gmt", "etc/gmt0",
-                         "etc/gmt+0", "etc/gmt-0", "etc/zulu", "etc/universal", "etc/greenwich"})
+_UTC_ALIASES = frozenset(_utc_aliases())
 
 
 def fixed_offset_to_iana(offset_us: int) -> str | None:
     """Encode a whole-hour offset covered by the IANA Etc/GMT family."""
-    hour, tail = divmod(offset_us, 3_600_000_000)
-    if tail or not -12 <= hour <= 14:
-        return None
-    if hour == 0:
-        return "UTC"
-    return f"Etc/GMT{'-' if hour > 0 else '+'}{abs(hour)}"
+    return _fixed_offset_to_iana(offset_us)
 
 
 def named_timezone(name) -> ZoneInfo | timezone:

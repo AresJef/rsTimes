@@ -117,14 +117,26 @@ if TYPE_CHECKING:
 
 
 def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _SeriesT:
-    if source.dtype.base_type() not in (pl.Date, pl.Datetime):
-        raise _own_error(TypeError("as_unit requires a Date/Datetime source"), "data", source)
-    unit = _unit(unit)
-    round_ok = _bool_option(round_ok, entry, "round_ok")
+    try:
+        if source.dtype.base_type() not in (pl.Date, pl.Datetime):
+            raise _own_error(TypeError("as_unit requires a Date/Datetime source"), "data", source)
+    except Exception as error:
+        _raise_argument_context(error, entry, "data", source)
+    try:
+        unit = _unit(unit)
+    except Exception as error:
+        _raise_argument_context(error, entry, "unit", unit)
+    try:
+        round_ok = _bool_option(round_ok, entry, "round_ok")
+    except Exception as error:
+        _raise_argument_context(error, entry, "round_ok", round_ok)
     target = type(source) if isinstance(source, _public.Pldt) else _public.Pldt
-    if target is _public.Pldt:
-        return cast(_SeriesT, _pldt_as_unit(source, _public.Pldt, unit, round_ok, entry=entry))
-    return cast(_SeriesT, target(_pldt_as_unit(source, pl.Series, unit, round_ok, entry=entry)))
+    native_target = _public.Pldt if target is _public.Pldt else pl.Series
+    try:
+        result = _pldt_as_unit(source, native_target, unit, round_ok, entry=entry)
+    except Exception as error:
+        _raise_argument_context(error, entry, "data", source)
+    return cast(_SeriesT, result if target is _public.Pldt else target(result))
 
 def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, expression):
     kind = type(ambiguous)
