@@ -20,7 +20,18 @@ if TYPE_CHECKING:
         kwds: dict[str, object]
         n: int
 
+    _CalendarMetadata = tuple[str, int, list[tuple[str, int]]]
+
+    class _NativeRangeMetadata(Protocol):
+        @property
+        def fixed_metadata_scale(self) -> int: ...
+        @property
+        def calendar_metadata(self) -> _CalendarMetadata | None: ...
+
 _INVALID_METADATA=(ValueError,)
+_UNIT_QUANTUM = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}
+_UNIT_LIMIT = {unit: 8_000_000_000_000_000_000 // quantum
+               for unit, quantum in _UNIT_QUANTUM.items()}
 if pd is not None:
     # pandas2 already owns these actual optional backend exception types.
     # Do not import or require pytz in a pandas3 environment.
@@ -29,6 +40,12 @@ if pd is not None:
         _INVALID_METADATA+=tuple(getattr(_pytz_errors,name) for name in
             ("AmbiguousTimeError","NonExistentTimeError"))
     _o = pd.offsets
+    _FIXED_METADATA = (
+        (3600_000_000_000, _o.Hour), (60_000_000_000, _o.Minute),
+        (1_000_000_000, _o.Second), (1_000_000, _o.Milli),
+        (1000, _o.Micro), (1, _o.Nano),
+    )
+    _FIXED_SCALES = {cls: scale for scale, cls in _FIXED_METADATA}
     # Keys are actual classes, never the operand's class/module display name.
     _NATIVE = {
         _o.Nano: ("fixed", 1), _o.Micro: ("fixed", 1000),
@@ -58,9 +75,7 @@ if pd is not None:
 
 def _metadata_fixed(step, minimum=None):
     """Optional pandas frequency metadata must not narrow the native value range."""
-    for scale, cls in ((3600_000_000_000, _o.Hour), (60_000_000_000, _o.Minute),
-                       (1_000_000_000, _o.Second), (1_000_000, _o.Milli),
-                       (1000, _o.Micro), (1, _o.Nano)):
+    for scale, cls in _FIXED_METADATA:
         if minimum is not None and scale > minimum:
             continue
         if step % scale == 0:
@@ -83,16 +98,15 @@ def _string_frequency(value):
             return None, pd.tseries.frequencies.to_offset(value), True
         except Exception as error:
             raise _external_error(error)
-    if plan.tick is not None:
-        minimum = cast(int, getattr(plan, "fixed_metadata_scale"))
-        metadata = _metadata_fixed(plan.tick, minimum)
+    details = cast("_NativeRangeMetadata", plan)
+    tick = plan.tick
+    if tick is not None:
+        metadata = _metadata_fixed(tick, details.fixed_metadata_scale)
         if metadata is None:
             # Without a pandas offset, infer the unit from the exact step.
             plan = plan.with_inferred_precision()
         return plan, metadata, False
-    class_name, n, fields = cast(
-        tuple[str, int, list[tuple[str, int]]], getattr(plan, "calendar_metadata")
-    )
+    class_name, n, fields = cast("_CalendarMetadata", details.calendar_metadata)
     return plan, getattr(_o, class_name)(n, **dict(fields)), False
 
 
@@ -222,20 +236,64 @@ def prepared_utc_array(values, unit: Literal["s", "ms", "us", "ns"]):
     return _PREPARED_RANGE_ARRAY(values, freq=None, dtype=dtype)
 
 
-def prepared_range_array(values, metadata):
-    if (
-        _PREPARED_RANGE_ARRAY is None
-        or type(metadata) not in (_o.Day, _o.Hour, _o.BQuarterEnd, _o.SemiMonthEnd)
-        or metadata.n not in (-1, 1)
-        or cast("_NativeOffset", metadata).normalize
-        or not len(values)
-    ):
+def prepared_range_array(values, metadata, source, plan, unit):
+    """Attach verified metadata to the native, naive start/periods result."""
+    count = len(values)
+    if _PREPARED_RANGE_ARRAY is None or plan is None or not count:
+        return None
+    cls = type(metadata)
+    scale = _FIXED_SCALES.get(cls)
+    if scale is None and cls is not _o.Day:
+        # Keep the existing calendar shortcut at its original resolution.
+        if (cls in (_o.BQuarterEnd, _o.SemiMonthEnd) and unit == "us"
+                and metadata.n in (-1, 1) and not metadata.normalize):
+            ticks = values.view("int64")
+            limit = _UNIT_LIMIT[unit]
+            if abs(int(ticks[0])) < limit and abs(int(ticks[-1])) < limit:
+                return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
+        return None
+    if metadata.normalize:
+        return None
+    source_type = type(source)
+    if source_type is not str and source_type is not timedelta and source is not metadata:
+        return None
+    multiple = metadata.n
+    if scale is None:
+        calendar = plan.calendar_metadata
+        if calendar is None or calendar[0] != "Day" or calendar[1] != multiple or calendar[2]:
+            return None
+        nanos = multiple * 86_400_000_000_000
+    else:
+        nanos = multiple * scale
+        if plan.tick != nanos:
+            return None
+        if source_type is str or source_type is timedelta:
+            minimum = plan.fixed_metadata_scale if source_type is str else abs(nanos)
+            # Preserve the exact class chosen by the literal's metadata
+            # resolution, even if a replacement offset has the same stride.
+            if minimum < scale:
+                return None
+            if minimum > scale:
+                for factor, _ in _FIXED_METADATA:
+                    if factor <= scale:
+                        break
+                    if factor <= minimum and nanos % factor == 0:
+                        return None
+    if not 0 < abs(nanos) < 2**63:
+        return None
+    stride, remainder = divmod(nanos, _UNIT_QUANTUM[unit])
+    if remainder:
         return None
     ticks = values.view("int64")
-    # The caller proved regularity using the native fixed/calendar generator.
-    # Limit this shortcut to common microsecond coordinates where pandas can
-    # validate the same lattice, including its exclusive terminal bound.
-    if max(abs(int(ticks[0])), abs(int(ticks[-1]))) >= 8_000_000_000_000_000:
+    first = int(ticks[0])
+    span = stride * count
+    terminal = first + span
+    # Native generation produces contiguous, non-missing ticks for these
+    # naive plans. Check the retained lattice and pandas' exclusive stop.
+    # pandas 2.3 uses np.arange, whose length calculation divides in double.
+    limit = _UNIT_LIMIT[unit]
+    if (abs(span) >= 2**53 or abs(first) >= limit or abs(terminal) >= limit
+            or int(ticks[-1]) != terminal - stride):
         return None
     return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
 

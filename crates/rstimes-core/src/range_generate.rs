@@ -68,6 +68,119 @@ pub struct Trim {
     /// Number of trailing values to omit.
     pub right: usize,
 }
+
+/// A complete, representable progression in the target's physical unit.
+pub struct PhysicalRange {
+    first: i64,
+    step: i64,
+    /// Length before applying inclusive bounds.
+    pub len: usize,
+    /// Endpoint exclusions to apply after generation.
+    pub trim: Trim,
+}
+
+impl PhysicalRange {
+    /// Emit exact physical ticks with one machine-width addition per row.
+    pub fn ticks(&self) -> impl ExactSizeIterator<Item = i64> {
+        let mut tick = self.first;
+        (0..self.len).map(move |_| {
+            let value = tick;
+            // The endpoints bound every emitted value. Modular addition also
+            // handles a step spanning more than i64::MAX ticks across zero.
+            tick = tick.wrapping_add(self.step);
+            value
+        })
+    }
+}
+
+/// Prove a direct progression for physical coordinates without row policies.
+///
+/// Every unproven case returns to the original generator and error ordering.
+/// The caller chooses whether the minimum tick is a valid value.
+pub fn physical_range(input: &Input<'_>, minimum: i64) -> Option<PhysicalRange> {
+    if input.known_start.is_some() || input.known_end.is_some() {
+        return None;
+    }
+    let scale = input.unit.nanos();
+    let physical = |ns| {
+        crate::precision::epoch_tick(ns, scale, false)
+            .ok()
+            .filter(|&tick| tick >= minimum)
+    };
+    for endpoint in [input.start, input.end].into_iter().flatten() {
+        physical(endpoint)?;
+    }
+    let (first, last, step, len) = if let Some(freq) = input.frequency {
+        let Kind::Fixed(step_ns) = freq.kind else {
+            return None;
+        };
+        if freq.normalize || freq.offset != 0 || step_ns == 0 || step_ns % scale != 0 {
+            return None;
+        }
+        let step = step_ns / scale;
+        let direction = if step > 0 { 1 } else { -1 };
+        match (input.start, input.end, input.periods) {
+            (Some(start), None, Some(len)) if len >= 2 => {
+                let first = freq.roll(start, direction).ok()?;
+                let last = freq.apply(first, i64::try_from(len).ok()? - 1).ok()?;
+                (physical(first)?, physical(last)?, step, len)
+            }
+            (None, Some(end), Some(len)) if len >= 2 => {
+                let last = freq.roll(end, -direction).ok()?;
+                let first = freq.apply(last, 1 - i64::try_from(len).ok()?).ok()?;
+                (physical(first)?, physical(last)?, step, len)
+            }
+            (Some(start), Some(end), None) => {
+                let first = freq.roll(start, direction).ok()?;
+                let delta = i128::from(physical(end)?) - i128::from(physical(first)?);
+                if delta.signum() != step.signum() {
+                    return None;
+                }
+                let count = delta / step;
+                let last = first + count * step_ns;
+                if last != end {
+                    // The original generator steps once more past the bound.
+                    freq.apply(last, 1).ok()?;
+                }
+                (
+                    physical(first)?,
+                    physical(last)?,
+                    step,
+                    usize::try_from(count + 1).ok()?,
+                )
+            }
+            _ => return None,
+        }
+    } else {
+        let (Some(start), Some(end), Some(len @ 2..)) = (input.start, input.end, input.periods)
+        else {
+            return None;
+        };
+        let (first, last) = (physical(start)?, physical(end)?);
+        let delta = i128::from(last) - i128::from(first);
+        let denominator = (len - 1) as i128;
+        if delta % denominator != 0 {
+            return None;
+        }
+        (first, last, delta / denominator, len)
+    };
+    if len < 2 {
+        return None;
+    }
+    let (left, right) = trim_external_bounds(
+        [input.start, input.end],
+        Some(i128::from(first) * scale),
+        Some(i128::from(last) * scale),
+        len,
+        input.inclusive,
+    );
+    Some(PhysicalRange {
+        first,
+        step: step as i64,
+        len,
+        trim: Trim { left, right },
+    })
+}
 /// Require exactly three of the four range operands.
 pub fn arity(start: bool, end: bool, periods: bool, frequency: bool) -> Result<(), Error> {
     if usize::from(start) + usize::from(end) + usize::from(periods) + usize::from(frequency) != 3 {

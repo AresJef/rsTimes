@@ -1672,8 +1672,8 @@ class Pddt(pd.DatetimeIndex):
             if cls is Pddt and zone is None:
                 if metadata is None:
                     return _wrap(cls, values, name=name)
-                if not delegate and start is not None and end is None and periods is not None and selected == "us":
-                    prepared = _range_prepared_array(values, metadata)
+                if not delegate and start is not None and end is None and periods is not None:
+                    prepared = _range_prepared_array(values, metadata, freq, plan, selected)
                     if prepared is not None:
                         try:
                             return cast("Self", pd.DatetimeIndex.__new__(cls, prepared, name=name, copy=False))
