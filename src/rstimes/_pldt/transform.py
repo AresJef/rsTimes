@@ -49,6 +49,7 @@ if TYPE_CHECKING:
 
 
 _UNCHANGED_ZONE = object()
+_TRANSFORM_ROLES: dict[str, tuple[tuple[str, bool], ...]] = {}
 
 def _component(value, entry, transform, field, parameter, names, *, eager=False) -> tuple[pl.Series | _PldtField, bool]:
     """Read a modification parameter once, preserving None and owning literals."""
@@ -111,7 +112,8 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
         has_expr_component = False
         increment = kind in ("add", "sub")
         zero = None
-        for field, (value, (parameter, names)) in enumerate(zip(components, _date_transform_roles(kind), strict=True)):
+        roles = _TRANSFORM_ROLES.get(kind) or _TRANSFORM_ROLES.setdefault(kind, tuple(_date_transform_roles(kind)))
+        for field, (value, (parameter, names)) in enumerate(zip(components, roles, strict=True)):
             if increment and type(value) is int and value == 0:
                 if zero is None:
                     # Every increment role accepts the same required integer.

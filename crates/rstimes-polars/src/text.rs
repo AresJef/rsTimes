@@ -9,7 +9,7 @@ use crate::parser::text::UnicodeVersion;
 use crate::temporal_zone::{Zone, ZoneData};
 use crate::wire::TextData;
 use polars::prelude::*;
-use rstimes_core::parser::formatted::{Format, FormatError, FormattedZone, read_native};
+use rstimes_core::parser::formatted::{Format, FormatError, FormatReader, FormattedZone};
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Deserialize)]
@@ -201,6 +201,9 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
     } else {
         Unit::Second
     });
+    let format = run
+        .format
+        .map(|format| FormatReader::new(format, run.unicode));
     let mut scratch = native::Scratch::new(run.unicode);
     for (row, value) in values.iter().enumerate() {
         let Some(value) = value.filter(|value| !missing(value)) else {
@@ -208,12 +211,10 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
             continue;
         };
         let mut read = || -> Result<(i128, usize, Unit), Failure> {
-            if let Some(format) = run.format {
-                let points = scratch.codepoints();
-                points.clear();
-                points.extend(value.chars().map(u32::from));
-                let parsed =
-                    read_native(format, &run.rules, points, run.unicode).map_err(format_error)?;
+            if let Some(format) = &format {
+                let parsed = format
+                    .read(&run.rules, value, scratch.codepoints())
+                    .map_err(format_error)?;
                 let zone = match parsed.zone {
                     FormattedZone::Naive => 0,
                     FormattedZone::Offset(offset) => rows.offset(offset)?,
