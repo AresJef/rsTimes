@@ -8,8 +8,10 @@ from collections.abc import Iterator
 from datetime import date, datetime, time, timedelta, timezone
 import doctest
 from importlib import import_module
+import inspect
 import json
 from pathlib import Path
+from types import ModuleType
 from zoneinfo import ZoneInfo
 
 import rstimes
@@ -32,7 +34,9 @@ def public_definitions(tree: ast.Module, module: str) -> Iterator[tuple[str, Def
     """Collect declarations on the module and class API surfaces."""
     def members(body: list[ast.stmt], prefix: str = "") -> Iterator[tuple[str, Definition]]:
         for node in body:
-            if isinstance(node, ast.ClassDef):
+            if isinstance(node, ast.If) and ast.unparse(node.test) in {"TYPE_CHECKING", "typing.TYPE_CHECKING"}:
+                yield from members(node.body, prefix)
+            elif isinstance(node, ast.ClassDef):
                 if node.name.startswith("_") and (prefix or node.name not in NAMESPACES.get(module, set())):
                     continue
                 yield prefix + node.name, node
@@ -44,9 +48,65 @@ def public_definitions(tree: ast.Module, module: str) -> Iterator[tuple[str, Def
     yield from members(tree.body)
 
 
-def example_globals(module: str, path: Path, tree: ast.Module) -> dict[str, object]:
+def runtime_definitions(module: str, imported: ModuleType) -> dict[str, type | None]:
+    """Inventory rsTimes-owned runtime entries, including registered accessors."""
+    exports = getattr(imported, "__all__", None)
+    if exports is None:
+        exports = [name for name, value in vars(imported).items()
+                   if not name.startswith("_") and getattr(value, "__module__", None) == imported.__name__]
+    roots = {name: getattr(imported, name) for name in exports}
+    attached = {}
+    if module == "pldt":
+        polars = import_module("polars")
+        for receiver in (polars.Series(), polars.col("event")):
+            namespace = type(receiver.pldt)
+            attached[namespace.__name__] = namespace
+    elif module == "pddt":
+        namespace = type(imported.Pddt([]).pddt)
+        attached[namespace.__name__] = namespace
+    if attached.keys() != NAMESPACES.get(module, set()):
+        raise ValueError(f"{module}: unexpected registered namespaces {sorted(attached)}")
+    roots.update(attached)
+
+    expected: dict[str, type | None] = {name: None for name in roots}
+    if module == "__init__":
+        # Re-exported classes and functions are documented in their owning modules.
+        return expected
+    for name, value in roots.items():
+        if not isinstance(value, type):
+            continue
+        for owner in value.__mro__:
+            if not owner.__module__.startswith("rstimes.") or owner.__module__ == "rstimes._native":
+                continue  # Host APIs and the native datetime bridge are inherited.
+            for member, descriptor in vars(owner).items():
+                if member.startswith("_") and member not in PUBLIC_PROTOCOLS:
+                    continue
+                if (inspect.isroutine(descriptor) or inspect.isgetsetdescriptor(descriptor)
+                        or isinstance(descriptor, (property, classmethod, staticmethod))):
+                    expected.setdefault(f"{name}.{member}", owner)
+    if module == "pldt":
+        if type(imported.Pldt([]).pldt) is not attached["_SeriesNamespace"]:
+            raise ValueError("Pldt.pldt is missing its registered Series namespace")
+        expected["Pldt.pldt"] = roots["Pldt"]
+    return expected
+
+
+def inherited_definition(package: Path, owner: type, member: str) -> Iterator[tuple[Path, Definition]]:
+    """Read the declaration from the package-local class that owns the method."""
+    relative = owner.__module__.removeprefix("rstimes.").replace(".", "/")
+    path = package / f"{relative}.py"
+    if not path.is_file():
+        return
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == owner.__name__:
+            for definition in node.body:
+                if isinstance(definition, (ast.FunctionDef, ast.AsyncFunctionDef)) and definition.name == member:
+                    yield path, definition
+
+
+def example_globals(imported: ModuleType, path: Path, tree: ast.Module) -> dict[str, object]:
     """Resolve example globals from the installed implementation and stub imports."""
-    imported = rstimes if module == "__init__" else import_module(f"rstimes.{module}")
     # Match the established example context, including builtin date/time classes.
     namespace = dict(vars(rstimes), date=date, datetime=datetime, time=time, timedelta=timedelta,
                      timezone=timezone, ZoneInfo=ZoneInfo)
@@ -77,26 +137,46 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
         if not path.is_file():
             path = path.with_suffix(".py")
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        definitions = list(public_definitions(tree, module))
-        namespace = example_globals(module, path, tree)
+        definitions = [(name, path, node) for name, node in public_definitions(tree, module)]
+        imported = rstimes if module == "__init__" else import_module(f"rstimes.{module}")
+        expected = runtime_definitions(module, imported)
+        declared = {name for name, _, _ in definitions}
+        if module == "__init__":
+            declared.update(alias.name for node in tree.body
+                            if isinstance(node, ast.ImportFrom) and node.level == 1
+                            for alias in node.names if alias.asname == alias.name)
+        inherited = 0
+        for name in sorted(expected.keys() - declared):
+            owner = expected[name]
+            matches = []
+            if owner is not None and path.suffix == ".py" and owner.__module__ != imported.__name__:
+                matches = [(name, source, node) for source, node in inherited_definition(
+                    package, owner, name.rsplit(".", 1)[1])]
+                definitions.extend(matches)
+                inherited += len(matches)
+            if not matches:
+                missing.append((path.name, name, "public declaration"))
+        namespace = example_globals(imported, path, tree)
         module_doc = ast.get_docstring(tree)
         if module_doc:
             runner.run(doc_parser.get_doctest(module_doc, namespace, path.name, str(path), 0))
-        for name, node in definitions:
+        for name, source, node in definitions:
+            filename = source.relative_to(package).as_posix()
             doc = ast.get_docstring(node)
             if not doc:
-                missing.append((path.name, name, "docstring"))
+                missing.append((filename, name, "docstring"))
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if node.returns is None:
-                    missing.append((path.name, name, "return annotation"))
+                    missing.append((filename, name, "return annotation"))
                 arguments = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
                 arguments.extend(arg for arg in (node.args.vararg, node.args.kwarg) if arg is not None)
                 for argument in arguments:
                     if argument.arg not in ("self", "cls") and argument.annotation is None:
-                        missing.append((path.name, name, argument.arg))
-            runner.run(doc_parser.get_doctest(doc or "", namespace, f"{path.name}:{name}",
-                                             str(path), node.lineno - 1))
-        rows.append({"file": path.name, "definitions": len(definitions)})
+                        missing.append((filename, name, argument.arg))
+            runner.run(doc_parser.get_doctest(doc or "", namespace, f"{filename}:{name}",
+                                             str(source), node.lineno - 1))
+        rows.append({"file": path.name, "definitions": len(definitions),
+                     "runtime_definitions": len(expected), "inherited_declarations": inherited})
     summary = runner.summarize()
     return {"files": rows, "definitions": sum(row["definitions"] for row in rows),
             "missing": missing, "examples": summary.attempted, "example_failures": summary.failed}

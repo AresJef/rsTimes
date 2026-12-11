@@ -150,7 +150,7 @@
 ### C22 复制/恢复独立于新日期构造
 
 - **C22.1** 默认保存合法业务 dict/已设 slots，核心日期/unit/tz/name/有效 freq 与业务分开；不重复导出缓存/引用管理，不删所有下划线业务字段。Pddt／Pldt 默认业务状态应用对合法 dict 及真实子类按内置存储条目捕获稳定浅快照，验证与应用同一批条目；不把容器虚拟 keys／getitem 结果当默认状态数据。浅复制新外壳按规则共享日期及业务引用，`Pddt.copy` 默认 `deep=False`。
-- **C22.2** 深复制同一 memo 保别名/循环，日期缓冲按规则独立；pickle 版本化验证核心后按协议恢复业务。默认不重跑业务初始化。仅支持现行版本化载荷，包括 Configs v2 六元组和 Delta v2 四元组与 17 字段 LE 载荷（按 GN10 验证）。自定义真实状态协议仍按 C22.3。Pydt、Pddt 和 Pldt 共用 `__setstate__` 验证与 `__reduce_ex__(protocol)` 分派，无 `error_order` 开关。
+- **C22.2** 深复制同一 memo 保别名/循环，日期缓冲按规则独立；pickle 版本化验证核心后按协议恢复业务。默认不重跑业务初始化。仅支持现行版本化载荷，包括 Configs v2 六元组和 Delta v2 状态四元组 `("rstimes.delta", 2, tuple_of_17_ints, metadata)`（按 GN10 验证）。基础 Delta 的 `metadata` 为 `None`，四元组第三项要求 17 个精确 Python 整数的元组。第三项为 `bytes(144)` 时拒绝。Polars Binary 伴随列及标量 Delta Expr 使用 136 字节小端记录。pickle 归约的私有重建实参另加 8 字节标记，这些出口共享 17 个规范字段的顺序和范围校验。自定义真实状态协议仍按 C22.3。Pydt、Pddt 和 Pldt 共用 `__setstate__` 验证与 `__reduce_ex__(protocol)` 分派，无 `error_order` 开关。
 - **C22.3** 尊重真实 `__copy__`/`__deepcopy__`/`__reduce*__`/`__getstate__`/`__setstate__` 及原异常，自定义状态不套默认格式，不丢字段/额外补用户没选的字段；用户协议自己选择构造则保留。C22.1 的默认容器存储与这些真实自定义协议分工，正常 setter、同一 memo、别名／循环及独立核心 codec 仍保留；浅快照不冻结整个业务对象图，不承诺任意回调副作用回滚。Delta 采用标准库 `copy` 分派。其哈希按规范字段在 Rust 中确定性计算，跨 Python 版本复用同一算法，零 Python 对象分配。
 
 ### C23 E01–E32 错误架构

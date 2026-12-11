@@ -10,7 +10,7 @@ Python 用户继续从 `rstimes` 及公开子模块导入类和函数。`import 
 | `rstimes-polars` | 在共享内核上执行 Polars typed-buffer 运算。依赖树无 PyO3、NumPy，crate 根声明 `#![forbid(unsafe_code)]`。[Polars 内核](../crates/rstimes-polars/src/lib.rs) |
 | `rstimes` | 薄 PyO3 宿主层负责 Python 参数准备、转换、异常及扩展注册。Polars Expr 在宿主入口冻结配置，worker 使用 Rust 数据与原生缓冲。[宿主扩展](../rust/lib.rs) · [Polars 插件导出](../rust/pldt/plugins.rs) |
 
-共享内核的 [`RegionalZone`](../crates/rstimes-core/src/zone/regional.rs) 统一 DST 候选、周期边界和 snap。宿主适配保留真实 Python 时区回调，Polars worker 使用原生区域实现。[`date_transform::roles`](../crates/rstimes-core/src/date_transform.rs) 为标量、pandas 和 Polars 共用分量角色与顺序。Delta 的 [`CanonicalRecord`](../crates/rstimes-core/src/delta/value.rs) 统一 17 个规范字段的验证和小端编码，供 pickle 及 Polars 标量／列载荷使用。
+共享内核的 [`RegionalZone`](../crates/rstimes-core/src/zone/regional.rs) 统一 DST 候选、周期边界和 snap。宿主适配保留真实 Python 时区回调，Polars worker 使用原生区域实现。[`date_transform::roles`](../crates/rstimes-core/src/date_transform.rs) 为标量、pandas 和 Polars 共用分量角色与顺序。Delta 的 [`CanonicalRecord`](../crates/rstimes-core/src/delta/value.rs) 统一 17 个规范字段的顺序和范围校验。Python Delta 的 v2 状态四元组第三项是 17 个整数的元组，该位置拒绝 `bytes(144)`。Polars Binary 伴随列和标量 Delta Expr 使用 136 字节的小端记录。Python pickle 归约的私有重建实参在同一记录前加 8 字节标记，生成 144 字节载荷，并单独传递业务状态。
 
 Polars 插件参数由 [`rstimes-polars::wire`](../crates/rstimes-polars/src/wire.rs) 及各运算的原生参数类型定义。宿主的 [`py_serde.rs`](../rust/py_serde.rs) 在接线时将同一份可序列化数据变成 SDK kwargs。worker 用该协议解码，错误文本在 SDK 导出边界处理内嵌 NUL。原 `boundary.rs` 的区域规则已归入共享内核，宿主不再保留 3.13 专用的旧哈希分支。批量 Python 输出先收集至 Rust 缓冲，再创建完整列表，移除了直接写入 `PyListObject` 布局的路径。
 

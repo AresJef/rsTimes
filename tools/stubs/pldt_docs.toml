@@ -68,7 +68,7 @@ OverflowError
 
 [series.isocalendar]
 Summary = "Read the ISO week fields from a Polars date Series."
-Notes = "Read the Series example at https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-output.html#pldt-series-isocalendar"
+Notes = "Read the Series example at https://aresjef.github.io/rsTimes/{version}/guides/pldt-output.html#pldt-series-isocalendar"
 
 [series.fromisocalendar]
 Notes = ""
@@ -154,7 +154,7 @@ Raises = '''
 polars.exceptions.ComputeError
     A date outside the supported range of its named time zone fails
     during select or collect. Unsupported input types can fail during planning.'''
-Notes = "Read the query example at https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-queries.html#expr-iso-field-structure"
+Notes = "Read the query example at https://aresjef.github.io/rsTimes/{version}/guides/expressions-queries.html#expr-iso-field-structure"
 
 [expr.timedf]
 Returns = '''

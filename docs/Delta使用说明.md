@@ -90,7 +90,7 @@ NumPy的datetime64/timedelta64两类NaT均报ValueError。已支持的单位、�
 
 ## 不可变值、复制和保存
 
-字段只读，重复调用__init__不改变既有值。由标准库 `copy.copy` 和 `copy.deepcopy` 分派复制协议。默认复制和 pickle 保留本包值及正常子类字典/可写 slots。真实reducer、getstate/setstate及copyreg注册按实际选择重建，不额外带入未选字段；它们也可返回其它类型或原对象。深复制继续使用同一memo保别名和循环，原异常保持。当前状态为("rstimes.delta",2,core17,metadata)，不保存哈希缓存；恢复后按真实字段计算哈希。哈希用固定混合规则处理规范字段，在同一字宽的 Python 版本间确定且不分配 Python 元组。固定17字段小端核心为144字节；旧version1／旧bytes及cyTimes状态均明确拒绝，不提供迁移或兼容别名。pickle仅用于可信数据。
+字段只读，重复调用__init__不改变既有值。由标准库 `copy.copy` 和 `copy.deepcopy` 分派复制协议。默认复制和 pickle 保留本包值及正常子类字典/可写 slots。真实reducer、getstate/setstate及copyreg注册按实际选择重建，不额外带入未选字段；它们也可返回其它类型或原对象。深复制继续使用同一memo保别名和循环，原异常保持。`__getstate__()` 返回 `("rstimes.delta", 2, tuple_of_17_ints, metadata)`，基础 Delta 的 `metadata` 为 `None`。`__setstate__()` 校验第三项是由 17 个精确 Python 整数组成的元组，第三项为 `bytes(144)` 时抛出 `TypeError`。恢复后按规范字段计算哈希。哈希用固定混合规则处理规范字段，在同一字宽的 Python 版本间确定且不分配 Python 元组。Polars Binary 伴随列和标量 Delta Expr 使用 136 字节的小端记录。pickle 归约的私有重建实参在同一规范记录前加 8 字节标记，共 144 字节，另外传递业务状态。旧 v1 状态和 cyTimes 状态均被拒绝。pickle 仅用于可信数据。
 
 直接数值参数拒绝Python／NumPy布尔。公开None仅表达参数含义；Delta内部仍使用紧凑整数表示，不把Python对象带进普通运算内核。历史PLDT纳秒升级时，CPython3.13／macOS ARM64实测基础对象由冻结起点64字节增至80字节，纳秒及额外字段的存储成本明确保留；不将该单环境观察冒称全部平台大小，整数构造、既有主要运算与相关批量路径仍受逐项5%性能保护。
 

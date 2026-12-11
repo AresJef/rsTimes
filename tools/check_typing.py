@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import argparse
 import ast
-from datetime import datetime
-from importlib import import_module
 from collections import Counter
 from collections.abc import Callable, Sequence
+from datetime import date, datetime, timedelta
 import hashlib
+from importlib import import_module
 import inspect
 import io
 from itertools import product
@@ -25,7 +25,7 @@ import subprocess
 import sys
 import tempfile
 import tokenize
-from types import ModuleType
+from types import ClassMethodDescriptorType, ModuleType
 from typing import NotRequired, TypedDict, cast
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +51,23 @@ FIXTURES = (
     ("review_contracts_valid.py", set()),
     ("review_contracts_invalid.py", set(range(10, 18))),
 )
+
+
+# PyO3 publishes these wrapped Rust defaults as Ellipsis in its signature.
+_RUST_DEFAULTS = {
+    "_pldt_as_unit": {"round_ok"},
+    "_pldt_native": {"copy", "round_ok"},
+    "_pldt_objects": {"isoformat", "strict"},
+    "_pldt_policies": {"expression_mask"},
+    "_pldt_prepare_text": {"isoformat", "strict", "expression"},
+    "_pydt_shift": {"month_delta", "day_delta"},
+}
+# These overloads use an ellipsis because None is not in their narrowed
+# annotation. The actual omitted dtclass value is None.
+_DTCLASS_OVERLOADS = {
+    ("type[_DT]", "_DT"),
+    ("Callable[..., _DT | None]", "_DT | None"),
+}
 
 
 class _Position(TypedDict):
@@ -100,6 +117,7 @@ class _NativeReport(TypedDict):
     functions: int
     classes: dict[str, dict[str, int]]
     opaque_type_only_classes: list[str]
+    opaque_class_members: dict[str, dict[str, int]]
     call_sites: int
     native: str
     native_sha256: str
@@ -133,22 +151,33 @@ def _read_ast(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
 
+def _literal_default(node: ast.expr | None) -> object:
+    if node is None:
+        return inspect.Parameter.empty
+    if isinstance(node, ast.Name) and node.id == "Ellipsis":
+        return Ellipsis
+    try:
+        return ast.literal_eval(node)
+    except ValueError as error:
+        raise ValueError(f"unsupported native default {ast.unparse(node)}") from error
+
+
 def _declared_signature(args: ast.arguments) -> inspect.Signature:
     """Preserve argument kinds and requiredness without evaluating annotations."""
     parameter = inspect.Parameter
     positional = [*args.posonlyargs, *args.args]
-    first_default = len(positional) - len(args.defaults)
+    defaults = [None] * (len(positional) - len(args.defaults)) + args.defaults
     parameters = [
         parameter(arg.arg,
                   parameter.POSITIONAL_ONLY if index < len(args.posonlyargs)
                   else parameter.POSITIONAL_OR_KEYWORD,
-                  default=parameter.empty if index < first_default else None)
+                  default=_literal_default(defaults[index]))
         for index, arg in enumerate(positional)
     ]
     if args.vararg:
         parameters.append(parameter(args.vararg.arg, parameter.VAR_POSITIONAL))
     parameters.extend(parameter(arg.arg, parameter.KEYWORD_ONLY,
-                                default=parameter.empty if default is None else None)
+                                default=_literal_default(default))
                       for arg, default in zip(args.kwonlyargs, args.kw_defaults))
     if args.kwarg:
         parameters.append(parameter(args.kwarg.arg, parameter.VAR_KEYWORD))
@@ -177,12 +206,19 @@ def _runtime_signature(location: str, value: object) -> inspect.Signature:
         raise ValueError(f"{location}: no usable runtime signature ({text!r})") from error
 
 
+def _default_identity(value: object) -> object:
+    if value is inspect.Parameter.empty:
+        return value
+    # Bool and int compare equal in Python, as do positive and negative zero.
+    return type(value), value.hex() if isinstance(value, float) else value
+
+
 def _signature_shape(signature: inspect.Signature, *, receiver: bool = False) -> inspect.Signature:
     parameters = list(signature.parameters.values())[int(receiver):]
     return inspect.Signature([
         parameter.replace(
             name=f"positional_{index}" if parameter.kind == parameter.POSITIONAL_ONLY else parameter.name,
-            default=parameter.empty if parameter.default is parameter.empty else None,
+            default=_default_identity(parameter.default),
             annotation=parameter.empty,
         )
         for index, parameter in enumerate(parameters)
@@ -201,6 +237,28 @@ def _compare_signature(location: str, value: object, declaration: ast.FunctionDe
             parameters[1] = parameters[1].replace(kind=inspect.Parameter.POSITIONAL_ONLY)
             actual = actual.replace(parameters=parameters)
     expected = _declared_signature(declaration.args)
+    actual_parameters = list(actual.parameters.values())[int(runtime_receiver):]
+    expected_parameters = list(expected.parameters.values())[int(stub_receiver):]
+    for runtime_arg, stub_arg in zip(actual_parameters, expected_parameters):
+        if runtime_arg.default is not Ellipsis and stub_arg.default is not Ellipsis:
+            continue
+        if (runtime_arg.default is Ellipsis and stub_arg.default is Ellipsis
+                and runtime_arg.name in _RUST_DEFAULTS.get(location, set())
+                and stub_arg.name == runtime_arg.name):
+            continue
+        if (location in {"parse", "parse_str"} and stub_arg.name == runtime_arg.name == "dtclass"
+                and stub_arg.default is Ellipsis and runtime_arg.default is None
+                and declaration.returns is not None and any(
+                    arg.arg == "dtclass" and arg.annotation is not None
+                    and (ast.unparse(arg.annotation), ast.unparse(declaration.returns)) in _DTCLASS_OVERLOADS
+                    for arg in declaration.args.args)):
+            expected = expected.replace(parameters=[
+                param.replace(default=None) if param.name == "dtclass" else param
+                for param in expected.parameters.values()
+            ])
+            continue
+        raise ValueError(f"{location}.{stub_arg.name}: unexpected ellipsis default "
+                         f"(stub {stub_arg.default!r}, runtime {runtime_arg.default!r})")
     if _signature_shape(actual, receiver=runtime_receiver) != _signature_shape(expected, receiver=stub_receiver):
         raise ValueError(f"{location}: stub signature {expected} differs from runtime {actual}")
 
@@ -213,6 +271,14 @@ def _definition_groups(tree: ast.Module | ast.ClassDef) -> dict[str, list[ast.Fu
     return groups
 
 
+def _stub_binding(node: ast.FunctionDef) -> str:
+    decorators = {ast.unparse(decorator) for decorator in node.decorator_list}
+    binding = decorators & {"classmethod", "staticmethod", "property"}
+    if len(binding) > 1:
+        raise ValueError(f"{node.name}: conflicting binding decorators {sorted(binding)}")
+    return next(iter(binding), "method")
+
+
 def _check_native_class(name: str, value: type, declaration: ast.ClassDef) -> dict[str, int]:
     definitions = _definition_groups(declaration)
     # Extension constructors use generated tp_new/tp_init descriptors with
@@ -220,25 +286,43 @@ def _check_native_class(name: str, value: type, declaration: ast.ClassDef) -> di
     constructors = [node for name in ("__new__", "__init__") for node in definitions.pop(name, [])]
     for node in constructors:
         _compare_signature(f"{name} constructor", value, node, stub_receiver=True)
-    properties = {key for key, variants in definitions.items() if any(
-        isinstance(decorator, ast.Name) and decorator.id == "property"
-        for node in variants for decorator in node.decorator_list
-    )}
+    properties = {key for key, variants in definitions.items()
+                  if all(_stub_binding(node) == "property" for node in variants)}
     descriptors = vars(value)
+    # WB accesses these frequency internals through getattr. C1 also declares
+    # with_inferred_precision explicitly. Require each real descriptor in both.
+    internal_properties = {"fixed_metadata_scale", "calendar_metadata"} if name == "_RangeFrequency" else set()
     actual_properties = {key for key, obj in descriptors.items()
                          if inspect.isgetsetdescriptor(obj) or isinstance(obj, property)}
     # CPython adds these structural getsets where supported.
     actual_properties -= {"__dict__", "__weakref__"}
+    if not internal_properties <= actual_properties:
+        raise ValueError(f"{name}: missing internal properties {sorted(internal_properties - actual_properties)}")
+    actual_properties -= internal_properties - properties
     if actual_properties != properties:
         raise ValueError(f"{name}: native properties missing from stub {sorted(actual_properties - properties)}"
                          f"; missing from runtime {sorted(properties - actual_properties)}")
-    definitions = {key: variants for key, variants in definitions.items() if key not in properties}
+    for key in properties:
+        getter, = definitions.pop(key)
+        parameters = tuple(_declared_signature(getter.args).parameters.values())
+        if (len(parameters) != 1 or parameters[0].kind not in (
+                inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                or parameters[0].default is not inspect.Parameter.empty):
+            raise ValueError(f"{name}.{key}: property must declare exactly one required receiver")
     actual_methods = {
         key: obj for key, obj in descriptors.items()
         if (inspect.ismethoddescriptor(obj) or inspect.isbuiltin(obj)
             or isinstance(obj, (classmethod, staticmethod)))
         and key not in ("__new__", "__init__")
     }
+    if name == "_RangeFrequency":
+        key = "with_inferred_precision"
+        method = actual_methods.get(key)
+        if not inspect.ismethoddescriptor(method) or _runtime_signature(
+                f"{name}.{key}", method).parameters.keys() != {"self"}:
+            raise ValueError(f"{name}.{key}: expected the internal zero-argument instance method")
+        if key not in definitions:
+            del actual_methods[key]
     inherited_slots = set()
     constructor_inherits_datetime = name == "_PydtBase"
     if constructor_inherits_datetime:
@@ -275,8 +359,16 @@ def _check_native_class(name: str, value: type, declaration: ast.ClassDef) -> di
     for key, variants in definitions.items():
         obj = actual_methods[key]
         method = obj.__func__ if isinstance(obj, (classmethod, staticmethod)) else obj
-        receiver = not isinstance(obj, staticmethod)
+        if isinstance(obj, (classmethod, ClassMethodDescriptorType)):
+            binding = "classmethod"
+        elif isinstance(obj, staticmethod):
+            binding = "staticmethod"
+        else:
+            binding = "method"
+        receiver = binding != "staticmethod"
         for node in variants:
+            if _stub_binding(node) != binding:
+                raise ValueError(f"{name}.{key}: stub binding {_stub_binding(node)} differs from runtime {binding}")
             _compare_signature(f"{name}.{key}", method, node, runtime_receiver=receiver, stub_receiver=receiver)
     return {"methods": len(actual_methods), "properties": len(properties),
             "inherited_or_generated_slots": len(inherited_slots),
@@ -425,6 +517,34 @@ def _bind_native_calls(package: Path, signatures: dict[str, list[inspect.Signatu
     return count
 
 
+def _opaque_native_classes(native: ModuleType) -> dict[str, type]:
+    """Obtain the non-exported carrier classes from their actual native factories."""
+    epoch = date(1970, 1, 1)
+    pddt_policy = native._pddt_policies("raise", "raise")
+    pldt_policy = native._pldt_policies("raise", "raise")
+    instances = {
+        "_PddtIntegers": native._pddt_integers(1, False, "Pddt", "day"),
+        "_PddtParts": native._pddt_parts(epoch, str, False, False, "Pddt.combine"),
+        "_PddtOperand": native._pddt_operand(timedelta(days=1), False, 1, "Pddt.__add__"),
+        "_PddtRangeEndpoints": native._pddt_range_endpoints("1970-01-01", None, pddt_policy),
+        "_PldtOperand": native._pldt_operand_objects(
+            native.Delta(days=1), False, False, False, False, "Pldt.__add__"),
+        "_PldtParts": native._pldt_parts_objects(epoch, str, False, False, False),
+        "_PldtRangeEndpoints": native._pldt_range_endpoints(
+            "1970-01-01", None, pldt_policy, None, None, None, False, None, None, None, True, False, None),
+        "_PldtOutputContext": native._pldt_output_prepare(0, False, "T", "auto", None, "Pldt.toordinal"),
+        "_PldtPeriodContext": native._pldt_period_prepare("fsp", None, 1, 0, False, "Pldt.fsp"),
+        "_RangeFrequency": native._pldt_frequency("1h"),
+        "_StrftimeContext": native._strftime_prepare("%Y"),
+        "_StrptimeFormat": native._strptime_compile("%Y"),
+    }
+    classes = {name: type(value) for name, value in instances.items()}
+    for name, cls in classes.items():
+        if cls.__name__ != name:
+            raise ValueError(f"{name}: native factory returned {cls.__name__}")
+    return classes
+
+
 def check_native(package: Path, native: ModuleType) -> _NativeReport:
     """Check installed functions/classes in both directions and bind Python calls."""
     stub = _read_ast(package / "_native.pyi")
@@ -455,9 +575,13 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
     runtime_functions = {name for name, value in objects.items() if inspect.isbuiltin(value)}
     runtime_classes = {name for name, value in objects.items() if isinstance(value, type)}
     # _PldtField is both an exported class and a type-only import in Python.
-    opaque = type_only - runtime_classes
+    opaque = _opaque_native_classes(native)
+    declared_opaque = type_only - runtime_classes
+    if opaque.keys() != declared_opaque:
+        raise ValueError(f"opaque native classes missing from stub: {sorted(opaque.keys() - declared_opaque)}"
+                         f"; missing from native factories: {sorted(declared_opaque - opaque.keys())}")
     for kind, runtime, declared in (("functions", runtime_functions, set(functions)),
-                                    ("classes", runtime_classes, classes.keys() - opaque)):
+                                    ("classes", runtime_classes, classes.keys() - opaque.keys())):
         if runtime != declared:
             raise ValueError(f"native {kind} missing from _native.pyi: {sorted(runtime - declared)}"
                              f"; missing from runtime: {sorted(declared - runtime)}")
@@ -466,6 +590,16 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
             _compare_signature(name, objects[name], node)
     class_results = {name: _check_native_class(name, objects[name], classes[name])
                      for name in sorted(runtime_classes)}
+    opaque_results = {}
+    for name, cls in opaque.items():
+        declaration = classes[name]
+        for node in declaration.body:
+            if not isinstance(node, (ast.FunctionDef, ast.Pass)) and not (
+                isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+                and (isinstance(node.value.value, str) or node.value.value is Ellipsis)
+            ):
+                raise ValueError(f"{name}: unsupported carrier member {ast.unparse(node)}")
+        opaque_results[name] = _check_native_class(name, cls, declaration)
     signatures = {name: [_declared_signature(node.args) for node in variants]
                   for name, variants in functions.items()}
     for name in sorted(runtime_classes):
@@ -487,7 +621,7 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
     if not native_file:
         raise ValueError("Native extension has no installed file")
     return {"functions": len(functions), "classes": class_results,
-            "opaque_type_only_classes": sorted(opaque),
+            "opaque_type_only_classes": sorted(opaque), "opaque_class_members": opaque_results,
             "call_sites": _bind_native_calls(package, signatures),
             "native": native_file, "native_sha256": _digest(Path(native_file))}
 
