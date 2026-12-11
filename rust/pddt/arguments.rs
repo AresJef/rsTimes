@@ -1,4 +1,5 @@
 //! Once-read integer components shared by column factories and operations.
+use crate::date_transform::{Role, Selector, roles};
 use pyo3::prelude::*;
 use pyo3::types::PyString;
 
@@ -74,13 +75,7 @@ fn _pddt_integers(
         }
         return Ok(Integers(Column::Values(values)));
     }
-    let scalar = !column
-        && (date_missing(data)?
-            || unsafe { pyo3::ffi::PyIndex_Check(data.as_ptr()) != 0 }
-            || crate::numeric::supported_float(data)
-            || data.is_instance_of::<PyString>()
-            || data.is_instance_of::<pyo3::types::PyBytes>()
-            || data.is_instance_of::<pyo3::types::PyByteArray>());
+    let scalar = crate::date_input::InputRole::IntegerFactory.scalar(data, column)?;
     if scalar {
         return integer(data)
             .map(|v| Integers(Column::Scalar(v)))
@@ -107,20 +102,29 @@ pub(super) fn length(
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_date_transform_roles, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_component, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_integers, module)?)
 }
 
-fn component_range(
-    value: Option<i64>,
-    low: Option<i64>,
-    high: Option<i64>,
-) -> PyResult<Option<i64>> {
-    if value.is_some_and(|n| low.is_some_and(|l| n < l) || high.is_some_and(|h| n > h)) {
+#[pyfunction]
+fn _date_transform_roles(kind: &str) -> PyResult<Vec<(&'static str, bool)>> {
+    roles(kind)
+        .map(|roles| {
+            roles
+                .iter()
+                .map(|role| (role.parameter, role.selector != Selector::Numeric))
+                .collect()
+        })
+        .ok_or_else(|| crate::error_context::runtime("unknown calendar transform"))
+}
+
+fn component_range(value: Option<i64>, role: Role) -> PyResult<Option<i64>> {
+    if let Some((low, high)) = role.bounds
+        && value.is_some_and(|n| !(low..=high).contains(&n))
+    {
         return Err(crate::error_context::value_error(format!(
-            "must be in the inclusive range {} through {}; use None only when the field may be retained",
-            low.unwrap_or(i64::MIN),
-            high.unwrap_or(i64::MAX)
+            "must be in the inclusive range {low} through {high}; use None only when the field may be retained",
         )));
     }
     Ok(value)
@@ -131,22 +135,23 @@ fn component_range(
     clippy::too_many_arguments,
     reason = "One-time native parameter preparation with role and optional typed buffer"
 )]
-#[pyo3(signature=(data,column,length,entry,parameter,optional=false,names=0,low=None,high=None,buffer=None,kind=None,mask=None))]
+#[pyo3(signature=(data,column,length,entry,transform,field,buffer=None,dtype=None,mask=None))]
 fn _pddt_component(
     data: &Bound<'_, PyAny>,
     column: bool,
     length: usize,
     entry: &str,
-    parameter: &str,
-    optional: bool,
-    names: u8,
-    low: Option<i64>,
-    high: Option<i64>,
+    transform: &str,
+    field: usize,
     buffer: Option<&[u8]>,
-    kind: Option<&str>,
+    dtype: Option<&str>,
     mask: Option<&[u8]>,
 ) -> PyResult<Integers> {
     let py = data.py();
+    let role = *roles(transform)
+        .and_then(|roles| roles.get(field))
+        .ok_or_else(|| crate::error_context::runtime("invalid calendar component field"))?;
+    let parameter = role.parameter;
     let convert = |value: &Bound<'_, PyAny>, row: Option<usize>| {
         let value_error = |error| match row {
             Some(i) => {
@@ -156,24 +161,25 @@ fn _pddt_component(
         };
         // Only None retains an optional field. A name lookup owns its own
         // text preview; the outer argument contributes its actual position.
-        let number = if optional && value.is_none() {
+        let number = if role.optional && value.is_none() {
             None
-        } else if names != 0
+        } else if role.selector != Selector::Numeric
             && let Ok(text) = value.cast::<PyString>()
         {
             let text = text.to_str().map_err(value_error)?;
             let selected =
-                crate::pydt::lookup_selector(py, text, names == 2).map_err(|error| match row {
-                    Some(i) => {
-                        crate::error_context::item(py, error, entry, parameter, i, None, false)
-                    }
-                    None => crate::error_context::location(py, error, entry, parameter),
-                })?;
+                crate::pydt::lookup_selector(py, text, role.selector == Selector::Weekday)
+                    .map_err(|error| match row {
+                        Some(i) => {
+                            crate::error_context::item(py, error, entry, parameter, i, None, false)
+                        }
+                        None => crate::error_context::location(py, error, entry, parameter),
+                    })?;
             Some(i64::from(selected))
         } else {
             Some(crate::numeric::index_i64(value).map_err(value_error)?)
         };
-        component_range(number, low, high).map_err(value_error)
+        component_range(number, role).map_err(value_error)
     };
     if let Some(bytes) = buffer {
         if bytes.len() % 8 != 0 || mask.is_some_and(|m| m.len() != bytes.len() / 8) {
@@ -192,7 +198,7 @@ fn _pddt_component(
                 parameter,
             ));
         }
-        if !matches!(kind, Some("i" | "u")) {
+        if !matches!(dtype, Some("i" | "u")) {
             return Err(crate::error_context::argument(
                 py,
                 crate::error_context::type_error(
@@ -216,7 +222,7 @@ fn _pddt_component(
                 ));
             }
             let raw: [u8; 8] = *bytes;
-            let value = if kind == Some("i") {
+            let value = if dtype == Some("i") {
                 i64::from_ne_bytes(raw)
             } else {
                 i64::try_from(u64::from_ne_bytes(raw)).map_err(|_| {
@@ -228,21 +234,13 @@ fn _pddt_component(
                     )
                 })?
             };
-            out.push(component_range(Some(value), low, high).map_err(|e| {
+            out.push(component_range(Some(value), role).map_err(|e| {
                 crate::error_context::location(py, e, entry, &format!("{parameter}[{i}]"))
             })?);
         }
         return Ok(Integers(Column::Values(out)));
     }
-    let scalar = !column
-        && (data.is_none()
-            || crate::numeric::is_bool(data)
-            || unsafe { pyo3::ffi::PyIndex_Check(data.as_ptr()) != 0 }
-            || crate::numeric::supported_float(data)
-            || data.is_instance_of::<PyString>()
-            || data.is_instance_of::<pyo3::types::PyBytes>()
-            || data.is_instance_of::<pyo3::types::PyByteArray>()
-            || super::prepare::missing(data));
+    let scalar = crate::date_input::InputRole::Component.scalar(data, column)?;
     if scalar {
         return convert(data, None).map(|n| Integers(Column::Scalar(n)));
     }

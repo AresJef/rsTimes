@@ -3,10 +3,15 @@ from typing import assert_type
 import polars as pl
 from rstimes import Pldt, Pydt
 from rstimes._native import (
-    _integer_arg, _pldt_snapshot, _pydt_from_us, _strftime_prepare,
+    _date_transform_roles, _integer_arg, _pldt_as_unit, _pldt_component_column,
+    _pldt_component_objects, _PldtField, _pldt_snapshot, _pydt_from_us, _strftime_prepare,
 )
 
 assert_type(_integer_arg(1, "typing", "value"), int)
 assert_type(_pldt_snapshot(pl.Series([0]), Pldt), Pldt)
 assert_type(_pydt_from_us(Pydt, 0, None), Pydt)
 assert_type(_strftime_prepare("%f").plugin_data(), dict[str, object])
+assert_type(_date_transform_roles("replace"), list[tuple[str, bool]])
+assert_type(_pldt_as_unit(pl.Series([0]), Pldt, "ns"), Pldt)
+assert_type(_pldt_component_column(pl.Series([1]), "add", 0, "Pldt.add"), pl.Series | _PldtField)
+assert_type(_pldt_component_objects(1, False, "add", 0, "Pldt.add"), tuple[pl.Series | _PldtField, bool])

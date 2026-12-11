@@ -323,8 +323,8 @@ fn _pldt_range_endpoints<'py>(
         zone,
     })
 }
-fn inclusive(value: &str) -> Result<(bool, bool), Failure> {
-    crate::range_calendar::inclusive(value)
+fn inclusive(value: &str) -> Result<range_generate::Inclusive, Failure> {
+    range_generate::Inclusive::parse(value)
         .map_err(|message| Failure::new(ErrorKind::Value, message))
 }
 #[pyfunction]

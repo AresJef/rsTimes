@@ -19,6 +19,7 @@ from . import (
 from .. import pldt as _public
 from .._core.polars_interop import plain_series as _plain_series
 from .._native import (
+    _date_transform_roles,
     _pldt_binary,
     _pldt_component_column,
     _pldt_component_objects,
@@ -49,34 +50,7 @@ if TYPE_CHECKING:
 
 _UNCHANGED_ZONE = object()
 
-_INCREMENT_NAMES = ("years", "quarters", "months", "weeks", "days", "hours", "minutes", "seconds", "milliseconds", "microseconds", "nanoseconds")
-
-_FIELD_ROLES = (
-    ("year", True, 0, None, None), ("month", True, 0, 1, 12), ("day", True, 0, 1, 31),
-    ("hour", True, 0, 0, 23), ("minute", True, 0, 0, 59), ("second", True, 0, 0, 59),
-    ("microsecond", True, 0, 0, 999999), ("nanosecond", True, 0, 0, 999),
-)
-
-_INCREMENT_ROLES = tuple((label, False, 0, None, None) for label in _INCREMENT_NAMES)
-
-_OFFSET = ("offset", False, 0, None, None)
-
-_DAY_SELECTION = ("day", True, 0, 1, 31)
-
-_TRANSFORM_ROLES = {
-    "replace": _FIELD_ROLES,
-    "adjust": _FIELD_ROLES,
-    "add": _INCREMENT_ROLES,
-    "sub": _INCREMENT_ROLES,
-    "year": (_OFFSET, ("month", True, 1, 1, 12), _DAY_SELECTION),
-    "quarter": (_OFFSET, ("month", True, 0, 1, 3), _DAY_SELECTION),
-    "month": (_OFFSET, _DAY_SELECTION),
-    "weekday": (_OFFSET, ("weekday", True, 2, 0, 6)),
-}
-
-_OFFSET_ROLES = (_OFFSET,)
-
-def _component(value, entry, parameter, optional, names, low, high, *, eager=False) -> tuple[pl.Series | _PldtField, bool]:
+def _component(value, entry, transform, field, parameter, names, *, eager=False) -> tuple[pl.Series | _PldtField, bool]:
     """Read a modification parameter once, preserving None and owning literals."""
     pandas = _pandas_types()
     source_type = type(value)
@@ -94,15 +68,15 @@ def _component(value, entry, parameter, optional, names, low, high, *, eager=Fal
             raise _own_error(TypeError("requires integer fields, not Boolean or floating dtype"), parameter, value)
         source_type = type(value)
     if issubclass(source_type, pandas.column):
-        kind = getattr(value.dtype, "kind", None)
-        if kind not in ("i", "u", "O", "U", "T"):
+        dtype_kind = getattr(value.dtype, "kind", None)
+        if dtype_kind not in ("i", "u", "O", "U", "T"):
             raise _own_error(TypeError("requires integer fields or supported selector names"), parameter, value)
     if issubclass(source_type, pl.Series):
         value = _plain_series(value)
         column = True
         if value.dtype.base_type() is not pl.Object:
-            return _pldt_component_column(value, (optional, names, low, high), entry, parameter, eager), False
-    return _pldt_component_objects(value, column, (optional, names, low, high), entry, parameter, eager)
+            return _pldt_component_column(value, transform, field, entry, eager), False
+    return _pldt_component_objects(value, column, transform, field, entry, eager)
 
 @overload
 def _date_operation(owner: _PldtT, kind: object, components: object, method: object, *, tzinfo: object=_UNCHANGED_ZONE, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT:
@@ -137,20 +111,20 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
         has_expr_component = False
         increment = kind in ("add", "sub")
         zero = None
-        for value, role in zip(components, _TRANSFORM_ROLES.get(kind, _OFFSET_ROLES)):
+        for field, (value, (parameter, names)) in enumerate(zip(components, _date_transform_roles(kind), strict=True)):
             if increment and type(value) is int and value == 0:
                 if zero is None:
                     # Every increment role accepts the same required integer.
-                    zero = pl.lit(0, dtype=pl.Int64) if expression else _component(value, entry, *role, eager=True)[0]
+                    zero = pl.lit(0, dtype=pl.Int64) if expression else _component(value, entry, kind, field, parameter, names, eager=True)[0]
                 argument, scalar = zero, True
             elif issubclass(type(value), pl.Expr):
                 has_expr_component = True
                 if not expression:
-                    raise _own_error(TypeError("Expr fields require the Expr namespace"), role[0], value)
+                    raise _own_error(TypeError("Expr fields require the Expr namespace"), parameter, value)
                 argument = cast(pl.Expr, value)
                 scalar = argument.meta.is_scalar()
             else:
-                argument, scalar = _component(value, entry, *role, eager=not expression)
+                argument, scalar = _component(value, entry, kind, field, parameter, names, eager=not expression)
                 if expression:
                     series = cast(pl.Series, argument)
                     argument = pl.lit(series[0], dtype=pl.Int64) if scalar else pl.lit(series)

@@ -4,17 +4,6 @@ use crate::epoch::Unit;
 const NS_DAY: i128 = 86_400_000_000_000;
 const OVERFLOW: &str = "date_range calendar arithmetic overflow";
 
-/// Shared endpoint vocabulary; callers retain their own error boundary.
-pub fn inclusive(value: &str) -> Result<(bool, bool), &'static str> {
-    match value {
-        "both" => Ok((true, true)),
-        "left" => Ok((true, false)),
-        "right" => Ok((false, true)),
-        "neither" => Ok((false, false)),
-        _ => Err("inclusive must be 'both', 'left', 'right' or 'neither'"),
-    }
-}
-
 #[derive(Clone)]
 /// Working weekdays and explicit dates excluded from a business calendar.
 pub struct Business {

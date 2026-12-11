@@ -9,8 +9,9 @@ from .. import pddt as _public
 from .._core.localization import local_timezone as _local_timezone, resolve_timezone as _timezone
 from .._core.optional import loaded_polars
 from .._core.polars_interop import null_bytes as _polars_null_bytes, plain_series as _plain_series
-from .._core.types import boolean as _boolean, is_text
+from .._core.types import boolean as _boolean, is_text, is_known_collection
 from .._native import (
+    _date_transform_roles,
     _pddt_binary,
     _pddt_calendar,
     _pddt_date_buffer,
@@ -122,10 +123,7 @@ def _from_dates(cls, data, size, tz, unit, name, ambiguous, nonexistent, kind, e
     count = None if size is None else _size(size, entry)
     policy = _policies(ambiguous, nonexistent)
     target = None if tz is None else _timezone(tz, "tz")
-    known = issubclass(type(data), (list, tuple, dict, set, frozenset, np.ndarray,
-                             pd.Series, pd.Index, pd.api.extensions.ExtensionArray))
-    if pl is not None:
-        known = known or issubclass(type(data), (pl.Series, pl.DataFrame, pl.LazyFrame))
+    known = is_known_collection(data)
     parameter = "dtstr" if kind == "iso" else "dt64" if kind == "numpy" else "dt"
     source_name = None
     if known:
@@ -178,10 +176,10 @@ def _from_calendar(cls, components, kind, size, tz, unit, name, ambiguous, nonex
 
 _UNSET = object()
 
-def _transformed(self, kind, specifications, entry, policy=None, target=None, replace_zone=False):
+def _transformed(self, kind, values, entry, policy=None, target=None, replace_zone=False):
     length = len(self)
-    components = [_component(value, length, entry, name, optional, names, low, high)
-        for value, name, optional, names, low, high in specifications]
+    components = [_component(value, length, entry, kind, index, parameter)
+        for index, (value, (parameter, _)) in enumerate(zip(values, _date_transform_roles(kind), strict=True))]
     packed, selected, zone, changed = _pddt_transform(_snapshot_ticks(self.asi8),
         self.unit, self.tz, kind, components, entry, policy, target, replace_zone)
     if not changed:
@@ -204,30 +202,23 @@ def _transformed(self, kind, specifications, entry, policy=None, target=None, re
     return _finish(cls, array, name=self.name, freq=validated_freq)
 
 def _fields(self, values, entry, strict=False, tzinfo=_UNSET, ambiguous="raise", nonexistent="raise"):
-    names = ("year", "month", "day", "hour", "minute", "second", "microsecond", "nanosecond")
-    lows = (None, 1, 1, 0, 0, 0, 0, 0)
-    highs = (None, 12, 31, 23, 59, 59, 999999, 999)
-    specifications = [(v, n, True, 0, low, high) for v, n, low, high in zip(values, names, lows, highs)]
     policy = _policies(ambiguous, nonexistent) if strict else None
     target = _timezone(tzinfo, "tzinfo") if tzinfo is not _UNSET and tzinfo is not None else None
-    return _transformed(self, "replace" if strict else "adjust", specifications,
+    return _transformed(self, "replace" if strict else "adjust", values,
         entry, policy, target, tzinfo is not _UNSET)
 
 def _moved(self, kind, offset, selection, day, entry):
-    specifications: list[tuple[object, str, bool, int, int | None, int | None]] = [(offset, "offset", False, 0, None, None)]
+    values = (offset,)
     if kind in ("year", "quarter"):
-        specifications.extend(((selection, "month", True, 1 if kind == "year" else 0, 1, 12 if kind == "year" else 3),
-            (day, "day", True, 0, 1, 31)))
+        values = (offset, selection, day)
     elif kind == "month":
-        specifications.append((day, "day", True, 0, 1, 31))
+        values = (offset, day)
     elif kind == "weekday":
-        specifications.append((selection, "weekday", True, 2, 0, 6))
-    return _transformed(self, kind, specifications, entry)
+        values = (offset, selection)
+    return _transformed(self, kind, values, entry)
 
 def _incremented(self, values, entry, subtract):
-    names = ("years", "quarters", "months", "weeks", "days", "hours", "minutes", "seconds", "milliseconds", "microseconds", "nanoseconds")
-    specifications = [(v, n, False, 0, None, None) for v, n in zip(values, names)]
-    return _transformed(self, "sub" if subtract else "add", specifications, entry)
+    return _transformed(self, "sub" if subtract else "add", values, entry)
 
 def _binary(self, other, subtract=False, reflected=False):
     # pandas Series/DataFrame own their full alignment/column dispatch.
@@ -235,10 +226,7 @@ def _binary(self, other, subtract=False, reflected=False):
     if issubclass(type(other), (pd.Series, pd.DataFrame)):
         return NotImplemented
     source, source_zone, _, _, validity = (other, None, None, None, None)
-    column = issubclass(type(other), (list, tuple, dict, set, frozenset, np.ndarray,
-        pd.Index, pd.api.extensions.ExtensionArray))
-    if pl is not None:
-        column = column or issubclass(type(other), (pl.Series, pl.DataFrame, pl.LazyFrame))
+    column = is_known_collection(other)
     native = None
     if column:
         if pl is not None and issubclass(type(other), pl.Series) and other.dtype.base_type()==pl.Duration:
@@ -339,7 +327,7 @@ def _calendar_query(self: object, code: Literal[201], entry: str, target: object
 def _calendar_query(self: object, code: int, entry: str, target: object = _UNSET, parameter: str | None = None, names: int = 0) -> pd.Index | pd.DataFrame: ...
 
 def _calendar_query(self, code, entry, target=_UNSET, parameter=None, names=0):
-    prepared=None if target is _UNSET else _component(target,len(self),entry,parameter,False,names)
+    prepared=None if target is _UNSET else _component(target,len(self),entry,f"is_{parameter}",0,parameter)
     source=_snapshot_ticks(self.asi8, native_fallback=True)
     unit=self.unit
     packed,mask=_pddt_query(source,unit,self.tz,code,entry,prepared)
@@ -370,16 +358,13 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, names=0):
     return pd.Index(array,name=entry.rsplit(".",1)[-1])
 
 def _difference(self,dtobj,unit,absolute,inclusive):
-    pl = loaded_polars()
     entry="Pddt.diff"
     absolute=_boolean(absolute,entry,"absolute")
     for name,value in (("unit",unit),("inclusive",inclusive)):
         if not issubclass(type(value), str):
             raise _own_error(TypeError("must be a string"),name,value)
     source=_snapshot_ticks(self.asi8)
-    known=issubclass(type(dtobj), (list,tuple,dict,set,frozenset,np.ndarray,pd.Series,pd.Index,pd.api.extensions.ExtensionArray))
-    if pl is not None:
-        known=known or issubclass(type(dtobj), (pl.Series,pl.DataFrame,pl.LazyFrame))
+    known = is_known_collection(dtobj)
     values,zone=(dtobj,None)
     metadata: _DiffLayout = {}
     if (

@@ -5,7 +5,7 @@ use super::zones::{Context, PolicyContext};
 use crate::batch_shape::Column;
 use polars::prelude::*;
 use pyo3::prelude::*;
-use pyo3::types::{PyByteArray, PyBytes, PyString};
+use pyo3::types::PyString;
 use pyo3_polars::PySeries;
 use rstimes_polars::operations::*;
 
@@ -54,10 +54,11 @@ fn _pldt_transform<'py>(
             transform(&source.0, &options, zone.as_ref(), policy.as_ref(), || {
                 let roles = roles(&options.kind)?;
                 if components.len() != roles.len()
-                    || components
-                        .iter()
-                        .zip(roles)
-                        .any(|(field, role)| field.role != *role)
+                    || components.iter().zip(roles).any(|(field, role)| {
+                        field.role.optional != role.optional
+                            || field.role.selector != role.selector
+                            || field.role.bounds != role.bounds
+                    })
                 {
                     return Err(Failure::new(Kind::Runtime, "invalid field preparation"));
                 }
@@ -92,55 +93,60 @@ fn export_field<'py>(
     PySeries(series).into_pyobject(py).map(Bound::into_any)
 }
 
+fn field_role(py: Python<'_>, kind: &str, index: usize, entry: &str) -> PyResult<Role> {
+    roles(kind)
+        .and_then(|roles| {
+            roles
+                .get(index)
+                .copied()
+                .ok_or_else(|| Failure::new(Kind::Runtime, "invalid calendar component field"))
+        })
+        .map_err(|error| error.python(py, entry))
+}
+
 #[pyfunction]
-#[pyo3(signature=(source,role,entry,parameter,eager=false))]
+#[pyo3(signature=(source,kind,field,entry,eager=false))]
 fn _pldt_component_column<'py>(
     py: Python<'py>,
     source: PySeries,
-    role: (bool, u8, Option<i64>, Option<i64>),
+    kind: &str,
+    field: usize,
     entry: &str,
-    parameter: &str,
     eager: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let (optional, names, low, high) = role;
-    let role = Role::new(optional, names, low, high);
+    let role = field_role(py, kind, field, entry)?;
+    let parameter = role.parameter;
     let column = values(&source.0, false, role)
         .map_err(|e| crate::error_context::location(py, e.python(py, entry), entry, parameter))?;
     export_field(py, source.0.name().clone(), column, role, eager)
 }
 #[pyfunction]
-#[pyo3(signature=(data,column,role,entry,parameter,eager=false))]
+#[pyo3(signature=(data,column,kind,field,entry,eager=false))]
 fn _pldt_component_objects<'py>(
     data: &Bound<'py, PyAny>,
     column: bool,
-    role: (bool, u8, Option<i64>, Option<i64>),
+    kind: &str,
+    field: usize,
     entry: &str,
-    parameter: &str,
     eager: bool,
 ) -> PyResult<(Bound<'py, PyAny>, bool)> {
     let py = data.py();
-    let (optional, names, low, high) = role;
-    let role = Role::new(optional, names, low, high);
+    let role = field_role(py, kind, field, entry)?;
+    let parameter = role.parameter;
     let convert = |value: &Bound<'_, PyAny>| -> PyResult<Option<i64>> {
-        let result = if optional && value.is_none() {
+        let result = if role.optional && value.is_none() {
             None
-        } else if names != 0 && value.is_instance_of::<PyString>() {
+        } else if role.selector != Selector::Numeric && value.is_instance_of::<PyString>() {
             Some(
-                role.name(value.cast::<PyString>()?.to_str()?)
+                selector_name(value.cast::<PyString>()?.to_str()?, role.selector)
                     .map_err(|e| e.python(py, entry))?,
             )
         } else {
             Some(crate::numeric::index_i64(value)?)
         };
-        role.value(result).map_err(|e| e.python(py, entry))
+        validate_value(role, result).map_err(|e| e.python(py, entry))
     };
-    let scalar = !column
-        && (data.is_none()
-            || unsafe { pyo3::ffi::PyIndex_Check(data.as_ptr()) != 0 }
-            || crate::numeric::supported_float(data)
-            || data.is_instance_of::<PyString>()
-            || data.is_instance_of::<PyBytes>()
-            || data.is_instance_of::<PyByteArray>());
+    let scalar = crate::date_input::InputRole::Component.scalar(data, column)?;
     let prepared = if scalar {
         Column::Scalar(
             convert(data)

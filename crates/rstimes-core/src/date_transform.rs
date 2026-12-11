@@ -7,6 +7,131 @@ pub enum Error {
     /// The date exceeds the calendar or arithmetic range.
     Capacity(&'static str),
 }
+
+/// Whether a calendar field accepts a stored selector name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Selector {
+    /// Only numeric field values are accepted.
+    Numeric,
+    /// Recognize a month name.
+    Month,
+    /// Recognize a weekday name.
+    Weekday,
+}
+
+/// A component's public parameter label and accepted values.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Role {
+    /// Public component label.
+    pub parameter: &'static str,
+    /// Whether None can retain this field.
+    pub optional: bool,
+    /// Recognized name family.
+    pub selector: Selector,
+    /// Inclusive numeric limits when the field is bounded.
+    pub bounds: Option<(i64, i64)>,
+}
+
+const fn required(parameter: &'static str) -> Role {
+    Role {
+        parameter,
+        optional: false,
+        selector: Selector::Numeric,
+        bounds: None,
+    }
+}
+
+const fn bounded(parameter: &'static str, low: i64, high: i64) -> Role {
+    Role {
+        optional: true,
+        bounds: Some((low, high)),
+        ..required(parameter)
+    }
+}
+
+const FIELDS: &[Role] = &[
+    Role {
+        optional: true,
+        ..required("year")
+    },
+    bounded("month", 1, 12),
+    bounded("day", 1, 31),
+    bounded("hour", 0, 23),
+    bounded("minute", 0, 59),
+    bounded("second", 0, 59),
+    bounded("microsecond", 0, 999_999),
+    bounded("nanosecond", 0, 999),
+];
+const INCREMENTS: &[Role] = &[
+    required("years"),
+    required("quarters"),
+    required("months"),
+    required("weeks"),
+    required("days"),
+    required("hours"),
+    required("minutes"),
+    required("seconds"),
+    required("milliseconds"),
+    required("microseconds"),
+    required("nanoseconds"),
+];
+const OFFSET: Role = required("offset");
+const DAY: Role = bounded("day", 1, 31);
+
+/// Look up the ordered component roles of a transform.
+pub const fn roles(kind: &str) -> Option<&'static [Role]> {
+    Some(match kind.as_bytes() {
+        b"replace" | b"adjust" => FIELDS,
+        b"add" | b"sub" => INCREMENTS,
+        b"year" => {
+            const {
+                &[
+                    OFFSET,
+                    Role {
+                        selector: Selector::Month,
+                        ..bounded("month", 1, 12)
+                    },
+                    DAY,
+                ]
+            }
+        }
+        b"quarter" => const { &[OFFSET, bounded("month", 1, 3), DAY] },
+        b"month" => const { &[OFFSET, DAY] },
+        b"weekday" => {
+            const {
+                &[
+                    OFFSET,
+                    Role {
+                        selector: Selector::Weekday,
+                        ..bounded("weekday", 0, 6)
+                    },
+                ]
+            }
+        }
+        b"day" => const { &[OFFSET] },
+        b"is_year" => const { &[required("year")] },
+        b"is_quarter" => const { &[required("quarter")] },
+        b"is_month" => {
+            const {
+                &[Role {
+                    selector: Selector::Month,
+                    ..required("month")
+                }]
+            }
+        }
+        b"is_weekday" => {
+            const {
+                &[Role {
+                    selector: Selector::Weekday,
+                    ..required("weekday")
+                }]
+            }
+        }
+        b"is_day" => const { &[required("day")] },
+        _ => return None,
+    })
+}
+
 const NS_DAY: i128 = 86_400_000_000_000;
 fn split_wall(ns: i128) -> Result<([i64; 3], i128), Error> {
     let ordinal = i64::try_from(ns.div_euclid(NS_DAY) + 719_163)

@@ -1,4 +1,16 @@
 //! Pure numeric and ISO output shared by typed date containers.
+
+/// Exact ASCII missing words accepted by temporal column inputs.
+pub const MISSING_TEXT: [&std::ffi::CStr; 6] = [c"NaT", c"NAT", c"nat", c"NaN", c"NAN", c"nan"];
+
+/// Recognize the empty string and the exact missing words.
+pub fn missing_text(value: &str) -> bool {
+    value.is_empty()
+        || (value.len() == 3
+            && MISSING_TEXT
+                .iter()
+                .any(|word| word.to_bytes() == value.as_bytes()))
+}
 use std::fmt::Write as _;
 
 /// Decode the accepted ISO output precision names.

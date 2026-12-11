@@ -45,7 +45,7 @@ pub(crate) fn read(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult
             "a duration is not a date target",
         ));
     }
-    if unsafe { pyo3::ffi::PyIndex_Check(value.as_ptr()) != 0 } {
+    if crate::date_input::has_index(value) {
         let nanos = crate::numeric::index_i128(value)?
             .checked_mul(1_000_000_000)
             .ok_or_else(|| {

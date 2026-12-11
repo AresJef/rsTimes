@@ -18,7 +18,7 @@ impl PythonFailure for Failure {
     #[cold]
     fn python_as_unit(mut self, py: Python<'_>, entry: &str, unit: Unit) -> PyErr {
         let Some(tick) = self.tick() else {
-            return self.python(py, "Pldt");
+            return self.python(py, entry);
         };
         let unit = unit.name();
         self.message = Cow::Owned(match tick {

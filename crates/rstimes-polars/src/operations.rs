@@ -5,112 +5,54 @@ use crate::batch_shape::Column;
 use crate::date_transform;
 use crate::temporal_zone::{Candidates, Zone, ZoneData};
 use polars::prelude::*;
+use rstimes_core::error::native_text_preview;
 use serde::Deserialize;
 use std::borrow::Borrow;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-/// Supported values and names for a calendar component.
-pub struct Role {
-    optional: bool,
-    names: u8,
-    low: Option<i64>,
-    high: Option<i64>,
-}
-impl Role {
-    /// Describe which calendar component values the caller accepts.
-    pub const fn new(optional: bool, names: u8, low: Option<i64>, high: Option<i64>) -> Self {
-        Self {
-            optional,
-            names,
-            low,
-            high,
-        }
-    }
+pub use date_transform::{Role, Selector};
 
-    /// Validate one numeric value for this component role.
-    pub fn value(self, value: Option<i64>) -> Result<Option<i64>, Failure> {
-        if value.is_none() && !self.optional {
-            return Err(Failure::new(
-                Kind::Type,
-                "relative increments require integers; use 0 rather than None/null",
-            ));
-        }
-        if value.is_some_and(|v| {
-            self.low.is_some_and(|low| v < low) || self.high.is_some_and(|high| v > high)
-        }) {
-            return Err(Failure::new(
-                Kind::Value,
-                format!(
-                    "field must be in the inclusive range {} through {}",
-                    self.low.unwrap_or(i64::MIN),
-                    self.high.unwrap_or(i64::MAX)
-                ),
-            ));
-        }
-        Ok(value)
+/// Validate one numeric value in the component role.
+pub fn validate_value(role: Role, value: Option<i64>) -> Result<Option<i64>, Failure> {
+    if value.is_none() && !role.optional {
+        return Err(Failure::new(
+            Kind::Type,
+            "relative increments require integers; use 0 rather than None/null",
+        ));
     }
-    /// Resolve a supported calendar name for this component role.
-    pub fn name(self, text: &str) -> Result<i64, Failure> {
-        let value = crate::parser::config::default_calendar_name(text, self.names == 2);
-        if value < 0 {
-            Err(Failure::new(
-                Kind::Value,
-                format!(
-                    "unknown {} name {}",
-                    if self.names == 2 { "weekday" } else { "month" },
-                    native_text_preview(text, '"'),
-                ),
-            ))
-        } else {
-            Ok(i64::from(value))
-        }
+    if let Some((low, high)) = role.bounds
+        && value.is_some_and(|value| !(low..=high).contains(&value))
+    {
+        return Err(Failure::new(
+            Kind::Value,
+            format!("field must be in the inclusive range {low} through {high}"),
+        ));
     }
-}
-const REQUIRED: Role = Role {
-    optional: false,
-    names: 0,
-    low: None,
-    high: None,
-};
-const OPTIONAL: Role = Role {
-    optional: true,
-    ..REQUIRED
-};
-const fn bounded(low: i64, high: i64, names: u8) -> Role {
-    Role {
-        low: Some(low),
-        high: Some(high),
-        names,
-        ..OPTIONAL
-    }
+    Ok(value)
 }
 
-/// Resolve component roles for a named transform.
+/// Resolve a supported calendar name for a component role.
+pub fn selector_name(text: &str, selector: Selector) -> Result<i64, Failure> {
+    let weekday = selector == Selector::Weekday;
+    let value = crate::parser::config::default_calendar_name(text, weekday);
+    if value < 0 {
+        return Err(Failure::new(
+            Kind::Value,
+            format!(
+                "unknown {} name {}",
+                if weekday { "weekday" } else { "month" },
+                native_text_preview(text, '"'),
+            ),
+        ));
+    }
+    Ok(i64::from(value))
+}
+
+/// Resolve the shared roles with the worker's diagnostic type.
 pub fn roles(kind: &str) -> Result<&'static [Role], Failure> {
-    Ok(match kind {
-        "replace" | "adjust" => {
-            const {
-                &[
-                    OPTIONAL,
-                    bounded(1, 12, 0),
-                    bounded(1, 31, 0),
-                    bounded(0, 23, 0),
-                    bounded(0, 59, 0),
-                    bounded(0, 59, 0),
-                    bounded(0, 999_999, 0),
-                    bounded(0, 999, 0),
-                ]
-            }
-        }
-        "add" | "sub" => &[REQUIRED; 11],
-        "year" => const { &[REQUIRED, bounded(1, 12, 1), bounded(1, 31, 0)] },
-        "quarter" => const { &[REQUIRED, bounded(1, 3, 0), bounded(1, 31, 0)] },
-        "month" => const { &[REQUIRED, bounded(1, 31, 0)] },
-        "weekday" => const { &[REQUIRED, bounded(0, 6, 2)] },
-        "day" => &[REQUIRED],
-        _ => return Err(Failure::new(Kind::Runtime, "unknown calendar transform")),
-    })
+    date_transform::roles(kind)
+        .ok_or_else(|| Failure::new(Kind::Runtime, "unknown calendar transform"))
 }
+
 /// Read typed values in the requested component role.
 pub fn values(source: &Series, scalar: bool, role: Role) -> Result<Column<Option<i64>>, Failure> {
     let mut output = Vec::with_capacity(source.len());
@@ -126,10 +68,10 @@ pub fn values(source: &Series, scalar: bool, role: Role) -> Result<Column<Option
                 .iter()
                 .enumerate()
             {
-                output.push(role.value(value).map_err(|e| e.at(row))?);
+                output.push(validate_value(role, value).map_err(|e| e.at(row))?);
             }
         }
-        DataType::String if role.names != 0 => {
+        DataType::String if role.selector != Selector::Numeric => {
             for (row, value) in source
                 .str()
                 .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
@@ -137,10 +79,10 @@ pub fn values(source: &Series, scalar: bool, role: Role) -> Result<Column<Option
                 .enumerate()
             {
                 let value = value
-                    .map(|value| role.name(value))
+                    .map(|value| selector_name(value, role.selector))
                     .transpose()
                     .map_err(|e| e.at(row))?;
-                output.push(role.value(value).map_err(|e| e.at(row))?);
+                output.push(validate_value(role, value).map_err(|e| e.at(row))?);
             }
         }
         _ => {
@@ -168,16 +110,12 @@ pub(super) fn query_values(
     scalar: bool,
     names: u8,
 ) -> Result<Column<Option<i64>>, Failure> {
-    values(
-        source,
-        scalar,
-        Role {
-            optional: false,
-            names,
-            low: None,
-            high: None,
-        },
-    )
+    let kind = match names {
+        1 => "is_month",
+        2 => "is_weekday",
+        _ => "is_day",
+    };
+    values(source, scalar, roles(kind)?[0])
 }
 
 #[derive(Deserialize)]
@@ -227,7 +165,7 @@ pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
     let roles = roles(&kwargs.kind).map_err(|e| e.polars(&kwargs.entry))?;
     polars_ensure!(kwargs.version==crate::wire::VERSION&&kwargs.scalars.len()==roles.len()&&(fields.len()==roles.len()+1||fields.len()==roles.len()+2),InvalidOperation:"invalid native transform preparation");
     for (field, role) in fields[1..=roles.len()].iter().zip(roles) {
-        polars_ensure!(field.dtype().is_integer()||(role.optional&&field.dtype()==&DataType::Null)||(role.names!=0&&field.dtype()==&DataType::String),InvalidOperation:"{}: invalid field dtype for {}",kwargs.entry,field.name());
+        polars_ensure!(field.dtype().is_integer()||(role.optional&&field.dtype()==&DataType::Null)||(role.selector!=Selector::Numeric&&field.dtype()==&DataType::String),InvalidOperation:"{}: invalid field dtype for {}",kwargs.entry,field.name());
     }
     if let Some(field) = fields.get(kwargs.scalars.len() + 1) {
         polars_ensure!(field.dtype()==&DataType::Boolean,InvalidOperation:"ambiguous Expr requires Boolean dtype")
@@ -477,34 +415,4 @@ pub fn pldt_transform(inputs: &[Series], kwargs: Options) -> PolarsResult<Series
         },
     )
     .map_err(|e| e.polars(&kwargs.entry))
-}
-
-#[cold]
-fn native_text_preview(value: &str, quote: char) -> String {
-    const LIMIT: usize = 120;
-    let truncated = value
-        .chars()
-        .flat_map(char::escape_debug)
-        .nth(LIMIT - 2)
-        .is_some();
-    let suffix = if truncated {
-        format!("... (length {})", value.chars().count())
-    } else {
-        String::new()
-    };
-    let mut remaining = LIMIT - 2 - suffix.len();
-    let mut out = String::new();
-    out.push(quote);
-    for ch in value.chars() {
-        let escaped = ch.escape_debug();
-        let width = escaped.clone().count();
-        if width > remaining {
-            break;
-        }
-        out.extend(escaped);
-        remaining -= width;
-    }
-    out.push(quote);
-    out.push_str(&suffix);
-    out
 }

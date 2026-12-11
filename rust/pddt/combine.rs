@@ -1,11 +1,10 @@
 //! Prepare separate date/clock sources once and assemble one final native column.
-use super::arguments::{Column, date_missing, length};
+use super::arguments::{Column, length};
 use super::common::{NS_DAY, Rows, broadcast_tick, finish};
 use crate::date_parts::{Piece, Reader};
 use crate::epoch::{self, Parsed, Unit, Zone};
-use pyo3::ffi;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyString};
+use pyo3::types::PyBytes;
 
 #[pyclass(frozen, name = "_PddtParts")]
 struct Parts {
@@ -110,17 +109,7 @@ fn _pddt_parts<'py>(
             },
         });
     }
-    let scalar = !column
-        && (data.is_none()
-            || date_missing(data)?
-            || data.is_instance_of::<PyString>()
-            || unsafe {
-                ffi::PyDate_Check(data.as_ptr()) != 0
-                    || ffi::PyTime_Check(data.as_ptr()) != 0
-                    || ffi::PyIndex_Check(data.as_ptr()) != 0
-            }
-            || crate::numeric::supported_float(data)
-            || crate::numpy_scalar::datetime_ticks(data)?.is_some());
+    let scalar = crate::date_input::InputRole::Combine.scalar(data, column)?;
     let today = scalar && data.is_none() && !clock;
     let values = if scalar {
         if data.is_none() {

@@ -180,15 +180,7 @@ fn _pddt_diff<'py>(
             values.push(value);
         }
         Column::Values(values)
-    } else if !column
-        && (super::prepare::missing(target)
-            || target.is_instance_of::<PyString>()
-            || target.is_instance_of::<pyo3::types::PyDate>()
-            || crate::numeric::is_bool(target)
-            || crate::numeric::supported_float(target)
-            || unsafe { pyo3::ffi::PyIndex_Check(target.as_ptr()) != 0 }
-            || crate::numpy_scalar::datetime_ticks(target)?.is_some())
-    {
+    } else if crate::date_input::InputRole::DateTarget.scalar(target, column)? {
         Column::Scalar(
             read(target, &opts)
                 .and_then(|value| domain(value, aware))

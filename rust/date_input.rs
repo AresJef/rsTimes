@@ -8,15 +8,162 @@ use crate::parser::fields::{Lenient, Nano, Policy, Precision, Strict};
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyInt, PyString};
+use pyo3::types::{PyByteArray, PyBytes, PyDate, PyDelta, PyInt, PyString, PyTime};
 
 const NS_DAY: i128 = 86_400_000_000_000;
 static MISSING: PyOnceLock<(Py<PyAny>, Py<PyAny>)> = PyOnceLock::new();
 
-/// Exact missing words for UTF8-backed columns; scalar strings retain their
-/// borrowed codepoint check rather than being encoded for this helper.
-pub(crate) fn missing_utf8(value: &str) -> bool {
-    matches!(value, "" | "NaT" | "NAT" | "nat" | "NaN" | "NAN" | "nan")
+pub(crate) use rstimes_core::format::temporal_output::missing_text as missing_utf8;
+
+#[derive(Clone, Copy)]
+pub(crate) enum ScalarClass {
+    Missing,
+    Bool,
+    Integer,
+    Float,
+    Text,
+    Bytes,
+    Date,
+    Time,
+    NumpyDate,
+    NumpyDuration,
+    Timedelta,
+    Delta,
+    FloatProtocol,
+    Other,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum InputRole {
+    Component,
+    IntegerFactory,
+    DateFactory,
+    DateTarget,
+    Combine,
+    NumericEpoch,
+}
+
+pub(crate) fn has_index(value: &Bound<'_, PyAny>) -> bool {
+    // SAFETY: this reads the live object's slot without calling the protocol.
+    unsafe { ffi::PyIndex_Check(value.as_ptr()) != 0 }
+}
+
+fn has_float(value: &Bound<'_, PyAny>) -> bool {
+    // SAFETY: the bound value keeps its real type alive. Looking up the
+    // numeric protocol slot does not invoke Python conversion.
+    unsafe { !ffi::PyType_GetSlot(ffi::Py_TYPE(value.as_ptr()), ffi::Py_nb_float).is_null() }
+}
+
+impl ScalarClass {
+    fn read(value: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if missing(value) {
+            Ok(Self::Missing)
+        } else if crate::numeric::is_bool(value) {
+            Ok(Self::Bool)
+        } else if value.is_instance_of::<PyString>() {
+            Ok(Self::Text)
+        } else if value.is_instance_of::<PyBytes>() || value.is_instance_of::<PyByteArray>() {
+            Ok(Self::Bytes)
+        } else if value.is_instance_of::<PyInt>() {
+            Ok(Self::Integer)
+        } else if crate::numeric::supported_float(value) {
+            Ok(Self::Float)
+        } else if value.is_instance_of::<PyDate>() {
+            Ok(Self::Date)
+        } else if value.is_instance_of::<PyTime>() {
+            Ok(Self::Time)
+        } else if value.is_instance_of::<PyDelta>() {
+            Ok(Self::Timedelta)
+        } else if value.is_instance_of::<crate::delta::Delta>() {
+            Ok(Self::Delta)
+        } else if crate::numpy_scalar::is_datetime(value)? {
+            Ok(Self::NumpyDate)
+        } else if crate::numpy_scalar::duration_ticks(value)?.is_some() {
+            Ok(Self::NumpyDuration)
+        } else if has_float(value) {
+            Ok(Self::FloatProtocol)
+        } else {
+            Ok(Self::Other)
+        }
+    }
+}
+
+impl InputRole {
+    /// Decide the input shape without running __iter__, __index__, or __float__.
+    pub(crate) fn scalar(self, value: &Bound<'_, PyAny>, column: bool) -> PyResult<bool> {
+        use ScalarClass::*;
+        if column {
+            return Ok(false);
+        }
+        if matches!(
+            self,
+            Self::NumericEpoch | Self::IntegerFactory | Self::DateFactory | Self::Combine
+        ) {
+            let missing = if matches!(self, Self::NumericEpoch) {
+                crate::numeric_epoch::missing(value)?
+            } else {
+                date_missing(value)?
+            };
+            if missing {
+                return Ok(true);
+            }
+        }
+        let class = ScalarClass::read(value)?;
+        let inherent_scalar = match class {
+            Missing | Bool | Integer | Float | Text => true,
+            Bytes => matches!(
+                self,
+                Self::Component | Self::IntegerFactory | Self::DateFactory | Self::NumericEpoch
+            ),
+            Date | NumpyDate => matches!(
+                self,
+                Self::DateFactory | Self::DateTarget | Self::Combine | Self::NumericEpoch
+            ),
+            Time => {
+                matches!(self, Self::Combine)
+                    || matches!(self, Self::NumericEpoch) && has_float(value)
+            }
+            NumpyDuration => matches!(self, Self::NumericEpoch),
+            Timedelta | Delta => matches!(self, Self::NumericEpoch) && has_float(value),
+            FloatProtocol => matches!(self, Self::NumericEpoch),
+            Other => false,
+        };
+        // A real index slot qualifies the shape in every role, including
+        // subclasses whose stored type has a separate validation path.
+        Ok(inherent_scalar || has_index(value))
+    }
+}
+
+/// Validate shared ISO output options in separator-then-timespec order.
+pub(crate) fn iso_output_options<'a>(
+    separator: Option<&'a Bound<'_, PyAny>>,
+    timespec: Option<&Bound<'_, PyAny>>,
+    invalid_timespec: &'static str,
+) -> PyResult<(&'a str, u8)> {
+    let separator = if let Some(value) = separator {
+        value
+            .cast::<PyString>()
+            .map_err(|_| crate::error_context::type_error("sep must be one Unicode character"))?
+            .to_str()?
+    } else {
+        "T"
+    };
+    if separator.chars().count() != 1 {
+        return Err(crate::error_context::value_error(
+            "sep must be one Unicode character",
+        ));
+    }
+    let timespec = if let Some(value) = timespec {
+        value
+            .cast::<PyString>()
+            .map_err(|_| crate::error_context::type_error("timespec must be a string"))?
+            .to_str()?
+    } else {
+        "auto"
+    };
+    let precision = crate::temporal_output::iso_precision(timespec)
+        .ok_or_else(|| crate::error_context::value_error(invalid_timespec))?;
+    Ok((separator, precision))
 }
 
 /// Cache actual optional pandas missing singletons once; no pandas import here.
@@ -101,7 +248,7 @@ pub(crate) fn missing_text(text: &Bound<'_, PyString>) -> PyResult<bool> {
     if length != 3 {
         return Ok(false);
     }
-    for token in [c"NaT", c"NAT", c"nat", c"NaN", c"NAN", c"nan"] {
+    for token in rstimes_core::format::temporal_output::MISSING_TEXT {
         // The public Unicode comparison reads code points, including surrogates.
         let result =
             unsafe { ffi::PyUnicode_CompareWithASCIIString(text.as_ptr(), token.as_ptr()) };

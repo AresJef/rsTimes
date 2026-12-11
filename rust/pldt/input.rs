@@ -15,13 +15,12 @@ pub(super) use rstimes_polars::input::{
 
 pub(super) fn selected(unit: Option<&str>) -> PyResult<Option<Unit>> {
     unit.map(|value| {
-        let unit = crate::epoch::parse_unit(value)?;
-        if unit == Unit::Second {
-            return Err(crate::error_context::value_error(
+        factory_unit(value).or_else(|_| {
+            crate::epoch::parse_unit(value)?;
+            Err(crate::error_context::value_error(
                 "Pldt: unit must be 'ms', 'us' or 'ns'; seconds are an input/output quantity, not a Polars Datetime storage unit",
-            ));
-        }
-        Ok(unit)
+            ))
+        })
     }).transpose()
 }
 
@@ -39,6 +38,35 @@ fn scale_error(py: Python<'_>, error: ScaleError, row: usize) -> PyErr {
 
 fn native_error(error: PolarsError) -> PyErr {
     super::eager_error(error)
+}
+
+fn convert_unit<'py>(
+    source: &Series,
+    target: &Bound<'py, PyAny>,
+    unit: Unit,
+    round_ok: bool,
+    entry: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = target.py();
+    let result = py
+        .detach(|| as_unit(source, unit, round_ok))
+        .map_err(|error| error.python_as_unit(py, entry, unit))?;
+    super::export(py, &result, target)
+}
+
+/// Convert existing date coordinates with independent validity and no timezone change.
+#[pyfunction]
+#[pyo3(signature=(source,target,unit,round_ok=Truth(false),*,entry="Pldt.as_unit"))]
+fn _pldt_as_unit<'py>(
+    source: PySeries,
+    target: &Bound<'py, PyAny>,
+    unit: &str,
+    round_ok: Truth,
+    entry: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    let unit = factory_unit(unit)
+        .map_err(|error| error.python_parameter(target.py(), entry, Some("unit")))?;
+    convert_unit(&source.0, target, unit, round_ok.0, entry)
 }
 
 /// Read known native dtype and metadata once, without Python scalar dates.
@@ -63,6 +91,11 @@ fn _pldt_native<'py>(
     let py = target.py();
     let source = source.0;
     let requested = selected(unit)?;
+    if let Some(entry) = as_unit_entry {
+        let unit = requested
+            .ok_or_else(|| crate::error_context::value_error("as_unit requires a target unit"))?;
+        return convert_unit(&source, target, unit, round_ok.0, entry);
+    }
     let strict;
     let policy = if let Some(value) = policy.as_ref() {
         &value.value
@@ -157,10 +190,7 @@ fn _pldt_native<'py>(
                     },
                 )
             })
-            .map_err(|error| match as_unit_entry.zip(requested) {
-                Some((entry, unit)) => error.python_as_unit(py, entry, unit),
-                None => error.python(py, "Pldt"),
-            })?,
+            .map_err(|error| error.python(py, "Pldt"))?,
             target,
         );
     };
@@ -302,6 +332,7 @@ fn _pldt_register_missing(py: Python<'_>, na: Py<PyAny>, nat: Py<PyAny>) {
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pldt_as_unit, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_native, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_objects, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_register_missing, module)?)

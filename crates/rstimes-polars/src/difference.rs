@@ -134,14 +134,17 @@ fn numpy_failure(error: CoreError) -> Failure {
 fn check_awareness(
     value: Option<(i128, bool)>,
     aware: bool,
-    row: usize,
+    row: Option<usize>,
 ) -> Result<Option<i128>, Failure> {
     if value.is_some_and(|(_, target_aware)| target_aware != aware) {
-        return Err(Failure::new(
+        let error = Failure::new(
             Kind::Type,
             "cannot mix naive and aware date targets; prepare the target timezone explicitly",
-        )
-        .at(row));
+        );
+        return Err(match row {
+            Some(row) => error.at(row),
+            None => error,
+        });
     }
     Ok(value.map(|(nanos, _)| nanos))
 }
@@ -439,7 +442,7 @@ pub fn execute_epochs(
         EpochTargets::Scalar(value) => plan.epochs(
             source,
             unit,
-            std::iter::once(check_awareness(value, aware, 0)),
+            std::iter::once(check_awareness(value, aware, None)),
             true,
         ),
         EpochTargets::Slice(values) => {
@@ -450,7 +453,7 @@ pub fn execute_epochs(
                 values
                     .iter()
                     .enumerate()
-                    .map(|(row, &value)| check_awareness(value, aware, row)),
+                    .map(|(row, &value)| check_awareness(value, aware, Some(row))),
                 false,
             )
         }
@@ -529,7 +532,7 @@ pub fn execute(
                             .map(crate::wire::unpack_date)
                             .transpose()
                             .map_err(|e| e.at(row))?;
-                        check_awareness(value, aware, row)
+                        check_awareness(value, aware, (!scalar).then_some(row))
                     });
             plan.epochs(source, unit, values, scalar)
         }
@@ -587,7 +590,7 @@ pub fn execute(
                         check_awareness(
                             value.map(|v| (i128::from(v) * Unit::Second.nanos(), false)),
                             aware,
-                            row,
+                            (!scalar).then_some(row),
                         )
                     });
             plan.epochs(source, unit, values, scalar)
@@ -600,8 +603,8 @@ pub fn execute(
         ),
         _ if scalar => {
             let mut value = None;
-            visit_parsed_targets(target, unicode, |row, target| {
-                value = check_awareness(target, aware, row)?;
+            visit_parsed_targets(target, unicode, |_, target| {
+                value = check_awareness(target, aware, None)?;
                 Ok(())
             })?;
             plan.epochs(source, unit, (0..target.len()).map(|_| Ok(value)), true)
@@ -609,7 +612,7 @@ pub fn execute(
         _ => {
             let mut values = Vec::with_capacity(target.len());
             visit_parsed_targets(target, unicode, |row, target| {
-                values.push(check_awareness(target, aware, row)?);
+                values.push(check_awareness(target, aware, Some(row))?);
                 Ok(())
             })?;
             plan.epochs(source, unit, values.into_iter().map(Ok), false)
