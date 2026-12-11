@@ -263,7 +263,7 @@ def validate_cargo_versions(root, version):
     for crate, path in manifests.items():
         cargo_version = tomllib.loads((root / path).read_text(encoding="utf-8"))["package"]["version"]
         assert Version(cargo_version) == version, (
-            f"{path}: version {cargo_version} does not match pyproject.toml version {version}"
+            f"{path.as_posix()}: version {cargo_version} does not match pyproject.toml version {version}"
         )
         versions[crate] = cargo_version
     return versions
@@ -290,7 +290,10 @@ def main():
     cargo_version = cargo_versions.pop("rstimes")
     wheels = sorted(args.directory.glob("*.whl"))
     sdists = sorted(args.directory.glob("*.tar.gz"))
-    assert len(wheels) == args.wheels and len(sdists) == args.sdists, (wheels, sdists)
+    assert len(wheels) == args.wheels and len(sdists) == args.sdists, (
+        [path.as_posix() for path in wheels],
+        [path.as_posix() for path in sdists],
+    )
     assert set(args.directory.iterdir()) == set(wheels + sdists), "Unexpected file in upload directory"
     sources = production_files()
     matrix_path = ROOT / MATRIX_FILE

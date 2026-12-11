@@ -64,9 +64,11 @@ def test_release_rejects_workspace_crate_version_drift(tmp_path, drifted):
         version = "9.9.9" if crate == drifted else "1.1.2"
         path.write_text(f'[package]\nversion = "{version}"\n', encoding="utf-8")
 
-    expected = re.escape(f"crates/{drifted}/Cargo.toml: version 9.9.9 does not match pyproject.toml version 1.1.2")
-    with pytest.raises(AssertionError, match=expected):
+    with pytest.raises(AssertionError) as error:
         manifest.validate_cargo_versions(tmp_path, Version("1.1.2"))
+    assert str(error.value) == (
+        f"crates/{drifted}/Cargo.toml: version 9.9.9 does not match pyproject.toml version 1.1.2"
+    )
 
 
 def test_wheel_smoke_checks_all_manifest_licenses():
