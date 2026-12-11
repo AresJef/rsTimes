@@ -3,8 +3,9 @@ use super::common::{Rows, finish, pack_error, pack_tick};
 use crate::epoch::{Parsed, Unit, Zone};
 use crate::error_context::range_generate_error;
 use crate::range_calendar::{Business, Frequency, Kind, Plan};
+use crate::range_generate::Inclusive;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDelta, PyDeltaAccess, PyDict};
+use pyo3::types::{PyBytes, PyDelta, PyDict};
 
 type RangeOutput<'py> = (Bound<'py, PyBytes>, &'static str, Py<PyAny>, usize, usize);
 
@@ -26,10 +27,7 @@ fn duration(props: &Bound<'_, PyDict>) -> PyResult<i128> {
     let delta = value
         .cast::<PyDelta>()
         .map_err(|_| crate::error_context::type_error("frequency offset must be a timedelta"))?;
-    Ok(
-        (i128::from(delta.get_days()) * 86400 + i128::from(delta.get_seconds())) * 1_000_000_000
-            + i128::from(delta.get_microseconds()) * 1000,
-    )
+    Ok(crate::numeric_epoch::timedelta_nanoseconds(delta))
 }
 
 #[pyfunction]
@@ -186,7 +184,7 @@ fn pack_linear_naive_range<'py>(
     let (Some(first), None, Some(frequency)) = (input.start, input.end, input.frequency) else {
         return Ok(None);
     };
-    if input.inclusive != (true, true) || length < 2 {
+    if !matches!(input.inclusive, Inclusive::Both) || length < 2 {
         return Ok(None);
     }
     let nanos = match frequency.kind {
@@ -608,8 +606,7 @@ fn _pddt_range_sequence<'py>(
     known_start: Option<i128>,
     known_end: Option<i128>,
 ) -> PyResult<RangeOutput<'py>> {
-    let (left, right) =
-        crate::range_calendar::inclusive(inclusive).map_err(crate::error_context::value_error)?;
+    let inclusive = Inclusive::parse(inclusive).map_err(crate::error_context::value_error)?;
     crate::range_generate::arity(
         start.is_some(),
         end.is_some(),
@@ -639,7 +636,7 @@ fn _pddt_range_sequence<'py>(
         periods,
         frequency: plan.as_ref().map(|plan| &plan.frequency),
         unit,
-        inclusive: (left, right),
+        inclusive,
         known_start,
         known_end,
     };
@@ -728,8 +725,7 @@ fn _pddt_range_external<'py>(
     infer: bool,
 ) -> PyResult<RangeOutput<'py>> {
     let data = data.as_slice()?;
-    let (left, right) =
-        crate::range_calendar::inclusive(inclusive).map_err(crate::error_context::value_error)?;
+    let inclusive = Inclusive::parse(inclusive).map_err(crate::error_context::value_error)?;
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime(
             "invalid generated date buffer",
@@ -780,7 +776,7 @@ fn _pddt_range_external<'py>(
         first,
         last,
         count,
-        (left, right),
+        inclusive,
     );
     let target = (!inputs.zone.bind(py).is_none()).then(|| inputs.zone.bind(py));
     let (data, unit, zone) = finish(py, rows, Some(selected), target, "Pddt.date_range", &policy)?;

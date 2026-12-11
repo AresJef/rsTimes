@@ -2,7 +2,7 @@
 use crate::epoch::Unit;
 use crate::range_calendar::{Business, Frequency, FrequencyError, Kind, Plan, parse_frequency};
 use pyo3::prelude::*;
-use pyo3::types::{PyDelta, PyDeltaAccess, PyString};
+use pyo3::types::{PyDelta, PyString};
 
 pub(crate) fn frequency_error(error: FrequencyError) -> PyErr {
     match error {
@@ -48,9 +48,7 @@ fn _pldt_frequency(value: &Bound<'_, PyAny>) -> PyResult<Option<Plan>> {
         return fixed(value, crate::precision::quantum_unit(value)).map(Some);
     }
     if let Ok(value) = value.cast::<PyDelta>() {
-        let ns = (i128::from(value.get_days()) * 86400 + i128::from(value.get_seconds()))
-            * 1_000_000_000
-            + i128::from(value.get_microseconds()) * 1000;
+        let ns = crate::numeric_epoch::timedelta_nanoseconds(value);
         return fixed(ns, crate::precision::quantum_unit(ns)).map(Some);
     }
     Err(crate::error_context::type_error(

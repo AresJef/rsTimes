@@ -123,7 +123,7 @@ def _query_operation(owner, code, method, value=_NO_QUERY_TARGET, names=0, param
                 target = cast(pl.Expr, value)
                 scalar = target.meta.is_scalar()
             else:
-                argument, scalar = _component(value, entry, parameter, False, names, None, None)
+                argument, scalar = _component(value, entry, f"is_{parameter}", 0, parameter, bool(names))
                 target = cast(pl.Series, argument)
                 if expression:
                     target = pl.lit(target[0], dtype=pl.Int64) if scalar else pl.lit(target)

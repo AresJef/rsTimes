@@ -3,7 +3,10 @@
 from types import FunctionType
 from typing import TypeGuard
 
+import numpy as np
+
 from .._native import _bool_option
+from .optional import loaded_pandas, loaded_polars
 
 
 def is_text(value: object) -> TypeGuard[str]:
@@ -15,6 +18,18 @@ def is_integer(value: object) -> TypeGuard[int]:
     """Accept actual integer subclasses while excluding bool."""
     kind = type(value)
     return kind is int or (kind is not bool and issubclass(kind, int))
+
+
+def is_known_collection(value: object) -> bool:
+    """Recognize concrete collection families without probing iteration."""
+    kind = type(value)
+    if issubclass(kind, (list, tuple, dict, set, frozenset, np.ndarray)):
+        return True
+    pd = loaded_pandas()
+    if pd is not None and issubclass(kind, (pd.Series, pd.Index, pd.api.extensions.ExtensionArray)):
+        return True
+    pl = loaded_polars()
+    return pl is not None and issubclass(kind, (pl.Series, pl.DataFrame, pl.LazyFrame))
 
 
 def boolean(value, entry, parameter):

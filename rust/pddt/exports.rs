@@ -485,30 +485,11 @@ fn _pddt_objects<'py>(
         group: 0,
     };
     if kind == 5 {
-        options.sep = if let Some(sep) = option {
-            sep.cast::<PyString>()
-                .map_err(|_| crate::error_context::type_error("sep must be one Unicode character"))?
-                .to_str()?
-        } else {
-            "T"
-        };
-        if options.sep.chars().count() != 1 {
-            return Err(crate::error_context::value_error(
-                "sep must be one Unicode character",
-            ));
-        }
-        let spec = if let Some(spec) = timespec {
-            spec.cast::<PyString>()
-                .map_err(|_| crate::error_context::type_error("timespec must be a string"))?
-                .to_str()?
-        } else {
-            "auto"
-        };
-        options.precision = crate::temporal_output::iso_precision(spec).ok_or_else(|| {
-            crate::error_context::value_error(
-                "unknown ISO timespec; use auto, hours, minutes, seconds, milliseconds, microseconds or nanoseconds",
-            )
-        })?;
+        (options.sep, options.precision) = crate::date_input::iso_output_options(
+            option,
+            timespec,
+            "unknown ISO timespec; use auto, hours, minutes, seconds, milliseconds, microseconds or nanoseconds",
+        )?;
     } else if kind == 7 || kind == 8 {
         options.group = crate::localization::name_group(py, option)?;
     }

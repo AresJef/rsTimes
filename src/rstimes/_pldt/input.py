@@ -10,7 +10,7 @@ from polars.plugins import register_plugin_function
 from sys import modules as _SYS_MODULES
 from typing import cast
 from zoneinfo import ZoneInfo
-from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, _SeriesT, _unit, pl
+from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, _SeriesT, _unit as validate_unit, pl
 from .. import pldt as _public
 from .._core.formatting import prepare_format as _prepare_format
 from .._core.localization import local_timezone as _local_zone, resolve_timezone as _resolve_zone
@@ -141,9 +141,8 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
         )
     pandas = _pandas_types()
     if issubclass(source_type, pandas.rejected_constructor) or data is None:
-        raise _own_error(TypeError("data must be a one-dimensional date collection; use [value] for one date"), "data", original)
+        raise _own_error(TypeError("data must be a one-dimensional date collection; use [value] for one date"), "data", data)
     source_name = None
-    source_zone = None
     base_unit = None
     if issubclass(source_type, pandas.column):
         source_name = getattr(data, "name", None)
@@ -189,14 +188,12 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
         data = _plain_series(data)  # Independent shell; retain typed native owner/chunks.
         source_name = data.name
         kind = data.dtype.base_type()
-        if kind not in (pl.String, pl.Object) and (kind in (pl.Date, pl.Datetime, pl.Null) or data.dtype.is_numeric()):
+        if kind in (pl.Date, pl.Datetime, pl.Null) or data.dtype.is_numeric():
             result = _pldt_native(data, pl.Series, unit, copy, tz=tz, policy=policy)
-            if name is None or name == source_name:
-                return result
-            return result.rename(name)
+            return result if name is None or name == source_name else result.rename(name)
         if kind is pl.String:
             return _text_eager(data, unit, tz, policy, default, yearfirst, dayfirst, isoformat, strict, cfg).rename(name if name is not None else source_name)
-        if kind not in (pl.String, pl.Object):
+        if kind is not pl.Object:
             raise _own_error(TypeError("unsupported date dtype; Time/Duration/List/Struct/Boolean are not dates"), "data", original)
     # Rust obtains the iterator exactly once and preserves user protocol failures.
     return _pldt_objects(data, pl.Series, unit, base_unit, name if name is not None else _name(source_name) or "", default, yearfirst, dayfirst, isoformat, strict, cfg, tz, policy)
@@ -224,7 +221,7 @@ def _text_expression(source, *, unit=None, tz=None, default=None, yearfirst: _Bo
         target = _prepare_zone(tz)
         policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
         if fmt is _NO_FORMAT:
-            unit = _unit(unit, optional=True)
+            unit = validate_unit(unit, optional=True)
             context = _pldt_prepare_text(cfg=cfg, default=default, yearfirst=yearfirst,
                                          dayfirst=dayfirst, isoformat=isoformat,
                                          strict=strict, expression=True)
@@ -233,7 +230,7 @@ def _text_expression(source, *, unit=None, tz=None, default=None, yearfirst: _Bo
             context = _pldt_prepare_format(_prepare_format(fmt), cfg)
             if unit is None and context.has_fraction:
                 raise _own_error(ValueError("a format containing %f requires an explicit unit for Expr output"), "unit", unit)
-            unit = "us" if unit is None else _unit(unit)
+            unit = "us" if unit is None else validate_unit(unit)
             if target is None and context.has_timezone:
                 raise _own_error(ValueError("a format containing a timezone directive requires an explicit tz for Expr output"), "tz", tz)
             options = context.plugin_kwargs()
@@ -252,7 +249,7 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
                     cfg=None, ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
     pandas = _pandas_types()
     try:
-        unit = _unit(unit, optional=True)
+        unit = validate_unit(unit, optional=True)
         name = _name(name)
         source_type = type(data)
         if name is None and issubclass(source_type, pandas.named_column):
@@ -302,7 +299,7 @@ def _size(value, entry):
 def _clock_factory(cls: type[_SeriesT], size, tz, unit, name, entry, naive: bool) -> _SeriesT:
     try:
         size = _size(size, entry)
-        unit = "us" if unit is None else _unit(unit)
+        unit = "us" if unit is None else validate_unit(unit)
         name = _name(name)
         zone = _prepare_zone(_local_zone()) if naive and size else _prepare_zone(tz)
         target = _public.Pldt if cls is _public.Pldt else pl.Series
@@ -315,7 +312,7 @@ def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=
                    ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise", entry) -> _SeriesT:
     pandas = _pandas_types()
     try:
-        unit = _unit(unit, optional=True)
+        unit = validate_unit(unit, optional=True)
         name = _name(name)
         size = None if size is None else _size(size, entry)
         target_zone = _prepare_zone(tz)
@@ -369,7 +366,7 @@ def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=
 def _numeric_expression(source, kind, *, unit=None, tz=None,
                         ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise", entry):
     try:
-        unit = _unit(unit, optional=True)
+        unit = validate_unit(unit, optional=True)
         target = _prepare_zone(tz)
         local = _prepare_zone(_local_zone()) if kind == "local_timestamp" else None
         policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
@@ -392,7 +389,7 @@ def _range_factory(cls: type[_SeriesT], start=None, *, end=None, periods=None, f
     pd = pandas.module
     entry = "Pldt.date_range"
     try:
-        unit = _unit(unit, optional=True)
+        unit = validate_unit(unit, optional=True)
         name = _name(name)
         if periods is not None:
             periods = _integer_arg(periods, entry, "periods")
@@ -458,7 +455,7 @@ def _iso_factory(cls: type[_SeriesT], data, *, size=None, tz=None, unit=None, na
                  ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
     pandas = _pandas_types()
     try:
-        unit = _unit(unit, optional=True)
+        unit = validate_unit(unit, optional=True)
         size = None if size is None else _size(size, "Pldt.fromisoformat")
         name = _name(name)
         target = _prepare_zone(tz)
@@ -490,7 +487,7 @@ def _iso_factory(cls: type[_SeriesT], data, *, size=None, tz=None, unit=None, na
 
 def _iso_expression(source, *, tz=None, unit=None, ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise"):
     try:
-        unit = _unit(unit, optional=True)
+        unit = validate_unit(unit, optional=True)
         target = _prepare_zone(tz)
         policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
         data = policy.plugin_kwargs()
@@ -507,7 +504,7 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
     pandas = _pandas_types()
     entry = "Pldt." + {"date": "fromdate", "datetime": "fromdatetime", "numpy": "fromdatetime64"}[kind]
     try:
-        unit = _unit(unit, optional=True)
+        unit = validate_unit(unit, optional=True)
         name = _name(name)
         size = None if size is None else _size(size, entry)
         zone = _prepare_zone(tz)
@@ -546,7 +543,7 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
                     if kind == "datetime" and zone is None:
                         _prepare_zone(source_zone, "data")
                     if unit is None:
-                        unit = _unit("ms" if data.unit == "s" else data.unit)
+                        unit = validate_unit("ms" if data.unit == "s" else data.unit)
                     data = _real_pandas_source(data, source_zone)
             arrow = _pandas_timestamp_column(data)
             if arrow is not None:
@@ -590,7 +587,7 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
 def _date_expression(source, kind, *, tz=None, unit=None, ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise"):
     entry = "Pldt.fromdate" if kind == "date" else "Pldt.fromdatetime"
     try:
-        unit = _unit(unit, optional=True)
+        unit = validate_unit(unit, optional=True)
         target = _prepare_zone(tz)
         policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
         data = policy.plugin_kwargs()
@@ -709,7 +706,7 @@ def _part_source(value, clock, keep_zone):
 def _combine_factory(cls: type[_SeriesT], date, time, *, size=None, tz=None, unit=None, name=None,
                      ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
     try:
-        unit = _unit(unit, optional=True)
+        unit = validate_unit(unit, optional=True)
         size = None if size is None else _size(size, "Pldt.combine")
         name = _name(name)
         target = _prepare_zone(tz)
@@ -725,7 +722,7 @@ def _combine_factory(cls: type[_SeriesT], date, time, *, size=None, tz=None, uni
 
 def _combine_expression(source, time=None, *, tz=None, unit=None, ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise"):
     try:
-        unit = _unit(unit, optional=True)
+        unit = validate_unit(unit, optional=True)
         target = _prepare_zone(tz)
         policy, mask, mask_scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
         args = [source]
@@ -781,13 +778,13 @@ def _calendar_factory(cls: type[_SeriesT], kind, components, *, size=None, tz=No
                       ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
     entry = "Pldt." + {"ordinal": "fromordinal", "iso": "fromisocalendar", "doy": "fromdayofyear"}[kind]
     try:
-        unit = _unit(unit)
+        unit = validate_unit(unit)
         size = None if size is None else _size(size, entry)
         target = _prepare_zone(tz)
         name = _name(name)
         policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
         labels = {"ordinal": ("ordinal",), "iso": ("year", "week", "weekday"), "doy": ("year", "doy")}[kind]
-        prepared = [_integer_operand(value, entry, label) for value, label in zip(components, labels)]
+        prepared = [_integer_operand(value, entry, label) for value, label in zip(components, labels, strict=True)]
         sources = [source for source, _ in prepared]
         scalars = [scalar for _, scalar in prepared]
         selected_name = name if name is not None else sources[0].name
@@ -801,12 +798,12 @@ def _calendar_factory(cls: type[_SeriesT], kind, components, *, size=None, tz=No
 def _calendar_expression(kind, components, *, tz=None, unit: object="us", ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise"):
     entry = "Pldt." + {"ordinal": "fromordinal", "iso": "fromisocalendar", "doy": "fromdayofyear"}[kind]
     try:
-        unit = _unit(unit)
+        unit = validate_unit(unit)
         target = _prepare_zone(tz)
         policy, mask, mask_scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
         labels = {"ordinal": ("ordinal",), "iso": ("year", "week", "weekday"), "doy": ("year", "doy")}[kind]
         args, scalars = [], []
-        for value, label in zip(components, labels):
+        for value, label in zip(components, labels, strict=True):
             if issubclass(type(value), pl.Expr):
                 args.append(value)
                 scalars.append(value.meta.is_scalar())

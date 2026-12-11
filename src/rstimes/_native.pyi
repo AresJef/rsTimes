@@ -303,20 +303,21 @@ def _pddt_combine(date: _PddtParts, time: _PddtParts, policy: _PddtPolicies, loc
     :returns: tuple[bytes, _Unit, tzinfo | None]; errors preserve the native or external exception contract.
     """
 
-def _pddt_component(data: object, column: bool, length: int, entry: str, parameter: str, optional: bool = False, names: int = 0, low: int | None = None, high: int | None = None, buffer: bytes | None = None, kind: str | None = None, mask: bytes | None = None) -> _PddtIntegers:
+def _date_transform_roles(kind: str) -> list[tuple[str, bool]]:
+    """Return component parameter labels and whether they accept selector names."""
+    ...
+
+def _pddt_component(data: object, column: bool, length: int, entry: str, transform: str, field: int, buffer: bytes | None = None, dtype: str | None = None, mask: bytes | None = None) -> _PddtIntegers:
     """Execute the checked private native boundary for _pddt_component.
 
     :param data: Prepared data input; native validation and ownership rules apply.
     :param column: Prepared column input; native validation and ownership rules apply.
     :param length: Prepared length input; native validation and ownership rules apply.
+    :param transform: Named calendar operation.
+    :param field: Zero-based index into the operation’s shared component table.
     :param entry: Prepared entry input; native validation and ownership rules apply.
-    :param parameter: Prepared parameter input; native validation and ownership rules apply.
-    :param optional: Prepared optional input; native validation and ownership rules apply.
-    :param names: Prepared names input; native validation and ownership rules apply.
-    :param low: Prepared low input; native validation and ownership rules apply.
-    :param high: Prepared high input; native validation and ownership rules apply.
     :param buffer: Prepared buffer input; native validation and ownership rules apply.
-    :param kind: Prepared kind input; native validation and ownership rules apply.
+    :param dtype: Signed or unsigned integer storage code when a packed buffer is provided.
     :param mask: Prepared mask input; native validation and ownership rules apply.
     :returns: _PddtIntegers; errors preserve the native or external exception contract.
     """
@@ -844,25 +845,25 @@ class _PldtField:
     """An owned eager date field with its scalar or positional shape."""
 
 
-def _pldt_component_column(source: pl.Series, role: tuple[bool, int, int | None, int | None], entry: str, parameter: str, eager: bool = False) -> pl.Series | _PldtField:
+def _pldt_component_column(source: pl.Series, kind: str, field: int, entry: str, eager: bool = False) -> pl.Series | _PldtField:
     """Execute the checked private native boundary for _pldt_component_column.
 
     :param source: Prepared source input; native validation and ownership rules apply.
-    :param role: Prepared role input; native validation and ownership rules apply.
+    :param kind: Named calendar operation.
+    :param field: Zero-based index into the operation’s shared component table.
     :param entry: Prepared entry input; native validation and ownership rules apply.
-    :param parameter: Prepared parameter input; native validation and ownership rules apply.
     :param eager: Use an owned native field instead of constructing a Series.
     :returns: The prepared field or a Series; errors keep the original context.
     """
 
-def _pldt_component_objects(data: object, column: bool, role: tuple[bool, int, int | None, int | None], entry: str, parameter: str, eager: bool = False) -> tuple[pl.Series | _PldtField, bool]:
+def _pldt_component_objects(data: object, column: bool, kind: str, field: int, entry: str, eager: bool = False) -> tuple[pl.Series | _PldtField, bool]:
     """Execute the checked private native boundary for _pldt_component_objects.
 
     :param data: Prepared data input; native validation and ownership rules apply.
     :param column: Prepared column input; native validation and ownership rules apply.
-    :param role: Prepared role input; native validation and ownership rules apply.
+    :param kind: Named calendar operation.
+    :param field: Zero-based index into the operation’s shared component table.
     :param entry: Prepared entry input; native validation and ownership rules apply.
-    :param parameter: Prepared parameter input; native validation and ownership rules apply.
     :param eager: Use an owned native field instead of constructing a Series.
     :returns: The prepared value and its scalar flag.
     """
@@ -1054,6 +1055,10 @@ def _pldt_nat_collision(source: pl.Series) -> int | None:
     :param source: Prepared source input; native validation and ownership rules apply.
     :returns: int | None; errors preserve the native or external exception contract.
     """
+
+def _pldt_as_unit(source: pl.Series, target: type[_SeriesT], unit: str, round_ok: bool | np.bool_ = ..., *, entry: str = "Pldt.as_unit") -> _SeriesT:
+    """Convert a native date column's resolution while retaining its independent validity."""
+    ...
 
 def _pldt_native(source: pl.Series, target: type[_SeriesT], unit: str | None = None, copy: bool | np.bool_ = ..., round_ok: bool | np.bool_ = ..., numpy_date: tuple[int, int] | None = None, numpy_zone: str | None = None, tz: _PldtZoneContext | None = None, policy: _PldtPolicyContext | None = None, *, as_unit_entry: str | None = None) -> _SeriesT:
     """Read known native dtype and metadata once, without Python scalar dates.

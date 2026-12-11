@@ -204,36 +204,7 @@ pub(crate) fn text_preview(py: Python<'_>, value: &str) -> PyResult<String> {
     helper(py, 5)?.call1((fragment, length))?.extract()
 }
 
-/// Bounded quoted display for native errors, including workers without Python.
-#[cold]
-pub(crate) fn native_text_preview(value: &str, quote: char) -> String {
-    const LIMIT: usize = 120;
-    let truncated = value
-        .chars()
-        .flat_map(char::escape_debug)
-        .nth(LIMIT - 2)
-        .is_some();
-    let suffix = if truncated {
-        format!("... (length {})", value.chars().count())
-    } else {
-        String::new()
-    };
-    let mut remaining = LIMIT - 2 - suffix.len();
-    let mut out = String::new();
-    out.push(quote);
-    for ch in value.chars() {
-        let escaped = ch.escape_debug();
-        let width = escaped.clone().count();
-        if width > remaining {
-            break;
-        }
-        out.extend(escaped);
-        remaining -= width;
-    }
-    out.push(quote);
-    out.push_str(&suffix);
-    out
-}
+pub(crate) use rstimes_core::error::native_text_preview;
 
 /// Complete a native UTF8 row error without copying its whole text into Python.
 #[cold]

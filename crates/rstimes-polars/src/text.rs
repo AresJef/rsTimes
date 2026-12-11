@@ -133,10 +133,7 @@ pub fn output_field(
     ))
 }
 
-/// Only the approved exact missing markers. Bad text is never coerced to null.
-pub fn missing(value: &str) -> bool {
-    matches!(value, "" | "NaT" | "NAT" | "nat" | "NaN" | "NAN" | "nan")
-}
+pub use rstimes_core::format::temporal_output::missing_text as missing;
 
 fn region(rows: &mut Rows, value: &NativeRegion) -> Result<usize, Failure> {
     if !value.available {
@@ -260,8 +257,8 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
             }
         };
         let (nanos, zone, unit) = read().map_err(|mut failure| {
-            let preview: String = value.chars().take(120).collect();
-            failure.message = format!("row {row}, input {preview:?}: {}", failure.message).into();
+            let preview = rstimes_core::error::native_text_preview(value, '"');
+            failure.message = format!("row {row}, input {preview}: {}", failure.message).into();
             failure.at(row)
         })?;
         if run.expression && run.target.is_none() && zone != 0 {

@@ -7,7 +7,7 @@ from typing import Literal, cast, overload, TYPE_CHECKING
 from .._core.localization import resolve_timezone as _timezone
 from .._core.optional import loaded_polars
 from .._core.polars_interop import null_bytes as _polars_null_bytes, plain_series as _plain_series
-from .._core.types import is_text
+from .._core.types import is_text, is_known_collection
 from .._native import (
     _integer_arg,
     _pddt_check_native_dates,
@@ -35,8 +35,6 @@ _NAIVE_DATETIME_UNITS = {np.dtype(f"datetime64[{unit}]"): unit for unit in _UNIT
 _NumericLayout = tuple[bytes, str, bytes | None]
 
 _MIN_TICK = np.iinfo("int64").min
-_KEEP = _pddt_component(None, False, 0, "Pddt", "field", True)
-_ZERO = _pddt_component(0, False, 0, "Pddt", "offset")
 
 @overload
 def _unit(value: object, *, optional: Literal[False] = False) -> _Unit: ...
@@ -193,11 +191,7 @@ def _size(value, entry):
     return value
 
 def _numeric_source(value, parameter="data", integer=False) -> tuple[object, bool, object, _NumericLayout | None]:
-    pl = loaded_polars()
-    known = issubclass(type(value), (list, tuple, dict, set, frozenset, np.ndarray,
-                               pd.Series, pd.Index, pd.api.extensions.ExtensionArray))
-    if pl is not None:
-        known = known or issubclass(type(value), (pl.Series, pl.DataFrame, pl.LazyFrame))
+    known = is_known_collection(value)
     if not known:
         return value, False, None, None
     return _numeric_values(_outer(value, parameter), value, parameter, integer)
@@ -249,10 +243,7 @@ def _combine_part(value, clock):
         ticks = value.cast(pl.Int64).fill_null(_MIN_TICK).to_numpy()
         return _pddt_parts(None, _timezone, True, True, entry,
             _pack_ticks(ticks), "ns", 1, None, True), value.name
-    known = issubclass(type(value), (list, tuple, dict, set, frozenset, np.ndarray,
-                              pd.Series, pd.Index, pd.api.extensions.ExtensionArray))
-    if pl is not None:
-        known = known or issubclass(type(value), (pl.Series, pl.DataFrame, pl.LazyFrame))
+    known = is_known_collection(value)
     if not known:
         return _pddt_parts(value, _timezone, clock, False, entry), None
     values, zone, name, _, validity = _outer(value, "time" if clock else "date")
@@ -267,19 +258,14 @@ def _combine_part(value, clock):
         raise _own_error(TypeError("this dtype does not supply date or clock fields"), "time" if clock else "date", value)
     return _pddt_parts(values, _timezone, clock, True, entry), name
 
-def _component(value, length, entry, parameter, optional=False, names=0, low=None, high=None):
-    if value is None and optional:
-        return _KEEP
-    if type(value) is int:
-        if value == 0 and (low is None or low <= 0) and (high is None or high >= 0):
-            return _ZERO
-        return _pddt_component(value, False, length, entry, parameter, optional, names, low, high)
+def _component(value, length, entry, kind, field, parameter):
+    if value is None or type(value) is int:
+        return _pddt_component(value, False, length, entry, kind, field)
     data, column, _, native = _numeric_source(value, parameter, True)
     dtype = getattr(data, "dtype", None)
     if column and getattr(dtype, "kind", None) in ("M", "m", "b", "c", "f", "S", "V"):
         raise _own_error(TypeError("requires integer fields or explicitly supported stored names, not this dtype"), parameter, value)
     if native is not None:
-        buffer, kind, mask = native
-        return _pddt_component(data, column, length, entry, parameter, optional,
-            names, low, high, buffer, kind, mask)
-    return _pddt_component(data, column, length, entry, parameter, optional, names, low, high)
+        buffer, dtype, mask = native
+        return _pddt_component(data, column, length, entry, kind, field, buffer, dtype, mask)
+    return _pddt_component(data, column, length, entry, kind, field)

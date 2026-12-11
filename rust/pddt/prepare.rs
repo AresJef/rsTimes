@@ -19,7 +19,7 @@ fn _pddt_register(py: Python<'_>, na: Py<PyAny>, nat: Py<PyAny>, resolver: Py<Py
 
 // This specialization retains the adopted pandas NaT numeric-sentinel contract.
 pub(super) type Reader<'a, 'py> = crate::date_input::Reader<'a, 'py, true>;
-pub(super) use crate::date_input::{missing, missing_text, nat, scalar_unit};
+pub(super) use crate::date_input::{missing_text, nat, scalar_unit};
 
 type Prepared<'py> = (Bound<'py, PyBytes>, &'static str, Py<PyAny>);
 

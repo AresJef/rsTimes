@@ -1,9 +1,10 @@
 //! Python-side preparation only. The resulting worker context owns native
 //! values and is never permitted to retain a cfg/default Python object.
 use super::config::{Configs, NativeRules};
+use super::fields::{Lenient, Nano, Strict};
 use super::{Truth, native};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyString};
 use rstimes_polars::wire::TextData;
 
 /// A prepared eager call may reuse native Arc ownership directly. Expressions
@@ -81,34 +82,66 @@ fn _pldt_prepare_text(
     expression: Truth,
 ) -> PyResult<TextContext> {
     let cfg = cfg.filter(|value| !value.is_none());
-    if let Some(value) = cfg {
-        value.cast::<Configs>().map_err(|_| {
-            crate::error_context::expected_type(
-                value,
-                "Pldt.parse",
-                "cfg",
-                "a Configs instance or None",
-            )
-        })?;
-    }
-    let frozen = if expression.0 {
-        cfg.map(|value| super::config::freeze_expression_config(value.cast::<Configs>()?))
-            .transpose()?
-    } else {
-        None
-    };
-    let selected = frozen.as_ref().map(|value| value.bind(py).as_any()).or(cfg);
+    let configuration = cfg
+        .map(|value| {
+            value.cast::<Configs>().map_err(|_| {
+                crate::error_context::expected_type(
+                    value,
+                    "Pldt.parse",
+                    "cfg",
+                    "a Configs instance or None",
+                )
+            })
+        })
+        .transpose()?;
     let yearfirst = yearfirst.map(|value| value.0);
     let dayfirst = dayfirst.map(|value| value.0);
-    TextContext::eager(
-        py,
-        selected,
-        default,
-        yearfirst,
-        dayfirst,
-        isoformat.0,
-        strict.0,
-    )
+    if let Some(configuration) = configuration.filter(|_| expression.0) {
+        let frozen = super::config::freeze_expression_config(configuration)?;
+        let default = if let Some(text) = default.and_then(|value| value.cast::<PyString>().ok()) {
+            if strict.0 {
+                super::prepare_snapshot_default::<Nano<Strict>>(
+                    text,
+                    yearfirst,
+                    dayfirst,
+                    isoformat.0,
+                    &frozen,
+                )?
+            } else {
+                super::prepare_snapshot_default::<Nano<Lenient>>(
+                    text,
+                    yearfirst,
+                    dayfirst,
+                    isoformat.0,
+                    &frozen,
+                )?
+            }
+        } else {
+            // Non-text defaults do not consult recognition rules, and may
+            // call Python. The owned snapshot holds no live configuration borrow.
+            super::prepare_default(
+                py,
+                default,
+                yearfirst,
+                dayfirst,
+                isoformat.0,
+                None,
+                strict.0,
+            )?
+        };
+        return Ok(TextContext {
+            rules: frozen.native_snapshot(),
+            options: native::Options {
+                default,
+                yearfirst,
+                dayfirst,
+                isoformat: isoformat.0,
+            },
+            strict: strict.0,
+            custom_rules: true,
+        });
+    }
+    TextContext::eager(py, cfg, default, yearfirst, dayfirst, isoformat.0, strict.0)
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {

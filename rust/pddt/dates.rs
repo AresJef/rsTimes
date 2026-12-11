@@ -1,7 +1,6 @@
 //! Actual date roles and scalar/column calendar factories before final wrapping.
 use super::common::{NS_DAY, Rows, broadcast_tick, finish};
 use crate::epoch::{self, Parsed, Unit, Zone};
-use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -119,14 +118,7 @@ fn _pddt_date_objects<'py>(
     let scalar = !column
         && (missing
             || numpy.is_some()
-            || data.is_instance_of::<pyo3::types::PyString>()
-            || unsafe {
-                ffi::PyDate_Check(data.as_ptr()) != 0 || ffi::PyIndex_Check(data.as_ptr()) != 0
-            }
-            || crate::numeric::supported_float(data)
-            || data.is_instance_of::<pyo3::types::PyBytes>()
-            || data.is_instance_of::<pyo3::types::PyByteArray>()
-            || kind != "numpy" && crate::numpy_scalar::datetime_ticks(data)?.is_some());
+            || crate::date_input::InputRole::DateFactory.scalar(data, column)?);
     if scalar {
         let count = size.ok_or_else(|| {
             crate::error_context::value_error("a scalar factory input requires size")

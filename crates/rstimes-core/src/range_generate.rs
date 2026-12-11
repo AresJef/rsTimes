@@ -9,6 +9,39 @@ pub enum Error {
     /// A period count or coordinate exceeds the supported range.
     Capacity(&'static str),
 }
+/// Which requested endpoints are retained.
+#[derive(Clone, Copy)]
+pub enum Inclusive {
+    /// Retain both endpoints.
+    Both,
+    /// Retain the start endpoint.
+    Left,
+    /// Retain the end endpoint.
+    Right,
+    /// Exclude both endpoints.
+    Neither,
+}
+
+impl Inclusive {
+    /// Decode the shared endpoint vocabulary.
+    pub fn parse(value: &str) -> Result<Self, &'static str> {
+        match value {
+            "both" => Ok(Self::Both),
+            "left" => Ok(Self::Left),
+            "right" => Ok(Self::Right),
+            "neither" => Ok(Self::Neither),
+            _ => Err("inclusive must be 'both', 'left', 'right' or 'neither'"),
+        }
+    }
+
+    const fn bounds(self) -> (bool, bool) {
+        (
+            matches!(self, Self::Both | Self::Left),
+            matches!(self, Self::Both | Self::Right),
+        )
+    }
+}
+
 /// Prepared inputs to the common date range generator.
 pub struct Input<'a> {
     /// Optional inclusive candidate at the start.
@@ -22,7 +55,7 @@ pub struct Input<'a> {
     /// Resolution of fixed stored ticks.
     pub unit: Unit,
     /// Whether to retain the left and right boundaries.
-    pub inclusive: (bool, bool),
+    pub inclusive: Inclusive,
     /// Known real instant for the start wall coordinate.
     pub known_start: Option<i128>,
     /// Known real instant for the end wall coordinate.
@@ -51,10 +84,10 @@ pub fn trim_external_bounds(
     first: Option<i128>,
     last: Option<i128>,
     count: usize,
-    inclusive: (bool, bool),
+    inclusive: Inclusive,
 ) -> (usize, usize) {
     let [start, end] = coordinates;
-    let (left, right) = inclusive;
+    let (left, right) = inclusive.bounds();
     if start.is_some() && start == end {
         // A delegated calendar rule may roll away from the requested coordinate.
         return if !left && !right {
@@ -80,10 +113,11 @@ pub fn generate<E: From<Error>>(
         periods,
         frequency,
         unit,
-        inclusive: (left, right),
+        inclusive,
         known_start,
         known_end,
     } = input;
+    let (left, right) = inclusive.bounds();
     if let Some(plan) = frequency {
         let fraction = match plan.kind {
             Kind::Fixed(value) => value,
@@ -261,7 +295,7 @@ mod tests {
                     periods: Some(4),
                     frequency: None,
                     unit: Unit::Nanosecond,
-                    inclusive: (true, true),
+                    inclusive: Inclusive::Both,
                     known_start: None,
                     known_end: None,
                 },
@@ -279,29 +313,29 @@ mod tests {
 
 #[cfg(test)]
 mod external_bounds_tests {
-    use super::trim_external_bounds;
+    use super::{Inclusive, trim_external_bounds};
 
     #[test]
     fn missing_rows_never_match_open_endpoints() {
         let minimum = Some(i128::from(i64::MIN));
         assert_eq!(
-            trim_external_bounds([None, minimum], None, minimum, 2, (false, false)),
+            trim_external_bounds([None, minimum], None, minimum, 2, Inclusive::Neither),
             (0, 1)
         );
         assert_eq!(
-            trim_external_bounds([minimum, None], minimum, None, 2, (false, false)),
+            trim_external_bounds([minimum, None], minimum, None, 2, Inclusive::Neither),
             (1, 0)
         );
         assert_eq!(
-            trim_external_bounds([None, None], None, None, 2, (false, false)),
+            trim_external_bounds([None, None], None, None, 2, Inclusive::Neither),
             (0, 0)
         );
         assert_eq!(
-            trim_external_bounds([minimum, None], None, None, 1, (false, false)),
+            trim_external_bounds([minimum, None], None, None, 1, Inclusive::Neither),
             (0, 0)
         );
         assert_eq!(
-            trim_external_bounds([minimum, Some(1)], minimum, Some(1), 0, (false, false)),
+            trim_external_bounds([minimum, Some(1)], minimum, Some(1), 0, Inclusive::Neither),
             (0, 0)
         );
     }
@@ -311,12 +345,12 @@ mod external_bounds_tests {
         let endpoint = Some(42);
         let rolled = Some(43);
         for (inclusive, count, expected) in [
-            ((true, false), 1, (0, 0)),
-            ((false, true), 1, (0, 0)),
-            ((false, false), 0, (0, 0)),
-            ((false, false), 1, (1, 0)),
-            ((false, false), 2, (1, 1)),
-            ((false, false), 3, (1, 1)),
+            (Inclusive::Left, 1, (0, 0)),
+            (Inclusive::Right, 1, (0, 0)),
+            (Inclusive::Neither, 0, (0, 0)),
+            (Inclusive::Neither, 1, (1, 0)),
+            (Inclusive::Neither, 2, (1, 1)),
+            (Inclusive::Neither, 3, (1, 1)),
         ] {
             assert_eq!(
                 trim_external_bounds([endpoint, endpoint], rolled, rolled, count, inclusive),

@@ -26,12 +26,7 @@ pub fn epoch_unit(unit: TimeUnit) -> Unit {
 }
 
 fn storage_unit(value: &str) -> Option<Unit> {
-    match value {
-        "ms" => Some(Unit::Millisecond),
-        "us" => Some(Unit::Microsecond),
-        "ns" => Some(Unit::Nanosecond),
-        _ => None,
-    }
+    Unit::parse(value).ok().filter(|unit| *unit != Unit::Second)
 }
 
 /// Validate a supported factory output unit name.
@@ -349,72 +344,62 @@ pub fn output_field(fields: &[Field], options: ConvertOptions) -> PolarsResult<F
     ))
 }
 
-fn as_unit_batch_error(error: ScaleError, row: usize) -> PolarsError {
-    match error {
-        ScaleError::Precision => polars_err!(
-            ComputeError: "Pldt.as_unit: batch item {} cannot preserve precision; choose round_ok=True explicitly",
-            row
-        ),
-        ScaleError::Capacity => polars_err!(
-            ComputeError: "Pldt.as_unit: batch item {} exceeds target capacity",
-            row
-        ),
-    }
+/// Convert a Date/Datetime column without a construction policy or timezone change.
+pub fn as_unit(source: &Series, target: Unit, round_ok: bool) -> Result<Series, Failure> {
+    let (output, zone) = match source.dtype() {
+        DataType::Datetime(unit, _) if *unit == resolution(target) => return Ok(source.clone()),
+        DataType::Datetime(unit, zone) => {
+            let dates = source
+                .datetime()
+                .map_err(|error| Failure::new(Kind::Type, error.to_string()))?;
+            let values = rescale_datetime(dates.physical(), epoch_unit(*unit), target, round_ok)
+                .map_err(|(error, row)| tick_error(error, row))?;
+            (values, zone.clone())
+        }
+        DataType::Date => {
+            let dates = source
+                .date()
+                .map_err(|error| Failure::new(Kind::Type, error.to_string()))?;
+            let mut output =
+                PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+            for (row, value) in dates.physical().iter().enumerate() {
+                let tick = value
+                    .map(|value| scale(i128::from(value) * 86_400_000_000_000, target, round_ok))
+                    .transpose()
+                    .map_err(|error| tick_error(error, row))?;
+                output.append_option(tick);
+            }
+            (output.finish(), None)
+        }
+        _ => {
+            return Err(Failure::new(
+                Kind::Type,
+                "as_unit requires a Date/Datetime source",
+            ));
+        }
+    };
+    Ok(output.into_datetime(resolution(target), zone).into_series())
 }
 
 /// Evaluate the as unit expression on native Series.
 pub fn pldt_as_unit(inputs: &[Series], kwargs: ConvertOptions) -> PolarsResult<Series> {
-    polars_ensure!(inputs.len()==1,InvalidOperation:"Pldt.as_unit requires one source");
-    let field = output_field(
-        &[Field::new(
-            inputs[0].name().clone(),
-            inputs[0].dtype().clone(),
-        )],
-        ConvertOptions {
-            version: kwargs.version,
-            unit: kwargs.unit.clone(),
-            round_ok: kwargs.round_ok,
-        },
-    )?;
-    let DataType::Datetime(target, zone) = field.dtype() else {
-        polars_bail!(InvalidOperation:"invalid date output")
+    polars_ensure!(kwargs.version==crate::wire::VERSION,InvalidOperation:"unsupported rstimes kwargs version");
+    let [source] = inputs else {
+        polars_bail!(InvalidOperation:"Pldt.as_unit requires one source");
     };
-    let target = epoch_unit(*target);
-    let source = &inputs[0];
-    if matches!(source.dtype(),DataType::Datetime(unit,_) if *unit==resolution(target)) {
-        return Ok(source.clone());
-    }
-    let output = match source.dtype() {
-        DataType::Datetime(unit, _) => rescale_datetime(
-            source.datetime()?.physical(),
-            epoch_unit(*unit),
-            target,
-            kwargs.round_ok,
-        )
-        .map_err(|(error, row)| as_unit_batch_error(error, row))?,
-        DataType::Date => {
-            let mut output =
-                PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
-            for (row, value) in source.date()?.physical().iter().enumerate() {
-                let tick = value
-                    .map(|value| {
-                        scale(
-                            i128::from(value) * 86_400_000_000_000,
-                            target,
-                            kwargs.round_ok,
-                        )
-                    })
-                    .transpose()
-                    .map_err(|error| as_unit_batch_error(error, row))?;
-                output.append_option(tick);
-            }
-            output.finish()
-        }
-        _ => polars_bail!(InvalidOperation:"Pldt.as_unit requires Date/Datetime"),
-    };
-    Ok(output
-        .into_datetime(resolution(target), zone.clone())
-        .into_series())
+    let target = storage_unit(&kwargs.unit)
+        .ok_or_else(|| polars_err!(InvalidOperation:"Pldt.as_unit: unit must be ms/us/ns"))?;
+    as_unit(source, target, kwargs.round_ok).map_err(|error| match (error.tick(), error.row) {
+        (Some(ScaleError::Precision), Some(row)) => polars_err!(
+            ComputeError: "Pldt.as_unit: batch item {} cannot preserve precision; choose round_ok=True explicitly",
+            row
+        ),
+        (Some(ScaleError::Capacity), Some(row)) => polars_err!(
+            ComputeError: "Pldt.as_unit: batch item {} exceeds target capacity",
+            row
+        ),
+        _ => error.polars("Pldt.as_unit"),
+    })
 }
 
 /// Visit physical ticks without intermediate date objects. Datetime retains

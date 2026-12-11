@@ -167,14 +167,7 @@ fn _pddt_transform<'py>(
         source
     };
     let count = data.len() / 8;
-    let expected = match kind {
-        "replace" | "adjust" => 8,
-        "add" | "sub" => 11,
-        "year" | "quarter" => 3,
-        "month" | "weekday" => 2,
-        "day" => 1,
-        _ => 0,
-    };
+    let expected = crate::date_transform::roles(kind).map_or(0, <[_]>::len);
     if expected == 0 || components.len() != expected {
         return Err(crate::error_context::runtime(
             "invalid prepared transform components",

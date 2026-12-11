@@ -7,7 +7,7 @@ use crate::parser::Truth;
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyList, PyString, PyTime, PyTzInfo};
+use pyo3::types::{PyAny, PyList, PyTime, PyTzInfo};
 use pyo3_polars::PySeries;
 #[pyclass(frozen, skip_from_py_object, name = "_PldtOutputContext")]
 struct Context {
@@ -31,26 +31,12 @@ fn _pldt_output_prepare(
 ) -> PyResult<Context> {
     let py = sep.py();
     let (sep, precision) = if code == 10 {
-        let sep = sep
-            .cast::<PyString>()
-            .map_err(|_| crate::error_context::type_error("sep must be one Unicode character"))?
-            .to_str()?
-            .to_owned();
-        if sep.chars().count() != 1 {
-            return Err(crate::error_context::value_error(
-                "sep must be one Unicode character",
-            ));
-        }
-        let spec = timespec
-            .cast::<PyString>()
-            .map_err(|_| crate::error_context::type_error("timespec must be a string"))?
-            .to_str()?;
-        let precision = crate::temporal_output::iso_precision(spec).ok_or_else(|| {
-            crate::error_context::value_error(
-                "timespec must be auto/hours/minutes/seconds/milliseconds/microseconds/nanoseconds or h/m/min/s/ms/us/ns",
-            )
-        })?;
-        (sep, precision)
+        let (sep, precision) = crate::date_input::iso_output_options(
+            Some(sep),
+            Some(timespec),
+            "timespec must be auto/hours/minutes/seconds/milliseconds/microseconds/nanoseconds or h/m/min/s/ms/us/ns",
+        )?;
+        (sep.to_owned(), precision)
     } else {
         ("T".into(), 0)
     };

@@ -1,6 +1,6 @@
 //! Shared numeric epoch protocols; each public boundary chooses its date roles.
 use pyo3::prelude::*;
-use pyo3::types::{PyByteArray, PyBytes, PyString};
+use pyo3::types::{PyByteArray, PyBytes, PyDelta, PyDeltaAccess, PyString};
 
 /// Input quantity, independent of a date column's final storage unit.
 #[derive(Clone, Copy)]
@@ -53,24 +53,7 @@ pub(crate) fn missing(value: &Bound<'_, PyAny>) -> PyResult<bool> {
 }
 /// Real protocol slots classify a scalar without executing its conversion.
 pub(crate) fn scalar(value: &Bound<'_, PyAny>) -> PyResult<bool> {
-    if missing(value)?
-        || value.is_instance_of::<PyString>()
-        || value.is_instance_of::<PyBytes>()
-        || value.is_instance_of::<PyByteArray>()
-    {
-        return Ok(true);
-    }
-    // SAFETY: the bound value and its actual heap type remain live; only native
-    // protocol slot metadata is inspected, without calling a conversion.
-    Ok(unsafe {
-        pyo3::ffi::PyDate_Check(value.as_ptr()) != 0
-            || pyo3::ffi::PyIndex_Check(value.as_ptr()) != 0
-            || !pyo3::ffi::PyType_GetSlot(
-                pyo3::ffi::Py_TYPE(value.as_ptr()),
-                pyo3::ffi::Py_nb_float,
-            )
-            .is_null()
-    })
+    crate::date_input::InputRole::NumericEpoch.scalar(value, false)
 }
 /// Read the existing index/number-float protocol once; do not parse text numbers.
 pub(crate) fn read(value: &Bound<'_, PyAny>, quantity: Quantity) -> PyResult<Option<i128>> {
@@ -92,7 +75,7 @@ pub(crate) fn read(value: &Bound<'_, PyAny>, quantity: Quantity) -> PyResult<Opt
             .ok_or_else(|| crate::error_context::overflow("microseconds exceed native range"));
     }
     // SAFETY: the live bound object is inspected without executing its index.
-    if unsafe { pyo3::ffi::PyIndex_Check(value.as_ptr()) != 0 } {
+    if crate::date_input::has_index(value) {
         return crate::numeric::index_i128(value)?
             .checked_mul(1_000_000_000)
             .map(Some)
@@ -112,4 +95,10 @@ pub(crate) fn read(value: &Bound<'_, PyAny>, quantity: Quantity) -> PyResult<Opt
     .map_err(crate::error_context::external)?
     .extract::<f64>()?;
     float_number(number, quantity).map_err(error)
+}
+
+/// Read normalized native timedelta fields with enough width for the full domain.
+pub(crate) fn timedelta_nanoseconds(value: &Bound<'_, PyDelta>) -> i128 {
+    (i128::from(value.get_days()) * 86_400 + i128::from(value.get_seconds())) * 1_000_000_000
+        + i128::from(value.get_microseconds()) * 1_000
 }

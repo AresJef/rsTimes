@@ -330,7 +330,7 @@ impl Configs {
         (self.yearfirst, self.dayfirst)
     }
     /// Obtain ordinary native recognition storage.
-    fn native_view(&self) -> NativeView<'_> {
+    pub(super) fn native_view(&self) -> NativeView<'_> {
         NativeView {
             owners: &self.owners,
             zones: &self.zones,
@@ -338,7 +338,7 @@ impl Configs {
         }
     }
     /// Freeze only native recognition data; never retain a ZoneInfo in workers.
-    fn native_snapshot(&self) -> NativeRules {
+    pub(super) fn native_snapshot(&self) -> NativeRules {
         let regions = self
             .zones
             .iter()
@@ -374,9 +374,8 @@ pub(super) fn with_scalar_rules<T>(
 }
 
 /// Freeze a separate Configs for resolving an Expr's default against its snapshot.
-pub(super) fn freeze_expression_config(receiver: &Bound<'_, Configs>) -> PyResult<Py<Configs>> {
-    let cfg = read(receiver)?.independent();
-    Py::new(receiver.py(), cfg)
+pub(super) fn freeze_expression_config(receiver: &Bound<'_, Configs>) -> PyResult<Configs> {
+    Ok(read(receiver)?.independent())
 }
 
 /// Freeze native recognition data after checking for concurrent editing.

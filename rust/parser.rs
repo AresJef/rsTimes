@@ -727,39 +727,91 @@ fn scan_prepared<'py, P: Policy>(
         })?),
         None => None,
     };
-    let mut view = TextView::new(input);
-    let parsed = if let Some(configuration) = configuration {
-        config::with_scalar_rules(configuration, |rules| {
-            core::read::<P, _, _>(
-                &mut view,
-                rules,
-                default_date,
-                yearfirst,
-                dayfirst,
-                ignoretz,
-                isoformat,
-                None,
-            )
-        })?
-    } else {
-        let mut rules = config::DefaultView;
-        core::read::<P, _, _>(
-            &mut view,
-            &mut rules,
+    let scan = |rules: &mut config::NativeView<'_>| {
+        scan_with_rules::<P, _>(
+            input,
             default_date,
             yearfirst,
             dayfirst,
             ignoretz,
             isoformat,
-            None,
+            rules,
+        )
+    };
+    if let Some(configuration) = configuration {
+        config::with_scalar_rules(configuration, scan)?
+    } else {
+        scan_with_rules::<P, _>(
+            input,
+            default_date,
+            yearfirst,
+            dayfirst,
+            ignoretz,
+            isoformat,
+            &mut config::DefaultView,
         )
     }
-    .map_err(native_error)?;
-    Ok(parsed.map(|parsed| ParsedFields {
-        fields: parsed.fields,
-        region: parsed.region,
+}
+
+#[inline(always)]
+fn scan_with_rules<P: Policy, R>(
+    input: &Bound<'_, PyString>,
+    default_date: Option<[i32; 3]>,
+    yearfirst: Option<bool>,
+    dayfirst: Option<bool>,
+    ignoretz: bool,
+    isoformat: bool,
+    rules: &mut R,
+) -> PyResult<Option<ParsedFields<P>>>
+where
+    R: core::Recognition<Region = Arc<zones::RegisteredZone>>,
+{
+    let mut view = TextView::new(input);
+    core::read::<P, _, _>(
+        &mut view,
+        rules,
         default_date,
-    }))
+        yearfirst,
+        dayfirst,
+        ignoretz,
+        isoformat,
+        None,
+    )
+    .map_err(native_error)
+    .map(|parsed| {
+        parsed.map(|parsed| ParsedFields {
+            fields: parsed.fields,
+            region: parsed.region,
+            default_date,
+        })
+    })
+}
+
+fn prepare_snapshot_default<P: Policy>(
+    input: &Bound<'_, PyString>,
+    yearfirst: Option<bool>,
+    dayfirst: Option<bool>,
+    isoformat: bool,
+    cfg: &Configs,
+) -> PyResult<Option<[i32; 3]>> {
+    let parsed = scan_with_rules::<P, _>(
+        input,
+        None,
+        yearfirst,
+        dayfirst,
+        true,
+        isoformat,
+        &mut cfg.native_view(),
+    )?
+    .ok_or_else(|| {
+        crate::error_context::domain(
+            input.py(),
+            "ParseError",
+            "no date/time fields could be read; provide a recognizable date or time".to_owned(),
+        )
+    })?;
+    let [year, month, day, ..] = complete(&parsed.fields, None)?;
+    Ok(Some([year, month, day]))
 }
 
 /// Prepare a standalone fallback once, retaining native calendar fields only.

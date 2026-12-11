@@ -3,20 +3,13 @@ use super::finish::PythonFailure;
 use crate::epoch::{Options as ReadOptions, Unit};
 use polars::prelude::*;
 use pyo3::prelude::*;
-use pyo3::types::{PyByteArray, PyBytes, PyString};
+use pyo3::types::{PyByteArray, PyBytes};
 use pyo3_polars::PySeries;
 use rstimes_polars::difference::*;
 type Epoch = Option<(i128, bool)>;
 
 fn object_is_scalar(value: &Bound<'_, PyAny>, column: bool) -> PyResult<bool> {
-    let scalar = !column
-        && (crate::date_input::missing(value)
-            || value.is_instance_of::<PyString>()
-            || value.is_instance_of::<pyo3::types::PyDate>()
-            || crate::numeric::is_bool(value)
-            || crate::numeric::supported_float(value)
-            || unsafe { pyo3::ffi::PyIndex_Check(value.as_ptr()) != 0 }
-            || crate::numpy_scalar::datetime_ticks(value)?.is_some());
+    let scalar = crate::date_input::InputRole::DateTarget.scalar(value, column)?;
     if value.is_instance_of::<PyBytes>() || value.is_instance_of::<PyByteArray>() {
         return Err(crate::error_context::type_error(
             "byte strings are not date targets",
@@ -25,7 +18,7 @@ fn object_is_scalar(value: &Bound<'_, PyAny>, column: bool) -> PyResult<bool> {
     Ok(scalar)
 }
 
-fn read_object(item: &Bound<'_, PyAny>, row: usize) -> PyResult<Epoch> {
+fn read_object(item: &Bound<'_, PyAny>) -> PyResult<Epoch> {
     let options = ReadOptions {
         default: None,
         yearfirst: None,
@@ -39,9 +32,6 @@ fn read_object(item: &Bound<'_, PyAny>, row: usize) -> PyResult<Epoch> {
     };
     crate::temporal_target::read(item, &options)
         .map(|value| value.map(|date| (date.nanos, date.aware)))
-        .map_err(|e| {
-            crate::error_context::item(item.py(), e, ENTRY, "dtobj", row, Some(item), false)
-        })
 }
 
 fn read_object_column(
@@ -57,11 +47,17 @@ fn read_object_column(
         .map_err(crate::error_context::external)?
         .enumerate()
     {
-        let item = item.map_err(crate::error_context::external)?;
+        let item = item
+            .map_err(crate::error_context::external)
+            .map_err(|error| {
+                crate::error_context::item(value.py(), error, ENTRY, "dtobj", row, None, true)
+            })?;
         if count.is_some_and(|count| row >= count) {
             return Err(length_error());
         }
-        push(read_object(&item, row)?);
+        push(read_object(&item).map_err(|error| {
+            crate::error_context::item(value.py(), error, ENTRY, "dtobj", row, Some(&item), false)
+        })?);
         seen = row + 1;
     }
     if count.is_some_and(|count| count != seen) {
@@ -77,7 +73,8 @@ fn _pldt_diff_objects<'py>(
 ) -> PyResult<(Bound<'py, PyAny>, bool)> {
     let py = value.py();
     if object_is_scalar(value, column)? {
-        let packed = read_object(value, 0)?
+        let packed = read_object(value)
+            .map_err(|error| crate::error_context::argument(py, error, ENTRY, "dtobj", value))?
             .map(|(nanos, aware)| PyBytes::new(py, &rstimes_polars::wire::pack_date(nanos, aware)));
         return Ok((
             packed.map_or_else(|| py.None().into_bound(py), Bound::into_any),
@@ -108,14 +105,17 @@ fn _pldt_diff_objects_eager(
     let py = value.py();
     let source = &source.0;
     let values;
-    let target = if object_is_scalar(value, column)? {
-        EpochTargets::Scalar(read_object(value, 0)?)
-    } else {
-        let mut epochs = Vec::new();
-        read_object_column(value, Some(source.len()), |value| epochs.push(value))?;
-        values = epochs;
-        EpochTargets::Slice(&values)
-    };
+    let target =
+        if object_is_scalar(value, column)? {
+            EpochTargets::Scalar(read_object(value).map_err(|error| {
+                crate::error_context::argument(py, error, ENTRY, "dtobj", value)
+            })?)
+        } else {
+            let mut epochs = Vec::new();
+            read_object_column(value, Some(source.len()), |value| epochs.push(value))?;
+            values = epochs;
+            EpochTargets::Slice(&values)
+        };
     py.detach(|| execute_epochs(source, target, unit, absolute, inclusive))
         .map(PySeries)
         .map_err(|e| e.python(py, ENTRY))

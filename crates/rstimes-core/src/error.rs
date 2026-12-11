@@ -53,3 +53,37 @@ impl fmt::Display for CoreError {
 }
 
 impl std::error::Error for CoreError {}
+
+/// Bounded quoted display for native errors, including workers without Python.
+#[cold]
+pub fn native_text_preview(value: &str, quote: char) -> String {
+    const LIMIT: usize = 120;
+    let escaped = |ch: char| {
+        let escape = ch.escape_debug();
+        (ch == quote && escape.len() == 1)
+            .then_some('\\')
+            .into_iter()
+            .chain(escape)
+    };
+    let truncated = value.chars().flat_map(escaped).nth(LIMIT - 2).is_some();
+    let suffix = if truncated {
+        format!("... (length {})", value.chars().count())
+    } else {
+        String::new()
+    };
+    let mut remaining = LIMIT - 2 - suffix.len();
+    let mut out = String::new();
+    out.push(quote);
+    for ch in value.chars() {
+        let escaped = escaped(ch);
+        let width = escaped.clone().count();
+        if width > remaining {
+            break;
+        }
+        out.extend(escaped);
+        remaining -= width;
+    }
+    out.push(quote);
+    out.push_str(&suffix);
+    out
+}
