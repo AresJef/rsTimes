@@ -2,22 +2,137 @@
 
 use super::ZoneMap;
 use super::edit::{
-    add, c_int, display, edit_error, remove, replace, tz_seconds, validate_token_type,
+    add, checked_code, display, edit_error, remove, replace, tz_seconds, validate_token_type,
 };
 use super::state::reduction;
 use super::{
     Configs, ORDER_HINT_STRINGS, ORDER_HINTS, edit, empty_owners, new_display_cache, read, write,
     zones,
 };
+use crate::error_context;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PySet, PyString, PyTuple};
+use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple, PyType};
 use rstimes_core::parser::rules::defaults;
 use std::sync::Arc;
 #[cfg(Py_GIL_DISABLED)]
 use std::sync::atomic::AtomicPtr;
 
-#[pymethods]
-impl Configs {
+// Expand the shared namespace methods before PyO3 registers the whole impl.
+macro_rules! config_methods {
+    (@code $slf:ident, $token:ident, $entry:ident) => { Ok::<i64, PyErr>(1) };
+    (@code $slf:ident, $token:ident, $entry:ident, $code:ident) => {{
+        validate_token_type($token).and_then(|()| {
+            checked_code($code).map(i64::from).map_err(|error| {
+                error_context::argument($slf.py(), error, $entry, stringify!($code), $code)
+            })
+        })
+    }};
+    (
+        $(
+            $index:literal: $name:ident, $set:ident($table:ident, $table_doc:literal), $del:ident
+            $(, $add:ident $(($code:ident, $code_doc:literal))?)?;
+            $(#[$getter_doc:meta])*
+        )+
+        methods { $($methods:tt)* }
+    ) => {
+        #[pymethods]
+        impl Configs {
+            $($methods)*
+
+            $(
+                $(#[$getter_doc])*
+                #[getter]
+                fn $name<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+                    display(slf, $index)
+                }
+
+                #[doc = concat!("Replace the ", stringify!($name), " namespace and return True.\n\n",
+                    "Pass ", $table_doc, ", or None to restore defaults. ",
+                    "An empty container removes all rules. Tokens are normalized to lowercase. ",
+                    "Invalid input or conflicts leave the configuration unchanged. ",
+                    "Copied configurations retain their previous rules.")]
+                #[pyo3(signature=($table=None))]
+                fn $set(slf: &Bound<'_, Self>, $table: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
+                    const ENTRY: &str = concat!("Configs.", stringify!($set));
+                    let _edit = edit(slf, ENTRY)?;
+                    replace(slf, $index, $table).map_err(|error| edit_error(slf, ENTRY, error))
+                }
+
+                #[doc = concat!("Remove a ", stringify!($name), " token and return whether it existed.\n\n",
+                    "The token must be a nonempty str. Removal is case-insensitive. ",
+                    "Real str subclasses use their stored text.")]
+                fn $del(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
+                    const ENTRY: &str = concat!("Configs.", stringify!($del));
+                    let _edit = edit(slf, ENTRY)?;
+                    remove(slf, $index, token).map_err(|error| edit_error(slf, ENTRY, error))
+                }
+
+                $(
+                    #[doc = concat!("Add or update a ", stringify!($name), " token and return True.\n\n",
+                        "The token must be a nonempty str. Real str subclasses use their stored text. ",
+                        "The parser recognizes lowercase, uppercase, and titlecase forms. ",
+                        "Conflicts are rejected except for overlaps with jump tokens." $(, " ", $code_doc)?)]
+                    fn $add(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny> $(, $code: &Bound<'_, PyAny>)?) -> PyResult<bool> {
+                        const ENTRY: &str = concat!("Configs.", stringify!($add));
+                        let _edit = edit(slf, ENTRY)?;
+                        config_methods!(@code slf, token, ENTRY $(, $code)?)
+                            .and_then(|number| add(slf, $index, token, number))
+                            .map_err(|error| edit_error(slf, ENTRY, error))
+                    }
+                )?
+            )+
+        }
+    };
+}
+
+config_methods! {
+    0: jump, set_jump(tokens, "a set of strings"), del_jump, add_jump;
+    /// Return an independent set of tokens the parser may skip.
+    ///
+    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
+    /// Use add_jump, del_jump, or set_jump to edit its rules.
+    1: pertain, set_pertain(tokens, "a set of strings"), del_pertain, add_pertain;
+    /// Return an independent set of relationship tokens such as "of".
+    ///
+    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
+    /// Use add_pertain, del_pertain, or set_pertain to edit its rules.
+    2: utc, set_utc(tokens, "a set of strings"), del_utc, add_utc;
+    /// Return an independent set of tokens denoting UTC.
+    ///
+    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
+    /// Use add_utc, del_utc, or set_utc to edit its rules.
+    3: tzoffset, set_tzoffset(mapping, "a dict with string keys and integer indices in the namespace range"), del_tzoffset;
+    /// Return an independent map from lowercase timezone aliases to seconds.
+    /// Changes to this copy do not alter the configuration.
+    4: month, set_month(mapping, "a dict with string keys and integer indices in the namespace range"), del_month, add_month(month, "Month number from 1 (January) through 12 (December).");
+    /// Return an independent dict of month aliases and numbers from 1 through 12.
+    ///
+    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
+    /// Use add_month, del_month, or set_month to edit its rules.
+
+    5: weekday, set_weekday(mapping, "a dict with string keys and integer indices in the namespace range"), del_weekday, add_weekday(weekday, "Weekday number from 0 (Monday) through 6 (Sunday).");
+    /// Return an independent dict of weekday aliases and numbers from 0 (Monday) through 6 (Sunday).
+    ///
+    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
+    /// Use add_weekday, del_weekday, or set_weekday to edit its rules.
+
+    6: hms, set_hms(mapping, "a dict with string keys and integer indices in the namespace range"), del_hms, add_hms(flag, "0 for hours, 1 for minutes, or 2 for seconds.");
+    /// Return a copy of the vocabulary for clock units.
+    ///
+    /// Values are 0 for hours, 1 for minutes and 2 for seconds.
+    ///
+    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
+    /// Use add_hms, del_hms, or set_hms to edit its rules.
+
+    7: ampm, set_ampm(mapping, "a dict with string keys and integer indices in the namespace range"), del_ampm, add_ampm(flag, "0 for AM or 1 for PM.");
+    /// Return a copy of the vocabulary for AM and PM.
+    ///
+    /// Values are 0 for AM and 1 for PM.
+    ///
+    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
+    /// Use add_ampm, del_ampm, or set_ampm to edit its rules.
+
+    methods {
     /// Create a complete configuration with default rules and ordering flags.
     ///
     /// Parameters
@@ -38,58 +153,13 @@ impl Configs {
     /// TypeError
     ///     A flag is not a Python/NumPy boolean, or arguments cannot be bound.
     #[new]
-    #[pyo3(signature=(*args,**kwargs), text_signature="(yearfirst=True, dayfirst=False)")]
-    fn new(args: &Bound<'_, PyTuple>, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
-        const NAMES: [&str; 2] = ["yearfirst", "dayfirst"];
-        if args.len() > 2 {
-            return Err(crate::error_context::type_error(format!(
-                "Configs() takes at most 2 positional arguments ({} given)",
-                args.len()
-            )));
-        }
-        let mut values: [Option<Bound<'_, PyAny>>; 2] = [None, None];
-        for (i, value) in args.iter().enumerate() {
-            values[i] = Some(value);
-        }
-        if let Some(kwargs) = kwargs {
-            for (key, value) in kwargs {
-                let text = key.cast::<PyString>()?;
-                let name = text.to_str().map_err(|error| {
-                    if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(args.py()) {
-                        crate::error_context::type_error(
-                            "Configs() received an unknown keyword; use yearfirst or dayfirst",
-                        )
-                    } else {
-                        error
-                    }
-                })?;
-                let i = match name {
-                    "yearfirst" => 0,
-                    "dayfirst" => 1,
-                    _ => {
-                        return Err(crate::error_context::type_error(
-                            "Configs() received an unknown keyword; use yearfirst or dayfirst",
-                        ));
-                    }
-                };
-                if values[i].is_some() {
-                    return Err(crate::error_context::type_error(format!(
-                        "Configs() got multiple values for argument '{}'",
-                        NAMES[i]
-                    )));
-                }
-                values[i] = Some(value);
-            }
-        }
-        let flag = |i: usize, default| {
-            values[i].as_ref().map_or(Ok(default), |value| {
-                crate::numeric::boolean(value).map_err(|error| {
-                    crate::error_context::argument(args.py(), error, "Configs", NAMES[i], value)
-                })
-            })
-        };
-        let yearfirst = flag(0, true)?;
-        let dayfirst = flag(1, false)?;
+    #[pyo3(signature=(yearfirst=None, dayfirst=None), text_signature="(yearfirst=True, dayfirst=False)")]
+    fn new(
+        #[pyo3(from_py_with = supplied_argument)] yearfirst: Option<&Bound<'_, PyAny>>,
+        #[pyo3(from_py_with = supplied_argument)] dayfirst: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let yearfirst = yearfirst.map_or(Ok(true), |value| ordering_flag(value, "Configs", "yearfirst"))?;
+        let dayfirst = dayfirst.map_or(Ok(false), |value| ordering_flag(value, "Configs", "dayfirst"))?;
         Ok(Self {
             owners: defaults().clone(),
             cache: new_display_cache(),
@@ -114,6 +184,91 @@ impl Configs {
         kwargs: Option<&Bound<'_, PyDict>>,
     ) {
         let _ = (args, kwargs);
+    }
+    /// Copy vocabulary and calendar-order flags from dateutil parserinfo.
+    ///
+    /// Requires optional python-dateutil; install rsTimes[dateutil] and restart Python.
+    ///
+    /// Parameters
+    /// ----------
+    /// info : dateutil.parser.parserinfo
+    ///     An instance or real subclass supplying the vocabulary and ordering flags.
+    ///     Custom parsing methods and internal parserinfo caches are not copied.
+    ///
+    /// Returns
+    /// -------
+    /// Configs
+    ///     An independent configuration using the imported rules.
+    ///
+    /// Raises
+    /// ------
+    /// ImportError
+    ///     python-dateutil is not installed; install rsTimes[dateutil] and restart Python.
+    /// TypeError
+    ///     The source is not a parserinfo instance or a non-None vocabulary table
+    ///     has an unsupported outer container, or an ordering flag is not a Python
+    ///     bool or NumPy boolean scalar. Integers such as 0 and 1, text and other
+    ///     truth-value objects are not accepted. The message identifies the field.
+    /// ConfigError
+    ///     A token, mapped value or cross-table combination is invalid.
+    /// OverflowError
+    ///     A numeric configuration value exceeds the supported integer range.
+    ///
+    /// Notes
+    /// -----
+    /// JUMP, PERTAIN and UTCZONE accept list, tuple or set; TZOFFSET accepts dict.
+    /// MONTHS, WEEKDAYS, HMS and AMPM accept list or tuple. Real subclasses of these
+    /// containers are accepted. None leaves that table empty; it does not restore
+    /// its default vocabulary. Other outer types, including generators and empty
+    /// containers of the wrong type, raise TypeError before iteration.
+    ///
+    /// Each source table is read once in its established order. A string row is one
+    /// complete alias. Existing alias collections, value ranges, case variants and
+    /// conflict checks apply. The imported configuration does not depend on later
+    /// changes to the source. TZOFFSET values are UTC offsets in seconds.
+    ///
+    /// Examples
+    /// --------
+    /// >>> from dateutil.parser import parserinfo
+    /// >>> from rstimes import Configs
+    /// >>> cfg = Configs.from_parserinfo(parserinfo(dayfirst=True))
+    /// >>> cfg.dayfirst
+    /// True
+    #[classmethod]
+    fn from_parserinfo<'py>(
+        cls: &Bound<'py, PyType>,
+        info: &Bound<'py, PyAny>,
+    ) -> PyResult<Py<Self>> {
+        let py = cls.py();
+        // Provider errors cross the boundary unchanged.
+        let parserinfo = crate::interop::parserinfo_type(py)?;
+        let result = (|| {
+            let Some(parserinfo) = parserinfo else {
+                let error = pyo3::exceptions::PyImportError::new_err(
+                    "dateutil integration requires python-dateutil; install rstimes[dateutil]",
+                );
+                error.value(py).setattr("msg", py.None())?;
+                return Err(error_context::argument(py, error_context::own(error), "", "info", info));
+            };
+            if !info.get_type().is_subclass(parserinfo.as_any())? {
+                return Err(error_context::expected_type(
+                    info, "", "info", "a dateutil.parser.parserinfo instance",
+                ));
+            }
+            let yearfirst = ordering_flag(&parserinfo_field(info, "yearfirst")?, FROM_PARSERINFO, "info.yearfirst")?;
+            let dayfirst = ordering_flag(&parserinfo_field(info, "dayfirst")?, FROM_PARSERINFO, "info.dayfirst")?;
+            let mut config = Self::empty();
+            config.yearfirst = yearfirst;
+            config.dayfirst = dayfirst;
+            let config = Py::new(py, config)?;
+            for (index, name) in ["JUMP", "PERTAIN", "UTCZONE", "TZOFFSET", "MONTHS", "WEEKDAYS", "HMS", "AMPM"]
+                .into_iter().enumerate()
+            {
+                import_table(config.bind(py), info, index, name)?;
+            }
+            Ok(config)
+        })();
+        result.map_err(|error| error_context::argument(py, error, FROM_PARSERINFO, "arguments", py.None().bind(py)))
     }
     /// Return a configuration whose later edits do not affect the source.
     fn __copy__(slf: &Bound<'_, Self>) -> PyResult<Self> {
@@ -245,131 +400,6 @@ impl Configs {
         result.map_err(|error| edit_error(slf, "Configs.set_tzone", error))
     }
 
-    /// Replace the jump namespace and return True on success.
-    ///
-    /// :param tokens: A set[str], or None to restore its default rules.
-    ///     An empty set removes all rules in this namespace.
-    /// Tokens must be strings.
-    /// Tokens are normalized to lowercase and recognized in lowercase, uppercase, and titlecase.
-    /// Cross-namespace conflicts are rejected, except that jump tokens may overlap any namespace.
-    /// If validation fails, this namespace retains its previous rules.
-    /// Copied configurations remain unchanged by a successful replacement.
-    #[pyo3(signature=(tokens=None))]
-    fn set_jump(slf: &Bound<'_, Self>, tokens: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.set_jump")?;
-        let result: PyResult<bool> = replace(slf, 0, tokens);
-        result.map_err(|error| edit_error(slf, "Configs.set_jump", error))
-    }
-    /// Replace the pertain namespace and return True on success.
-    ///
-    /// :param tokens: A set[str], or None to restore its default rules.
-    ///     An empty set removes all rules in this namespace.
-    /// Tokens must be strings.
-    /// Tokens are normalized to lowercase and recognized in lowercase, uppercase, and titlecase.
-    /// Cross-namespace conflicts are rejected, except that jump tokens may overlap any namespace.
-    /// If validation fails, this namespace retains its previous rules.
-    /// Copied configurations remain unchanged by a successful replacement.
-    #[pyo3(signature=(tokens=None))]
-    fn set_pertain(slf: &Bound<'_, Self>, tokens: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.set_pertain")?;
-        let result: PyResult<bool> = replace(slf, 1, tokens);
-        result.map_err(|error| edit_error(slf, "Configs.set_pertain", error))
-    }
-    /// Replace the utc namespace and return True on success.
-    ///
-    /// :param tokens: A set[str], or None to restore its default rules.
-    ///     An empty set removes all rules in this namespace.
-    /// Tokens must be strings.
-    /// Tokens are normalized to lowercase and recognized in lowercase, uppercase, and titlecase.
-    /// Cross-namespace conflicts are rejected, except that jump tokens may overlap any namespace.
-    /// If validation fails, this namespace retains its previous rules.
-    /// Copied configurations remain unchanged by a successful replacement.
-    #[pyo3(signature=(tokens=None))]
-    fn set_utc(slf: &Bound<'_, Self>, tokens: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.set_utc")?;
-        let result: PyResult<bool> = replace(slf, 2, tokens);
-        result.map_err(|error| edit_error(slf, "Configs.set_utc", error))
-    }
-    /// Replace the tzoffset namespace and return True on success.
-    ///
-    /// :param mapping: A dict with string keys and integer-index values, or None to restore defaults.
-    ///     An empty dict removes all rules in this namespace.
-    /// Values may be Python/NumPy integers or valid __index__ objects within the namespace range.
-    /// Python and NumPy booleans, floats, numeric text and __int__-only objects are rejected.
-    /// Tokens are normalized to lowercase and recognized in lowercase, uppercase, and titlecase.
-    /// Cross-namespace conflicts are rejected, except that jump tokens may overlap any namespace.
-    /// If validation fails, this namespace retains its previous rules.
-    /// Copied configurations remain unchanged by a successful replacement.
-    #[pyo3(signature=(mapping=None))]
-    fn set_tzoffset(slf: &Bound<'_, Self>, mapping: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.set_tzoffset")?;
-        let result: PyResult<bool> = replace(slf, 3, mapping);
-        result.map_err(|error| edit_error(slf, "Configs.set_tzoffset", error))
-    }
-    /// Replace the month namespace and return True on success.
-    ///
-    /// :param mapping: A dict with string keys and integer-index values, or None to restore defaults.
-    ///     An empty dict removes all rules in this namespace.
-    /// Values may be Python/NumPy integers or valid __index__ objects within the namespace range.
-    /// Python and NumPy booleans, floats, numeric text and __int__-only objects are rejected.
-    /// Tokens are normalized to lowercase and recognized in lowercase, uppercase, and titlecase.
-    /// Cross-namespace conflicts are rejected, except that jump tokens may overlap any namespace.
-    /// If validation fails, this namespace retains its previous rules.
-    /// Copied configurations remain unchanged by a successful replacement.
-    #[pyo3(signature=(mapping=None))]
-    fn set_month(slf: &Bound<'_, Self>, mapping: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.set_month")?;
-        let result: PyResult<bool> = replace(slf, 4, mapping);
-        result.map_err(|error| edit_error(slf, "Configs.set_month", error))
-    }
-    /// Replace the weekday namespace and return True on success.
-    ///
-    /// :param mapping: A dict with string keys and integer-index values, or None to restore defaults.
-    ///     An empty dict removes all rules in this namespace.
-    /// Values may be Python/NumPy integers or valid __index__ objects within the namespace range.
-    /// Python and NumPy booleans, floats, numeric text and __int__-only objects are rejected.
-    /// Tokens are normalized to lowercase and recognized in lowercase, uppercase, and titlecase.
-    /// Cross-namespace conflicts are rejected, except that jump tokens may overlap any namespace.
-    /// If validation fails, this namespace retains its previous rules.
-    /// Copied configurations remain unchanged by a successful replacement.
-    #[pyo3(signature=(mapping=None))]
-    fn set_weekday(slf: &Bound<'_, Self>, mapping: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.set_weekday")?;
-        let result: PyResult<bool> = replace(slf, 5, mapping);
-        result.map_err(|error| edit_error(slf, "Configs.set_weekday", error))
-    }
-    /// Replace the hms namespace and return True on success.
-    ///
-    /// :param mapping: A dict with string keys and integer-index values, or None to restore defaults.
-    ///     An empty dict removes all rules in this namespace.
-    /// Values may be Python/NumPy integers or valid __index__ objects within the namespace range.
-    /// Python and NumPy booleans, floats, numeric text and __int__-only objects are rejected.
-    /// Tokens are normalized to lowercase and recognized in lowercase, uppercase, and titlecase.
-    /// Cross-namespace conflicts are rejected, except that jump tokens may overlap any namespace.
-    /// If validation fails, this namespace retains its previous rules.
-    /// Copied configurations remain unchanged by a successful replacement.
-    #[pyo3(signature=(mapping=None))]
-    fn set_hms(slf: &Bound<'_, Self>, mapping: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.set_hms")?;
-        let result: PyResult<bool> = replace(slf, 6, mapping);
-        result.map_err(|error| edit_error(slf, "Configs.set_hms", error))
-    }
-    /// Replace the ampm namespace and return True on success.
-    ///
-    /// :param mapping: A dict with string keys and integer-index values, or None to restore defaults.
-    ///     An empty dict removes all rules in this namespace.
-    /// Values may be Python/NumPy integers or valid __index__ objects within the namespace range.
-    /// Python and NumPy booleans, floats, numeric text and __int__-only objects are rejected.
-    /// Tokens are normalized to lowercase and recognized in lowercase, uppercase, and titlecase.
-    /// Cross-namespace conflicts are rejected, except that jump tokens may overlap any namespace.
-    /// If validation fails, this namespace retains its previous rules.
-    /// Copied configurations remain unchanged by a successful replacement.
-    #[pyo3(signature=(mapping=None))]
-    fn set_ampm(slf: &Bound<'_, Self>, mapping: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.set_ampm")?;
-        let result: PyResult<bool> = replace(slf, 7, mapping);
-        result.map_err(|error| edit_error(slf, "Configs.set_ampm", error))
-    }
     /// Whether the first value of an ambiguous calendar triple is interpreted as year.
     ///
     /// This read-only flag defaults to True and takes precedence over dayfirst.
@@ -419,108 +449,9 @@ impl Configs {
         Ok(hint.bind(py))
     }
 
-    /// Return an independent set of tokens the parser may skip.
-    ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_jump, del_jump, or set_jump to edit its rules.
-    #[getter]
-    fn jump<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
-        display(slf, 0)
-    }
-    /// Add or update a jump token and return True.
-    ///
-    /// :param token: A nonempty str, normalized to lowercase; real str subclasses use their stored text.
-    ///
-    /// The token is recognized in lowercase, uppercase, and titlecase.
-    /// Jump tokens may overlap any other namespace.
-    ///
-    /// Changes affect this configuration only; copied configurations remain independent.
-    fn add_jump(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.add_jump")?;
-        let result: PyResult<bool> = add(slf, 0, token, 1);
-        result.map_err(|error| edit_error(slf, "Configs.add_jump", error))
-    }
-    /// Remove a jump token and return whether it existed.
-    ///
-    /// :param token: A nonempty str; removal is case-insensitive. Real str subclasses use their stored text.
-    /// :returns: True if the token was removed, or False if it was absent.
-    /// The removal affects this configuration only.
-    fn del_jump(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.del_jump")?;
-        let result: PyResult<bool> = remove(slf, 0, token);
-        result.map_err(|error| edit_error(slf, "Configs.del_jump", error))
-    }
 
-    /// Return an independent set of relationship tokens such as "of".
-    ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_pertain, del_pertain, or set_pertain to edit its rules.
-    #[getter]
-    fn pertain<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
-        display(slf, 1)
-    }
-    /// Add or update a pertain token and return True.
-    ///
-    /// :param token: A nonempty str, normalized to lowercase; real str subclasses use their stored text.
-    ///
-    /// The token is recognized in lowercase, uppercase, and titlecase.
-    /// Conflicts between recognized case forms are rejected; overlap with jump is allowed.
-    ///
-    /// Changes affect this configuration only; copied configurations remain independent.
-    fn add_pertain(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.add_pertain")?;
-        let result: PyResult<bool> = add(slf, 1, token, 1);
-        result.map_err(|error| edit_error(slf, "Configs.add_pertain", error))
-    }
-    /// Remove a pertain token and return whether it existed.
-    ///
-    /// :param token: A nonempty str; removal is case-insensitive. Real str subclasses use their stored text.
-    /// :returns: True if the token was removed, or False if it was absent.
-    /// The removal affects this configuration only.
-    fn del_pertain(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.del_pertain")?;
-        let result: PyResult<bool> = remove(slf, 1, token);
-        result.map_err(|error| edit_error(slf, "Configs.del_pertain", error))
-    }
 
-    /// Return an independent set of tokens denoting UTC.
-    ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_utc, del_utc, or set_utc to edit its rules.
-    #[getter]
-    fn utc<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
-        display(slf, 2)
-    }
-    /// Add or update a utc token and return True.
-    ///
-    /// :param token: A nonempty str, normalized to lowercase; real str subclasses use their stored text.
-    ///
-    /// The token is recognized in lowercase, uppercase, and titlecase.
-    /// Conflicts between recognized case forms are rejected; overlap with jump is allowed.
-    ///
-    /// Changes affect this configuration only; copied configurations remain independent.
-    fn add_utc(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.add_utc")?;
-        let result: PyResult<bool> = add(slf, 2, token, 1);
-        result.map_err(|error| edit_error(slf, "Configs.add_utc", error))
-    }
-    /// Remove a utc token and return whether it existed.
-    ///
-    /// :param token: A nonempty str; removal is case-insensitive. Real str subclasses use their stored text.
-    /// :returns: True if the token was removed, or False if it was absent.
-    /// The removal affects this configuration only.
-    fn del_utc(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.del_utc")?;
-        let result: PyResult<bool> = remove(slf, 2, token);
-        result.map_err(|error| edit_error(slf, "Configs.del_utc", error))
-    }
 
-    /// Return an independent map from lowercase timezone aliases to seconds.
-    /// Changes to this copy do not alter the configuration.
-    #[getter]
-    fn tzoffset<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
-        display(slf, 3)
-    }
     /// Add or update a timezone alias and return True.
     ///
     /// :param token: A nonempty str, normalized to lowercase; real str subclasses use their stored text.
@@ -534,249 +465,149 @@ impl Configs {
     /// The alias is recognized in lowercase, uppercase, and titlecase.
     /// Conflicts between recognized case forms are rejected; overlap with jump is allowed.
     /// Changes affect this configuration only; copied configurations remain independent.
-    #[pyo3(signature=(token,*args,**kwargs),text_signature="(self, token, hours=0, minutes=0, seconds=0)")]
+    #[pyo3(signature=(token, hours=None, minutes=None, seconds=None), text_signature="(self, token, hours=0, minutes=0, seconds=0)")]
     fn add_tzoffset(
         slf: &Bound<'_, Self>,
         token: &Bound<'_, PyAny>,
-        args: &Bound<'_, PyTuple>,
-        kwargs: Option<&Bound<'_, PyDict>>,
+        #[pyo3(from_py_with = supplied_argument)] hours: Option<&Bound<'_, PyAny>>,
+        #[pyo3(from_py_with = supplied_argument)] minutes: Option<&Bound<'_, PyAny>>,
+        #[pyo3(from_py_with = supplied_argument)] seconds: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.add_tzoffset")?;
-        let result: PyResult<bool> = (|| {
+        const ENTRY: &str = "Configs.add_tzoffset";
+        let _edit = edit(slf, ENTRY)?;
+        let result = (|| {
             validate_token_type(token)?;
-            if args.len() > 3 {
-                return Err(crate::error_context::type_error(format!(
-                    "add_tzoffset() takes at most 4 positional arguments ({} given)",
-                    args.len() + 1
-                )));
-            }
-            let mut values = [0_i32; 3];
-            let names = ["hours", "minutes", "seconds"];
-            // Retain every keyword reference before any numeric callback,
-            // including callbacks in earlier positional arguments.
-            let keywords: Vec<_> = kwargs.map(|kw| kw.iter().collect()).unwrap_or_default();
-            for (i, value) in args.iter().enumerate() {
-                values[i] = c_int(&value).map_err(|error| {
-                    crate::error_context::argument(
-                        slf.py(),
-                        error,
-                        "Configs.add_tzoffset",
-                        names[i],
-                        &value,
-                    )
-                })?;
-            }
-            {
-                for (key, value) in keywords {
-                    let name = key.extract::<String>()?;
-                    let Some(i) = names.iter().position(|n| *n == name) else {
-                        return Err(crate::error_context::type_error(format!(
-                            "add_tzoffset() got an unexpected keyword argument '{name}'"
-                        )));
-                    };
-                    if i < args.len() {
-                        return Err(crate::error_context::type_error(format!(
-                            "add_tzoffset() got multiple values for argument '{name}'"
-                        )));
-                    }
-                    values[i] = c_int(&value).map_err(|error| {
-                        crate::error_context::argument(
-                            slf.py(),
-                            error,
-                            "Configs.add_tzoffset",
-                            names[i],
-                            &value,
-                        )
-                    })?;
+            let component = |value: Option<&Bound<'_, PyAny>>, name| {
+                value.map_or(Ok(0), |value| {
+                    checked_code(value).map_err(|error| {
+                        error_context::argument(slf.py(), error, ENTRY, name, value)
+                    })
+                })
+            };
+            let hours = component(hours, "hours")?;
+            let minutes = component(minutes, "minutes")?;
+            let seconds = component(seconds, "seconds")?;
+            add(slf, 3, token, tz_seconds(hours, minutes, seconds))
+        })();
+        result.map_err(|error| edit_error(slf, ENTRY, error))
+    }
+
+
+
+
+
+    }
+}
+
+// Keep explicit None available for validation, distinct from an omitted argument.
+fn supplied_argument<'a, 'py>(
+    value: &'a Bound<'py, PyAny>,
+) -> PyResult<Option<&'a Bound<'py, PyAny>>> {
+    Ok(Some(value))
+}
+
+const FROM_PARSERINFO: &str = "Configs.from_parserinfo";
+
+fn ordering_flag(value: &Bound<'_, PyAny>, entry: &str, name: &str) -> PyResult<bool> {
+    crate::numeric::boolean(value)
+        .map_err(|error| error_context::argument(value.py(), error, entry, name, value))
+}
+
+fn parserinfo_field<'py>(info: &Bound<'py, PyAny>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+    info.getattr(name)
+        .map_err(|error| source_error(info.py(), name, error))
+}
+
+fn source_error(py: Python<'_>, name: &str, error: PyErr) -> PyErr {
+    error_context::location(
+        py,
+        error_context::external(error),
+        "",
+        &format!("reading info.{name}"),
+    )
+}
+
+fn import_table(
+    config: &Bound<'_, Configs>,
+    info: &Bound<'_, PyAny>,
+    index: usize,
+    name: &str,
+) -> PyResult<()> {
+    let value = parserinfo_field(info, name)?;
+    if value.is_none() {
+        return Ok(());
+    }
+    let sequence = value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>();
+    let (valid, allowed) = match index {
+        0..=2 => (
+            sequence || value.is_instance_of::<PySet>(),
+            "a list, tuple, set or None",
+        ),
+        3 => (value.is_instance_of::<PyDict>(), "a dict or None"),
+        _ => (sequence, "a list, tuple or None"),
+    };
+    if !valid {
+        return Err(error_context::expected_type(
+            &value,
+            "",
+            &format!("info.{name}"),
+            allowed,
+        ));
+    }
+
+    let incoming =
+        prepare_table(&value, index).map_err(|error| source_error(info.py(), name, error))?;
+    replace(config, index, Some(&incoming)).map_err(|error| {
+        error_context::argument(info.py(), error, "", &format!("info.{name}"), &value)
+    })?;
+    Ok(())
+}
+
+fn prepare_table<'py>(value: &Bound<'py, PyAny>, index: usize) -> PyResult<Bound<'py, PyAny>> {
+    let py = value.py();
+    if index < 3 {
+        let output = PySet::empty(py)?;
+        for token in value.try_iter()? {
+            output.add(stored_word(token?)?)?;
+        }
+        return Ok(output.into_any());
+    }
+
+    let output = PyDict::new(py);
+    if index == 3 {
+        // dict(source) keeps the source subclass's real mapping protocol.
+        let copy = py
+            .get_type::<PyDict>()
+            .call1((value,))?
+            .cast_into::<PyDict>()?;
+        for (token, number) in copy.iter() {
+            output.set_item(stored_word(token)?, number)?;
+        }
+    } else {
+        let offset = usize::from(index == 4);
+        for (row_index, row) in value.try_iter()?.enumerate() {
+            let row = row?;
+            let number = row_index + offset;
+            if row.is_instance_of::<PyString>() {
+                output.set_item(stored_word(row)?, number)?;
+            } else {
+                for token in row.try_iter()? {
+                    output.set_item(stored_word(token?)?, number)?;
                 }
             }
-            add(slf, 3, token, tz_seconds(values[0], values[1], values[2]))
-        })();
-        result.map_err(|error| edit_error(slf, "Configs.add_tzoffset", error))
+        }
     }
+    Ok(output.into_any())
+}
 
-    /// Remove a tzoffset token and return whether it existed.
-    ///
-    /// :param token: A nonempty str; removal is case-insensitive. Real str subclasses use their stored text.
-    /// :returns: True if the token was removed, or False if it was absent.
-    /// The removal affects this configuration only.
-    fn del_tzoffset(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.del_tzoffset")?;
-        let result: PyResult<bool> = remove(slf, 3, token);
-        result.map_err(|error| edit_error(slf, "Configs.del_tzoffset", error))
-    }
-
-    /// Return an independent dict of month aliases and numbers from 1 through 12.
-    ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_month, del_month, or set_month to edit its rules.
-    #[getter(month)]
-    fn month_property<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
-        display(slf, 4)
-    }
-    /// Add or update a month token and return True.
-    ///
-    /// :param token: A nonempty str, normalized to lowercase; real str subclasses use their stored text.
-    /// :param month: Month number from 1 (January) through 12 (December).
-    /// The token is recognized in lowercase, uppercase, and titlecase.
-    /// Conflicts between recognized case forms are rejected; overlap with jump is allowed.
-    /// Numeric arguments must be integers; floats and out-of-range values are rejected.
-    /// Changes affect this configuration only; copied configurations remain independent.
-    fn add_month(
-        slf: &Bound<'_, Self>,
-        token: &Bound<'_, PyAny>,
-        month: &Bound<'_, PyAny>,
-    ) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.add_month")?;
-        let result: PyResult<bool> = (|| {
-            validate_token_type(token)?;
-            let month = c_int(month).map_err(|error| {
-                crate::error_context::argument(slf.py(), error, "Configs.add_month", "month", month)
-            })?;
-            add(slf, 4, token, i64::from(month))
-        })();
-        result.map_err(|error| edit_error(slf, "Configs.add_month", error))
-    }
-    /// Remove a month token and return whether it existed.
-    ///
-    /// :param token: A nonempty str; removal is case-insensitive. Real str subclasses use their stored text.
-    /// :returns: True if the token was removed, or False if it was absent.
-    /// The removal affects this configuration only.
-    fn del_month(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.del_month")?;
-        let result: PyResult<bool> = remove(slf, 4, token);
-        result.map_err(|error| edit_error(slf, "Configs.del_month", error))
-    }
-
-    /// Return an independent dict of weekday aliases and numbers from 0 (Monday) through 6 (Sunday).
-    ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_weekday, del_weekday, or set_weekday to edit its rules.
-    #[getter(weekday)]
-    fn weekday_property<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
-        display(slf, 5)
-    }
-    /// Add or update a weekday token and return True.
-    ///
-    /// :param token: A nonempty str, normalized to lowercase; real str subclasses use their stored text.
-    /// :param weekday: Weekday number from 0 (Monday) through 6 (Sunday).
-    /// The token is recognized in lowercase, uppercase, and titlecase.
-    /// Conflicts between recognized case forms are rejected; overlap with jump is allowed.
-    /// Numeric arguments must be integers; floats and out-of-range values are rejected.
-    /// Changes affect this configuration only; copied configurations remain independent.
-    fn add_weekday(
-        slf: &Bound<'_, Self>,
-        token: &Bound<'_, PyAny>,
-        weekday: &Bound<'_, PyAny>,
-    ) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.add_weekday")?;
-        let result: PyResult<bool> = (|| {
-            validate_token_type(token)?;
-            let weekday = c_int(weekday).map_err(|error| {
-                crate::error_context::argument(
-                    slf.py(),
-                    error,
-                    "Configs.add_weekday",
-                    "weekday",
-                    weekday,
-                )
-            })?;
-            add(slf, 5, token, i64::from(weekday))
-        })();
-        result.map_err(|error| edit_error(slf, "Configs.add_weekday", error))
-    }
-    /// Remove a weekday token and return whether it existed.
-    ///
-    /// :param token: A nonempty str; removal is case-insensitive. Real str subclasses use their stored text.
-    /// :returns: True if the token was removed, or False if it was absent.
-    /// The removal affects this configuration only.
-    fn del_weekday(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.del_weekday")?;
-        let result: PyResult<bool> = remove(slf, 5, token);
-        result.map_err(|error| edit_error(slf, "Configs.del_weekday", error))
-    }
-
-    /// Return a copy of the vocabulary for clock units.
-    ///
-    /// Values are 0 for hours, 1 for minutes and 2 for seconds.
-    ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_hms, del_hms, or set_hms to edit its rules.
-    #[getter(hms)]
-    fn hms_property<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
-        display(slf, 6)
-    }
-    /// Add or update a hms token and return True.
-    ///
-    /// :param token: A nonempty str, normalized to lowercase; real str subclasses use their stored text.
-    /// :param flag: 0 for hours, 1 for minutes, or 2 for seconds.
-    /// The token is recognized in lowercase, uppercase, and titlecase.
-    /// Conflicts between recognized case forms are rejected; overlap with jump is allowed.
-    /// Numeric arguments must be integers; floats and out-of-range values are rejected.
-    /// Changes affect this configuration only; copied configurations remain independent.
-    fn add_hms(
-        slf: &Bound<'_, Self>,
-        token: &Bound<'_, PyAny>,
-        flag: &Bound<'_, PyAny>,
-    ) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.add_hms")?;
-        let result: PyResult<bool> = (|| {
-            validate_token_type(token)?;
-            let flag = c_int(flag)?;
-            add(slf, 6, token, i64::from(flag))
-        })();
-        result.map_err(|error| edit_error(slf, "Configs.add_hms", error))
-    }
-    /// Remove a hms token and return whether it existed.
-    ///
-    /// :param token: A nonempty str; removal is case-insensitive. Real str subclasses use their stored text.
-    /// :returns: True if the token was removed, or False if it was absent.
-    /// The removal affects this configuration only.
-    fn del_hms(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.del_hms")?;
-        let result: PyResult<bool> = remove(slf, 6, token);
-        result.map_err(|error| edit_error(slf, "Configs.del_hms", error))
-    }
-
-    /// Return a copy of the vocabulary for AM and PM.
-    ///
-    /// Values are 0 for AM and 1 for PM.
-    ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_ampm, del_ampm, or set_ampm to edit its rules.
-    #[getter(ampm)]
-    fn ampm_property<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
-        display(slf, 7)
-    }
-    /// Add or update a ampm token and return True.
-    ///
-    /// :param token: A nonempty str, normalized to lowercase; real str subclasses use their stored text.
-    /// :param flag: 0 for AM or 1 for PM.
-    /// The token is recognized in lowercase, uppercase, and titlecase.
-    /// Conflicts between recognized case forms are rejected; overlap with jump is allowed.
-    /// Numeric arguments must be integers; floats and out-of-range values are rejected.
-    /// Changes affect this configuration only; copied configurations remain independent.
-    fn add_ampm(
-        slf: &Bound<'_, Self>,
-        token: &Bound<'_, PyAny>,
-        flag: &Bound<'_, PyAny>,
-    ) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.add_ampm")?;
-        let result: PyResult<bool> = (|| {
-            validate_token_type(token)?;
-            let flag = c_int(flag)?;
-            add(slf, 7, token, i64::from(flag))
-        })();
-        result.map_err(|error| edit_error(slf, "Configs.add_ampm", error))
-    }
-    /// Remove a ampm token and return whether it existed.
-    ///
-    /// :param token: A nonempty str; removal is case-insensitive. Real str subclasses use their stored text.
-    /// :returns: True if the token was removed, or False if it was absent.
-    /// The removal affects this configuration only.
-    fn del_ampm(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let _edit = edit(slf, "Configs.del_ampm")?;
-        let result: PyResult<bool> = remove(slf, 7, token);
-        result.map_err(|error| edit_error(slf, "Configs.del_ampm", error))
+fn stored_word(token: Bound<'_, PyAny>) -> PyResult<Bound<'_, PyAny>> {
+    if token.is_instance_of::<PyString>() && !token.is_exact_instance_of::<PyString>() {
+        token
+            .py()
+            .get_type::<PyString>()
+            .getattr("__str__")?
+            .call1((&token,))
+    } else {
+        Ok(token)
     }
 }

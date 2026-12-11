@@ -93,3 +93,23 @@ For example, non-grouped loose float `1.234,56` extracts 1.234.
 These functions add no required or optional Python dependency beyond the package's
 existing dependency contract. Currency symbols are only surrounding text in loose
 mode; no exchange-rate, locale or currency-rounding operations are performed.
+
+## Float epoch seconds
+
+When `parse` takes a floating-point epoch in seconds, rsTimes uses the shared
+`float_epoch_nanos` conversion and projects down to the earlier microsecond.
+The conversion combines the whole seconds with the fractional seconds scaled
+to nanoseconds and rounded down. A numeric float `default` supplies missing
+calendar fields. It truncates to whole microseconds before selecting the date,
+so `default=-1e-9` still supplies 1970-01-01.
+
+```python
+from datetime import datetime
+from rstimes import parse
+
+assert parse(0.99999996) == datetime(1970, 1, 1, 0, 0, 0, 999999)
+assert parse(-0.0000005) == datetime(1969, 12, 31, 23, 59, 59, 999999)
+```
+
+NaN raises `ValueError`. Infinity, arithmetic overflow, and epochs outside
+the supported output calendar raise `OverflowError`.

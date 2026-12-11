@@ -1244,6 +1244,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::PyType;
 
 static RELATIVEDELTA: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+static PARSERINFO: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static DATEUTIL_AVAILABLE: PyOnceLock<bool> = PyOnceLock::new();
 
 /// Cache only genuine top-level absence; installed-provider failures propagate.
@@ -1266,22 +1267,24 @@ fn dateutil_available(py: Python<'_>) -> PyResult<bool> {
     )?)
 }
 
-/// Supply the Configs boundary with its real optional source class.
-///
-/// This does not prepare relativedelta's type early: its existing first-use
-/// lookup and finite reentrant preparation remain observable protocols.
+/// Resolve the real parserinfo class on first use.
 /// # Errors
 /// Propagates errors from an installed but unusable dateutil provider.
-pub(crate) fn parserinfo_type(py: Python<'_>) -> PyResult<Option<Py<PyType>>> {
+pub(crate) fn parserinfo_type(py: Python<'_>) -> PyResult<Option<&Bound<'_, PyType>>> {
+    if let Some(class) = PARSERINFO.get(py) {
+        return Ok(Some(class.bind(py)));
+    }
     if !dateutil_available(py)? {
         return Ok(None);
     }
-    Ok(Some(
-        py.import("dateutil.parser._parser")?
+    let class = crate::python_cache::get_or_prepare(&PARSERINFO, py, || {
+        Ok(py
+            .import("dateutil.parser._parser")?
             .getattr("parserinfo")?
             .cast_into::<PyType>()?
-            .unbind(),
-    ))
+            .unbind())
+    })?;
+    Ok(Some(class.bind(py)))
 }
 
 /// Check actual relativedelta ancestry, or return false when dateutil is absent.

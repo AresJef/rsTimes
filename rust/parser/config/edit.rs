@@ -6,7 +6,7 @@ use pyo3::ffi;
 use pyo3::prelude::*;
 #[cfg(Py_GIL_DISABLED)]
 use pyo3::sync::MutexExt;
-use pyo3::types::{PyDict, PyInt, PySet, PyString};
+use pyo3::types::{PyDict, PySet, PyString};
 use rstimes_core::parser::rules::{Namespace, Owner, Token, defaults};
 
 fn encode(s: &Bound<'_, PyAny>) -> PyResult<Token> {
@@ -181,28 +181,15 @@ fn normalize<'py>(
     .map_err(crate::error_context::external)
 }
 
-pub(super) fn c_int(value: &Bound<'_, PyAny>) -> PyResult<i32> {
-    if crate::numeric::is_bool(value) {
-        return Err(crate::error_context::type_error(
-            "integer codes and offsets do not accept boolean values",
-        ));
-    }
-    if value.is_instance_of::<PyString>() || value.is_none() {
+pub(super) fn checked_code(value: &Bound<'_, PyAny>) -> PyResult<i32> {
+    // Configuration codes reject numeric text even if its subclass offers an index.
+    if value.is_instance_of::<PyString>() {
         return Err(crate::error_context::type_error("an integer is required"));
     }
-    // SAFETY: attached interpreter; PyNumber_Index accepts integer values without truncating floats.
-    let converted = if value.is_exact_instance_of::<PyInt>() {
-        value.clone()
-    } else {
-        unsafe { Bound::from_owned_ptr_or_err(value.py(), ffi::PyNumber_Index(value.as_ptr())) }
-            .map_err(crate::error_context::external)?
-    };
-    let integer = converted
-        .extract::<i64>()
-        .map_err(crate::error_context::own)?;
-    i32::try_from(integer)
+    i32::try_from(crate::numeric::index_i64(value)?)
         .map_err(|_| crate::error_context::overflow("value too large to convert to int"))
 }
+
 // Three signed-32-bit components fit safely in a signed-64-bit total.
 // Let the configuration range check distinguish invalid values from overflow.
 pub(super) fn tz_seconds(hours: i32, minutes: i32, seconds: i32) -> i64 {
@@ -482,7 +469,7 @@ pub(super) fn replace_entries(
         let token = token.bind(receiver.py());
         ensure_token(temporary, i, token)?;
         let number = match value {
-            Some(value) => i64::from(c_int(value.bind(receiver.py()))?),
+            Some(value) => i64::from(checked_code(value.bind(receiver.py()))?),
             None => 1,
         };
         let (key, number) = base_entry(temporary, i, token, number)?;

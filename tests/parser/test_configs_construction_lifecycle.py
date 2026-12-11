@@ -111,5 +111,5 @@ def test_constructor_reads_real_keyword_text_without_display_hooks(direct):
 @pytest.mark.parametrize("direct", [False, True])
 def test_unknown_non_utf8_keyword_still_has_constructor_type_error(direct):
     factory = (lambda **kw: Configs.__new__(Configs, **kw)) if direct else Configs
-    with pytest.raises(TypeError, match="Configs.*unknown keyword"):
+    with pytest.raises(TypeError, match="Configs.*unexpected keyword"):
         factory(**{"\ud800": True})

@@ -3,6 +3,7 @@ use pyo3::exceptions::PyOverflowError;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyInt;
+use rstimes_core::precision::{FloatEpochError, float_epoch_nanos};
 
 /// Convert a non-string input, preserving the reference exception chain.
 pub(crate) fn convert(
@@ -136,12 +137,13 @@ fn convert_inner(
             if seconds == -1.0 && !ffi::PyErr_Occurred().is_null() {
                 return Err(crate::error_context::fetch(py));
             }
-            if let Some(micros) = rounded_microseconds(seconds) {
+            let micros = wide_epoch_nanos(seconds)?.div_euclid(1_000);
+            if let Ok(micros) = i64::try_from(micros) {
                 return from_microseconds(py, micros, target).map(Some);
             }
             return construct(
                 py,
-                wide_microsecond_fields(seconds_to_wide_us(seconds)?)?,
+                wide_microsecond_fields(micros)?,
                 py.None().bind(py),
                 0,
                 target,
@@ -262,45 +264,16 @@ pub(crate) fn seconds_to_us(seconds: f64) -> PyResult<i64> {
             "Seconds value must be finite, got '{seconds}'"
         )));
     }
-    rounded_microseconds(seconds).ok_or_else(|| {
-        crate::error_context::overflow("seconds exceed the supported microsecond range")
-    })
+    projected_microseconds(seconds)
+        .ok()
+        .and_then(|micros| i64::try_from(micros).ok())
+        .ok_or_else(|| {
+            crate::error_context::overflow("seconds exceed the supported microsecond range")
+        })
 }
 
-/// Match fixed-point formatting to seven decimal places, then discard digit seven.
-fn rounded_microseconds(seconds: f64) -> Option<i64> {
-    let bits = seconds.to_bits();
-    let exponent = ((bits >> 52) & 0x7ff) as i32;
-    let fraction = bits & ((1_u64 << 52) - 1);
-    let (mantissa, power) = if exponent == 0 {
-        (fraction, -1074)
-    } else {
-        ((1_u64 << 52) | fraction, exponent - 1023 - 52)
-    };
-    // A nonnegative binary power is already beyond the supported i64
-    // microsecond magnitude. This also rejects infinities and NaNs.
-    if power >= 0 {
-        return None;
-    }
-    // The 53-bit significand times 10^7 fits below 2^77. Exact integer
-    // quotient/remainder rounding reproduces CPython's ties-to-even fixed f
-    // formatting without a floating multiplication or a decimal allocation.
-    let scaled = u128::from(mantissa) * 10_000_000;
-    let shift = (-power) as u32;
-    let rounded = if shift >= 128 {
-        // scaled < 2^77, so even the nearest half is far above it. Handle
-        // this before shifting because Rust shifts by 128 are invalid.
-        0
-    } else {
-        let quotient = scaled >> shift;
-        let remainder = scaled & ((1_u128 << shift) - 1);
-        let half = 1_u128 << (shift - 1);
-        quotient + u128::from(remainder > half || (remainder == half && quotient & 1 != 0))
-    };
-    // Check the absolute value first: F0 rejects both signs when the
-    // magnitude reaches 2^63, even though i64::MIN itself is representable.
-    let micros = i64::try_from(rounded / 10).ok()?;
-    Some(if bits >> 63 != 0 { -micros } else { micros })
+fn projected_microseconds(seconds: f64) -> Result<i128, FloatEpochError> {
+    float_epoch_nanos(seconds, 1_000_000_000).map(|nanos| nanos.div_euclid(1_000))
 }
 
 /// Decode exact wide integer seconds only after the ordinary i64 path overflows.
@@ -316,25 +289,20 @@ fn integer_microseconds_wide(value: &Bound<'_, PyAny>) -> PyResult<i128> {
         })
 }
 
-/// Preserve the established seven-decimal conversion for large finite seconds.
-/// Only the cold wide path formats text; normal conversion stays allocation-free.
+/// Prepare a numeric default in its established whole-microsecond date role.
 pub(crate) fn seconds_to_wide_us(seconds: f64) -> PyResult<i128> {
-    if seconds.is_nan() {
-        return Err(crate::error_context::value_error("seconds must not be NaN"));
-    }
-    if let Some(micros) = rounded_microseconds(seconds) {
-        return Ok(i128::from(micros));
-    }
-    if !seconds.is_finite() {
-        return Err(crate::error_context::overflow(
-            "numeric seconds must be finite",
-        ));
-    }
-    let mut decimal = format!("{seconds:.7}");
-    decimal.pop(); // Discard decimal digit seven after ties-to-even formatting.
-    decimal.retain(|digit| digit != '.');
-    decimal.parse().map_err(|_| {
-        crate::error_context::overflow("numeric seconds exceed the supported arithmetic range")
+    wide_epoch_nanos(seconds).map(|nanos| nanos / 1_000)
+}
+
+fn wide_epoch_nanos(seconds: f64) -> PyResult<i128> {
+    float_epoch_nanos(seconds, 1_000_000_000).map_err(|error| match error {
+        FloatEpochError::NaN => crate::error_context::value_error("seconds must not be NaN"),
+        FloatEpochError::Capacity if !seconds.is_finite() => {
+            crate::error_context::overflow("numeric seconds must be finite")
+        }
+        FloatEpochError::Capacity => {
+            crate::error_context::overflow("numeric seconds exceed the supported arithmetic range")
+        }
     })
 }
 
@@ -496,54 +464,46 @@ pub(super) fn construct_custom(
 
 #[cfg(test)]
 mod tests {
-    use super::rounded_microseconds;
+    use super::{FloatEpochError, projected_microseconds};
 
     #[test]
-    fn tiny_values_and_signed_zero_round_to_zero() {
-        for value in [
-            0.0,
-            -0.0,
-            f64::from_bits(1),
-            -f64::from_bits(1),
-            f64::MIN_POSITIVE,
-            -f64::MIN_POSITIVE,
-            f64::from_bits(948_u64 << 52),
-            f64::from_bits(947_u64 << 52),
-        ] {
-            assert_eq!(rounded_microseconds(value), Some(0));
-        }
-    }
-
-    #[test]
-    fn binary_halves_use_even_seventh_decimal_then_truncate() {
+    fn microsecond_projection_uses_the_earlier_tick() {
         for (value, expected) in [
-            (1.0 / 256.0, 3906),
-            (3.0 / 256.0, 11718),
-            (127.0 / 256.0, 496093),
-            (0.99999996, 1_000_000),
-            (0.00000096, 1),
+            (0.0, 0),
+            (-0.0, 0),
+            (f64::from_bits(1), 0),
+            (-f64::from_bits(1), -1),
+            (0.00000096, 0),
+            (-0.00000096, -1),
+            (0.99999996, 999_999),
+            (-0.99999996, -1_000_000),
             (1.23456789, 1_234_567),
+            (-1.23456789, -1_234_568),
+            (-62_135_596_800.0, -62_135_596_800_000_000),
         ] {
-            assert_eq!(rounded_microseconds(value), Some(expected));
-            assert_eq!(rounded_microseconds(-value), Some(-expected));
+            assert_eq!(projected_microseconds(value).ok(), Some(expected));
         }
     }
 
     #[test]
-    fn absolute_microsecond_overflow_is_symmetric() {
+    fn wide_projection_checks_float_capacity() {
         let below = 9_223_372_036_854.775_f64;
-        let limit = f64::from_bits(below.to_bits() + 1);
-        for value in [
-            limit,
-            f64::from_bits(limit.to_bits() + 1),
-            f64::MAX,
-            f64::INFINITY,
-            f64::NAN,
-        ] {
-            assert_eq!(rounded_microseconds(value), None);
-            assert_eq!(rounded_microseconds(-value), None);
+        let above = f64::from_bits(below.to_bits() + 1);
+        for value in [below, -below] {
+            assert!(i64::try_from(projected_microseconds(value).unwrap()).is_ok());
         }
-        assert!(rounded_microseconds(below).is_some());
-        assert!(rounded_microseconds(-below).is_some());
+        for value in [above, -above] {
+            assert!(i64::try_from(projected_microseconds(value).unwrap()).is_err());
+        }
+        for value in [f64::MAX, -f64::MAX, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(matches!(
+                projected_microseconds(value),
+                Err(FloatEpochError::Capacity)
+            ));
+        }
+        assert!(matches!(
+            projected_microseconds(f64::NAN),
+            Err(FloatEpochError::NaN)
+        ));
     }
 }
