@@ -292,13 +292,6 @@ impl Delta {
         Ok(hash)
     }
 
-    /// Restore a canonical new state; no serialized cache is trusted.
-    pub(crate) fn from_snapshot(fields: [i64; 17]) -> PyResult<Self> {
-        DeltaValue::from_core17(fields)
-            .map(Self::from_value)
-            .map_err(prepare::python_error)
-    }
-
     /// Project a pure fixed Delta to standard timedelta only at this exit.
     pub(crate) fn fixed_timedelta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDelta>> {
         if self.value.years != 0 || self.value.months() != 0 || !self.value.absolute().is_empty() {

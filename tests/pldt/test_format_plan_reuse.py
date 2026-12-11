@@ -1,7 +1,6 @@
 """Independent output controls for bounded structural-format reuse."""
 from datetime import datetime, timedelta, tzinfo
 import io
-import json
 import weakref
 
 import polars as pl
@@ -63,7 +62,7 @@ def test_retained_plugin_snapshot_is_owned_and_serialization_unchanged():
     for i in range(64):
         _native._strftime_prepare(str(i) + '%m')
     assert context.plugin_data() == before
-    assert json.loads(before)['version'] == 1
+    assert before['version'] == 1
     expr = pl.col('stamp').pldt.strftime(fmt)
     restored = pl.Expr.deserialize(io.BytesIO(expr.meta.serialize()))
     source = pl.DataFrame({'stamp': Pldt([-1, None, 0], unit='ns')})

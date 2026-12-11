@@ -46,12 +46,19 @@ pub struct Policies {
     pub ambiguous: Ambiguous,
     /// Choice for a nonexistent local time.
     pub nonexistent: Nonexistent,
-    #[serde(deserialize_with = "crate::serde_values::byte_vector")]
+    #[serde(
+        serialize_with = "serialize_mask",
+        deserialize_with = "crate::serde_values::byte_vector"
+    )]
     /// Prepared positional ambiguity decisions.
     pub mask: Vec<u8>,
     #[serde(with = "crate::serde_values::signed_128")]
     /// Signed nanoseconds for the explicit DST gap shift.
     pub shift_ns: i128,
+}
+
+fn serialize_mask<S: serde::Serializer>(mask: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_bytes(mask)
 }
 
 impl Policies {

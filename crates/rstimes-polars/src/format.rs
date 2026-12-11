@@ -8,12 +8,9 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 /// Owned plugin arguments accepted by the SDK decoder.
 pub struct Kwargs {
-    prepared: crate::wire::Payload<Plan>,
+    prepared: Plan,
 }
-fn prepared(payload: crate::wire::Payload<Plan>) -> Result<Plan, Failure> {
-    let plan: Plan = payload
-        .into_value()
-        .map_err(|e| Failure::new(Kind::Value, e.to_string()))?;
+fn prepared(plan: Plan) -> Result<Plan, Failure> {
     plan.validate().map_err(|e| Failure::new(Kind::Value, e))?;
     if !plan.native() {
         return Err(Failure::new(

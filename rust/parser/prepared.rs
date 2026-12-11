@@ -4,56 +4,7 @@ use super::config::{Configs, NativeRules};
 use super::{Truth, native};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use rstimes_core::parser::rules::NativeRulesData;
-
-/// Versioned values accepted by the official plugin kwargs decoder.
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct TextData {
-    pub(crate) options: native::Options,
-    pub(crate) strict: bool,
-    pub(crate) rules: Option<NativeRulesData>,
-}
-
-impl<'py> IntoPyObject<'py> for TextData {
-    type Target = PyDict;
-    type Output = Bound<'py, PyDict>;
-    type Error = PyErr;
-
-    fn into_pyobject(self, py: Python<'py>) -> PyResult<Self::Output> {
-        let data = PyDict::new(py);
-        let options = PyDict::new(py);
-        options.set_item("default", self.options.default)?;
-        options.set_item("yearfirst", self.options.yearfirst)?;
-        options.set_item("dayfirst", self.options.dayfirst)?;
-        options.set_item("isoformat", self.options.isoformat)?;
-        data.set_item("options", options)?;
-        data.set_item("strict", self.strict)?;
-        let rules = self
-            .rules
-            .map(|rules| -> PyResult<_> {
-                let value = PyDict::new(py);
-                value.set_item("version", rules.version)?;
-                value.set_item("tables", rules.tables)?;
-                let regions = rules
-                    .regions
-                    .into_iter()
-                    .map(|(token, region)| -> PyResult<_> {
-                        let value = PyDict::new(py);
-                        value.set_item("key", region.key)?;
-                        value.set_item("available", region.available)?;
-                        value.set_item("fixed_offset_us", region.fixed_offset_us)?;
-                        Ok((token, value))
-                    })
-                    .collect::<PyResult<Vec<_>>>()?;
-                value.set_item("regions", regions)?;
-                value.set_item("flags", rules.flags)?;
-                Ok(value)
-            })
-            .transpose()?;
-        data.set_item("rules", rules)?;
-        Ok(data)
-    }
-}
+use rstimes_polars::wire::TextData;
 
 /// A prepared eager call may reuse native Arc ownership directly. Expressions
 /// export values through the official serde boundary; no process-global IDs.
@@ -102,12 +53,14 @@ impl TextContext {
 impl TextContext {
     /// Return immutable values for one versioned plugin preparation.
     fn plugin_kwargs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        TextData {
-            options: self.options,
-            strict: self.strict,
-            rules: self.custom_rules.then(|| self.rules.data()),
-        }
-        .into_pyobject(py)
+        crate::py_serde::to_dict(
+            py,
+            &TextData {
+                options: self.options,
+                strict: self.strict,
+                rules: self.custom_rules.then(|| self.rules.data()),
+            },
+        )
     }
 }
 

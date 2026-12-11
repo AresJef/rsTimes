@@ -64,12 +64,7 @@ impl Context {
         self.value.fixed_seconds()
     }
     fn plugin_kwargs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let snapshot = self.value.snapshot();
-        let data = PyDict::new(py);
-        data.set_item("key", snapshot.key)?;
-        data.set_item("data", snapshot.data)?;
-        data.set_item("fixed_seconds", snapshot.fixed_seconds)?;
-        Ok(data)
+        crate::py_serde::to_dict(py, &self.value.snapshot())
     }
 }
 
@@ -80,37 +75,7 @@ pub(super) struct PolicyContext {
 #[pymethods]
 impl PolicyContext {
     fn plugin_kwargs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let result = PyDict::new(py);
-        result.set_item(
-            "ambiguous",
-            match self.value.ambiguous {
-                Ambiguous::Raise => "raise",
-                Ambiguous::Missing => "missing",
-                Ambiguous::Infer => "infer",
-                Ambiguous::First => "first",
-                Ambiguous::Second => "second",
-                Ambiguous::Mask => "mask",
-            },
-        )?;
-        result.set_item(
-            "nonexistent",
-            match self.value.nonexistent {
-                Nonexistent::Raise => "raise",
-                Nonexistent::Missing => "missing",
-                Nonexistent::Forward => "forward",
-                Nonexistent::Backward => "backward",
-                Nonexistent::Shift => "shift",
-            },
-        )?;
-        result.set_item("mask", &self.value.mask)?;
-        result.set_item(
-            "shift_ns",
-            (
-                (self.value.shift_ns >> 64) as i64,
-                self.value.shift_ns as i64,
-            ),
-        )?;
-        Ok(result)
+        crate::py_serde::to_dict(py, &self.value)
     }
     #[getter]
     fn infers(&self) -> bool {

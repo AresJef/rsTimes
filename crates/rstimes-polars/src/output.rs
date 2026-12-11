@@ -223,25 +223,20 @@ pub fn dispatch(source: &Series, options: &Options) -> Result<Series, Failure> {
     codes!(0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14)
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 /// Owned plugin arguments accepted by the SDK decoder.
 pub struct Kwargs {
-    prepared: crate::wire::Payload<Options>,
+    prepared: Options,
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Kwargs) -> PolarsResult<Field> {
     polars_ensure!(fields.len()==1,InvalidOperation:"output needs one temporal source");
-    let options: Options = kwargs
-        .prepared
-        .into_value()
-        .map_err(|e| polars_err!(ComputeError:"{}",e))?;
+    let options = kwargs.prepared;
     meta(&fields[0], &options).map_err(|e| e.polars(&options.entry))
 }
 /// Evaluate the output expression on native Series.
 pub fn pldt_output(inputs: &[Series], kwargs: Kwargs) -> PolarsResult<Series> {
     polars_ensure!(inputs.len()==1,InvalidOperation:"output needs one temporal source");
-    let options: Options = kwargs
-        .prepared
-        .into_value()
-        .map_err(|e| polars_err!(ComputeError:"{}",e))?;
+    let options = kwargs.prepared;
     dispatch(&inputs[0], &options).map_err(|e| e.polars(&options.entry))
 }

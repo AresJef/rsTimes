@@ -38,6 +38,7 @@ impl Scratch {
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Options {
     /// Independently resolved fallback date.
+    #[serde(serialize_with = "serialize_default")]
     pub default: Option<[i32; 3]>,
     /// Per-call year-first override.
     pub yearfirst: Option<bool>,
@@ -45,6 +46,13 @@ pub struct Options {
     pub dayfirst: Option<bool>,
     /// Whether the ISO fast path is enabled.
     pub isoformat: bool,
+}
+
+fn serialize_default<S: serde::Serializer>(
+    value: &Option<[i32; 3]>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&value.as_ref().map(|date| date.as_slice()), serializer)
 }
 
 /// Native parse output with recognized and completed fields.

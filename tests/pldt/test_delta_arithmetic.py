@@ -1,10 +1,14 @@
 """G01-G03 exact native arithmetic and real, host-only temporal protocols."""
 from datetime import datetime,timedelta,date,timezone
 import operator
+from pathlib import Path
+import struct
 import numpy as np
 import polars as pl
+from polars.plugins import register_plugin_function
 import pytest
 from rstimes import Pldt,Delta
+from rstimes import _native
 
 
 def ticks(value):return value.to_physical().to_list()
@@ -240,6 +244,77 @@ def test_concrete_delta_vectors_follow_full_domains_slices_chunks_and_streaming(
     scalar=pl.col("time").pldt.add_delta(Delta(nanoseconds=1)).over("g")
     frame=pl.DataFrame({"time":raw,"g":["A","B","A","B"]})
     assert ticks(frame.select(scalar)["time"])==[1,1001,2001,None]
+
+
+def assert_delta_error_in_all_engines(frame, expr, row, reason):
+    query = frame.lazy().select(expr)
+    assert query.collect_schema()["stamp"] == pl.Datetime("us", "America/New_York")
+    original = frame.clone()
+    prefix = f"Pldt.add_delta: batch item {row}: {reason}"
+    for phase, execute in (
+        ("select", lambda: frame.select(expr)),
+        ("collect", query.collect),
+        ("streaming", lambda: query.collect(engine="streaming")),
+    ):
+        with pytest.raises(pl.exceptions.ComputeError) as error:
+            execute()
+        assert prefix in str(error.value), phase
+        assert frame.equals(original), phase
+
+
+@pytest.mark.parametrize("case", ["vector", "scalar-batch", "scalar-column"])
+def test_regional_delta_failure_reports_the_bad_row(case):
+    days = [datetime(2024, 1, day) for day in (1, 2, 3)]
+    huge = Delta(years=10_000)
+    source = pl.col("stamp")
+    row = 1
+    if case == "vector":
+        delta = [Delta(), huge, Delta()]
+    else:
+        delta = huge
+        if case == "scalar-batch":
+            # A sliced source keeps all three rows in one plugin input batch.
+            source = source.slice(0, len(days))
+            days[0] = days[2] = None
+        else:
+            # An elementwise column can be split into multiple plugin batches.
+            days[1:] = [None, None]
+            row = 0
+    stamp = pl.Series("stamp", days).dt.replace_time_zone("America/New_York")
+    expr = source.pldt.add_delta(delta)
+    assert_delta_error_in_all_engines(
+        pl.DataFrame(stamp), expr, row,
+        "regional timezone backend supports civil years -9999 through 9999",
+    )
+
+
+@pytest.mark.parametrize("malformed_first", [False, True], ids=["regional-first", "record-first"])
+def test_multichunk_delta_stops_at_first_bad_row(malformed_first):
+    regional_row, malformed_row = (3, 2) if malformed_first else (2, 3)
+    days = [datetime(2024, 1, day) for day in (1, 2, 3, 4)]
+    days[malformed_row] = None  # The companion must be validated even on a null source.
+    stamp = pl.concat([
+        pl.Series("stamp", chunk).dt.replace_time_zone("America/New_York")
+        for chunk in (days[:2], days[2:])
+    ], rechunk=False)
+    fields = [0] * 8 + [-1] * 9
+    records = [struct.pack("<17q", *fields)] * len(days)
+    fields[0] = 10_000
+    records[regional_row] = struct.pack("<17q", *fields)
+    fields[:2] = [0, 12]
+    records[malformed_row] = struct.pack("<17q", *fields)
+    frame = pl.DataFrame({"stamp": stamp, "delta": pl.Series(records, dtype=pl.Binary)})
+    assert frame["stamp"].n_chunks() == 2
+    expr = register_plugin_function(
+        plugin_path=Path(_native.__file__), function_name="pldt_delta",
+        args=[pl.col("stamp"), pl.col("delta")],
+        kwargs={"version": 1, "prepared": None, "subtract": False,
+                "entry": "Pldt.add_delta", "scalar": False},
+        is_elementwise=False,
+    )
+    reason = ("invalid prepared Delta canonical fields: months" if malformed_first else
+              "regional timezone backend supports civil years -9999 through 9999")
+    assert_delta_error_in_all_engines(frame, expr, 2, reason)
 
 
 def test_optional_pandas_native_units_dates_and_durations_preserve_real_ns():

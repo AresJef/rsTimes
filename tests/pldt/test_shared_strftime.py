@@ -157,16 +157,15 @@ def test_format_parameter_type_checked_on_empty_source(invalid):
 
 
 def test_format_plugin_has_versioned_owned_kwargs_and_rejects_unknown_version():
-    import json
     from pathlib import Path
     from polars.plugins import register_plugin_function
     from rstimes import _native
     context = _native._strftime_prepare('%Y %.9f')
-    payload = json.loads(context.plugin_data())
+    payload = context.plugin_data()
     assert payload['version'] == 1
     payload['version'] = 2
     expr = register_plugin_function(plugin_path=Path(_native.__file__), function_name='pldt_strftime',
-                                    args=[pl.col('x')], kwargs={'prepared': json.dumps(payload).encode()},
+                                    args=[pl.col('x')], kwargs={'prepared': payload},
                                     is_elementwise=True)
     with pytest.raises(pl.exceptions.ComputeError, match='version'):
         pl.DataFrame({'x': Pldt([0])}).lazy().select(expr).collect_schema()

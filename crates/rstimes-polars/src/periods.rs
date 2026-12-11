@@ -626,25 +626,20 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
     }
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 /// Plugin options deserialized from the SDK kwargs.
 pub struct Options {
-    prepared: crate::wire::Payload<Spec>,
+    prepared: Spec,
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
     polars_ensure!(fields.len()==1,InvalidOperation:"period operations require one source");
-    let spec: Spec = kwargs
-        .prepared
-        .into_value()
-        .map_err(|e| polars_err!(ComputeError:"{}",e))?;
+    let spec = kwargs.prepared;
     meta(&fields[0], &spec).map_err(|e| e.polars(&spec.entry))
 }
 /// Evaluate the period expression on native Series.
 pub fn pldt_period(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
     polars_ensure!(inputs.len()==1,InvalidOperation:"period operations require one source");
-    let spec: Spec = kwargs
-        .prepared
-        .into_value()
-        .map_err(|e| polars_err!(ComputeError:"{}",e))?;
+    let spec = kwargs.prepared;
     execute(&inputs[0], &spec).map_err(|e| e.polars(&spec.entry))
 }

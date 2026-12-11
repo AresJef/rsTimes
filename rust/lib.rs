@@ -44,6 +44,7 @@ use rstimes_core::period;
 mod pldt;
 use rstimes_core::precision;
 mod protocol;
+mod py_serde;
 mod pydt;
 mod pydt_compare;
 mod python_cache;

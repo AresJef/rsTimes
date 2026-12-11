@@ -154,8 +154,10 @@ fn integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
     value.extract()
 }
 
+use rstimes_core::delta::{CanonicalRecord, RecordError};
+
 /// Validate exact builtin integers in the complete new core tuple.
-fn decode_fields(data: &Bound<'_, PyAny>) -> PyResult<[i64; 17]> {
+fn decode_fields(data: &Bound<'_, PyAny>) -> PyResult<CanonicalRecord> {
     let data = data
         .cast_exact::<PyTuple>()
         .map_err(|_| crate::error_context::type_error("Delta state fields must be a tuple"))?;
@@ -176,71 +178,57 @@ fn decode_fields(data: &Bound<'_, PyAny>) -> PyResult<[i64; 17]> {
             )
         })?;
     }
-    validate_fields(&fields)?;
-    Ok(fields)
+    CanonicalRecord::from_fields(fields).map_err(record_error)
 }
 
-/// Check canonical native ranges independently of their external encoding.
-/// # Errors
-/// Rejects invalid relative/absolute fields before any native value is allocated.
-fn validate_fields(fields: &[i64; 17]) -> PyResult<()> {
-    if !(0..12).contains(&fields[1]) {
-        return Err(crate::error_context::value_error(format!(
-            "state.fields.months={} must be from 0 through 11, inclusive, in normalized state",
-            fields[1]
-        )));
-    }
-    for (index, maximum) in [(3, 23), (4, 59), (5, 59), (6, 999_999), (7, 999)] {
-        if !(0..=maximum).contains(&fields[index]) {
-            return Err(crate::error_context::value_error(format!(
-                "state.fields.{}={} must be from 0 through {maximum}, inclusive, in normalized state",
-                crate::delta::value::FIELD_NAMES[index],
-                fields[index]
-            )));
+fn record_error(error: RecordError) -> PyErr {
+    let message = match error {
+        RecordError::Length => return unsupported_payload(),
+        RecordError::Field {
+            index,
+            value,
+            minimum,
+            maximum,
+            unset,
+        } => {
+            let name = crate::delta::value::FIELD_NAMES[index];
+            if unset {
+                format!(
+                    "state.fields.{name}={value} must be -1 (unset) or from {minimum} through {maximum}, inclusive"
+                )
+            } else {
+                format!(
+                    "state.fields.{name}={value} must be from {minimum} through {maximum}, inclusive, in normalized state"
+                )
+            }
         }
-    }
-    for (offset, maximum) in [9_999, 12, 31, 6, 23, 59, 59, 999_999, 999]
-        .into_iter()
-        .enumerate()
-    {
-        let value = fields[8 + offset];
-        let minimum = if offset < 3 { 1 } else { 0 };
-        if value != -1 && !(minimum..=maximum).contains(&value) {
-            return Err(crate::error_context::value_error(format!(
-                "state.fields.{}={value} must be -1 (unset) or from {minimum} through {maximum}, inclusive",
-                crate::delta::value::FIELD_NAMES[8 + offset]
-            )));
-        }
-    }
-    Ok(())
+    };
+    crate::error_context::value_error(message)
+}
+
+fn unsupported_payload() -> PyErr {
+    crate::error_context::value_error(
+        "Unsupported Delta reconstruction payload; requires version 2",
+    )
 }
 
 const PAYLOAD_MARKER: &[u8; 8] = b"rstDlt\0\x02";
 
 /// Encode only the new17-field core, in fixed little-endian order.
 fn encode<'py>(py: Python<'py>, fields: [i64; 17]) -> Bound<'py, PyBytes> {
-    let mut bytes = [0_u8; 144];
-    bytes[..8].copy_from_slice(PAYLOAD_MARKER);
-    for (index, value) in fields.into_iter().enumerate() {
-        bytes[8 + index * 8..16 + index * 8].copy_from_slice(&value.to_le_bytes());
-    }
+    let mut bytes = [0_u8; PAYLOAD_MARKER.len() + CanonicalRecord::SIZE];
+    bytes[..PAYLOAD_MARKER.len()].copy_from_slice(PAYLOAD_MARKER);
+    bytes[PAYLOAD_MARKER.len()..].copy_from_slice(&CanonicalRecord::pack_fields(fields));
     PyBytes::new(py, &bytes)
 }
 
 /// Reject every old/unknown payload before allocating a Delta.
-fn decode_bytes(value: &Bound<'_, PyBytes>) -> PyResult<[i64; 17]> {
-    let bytes = value.as_bytes();
-    if bytes.len() != 144 || bytes[..8] != *PAYLOAD_MARKER {
-        return Err(crate::error_context::value_error(
-            "Unsupported Delta reconstruction payload; requires version 2",
-        ));
-    }
-    let mut fields = [0_i64; 17];
-    for (index, chunk) in bytes[8..].as_chunks::<8>().0.iter().enumerate() {
-        fields[index] = i64::from_le_bytes(std::array::from_fn(|offset| chunk[offset]));
-    }
-    validate_fields(&fields)?;
-    Ok(fields)
+fn decode_bytes(value: &Bound<'_, PyBytes>) -> PyResult<CanonicalRecord> {
+    let bytes = value
+        .as_bytes()
+        .strip_prefix(PAYLOAD_MARKER)
+        .ok_or_else(unsupported_payload)?;
+    CanonicalRecord::unpack(bytes).map_err(record_error)
 }
 
 /// Recognize internal reconstruction forms while ordinary numeric inputs continue.
@@ -254,8 +242,8 @@ pub(crate) fn construction_value(args: &Bound<'_, PyTuple>) -> PyResult<Option<D
     if let Ok(bytes) = value.cast::<PyBytes>()
         && bytes.as_bytes().starts_with(&PAYLOAD_MARKER[..7])
     {
-        let fields = decode_bytes(&bytes)?;
-        return Ok(Some(Delta::from_snapshot(fields)?));
+        let record = decode_bytes(&bytes)?;
+        return Ok(Some(Delta::from_value(record.value())));
     }
     Ok(None)
 }
@@ -381,7 +369,7 @@ pub fn restore(slf: &Bound<'_, Delta>, state: &Bound<'_, PyAny>) -> PyResult<()>
         ));
     }
     let fields = decode_fields(&state.get_item(2)?)?;
-    if fields != slf.get().snapshot() {
+    if fields.fields() != slf.get().snapshot() {
         return Err(crate::error_context::value_error(
             "Delta values are immutable; state cannot replace fields",
         ));
@@ -403,9 +391,9 @@ static NEWOBJ: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 fn allocate_snapshot<'py>(
     py: Python<'py>,
     class: &Bound<'py, PyType>,
-    fields: [i64; 17],
+    record: CanonicalRecord,
 ) -> PyResult<Bound<'py, PyAny>> {
-    allocate_value(py, class, Delta::from_snapshot(fields)?)
+    allocate_value(py, class, Delta::from_value(record.value()))
 }
 
 /// Allocate an already complete native value without unpacking unchanged fields.

@@ -3,7 +3,7 @@ use crate::parser::text::{CharacterRead, TextView};
 use crate::strftime_plan::{Plan, SystemFormat};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyAny, PyBytes, PyDateTime, PyDict, PyList, PyString, PyTimeAccess};
+use pyo3::types::{PyAny, PyDateTime, PyDict, PyList, PyString, PyTimeAccess};
 
 static STANDARD: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(crate) fn standard(py: Python<'_>) -> PyResult<&Py<PyAny>> {
@@ -26,12 +26,8 @@ impl Context {
     fn modified(&self) -> bool {
         self.plan.modified()
     }
-    fn plugin_data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
-        Ok(PyBytes::new(
-            py,
-            &serde_json::to_vec(&self.plan)
-                .map_err(|e| crate::error_context::runtime(e.to_string()))?,
-        ))
+    fn plugin_data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        crate::py_serde::to_dict(py, &self.plan)
     }
 }
 #[pyfunction]

@@ -42,7 +42,26 @@ pub struct Options {
     #[serde(default)]
     mask_scalar: bool,
     #[serde(default)]
-    format: crate::wire::Payload<Format>,
+    format: Option<Format>,
+}
+
+impl Options {
+    fn entry(&self) -> &'static str {
+        if self.format.is_some() {
+            "Pldt.strptime"
+        } else {
+            "Pldt.parse"
+        }
+    }
+
+    fn validate_format(&self, unicode: UnicodeVersion) -> PolarsResult<()> {
+        if let Some(format) = &self.format {
+            format.validate().and_then(|()| format.validate_widths(unicode)).map_err(
+                |error| polars_err!(ComputeError:"{}: invalid prepared format: {}", self.entry(), error),
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// Infer the output field from input fields and validated plugin arguments.
@@ -51,15 +70,17 @@ pub fn output_field(
     options: Options,
     unicode: UnicodeVersion,
 ) -> PolarsResult<Field> {
-    polars_ensure!(options.version==crate::wire::VERSION,InvalidOperation:"unsupported rstimes text preparation version");
-    polars_ensure!(!fields.is_empty()&&fields.len()<=2,InvalidOperation:"Pldt.parse requires one String source and at most one ambiguous mask");
+    let entry = options.entry();
+    polars_ensure!(options.version==crate::wire::VERSION,InvalidOperation:"{}: unsupported rstimes text preparation version",entry);
+    polars_ensure!(!fields.is_empty()&&fields.len()<=2,InvalidOperation:"{}: requires one String source and at most one ambiguous mask",entry);
     if let Some(mask) = fields.get(1) {
-        polars_ensure!(mask.dtype()==&DataType::Boolean,InvalidOperation:"Pldt.parse ambiguous Expr must return booleans");
+        polars_ensure!(mask.dtype()==&DataType::Boolean,InvalidOperation:"{}: ambiguous Expr must return booleans",entry);
     }
-    let formatted = options.format.checked(unicode)?.is_some();
+    options.validate_format(unicode)?;
+    let formatted = options.format.is_some();
     let (unit, source_zone) = match fields[0].dtype() {
         DataType::String => {
-            let unit=options.unit.map(Resolution::epoch).ok_or_else(||polars_err!(InvalidOperation:"Pldt.parse: String Expr requires an explicit unit (ms/us/ns)"))?;
+            let unit=options.unit.map(Resolution::epoch).ok_or_else(||polars_err!(InvalidOperation:"{}: String Expr requires an explicit unit (ms/us/ns)",entry))?;
             (unit, None)
         }
         DataType::Null => (
@@ -98,7 +119,7 @@ pub fn output_field(
             )
         }
         _ => {
-            polars_bail!(InvalidOperation:"Pldt.parse: unsupported source dtype; formatted parsing requires String input")
+            polars_bail!(InvalidOperation:"{}: unsupported source dtype; formatted parsing requires String input",entry)
         }
     };
     let zone = if let Some(target) = options.target {
@@ -300,18 +321,14 @@ pub fn pldt_parse(
     mut kwargs: Options,
     unicode: UnicodeVersion,
 ) -> PolarsResult<Series> {
-    polars_ensure!(kwargs.version==crate::wire::VERSION && !inputs.is_empty()&&inputs.len()<=2,InvalidOperation:"Pldt.parse: invalid prepared inputs/version");
-    let entry = if kwargs.format.is_empty() {
-        "Pldt.parse"
-    } else {
-        "Pldt.strptime"
-    };
+    let entry = kwargs.entry();
+    polars_ensure!(kwargs.version==crate::wire::VERSION && !inputs.is_empty()&&inputs.len()<=2,InvalidOperation:"{}: invalid prepared inputs/version",entry);
+    kwargs.validate_format(unicode)?;
     let rules = match kwargs.prepared.rules.take() {
         Some(data) => NativeRules::from_data(data)
             .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?,
         None => NativeRules::library(),
     };
-    let format = kwargs.format.checked(unicode)?;
     let target = kwargs
         .target
         .map(Zone::from_data)
@@ -331,7 +348,7 @@ pub fn pldt_parse(
             prepared: kwargs.prepared.options,
             rules,
             strict: kwargs.prepared.strict,
-            format: format.as_ref(),
+            format: kwargs.format.as_ref(),
             requested: kwargs.unit.map(Resolution::epoch),
             target: target.as_ref(),
             policy,
@@ -346,7 +363,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn options(steps: serde_json::Value, legacy: bool) -> Options {
+    fn options(steps: serde_json::Value) -> Options {
         let format = json!({
             "steps": steps, "label": [], "locale": false, "system_words": {}
         });
@@ -357,7 +374,7 @@ mod tests {
                 "options": {"default": null, "yearfirst": null, "dayfirst": null, "isoformat": false},
                 "strict": false, "rules": null
             },
-            "format": if legacy { json!(crate::wire::encode(&format).unwrap()) } else { format }
+            "format": format
         })).unwrap()
     }
 
@@ -372,23 +389,21 @@ mod tests {
             {"Field": {"code": "d", "system": false, "tail": 0}},
             {"Field": {"code": "\0", "system": false, "tail": 0}}
         ]);
-        for legacy in [false, true] {
-            for values in [&[][..], &["2024-01-02"][..]] {
-                let source = Series::new("text".into(), values);
-                let schema = output_field(
-                    &[source.field().into_owned()],
-                    options(steps.clone(), legacy),
-                    unicode,
-                );
-                let result = pldt_parse(&[source], options(steps.clone(), legacy), unicode);
-                for message in [
-                    schema.unwrap_err().to_string(),
-                    result.unwrap_err().to_string(),
-                ] {
-                    assert!(message.contains("invalid prepared format"));
-                    assert!(message.contains(r"unsupported strptime directive %\0"));
-                    assert!(!message.contains('\0'));
-                }
+        for values in [&[][..], &["2024-01-02"][..]] {
+            let source = Series::new("text".into(), values);
+            let schema = output_field(
+                &[source.field().into_owned()],
+                options(steps.clone()),
+                unicode,
+            );
+            let result = pldt_parse(&[source], options(steps.clone()), unicode);
+            for message in [
+                schema.unwrap_err().to_string(),
+                result.unwrap_err().to_string(),
+            ] {
+                assert!(message.contains("invalid prepared format"));
+                assert!(message.contains(r"unsupported strptime directive %\0"));
+                assert!(!message.contains('\0'));
             }
         }
     }
@@ -402,28 +417,26 @@ mod tests {
             json!([field("h")]),
             json!([field("Y"), field("Y")]),
         ] {
-            for legacy in [false, true] {
-                let schema = output_field(
-                    &[Field::new("text".into(), DataType::String)],
-                    options(steps.clone(), legacy),
-                    unicode,
-                );
+            let schema = output_field(
+                &[Field::new("text".into(), DataType::String)],
+                options(steps.clone()),
+                unicode,
+            );
+            assert!(
+                schema
+                    .unwrap_err()
+                    .to_string()
+                    .contains("invalid prepared format")
+            );
+            for values in [&[][..], &["2024"][..]] {
+                let series = Series::new("text".into(), values);
+                let result = pldt_parse(&[series], options(steps.clone()), unicode);
                 assert!(
-                    schema
+                    result
                         .unwrap_err()
                         .to_string()
                         .contains("invalid prepared format")
                 );
-                for values in [&[][..], &["2024"][..]] {
-                    let series = Series::new("text".into(), values);
-                    let result = pldt_parse(&[series], options(steps.clone(), legacy), unicode);
-                    assert!(
-                        result
-                            .unwrap_err()
-                            .to_string()
-                            .contains("invalid prepared format")
-                    );
-                }
             }
         }
     }

@@ -3,6 +3,7 @@ use super::finish::PythonFailure;
 use crate::delta::Delta;
 use crate::epoch::Unit;
 use crate::temporal_operand;
+use rstimes_core::delta::CanonicalRecord;
 use rstimes_polars::arithmetic::*;
 const DAY: i128 = 86_400_000_000_000;
 use crate::temporal_zone::Zone;
@@ -42,7 +43,7 @@ impl Operand {
                     "requires nonmissing Delta values",
                 ));
             };
-            output.append_value(rstimes_polars::wire::pack_delta(fields));
+            output.append_value(CanonicalRecord::pack_fields(*fields));
         }
         Ok(PySeries(output.finish().into_series()))
     }
@@ -56,9 +57,17 @@ impl Operand {
                 "dynamic Python arithmetic is not supported by native Expr; use ordinary Delta values or integer named add/sub",
             ));
         }
-        let bytes = rstimes_polars::wire::encode(&self.data)
-            .map_err(|error| crate::error_context::runtime(error.to_string()))?;
-        Ok(PyBytes::new(py, &bytes))
+        let [Wire::Delta(fields)] = self.data.values.as_slice() else {
+            return Err(crate::error_context::type_error(
+                "requires one ordinary Delta snapshot",
+            ));
+        };
+        if !self.data.scalar {
+            return Err(crate::error_context::type_error(
+                "requires one ordinary Delta snapshot",
+            ));
+        }
+        Ok(PyBytes::new(py, &CanonicalRecord::pack_fields(*fields)))
     }
 }
 fn prepare(

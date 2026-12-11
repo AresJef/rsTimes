@@ -105,3 +105,17 @@ def test_worker_empty_typed_string_schema_and_expression_default_validation():
     assert lf.collect()["text"].is_empty()
     with pytest.raises(ValueError):
         expression(default="May 7")
+
+
+@pytest.mark.parametrize(
+    ("frame", "ambiguous", "diagnostic"),
+    [
+        ({"text": [123]}, "raise", "unsupported source dtype"),
+        ({"text": ["2024-01-02"], "mask": [1]}, pl.col("mask"), "ambiguous Expr must return booleans"),
+    ],
+    ids=["unsupported-source-dtype", "non-boolean-mask"],
+)
+def test_strptime_schema_errors_report_the_formatted_entry(frame, ambiguous, diagnostic):
+    expr = pl.col("text").pldt.strptime("%Y-%m-%d", ambiguous=ambiguous)
+    with pytest.raises(pl.exceptions.PolarsError, match=rf"Pldt\.strptime: {diagnostic}"):
+        pl.LazyFrame(frame).select(expr).collect_schema()

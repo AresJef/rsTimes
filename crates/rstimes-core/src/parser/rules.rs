@@ -120,11 +120,19 @@ pub struct NativeRulesData {
     // None names the immutable table built into this same native version.
     // Some(empty) is an explicit empty table, never a request for defaults.
     /// Optional overrides of the eight compiled word tables.
+    #[serde(serialize_with = "serialize_tables")]
     pub tables: [Option<Vec<(Token, i32)>>; 8],
     /// Registered exact tokens and their detached region metadata.
     pub regions: Vec<(Token, NativeRegion)>,
     /// Year-first and day-first preferences frozen together.
     pub flags: (bool, bool),
+}
+
+fn serialize_tables<T: serde::Serialize, S: serde::Serializer>(
+    tables: &[T],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(tables)
 }
 
 impl NativeRules {
