@@ -106,7 +106,7 @@ assert "mymonth" not in cfg.month
 
 普通名称沿保存的小写／首字母大写／大写生成规则，只识别保存的形式，不临时接纳任意混合大小写。词条不能跨类别产生冲突；会被解析器拆开的非法词条在设置阶段拒绝。数值编码和偏移字段按各自整数范围校验，不把布尔编码成月份或偏移。
 
-`Configs.from_parserinfo(info)` 导入八张既定表及两顺序标志，不执行parserinfo子类任意重写解析逻辑。None表表示不导入、不回填默认，错误非None外层容器报TypeError；结果与来源独立。copy／pickle保存基本规则的独立快照，恢复后重新建立查询规则；不把外部可变状态当运行缓存。
+`Configs.from_parserinfo(info)` 导入八张既定表及两顺序标志，不执行parserinfo子类任意重写解析逻辑。None表表示不导入、不回填默认，错误非None外层容器报TypeError；结果与来源独立。copy／pickle保存基本规则的独立快照，恢复后重新建立查询规则；不把外部可变状态当运行缓存。恢复接受 v2 六元组 `("rstimes.Configs", 2, yearfirst, dayfirst, namespaces, regions)`，先核验全部字段再原子应用。旧格式会被拒绝。
 
 词表接受真实 `str` 子类（包括 `numpy.str_`），按其存储内容规范化大小写后再进入内部表。`from_parserinfo` 同样处理八表的词条；来源表本身的真实读取协议及原异常继续保留。编辑操作仍在准备和最终提交两个状态时点检查冲突：数值参数的正常 `__index__` 回调若更改了词表，提交前必须重新校验当前规则。
 
@@ -156,14 +156,14 @@ assert parse_to_epoch(np.datetime64(123, "ns"), unit="ns") == 123
 
 整数出口直接按来源精度换算最终刻度，较粗单位取更早边界，不先丢成微秒。Python整数出口不套日期缓冲int64容量，但真实计算仍有安全范围。
 
-普通parse及Pydt的浮点秒保留既有微秒换算规则；数值default也保自己的既定角色。这和直接纳秒整数出口不同，不承诺浮点数能准确表示任意纳秒。
+普通 `parse`、`Pydt.fromseconds` 和浮点 `default` 共用 `float_epoch_nanos`。先将纪元秒向下取整为纳秒，再向下取整到较早的微秒，负值也遵循此方向。浮点 `default` 取该微秒所在日来补缺失的年月日。指定 `unit="ns"` 的 `parse_to_epoch` 保留纳秒整数结果。
 
 错误会说明公开入口、失败字段或可靠行位置，类型不符用TypeError，非法值用ValueError或已有明确领域错误，真实溢出用OverflowError。用户构造器、字段和时区回调的原异常不被通用包装吞掉。
 
 ## Optional dateutil integration
 
-Normal Configs creation and Rust parsing do not require python-dateutil.
-`Configs.from_parserinfo()` requires the optional `rsTimes[dateutil]` extra;
+Normal Configs creation and Rust parsing leave python-dateutil unloaded.
+`Configs.from_parserinfo()` loads it on demand and requires the optional `rsTimes[dateutil]` extra;
 without it the call raises `ImportError` identifying the public entry and
 installation command. Install it before starting Python, or restart after
 installation. The existing table, `None`, subclass and source-error contracts

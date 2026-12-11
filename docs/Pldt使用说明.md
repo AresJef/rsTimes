@@ -49,20 +49,14 @@ wrapped as Pldt, and a native scalar is not automatically Pydt.
 
 ## Error boundaries
 
-Native target rules must have a reliable named origin. `ZoneInfo("UTC")`,
-`ZoneInfo.no_cache("Europe/Paris")` and passive subclasses created by those
-named constructors are supported. `ZoneInfo.from_file(...)` is rejected as a
-target, even if its display `key` is `"UTC"` or matches the file's real rules.
-The key is a label, not proof that the file contains the named IANA rules.
-The same check applies to empty/all-null input and expression preparation.
-Subclasses retain live behavior checks; overriding the private `_unpickle`
-lookup is also refused without running that lookup's business descriptor.
-Custom `__reduce__`/`__reduce_ex__` methods are not invoked by qualification.
-Only immutable native origin flags are reused in a bounded weak identity cache;
-subclass methods and instance shadowing are checked on every preparation.
-The cache neither retains business objects nor calls their hash/equality hooks.
+An explicit output timezone for Pldt, Series.pldt or Expr.pldt accepts
+an IANA name, a built-in `datetime.timezone` with a representable offset,
+or an exact named `ZoneInfo`. Both `ZoneInfo(key)` and
+`ZoneInfo.no_cache(key)` are accepted. `ZoneInfo.from_file(...)` and
+`ZoneInfo` subclasses are rejected as targets, including on empty or
+all-null input and during Expr creation.
 
-This boundary does not discard an existing aware source's actual instant.
+An existing aware source retains its actual instant when converted.
 For example, an actual `12:00+02:00` source converted by `Pldt(..., tz="UTC")`
 becomes `10:00Z`. `Pldt.fromdatetime(..., tz="UTC")` instead retains its
 `12:00` wall fields, as that factory's replacement contract requires. Special
@@ -284,6 +278,9 @@ values where meaningful. Integer-only parameters reject bool and floats.
 Scalar modification targets broadcast; collections must be exactly source
 length and are matched by position, not labels. Single-element collections do
 not expand dates. Frequency, unit, precision and ordinary switches stay scalar.
+`date_range` and the native fixed-frequency methods use the shared strict
+ASCII frequency syntax. Frequency strings such as `"15min"` and `"500ns"`
+contain no spaces. Leading, trailing and internal whitespace are rejected.
 
 Native replace/round/diff keep their Polars meaning. Use `.pldt.replace(...)`
 for strict date-field replacement, `.pldt.round/ceil/floor(freq=...)` for date
@@ -323,8 +320,10 @@ assert Pldt([None, 0], unit="us").pldt.add_delta(Fill()).to_physical().to_list()
 
 First/last/start/end and their four queries use the same period boundaries.
 Snap accepts one natural unit or a saved month/weekday name, compares real
-candidate instants and takes the later candidate on a tie. It is not arbitrary
-`15min` frequency rounding. `fsp(precision)` truncates the fractional second
+candidate instants and takes the later candidate on a tie. A repeated
+calendar start uses its first occurrence (`fold=0`). For example,
+`snap("D")` uses the first midnight when America/Havana repeats midnight.
+Clock periods preserve both occurrences. `fsp(precision)` truncates the fractional second
 without carrying, preserves unit and never fabricates finer source data.
 
 ## Timezones, queries, outputs and business state
@@ -337,17 +336,14 @@ ZoneInfo, not the original Python input identity. The backend's actual zone
 set is `tz_available`; local lookup is lazy. Native/host timezone database
 versions and historical representation/capacity differences remain explicit.
 
-A passive ZoneInfo subclass may use inherited native
-IANA rules. A target that overrides timezone semantics, instance methods or
-the metadata lookup needed to verify those rules raises ValueError. Its key
-is not a substitute for its real business rules, even when the key is UTC.
-Use a standard supported target, or convert a business-aware source to UTC
-before constructing the column. A genuine aware source still uses its actual
-offset protocol and retains its original callback exceptions. Empty/all-null
-inputs and Expr preparation enforce the same target boundary.
+A genuine aware source can use its actual offset protocol. For a source
+with custom rules, choose a supported output timezone to encode the result.
+Callback exceptions from a genuine source keep their original type and value.
 
 Full ambiguous policies include raise/NaT/infer/true booleans/equal-length true
-boolean masks. Nonexistent accepts its complete single strategy or timedelta.
+boolean masks. True picks the earlier occurrence, and False picks the later
+one. When Europe/Dublin repeats a time, True picks summer standard time
+and False picks winter time with negative DST. Nonexistent accepts its complete single strategy or timedelta.
 Infer is native Rust and preserves logical order across chunks. Automatic
 calendar/rounding/period methods preserve their mathematical direction and
 period meaning rather than blindly applying a generic gap shift. Naive, UTC

@@ -59,8 +59,8 @@ for source in sorted(source_package.rglob("*")):
         contents = (package / relative).read_bytes()
         assert contents == source.read_bytes(), relative
         payload_sha256[relative.as_posix()] = hashlib.sha256(contents).hexdigest()
-for filename in ("__init__.pyi", "delta.pyi", "errors.pyi", "parser.pyi", "pydt.pyi",
-                 "pddt.pyi", "pldt.pyi", "py.typed", "_localization_sources.json"):
+for filename in ("__init__.pyi", "delta.pyi", "parser.pyi", "pldt.pyi", "pydt.py",
+                 "pddt.py", "errors.py", "py.typed", "_localization_sources.json"):
     assert (package / filename).is_file(), filename
 distribution_files = distribution("rsTimes").files
 assert distribution_files is not None, "Installed wheel is missing its file manifest"

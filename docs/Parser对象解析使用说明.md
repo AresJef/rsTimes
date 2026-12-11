@@ -33,7 +33,7 @@ parse(1.1)              # 1970-01-01 00:00:01.100000
 - 标准datetime默认直接返回原对象，时区和fold保留。ignoretz不会删除输入datetime已有的时区。
 - datetime子类默认转成标准datetime。若希望保留目标类型，显式传dtclass；输入实际类型就是该目标类型时返回原对象。
 - date变成同一天零点，不从default继承时分秒。
-- 数字是从1970-01-01起算的秒数，返回无时区datetime，不读取电脑的本地时区。Python bool和NumPy bool均抛TypeError，不作为0或1秒。浮点秒数保留官方规则：先舍入到七位小数，再取前六位作为微秒。
+- 数字是从1970-01-01起算的秒数，返回无时区datetime，不读取电脑的本地时区。Python bool和NumPy bool均抛TypeError，不作为0或1秒。浮点纪元秒共用 `float_epoch_nanos`，先向下取整为纳秒，再向下取整为微秒。
 - np.datetime64支持Y/M/W/D/h/m/s/ms/us/ns；纳秒尾数减到微秒，负数向下取整。不接受数组和timedelta64。dtype倍数参与转换，例如np.datetime64(1, '10D')表示纪元后10天，得到1970-01-11。
 - default、yearfirst、dayfirst、ignoretz、isoformat、strict和cfg的解析含义只作用于字符串；dtclass对所有支持类型生效。
 

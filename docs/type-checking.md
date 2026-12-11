@@ -13,11 +13,27 @@ npm --prefix tools/typing ci --ignore-scripts --omit=optional
 python -I tools/check_typing.py
 ```
 
-The installed check retains the original three positive files and all 48
-negative locations. It also checks private native-boundary positive examples
-and four additional rejected calls. `verifytypes --ignoreexternal` must resolve
-the package inside that Python environment and report no unknown or ambiguous
-exported types. Source-directory resolution is disabled for these checks.
+Pydt, Pddt and errors ship inline PEP 561 annotations. Delta, Parser and the
+dynamic Pldt namespace surfaces ship explicit stubs. Generate `pldt.pyi` from
+the declarations in `tools/stubs/pldt.pyi.in`, runtime docstrings and the
+receiver-specific changes in `tools/stubs/pldt_docs.toml`. The guide version
+comes from `pyproject.toml`. `generate_pldt_stubs.py --check` verifies the three
+Polars surfaces and the generated file, allowing published guide-version
+differences when the destination paths and anchors match.
+
+The installed check runs all 18 Pyright fixtures with exact rejection locations.
+`verifytypes --ignoreexternal` must resolve the package inside the selected
+Python environment and report zero unknown and ambiguous exported types.
+Source-directory resolution is disabled for these checks.
+
+The native signature check compares the installed extension to the source
+`_native.pyi` and its public re-exports. It checks every top-level native
+function, constructors with explicit declarations, and the methods and
+properties owned by exported classes. It also binds direct Python calls
+to their declared shapes. The Wave B 1.1.2 wheel exports 184 top-level
+functions across this boundary. The gate records callable coverage and
+the exact installed native extension's SHA-256 in `native-signatures.json`.
+Opaque types returned by native factories are marked type-only in the stub.
 
 To check all active implementation files, tools, and four demos, use the same
 checker with the existing frozen cyTimes 3.1.0 oracle package directory:

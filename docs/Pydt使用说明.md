@@ -89,7 +89,7 @@ assert Pydt.parse("14 harvest 2026", cfg=cfg).month == 10
 assert Pydt.strptime("14 harvest 2026", "%d %b %Y", cfg=cfg).month == 10
 ```
 
-fromseconds 和普通对象 parse 的浮点秒保留已确定的微秒换算：先按七位小数规则处理，再丢第七位。`parse_to_epoch` 的直接纳秒换算是不同出口，不把它的细精度规则套回 Pydt。
+`fromseconds` 和普通对象 `parse` 的浮点纪元秒共用 `float_epoch_nanos`，先向下取整为纳秒，再向下取整为微秒。`parse_to_epoch(unit="ns")` 直接交付纳秒整数。
 
 strptime 的数字、周历、月份／星期／AMPM、数字偏移和已配置时区采用同一套格式规则；%f可读更细小数，但最终Pydt只有微秒。%Z只接受Configs中明确的UTC词、固定偏移别名或登记地区，并附加对应时区；不自动采用本机缩写。普通数字格式不依赖本地语言。%c／%x／%X使用当前LC_TIME模板；宿主无法提供所需资料的格式会明确报错，不静默换另一种解释。
 
@@ -120,7 +120,7 @@ Pydt保留已有日历timedelta加法，直接交给外部 `ZoneInfo.fromutc(pyd
 
 月份移动按目的月份取合法日，因此1月31日加一月再减一月可能是1月29日。绝对字段是设置指令，Delta含hour=9即使与自身相减也仍可保留这个设置。
 
-`round(freq)` 中点取偶，ceil 向上、floor 向下，频率参数统一为freq。Snap是 `snap(unit="s")`：取最近有效周期起点，等距取较晚，独立于round的取偶规则。支持单倍Y／Q／M／W／D／h／m／min／s／ms／us、已保存月份／星期名称，ns是us别名；不支持任意多倍频率。`fsp(precision)` 截去多余小数秒，0清小数，6及更细的已有别名可保原值。
+`round(freq)` 中点取偶，ceil 向上、floor 向下，频率参数统一为freq。Snap是 `snap(unit="s")`：取最近有效周期起点，等距取较晚，独立于 round 的取偶规则。日历起点重复时取第一次（`fold=0`），例如 Havana 午夜的 `snap("D")`。时钟周期保留两次候选。支持单倍Y／Q／M／W／D／h／m／min／s／ms／us、已保存月份／星期名称，ns是us别名；不支持任意多倍频率。`fsp(precision)` 截去多余小数秒，0清小数，6及更细的已有别名可保原值。
 
 `days_in_*`、`days_bf_*`、`day_of_*` 查询日历位置；上面列出的三个日期访问使用属性，其他自有查询保持各自方法。isocalendar是标准ISO周历三元结果，isoyear／isoweek／isoweekday取单项。未知／空月份和星期名称报错；合法不匹配返回False。
 

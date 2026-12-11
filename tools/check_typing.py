@@ -1,24 +1,31 @@
 """Check installed contracts and active Python code with pinned Pyright only.
 
-The original three positive and 48 negative locations are unchanged. Full mode
-also reads every active source/tool/demo file, preserving deliberate rejected
-examples and individually documented external-type limitations.
+The default gate checks native signatures, direct FFI calls and the installed
+public type surface. Full mode also checks the active source, tools and demos
+against the recorded diagnostic and exception manifests.
 """
 from __future__ import annotations
 
 import argparse
+import ast
+from datetime import datetime
+from importlib import import_module
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 import hashlib
+import inspect
 import io
+from itertools import product
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import tokenize
+from types import ModuleType
 from typing import NotRequired, TypedDict, cast
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,6 +94,17 @@ class _Report(TypedDict):
     typeCompleteness: NotRequired[_TypeCompleteness]
 
 
+class _NativeReport(TypedDict):
+    """Runtime coverage and identity of the extension under inspection."""
+
+    functions: int
+    classes: dict[str, dict[str, int]]
+    opaque_type_only_classes: list[str]
+    call_sites: int
+    native: str
+    native_sha256: str
+
+
 def _digest(path: Path) -> str:
     """Identify the exact checked source or installed payload."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -108,6 +126,370 @@ def _run(command: Sequence[str], output: Path, env: dict[str, str]) -> tuple[int
 def _errors(report: _Report) -> list[_Diagnostic]:
     """Keep the engine's actual error diagnostics; warnings remain in raw JSON."""
     return [item for item in report["generalDiagnostics"] if item["severity"] == "error"]
+
+
+
+def _read_ast(path: Path) -> ast.Module:
+    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+
+
+def _declared_signature(args: ast.arguments) -> inspect.Signature:
+    """Preserve argument kinds and requiredness without evaluating annotations."""
+    parameter = inspect.Parameter
+    positional = [*args.posonlyargs, *args.args]
+    first_default = len(positional) - len(args.defaults)
+    parameters = [
+        parameter(arg.arg,
+                  parameter.POSITIONAL_ONLY if index < len(args.posonlyargs)
+                  else parameter.POSITIONAL_OR_KEYWORD,
+                  default=parameter.empty if index < first_default else None)
+        for index, arg in enumerate(positional)
+    ]
+    if args.vararg:
+        parameters.append(parameter(args.vararg.arg, parameter.VAR_POSITIONAL))
+    parameters.extend(parameter(arg.arg, parameter.KEYWORD_ONLY,
+                                default=parameter.empty if default is None else None)
+                      for arg, default in zip(args.kwonlyargs, args.kw_defaults))
+    if args.kwarg:
+        parameters.append(parameter(args.kwarg.arg, parameter.VAR_KEYWORD))
+    return inspect.Signature(parameters)
+
+
+def _runtime_signature(location: str, value: object) -> inspect.Signature:
+    try:
+        return inspect.signature(cast(Callable[..., object], value))
+    except (TypeError, ValueError) as error:
+        text = getattr(value, "__text_signature__", None)
+        # PyO3 exposes a Rust parameter named "class" as a keyword-capable
+        # argument. Python cannot spell that keyword in a call or a def. The
+        # stubs use cls and make the prefix positional-only to express this.
+        if isinstance(text, str) and (match := re.search(r"(?<=[(,]) *class(?=[=,)])", text)):
+            end = text.find(",", match.end())
+            if end == -1:
+                end = text.rindex(")")
+                suffix = ", /)"
+            else:
+                suffix = ", /" + text[end:]
+            declaration = ast.parse(f"def f{text[:match.start()]} cls{text[match.end():end]}{suffix}: ...")
+            node = declaration.body[0]
+            assert isinstance(node, ast.FunctionDef)
+            return _declared_signature(node.args)
+        raise ValueError(f"{location}: no usable runtime signature ({text!r})") from error
+
+
+def _signature_shape(signature: inspect.Signature, *, receiver: bool = False) -> inspect.Signature:
+    parameters = list(signature.parameters.values())[int(receiver):]
+    return inspect.Signature([
+        parameter.replace(
+            name=f"positional_{index}" if parameter.kind == parameter.POSITIONAL_ONLY else parameter.name,
+            default=parameter.empty if parameter.default is parameter.empty else None,
+            annotation=parameter.empty,
+        )
+        for index, parameter in enumerate(parameters)
+    ])
+
+
+def _compare_signature(location: str, value: object, declaration: ast.FunctionDef,
+                       *, runtime_receiver: bool = False, stub_receiver: bool = False) -> None:
+    actual = _runtime_signature(location, value)
+    if location == "Delta.__reduce_ex__":
+        # The implementation exposes the internal keyword _protocol. The
+        # public protocol declares one positional argument, as used by pickle.
+        parameters = list(actual.parameters.values())
+        if (len(parameters) == 2 and parameters[1].name == "_protocol"
+                and parameters[1].kind == inspect.Parameter.POSITIONAL_OR_KEYWORD):
+            parameters[1] = parameters[1].replace(kind=inspect.Parameter.POSITIONAL_ONLY)
+            actual = actual.replace(parameters=parameters)
+    expected = _declared_signature(declaration.args)
+    if _signature_shape(actual, receiver=runtime_receiver) != _signature_shape(expected, receiver=stub_receiver):
+        raise ValueError(f"{location}: stub signature {expected} differs from runtime {actual}")
+
+
+def _definition_groups(tree: ast.Module | ast.ClassDef) -> dict[str, list[ast.FunctionDef]]:
+    groups: dict[str, list[ast.FunctionDef]] = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            groups.setdefault(node.name, []).append(node)
+    return groups
+
+
+def _check_native_class(name: str, value: type, declaration: ast.ClassDef) -> dict[str, int]:
+    definitions = _definition_groups(declaration)
+    # Extension constructors use generated tp_new/tp_init descriptors with
+    # generic *args/**kwargs. inspect.signature(type) is PyO3's advertised API.
+    constructors = [node for name in ("__new__", "__init__") for node in definitions.pop(name, [])]
+    for node in constructors:
+        _compare_signature(f"{name} constructor", value, node, stub_receiver=True)
+    properties = {key for key, variants in definitions.items() if any(
+        isinstance(decorator, ast.Name) and decorator.id == "property"
+        for node in variants for decorator in node.decorator_list
+    )}
+    descriptors = vars(value)
+    actual_properties = {key for key, obj in descriptors.items()
+                         if inspect.isgetsetdescriptor(obj) or isinstance(obj, property)}
+    # CPython adds these structural getsets where supported.
+    actual_properties -= {"__dict__", "__weakref__"}
+    if actual_properties != properties:
+        raise ValueError(f"{name}: native properties missing from stub {sorted(actual_properties - properties)}"
+                         f"; missing from runtime {sorted(properties - actual_properties)}")
+    definitions = {key: variants for key, variants in definitions.items() if key not in properties}
+    actual_methods = {
+        key: obj for key, obj in descriptors.items()
+        if (inspect.ismethoddescriptor(obj) or inspect.isbuiltin(obj)
+            or isinstance(obj, (classmethod, staticmethod)))
+        and key not in ("__new__", "__init__")
+    }
+    inherited_slots = set()
+    constructor_inherits_datetime = name == "_PydtBase"
+    if constructor_inherits_datetime:
+        # The stub inherits datetime’s constructor and public slot signatures.
+        if value.__bases__ != (datetime,) or "__new__" in descriptors or "__init__" in descriptors:
+            raise ValueError(f"{name}: expected the inherited datetime constructor")
+        # Older CPython versions supply no signature text for datetime itself.
+        if getattr(datetime, "__text_signature__", None) and (
+            _signature_shape(_runtime_signature(name, value))
+            != _signature_shape(_runtime_signature("datetime", datetime))
+        ):
+            raise ValueError(f"{name}: inherited datetime constructor signature changed")
+        for key in ("__hash__", "__lt__", "__le__", "__eq__", "__ne__", "__gt__", "__ge__"):
+            actual = _signature_shape(_runtime_signature(f"{name}.{key}", actual_methods[key]))
+            expected = _signature_shape(_runtime_signature(f"datetime.{key}", getattr(datetime, key)))
+            if actual != expected:
+                raise ValueError(f"{name}.{key}: inherited datetime signature changed")
+            inherited_slots.add(key)
+            del actual_methods[key]
+    if name == "Delta":
+        # The rich-comparison slot installs all six descriptors, including the
+        # four generated ordering placeholders that return NotImplemented.
+        for key in ("__lt__", "__le__", "__gt__", "__ge__"):
+            if inspect.ismethoddescriptor(actual_methods.get(key)) and key not in definitions:
+                actual = _signature_shape(_runtime_signature(f"{name}.{key}", actual_methods[key]))
+                expected = _signature_shape(_runtime_signature(f"object.{key}", getattr(object, key)))
+                if actual != expected:
+                    raise ValueError(f"{name}.{key}: generated ordering signature changed")
+                inherited_slots.add(key)
+                del actual_methods[key]
+    if actual_methods.keys() != definitions.keys():
+        raise ValueError(f"{name}: native methods missing from stub {sorted(actual_methods.keys() - definitions.keys())}"
+                         f"; missing from runtime {sorted(definitions.keys() - actual_methods.keys())}")
+    for key, variants in definitions.items():
+        obj = actual_methods[key]
+        method = obj.__func__ if isinstance(obj, (classmethod, staticmethod)) else obj
+        receiver = not isinstance(obj, staticmethod)
+        for node in variants:
+            _compare_signature(f"{name}.{key}", method, node, runtime_receiver=receiver, stub_receiver=receiver)
+    return {"methods": len(actual_methods), "properties": len(properties),
+            "inherited_or_generated_slots": len(inherited_slots),
+            "constructor_declarations": len(constructors)}
+
+
+def _native_imports(tree: ast.Module) -> dict[str, str]:
+    """Resolve the package's direct native imports and their local aliases."""
+    imports = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if (node.level and node.module == "_native") or node.module == "rstimes._native":
+                imports.update((alias.asname or alias.name, alias.name) for alias in node.names)
+            elif (node.level and node.module is None) or node.module == "rstimes":
+                imports.update((alias.asname or alias.name, "") for alias in node.names if alias.name == "_native")
+        elif isinstance(node, ast.Import):
+            imports.update((alias.asname or "rstimes._native", "")
+                           for alias in node.names if alias.name == "rstimes._native")
+    if "*" in imports:
+        raise ValueError("wildcard _native imports cannot be checked")
+    return imports
+
+
+def _keyword_options(value: ast.expr, owners: dict[ast.AST, ast.AST]) -> list[dict[str, ast.expr]]:
+    """Recover literal keyword layouts, including branch-assigned local dicts."""
+    candidates: list[ast.expr] = [value]
+    if isinstance(value, ast.Name):
+        scope: ast.AST = value
+        while scope in owners and not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            scope = owners[scope]
+        if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            raise ValueError(f"dynamic keyword mapping {value.id}")
+        candidates = []
+        for node in ast.walk(scope):
+            if not isinstance(node, ast.Name) or node.id != value.id or node is value:
+                continue
+            assignment = owners[node]
+            if (isinstance(node.ctx, ast.Store) and isinstance(assignment, (ast.Assign, ast.AnnAssign))
+                    and isinstance(assignment.value, ast.Dict) and assignment.lineno < value.lineno):
+                candidates.append(assignment.value)
+            else:
+                raise ValueError(f"dynamic keyword mapping {value.id}")
+    results = []
+    for candidate in candidates:
+        if not isinstance(candidate, ast.Dict):
+            raise ValueError("cannot statically bind expanded keywords")
+        options = {}
+        for key, item in zip(candidate.keys, candidate.values):
+            if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+                raise ValueError("cannot statically bind non-literal keyword")
+            options[key.value] = item
+        results.append(options)
+    if not results:
+        raise ValueError("no local literal keyword layout")
+    return results
+
+
+def _starred_length(package: Path, path: Path, name: str, value: ast.expr,
+                    owners: dict[ast.AST, ast.AST]) -> int:
+    """Resolve the two reviewed carriers and reject an unknown tuple layout."""
+    if not isinstance(value, ast.Name) or value.id != "native" or path != package / "_pddt/ops.py":
+        raise ValueError("cannot statically bind starred arguments")
+    scope: ast.AST = value
+    while not isinstance(scope, ast.FunctionDef):
+        if scope not in owners:
+            raise ValueError("starred carrier has no enclosing function")
+        scope = owners[scope]
+    if (scope.name, name) == ("_from_numeric", "_pddt_number_buffer"):
+        # The non-None fourth field of _numeric_source is a typed tuple.
+        source = _read_ast(path.with_name("input.py"))
+        layout = next(node.value for node in source.body if isinstance(node, ast.Assign)
+                      and any(isinstance(target, ast.Name) and target.id == "_NumericLayout"
+                              for target in node.targets))
+        producer, = _definition_groups(source)["_numeric_source"]
+        annotation = producer.returns
+        if (isinstance(annotation, ast.Subscript) and isinstance(annotation.slice, ast.Tuple)
+                and len(annotation.slice.elts) == 4
+                and ast.unparse(annotation.slice.elts[3]) == "_NumericLayout | None"
+                and isinstance(layout, ast.Subscript) and ast.unparse(layout.value) == "tuple"
+                and isinstance(layout.slice, ast.Tuple)):
+            return len(layout.slice.elts)
+    elif (scope.name, name) == ("_binary", "_pddt_operand"):
+        # The non-None branch expands the local prepared date tuple.
+        carriers = [node.value for node in ast.walk(scope) if isinstance(node, ast.Assign)
+                    and isinstance(node.value, ast.Tuple)
+                    and any(isinstance(target, ast.Name) and target.id == value.id for target in node.targets)]
+        if len(carriers) == 1 and all(not isinstance(item, ast.Starred) for item in carriers[0].elts):
+            return len(carriers[0].elts)
+    raise ValueError("cannot determine the prepared native carrier shape")
+
+
+def _bind_native_calls(package: Path, signatures: dict[str, list[inspect.Signature]]) -> int:
+    """Bind each direct call through a native symbol or module import."""
+    count = 0
+    for path in sorted(package.rglob("*.py")):
+        tree = _read_ast(path)
+        imports = _native_imports(tree)
+        if not imports:
+            continue
+        owners = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+        for call in ast.walk(tree):
+            if not isinstance(call, ast.Call):
+                continue
+            parts = ast.unparse(call.func).split(".")
+            name = None
+            for index in range(1, len(parts) + 1):
+                alias = ".".join(parts[:index])
+                if alias in imports:
+                    name = ".".join(part for part in (imports[alias], *parts[index:]) if part)
+                    break
+            if not name:
+                continue
+            location = f"{path.relative_to(package)}:{call.lineno}: {name}"
+            try:
+                positional = []
+                for arg in call.args:
+                    if not isinstance(arg, ast.Starred):
+                        positional.append(arg)
+                    elif isinstance(arg.value, (ast.Tuple, ast.List)) and not any(
+                        isinstance(item, ast.Starred) for item in arg.value.elts
+                    ):
+                        positional.extend(arg.value.elts)
+                    else:
+                        positional.extend([arg] * _starred_length(package, path, name, arg.value, owners))
+                alternatives = [_keyword_options(keyword.value, owners) if keyword.arg is None
+                                else [{keyword.arg: keyword.value}] for keyword in call.keywords]
+                for layout in product(*alternatives):
+                    kwargs = {}
+                    for group in layout:
+                        if kwargs.keys() & group.keys():
+                            raise ValueError("duplicate keyword across arguments")
+                        kwargs.update(group)
+                    errors = []
+                    for signature in signatures.get(name, []):
+                        try:
+                            signature.bind(*positional, **kwargs)
+                        except TypeError as error:
+                            errors.append(str(error))
+                        else:
+                            break
+                    else:
+                        raise ValueError("; ".join(errors) or "missing callable stub declaration")
+            except ValueError as error:
+                raise ValueError(f"{location}: {error}") from error
+            count += 1
+    return count
+
+
+def check_native(package: Path, native: ModuleType) -> _NativeReport:
+    """Check installed functions/classes in both directions and bind Python calls."""
+    stub = _read_ast(package / "_native.pyi")
+    functions = _definition_groups(stub)
+    classes = {node.name: node for node in stub.body if isinstance(node, ast.ClassDef)}
+    type_only = {name for name, node in classes.items() if any(
+        isinstance(decorator, ast.Name) and decorator.id == "type_check_only"
+        for decorator in node.decorator_list
+    )}
+    for module in ("delta", "parser"):
+        public = _read_ast(package / f"{module}.pyi")
+        # The native stub re-exports these public declarations by explicit alias.
+        for node in stub.body:
+            if not isinstance(node, ast.ImportFrom) or node.level != 1 or node.module != module:
+                continue
+            for alias in node.names:
+                name = alias.asname or alias.name
+                variants = [entry for entry in public.body if isinstance(entry, (ast.ClassDef, ast.FunctionDef))
+                            and entry.name == alias.name]
+                if not variants:
+                    raise ValueError(f"{name}: unresolved native re-export from {module}.pyi")
+                for entry in variants:
+                    if isinstance(entry, ast.ClassDef):
+                        classes[name] = entry
+                    else:
+                        functions.setdefault(name, []).append(entry)
+    objects = {name: getattr(native, name) for name in dir(native)}
+    runtime_functions = {name for name, value in objects.items() if inspect.isbuiltin(value)}
+    runtime_classes = {name for name, value in objects.items() if isinstance(value, type)}
+    # _PldtField is both an exported class and a type-only import in Python.
+    opaque = type_only - runtime_classes
+    for kind, runtime, declared in (("functions", runtime_functions, set(functions)),
+                                    ("classes", runtime_classes, classes.keys() - opaque)):
+        if runtime != declared:
+            raise ValueError(f"native {kind} missing from _native.pyi: {sorted(runtime - declared)}"
+                             f"; missing from runtime: {sorted(declared - runtime)}")
+    for name, variants in sorted(functions.items()):
+        for node in variants:
+            _compare_signature(name, objects[name], node)
+    class_results = {name: _check_native_class(name, objects[name], classes[name])
+                     for name in sorted(runtime_classes)}
+    signatures = {name: [_declared_signature(node.args) for node in variants]
+                  for name, variants in functions.items()}
+    for name in sorted(runtime_classes):
+        members = _definition_groups(classes[name])
+        constructors = [_declared_signature(node.args) for key in ("__new__", "__init__")
+                        for node in members.get(key, [])]
+        signatures[name] = [signature.replace(parameters=list(signature.parameters.values())[1:])
+                            for signature in constructors]
+        for key, variants in members.items():
+            for node in variants:
+                signature = _declared_signature(node.args)
+                if any(isinstance(decorator, ast.Name) and decorator.id == "classmethod"
+                       for decorator in node.decorator_list):
+                    signature = signature.replace(parameters=list(signature.parameters.values())[1:])
+                signatures.setdefault(f"{name}.{key}", []).append(signature)
+        if name == "_PydtBase" and getattr(datetime, "__text_signature__", None):
+            signatures[name] = [_runtime_signature(name, objects[name])]
+    native_file = native.__file__
+    if not native_file:
+        raise ValueError("Native extension has no installed file")
+    return {"functions": len(functions), "classes": class_results,
+            "opaque_type_only_classes": sorted(opaque),
+            "call_sites": _bind_native_calls(package, signatures),
+            "native": native_file, "native_sha256": _digest(Path(native_file))}
 
 
 def _installed(command: list[str], output: Path, env: dict[str, str], language: str) -> dict[str, object]:
@@ -253,6 +635,13 @@ def main() -> None:
                     "--check"], check=True)
     output = args.evidence_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
+    native = import_module("rstimes._native")
+    if not native.__file__ or not Path(native.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
+        raise ValueError(f"Native extension is outside the checked environment: {native.__file__}")
+    ffi = check_native(ROOT / "src/rstimes", native)
+    (output / "native-signatures.json").write_text(json.dumps(ffi, indent=2) + "\n")
+    print(f"Native signatures: {ffi['functions']} functions, {len(ffi['classes'])} exported classes, "
+          f"{ffi['call_sites']} directly bound Python calls.")
     executable = ROOT / "tools/typing/node_modules/pyright/index.js"
     assert executable.is_file(), "Install the pinned checker: npm --prefix tools/typing ci --ignore-scripts --omit=optional"
     node = shutil.which("node")
@@ -263,7 +652,7 @@ def main() -> None:
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
     command = [node, str(executable), "--pythonpath", sys.executable]
     result = {"checker": PYRIGHT_VERSION, "node": version, "python_version": args.python_version,
-              "installed": _installed(command, output, env, args.python_version)}
+              "native_ffi": ffi, "installed": _installed(command, output, env, args.python_version)}
     if args.full:
         assert args.oracle_package is not None, "Full mode needs the existing frozen cyTimes oracle package directory"
         result["full"] = _full(command, output, env, args.oracle_package.resolve(), args.python_version)
