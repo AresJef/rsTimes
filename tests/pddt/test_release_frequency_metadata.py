@@ -119,36 +119,45 @@ def test_range_preserves_literal_precision_when_pandas_offset_fits():
     (pd.offsets.Minute(60), "us", pd.offsets.Minute(60)),
     (pd.offsets.Day(2), "us", pd.offsets.Day(2)),
 ])
-@pytest.mark.parametrize("layout", ["2.3", "3.0", "3.1"])
-def test_prepared_fixed_metadata_matches_public_validator(monkeypatch, freq, unit, offset, layout):
+def test_prepared_fixed_metadata_matches_public_validator(monkeypatch, freq, unit, offset):
     from rstimes import pddt as pddt_module
     from rstimes._pddt import compat, range as range_module
 
     args = dict(start="1969-12-31T23:59:59", periods=4, freq=freq, unit=unit,
                 inclusive="right", name="sample")
-    real_factory = range_module._PREPARED_RANGE_ARRAY
+    expected = pd.date_range(**(args | {"freq": offset}))
+    values = expected.to_numpy()
+    plan, metadata, delegated = range_module.frequency(freq)
+    assert not delegated
+
+    prepared_result = object()
     calls = []
 
-    def prepared(values, *, freq, dtype):
-        calls.append(freq)
-        return real_factory(values, freq=freq, dtype=dtype)
+    def record_factory(data, *, freq, dtype):
+        assert data is values
+        assert freq is metadata
+        assert type(freq) is type(offset)
+        calls.append((freq, dtype))
+        return prepared_result
 
-    monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", None)
-    expected = Pddt.date_range(**args)
-    if layout == "3.1":
-        # Simulate Index-owned frequency even when running pandas 2.3/3.0.
+    with monkeypatch.context() as prepared:
+        prepared.setattr(range_module, "_PREPARED_RANGE_ARRAY", record_factory)
+        assert range_module.prepared_range_array(values, metadata, freq, plan, unit) is prepared_result
+    assert calls == [(offset, values.dtype)]
+
+    def assert_public_result(result):
+        np.testing.assert_array_equal(result.asi8, expected.asi8)
+        assert result.dtype == expected.dtype
+        assert (result.unit, result.name, type(result.freq), result.freq, result.freqstr) == (
+            unit, "sample", type(offset), offset, expected.freqstr,
+        )
+
+    assert_public_result(Pddt.date_range(**args))
+    with monkeypatch.context() as index_owned:
+        index_owned.setattr(range_module, "_PREPARED_RANGE_ARRAY", None)
         for module in (range_module, compat, pddt_module):
-            monkeypatch.setattr(module, "_ARRAY_HAS_FREQ", False)
-    elif real_factory is None:
-        pytest.skip("host has no array-owned frequency factory to simulate")
-    else:
-        monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", prepared)
-    result = Pddt.date_range(**args)
-    assert calls == ([] if layout == "3.1" else [offset])
-    assert result.equals(expected)
-    assert (result.unit, result.name, result.freqstr, type(result.freq), result.freq) == (
-        unit, "sample", expected.freqstr, type(offset), offset,
-    )
+            index_owned.setattr(module, "_ARRAY_HAS_FREQ", False)
+        assert_public_result(Pddt.date_range(**args))
 
 
 class _CustomFrequencyString(str):
