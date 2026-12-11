@@ -1,5 +1,9 @@
 //! Native strptime directives, compiled formats and execution.
-use super::{fields::Rule, rules::FormattedRules, text::UnicodeVersion};
+use super::{
+    fields::Rule,
+    rules::FormattedRules,
+    text::{CharacterRead, UnicodeVersion, Utf8View},
+};
 use crate::error::CoreError;
 use std::collections::HashMap;
 
@@ -326,6 +330,52 @@ impl Format {
     }
 }
 
+/// Prepared access to one compiled format for a batch of UTF-8 text.
+pub struct FormatReader<'a> {
+    format: &'a Format,
+    unicode: UnicodeVersion,
+    ascii: bool,
+}
+
+impl<'a> FormatReader<'a> {
+    /// Determine once whether this format can read ASCII without a code-point buffer.
+    pub fn new(format: &'a Format, unicode: UnicodeVersion) -> Self {
+        let ascii = format.steps.iter().all(|step| match step {
+            Step::Literal(points) => points.iter().all(|&point| point < 128),
+            Step::Space => true,
+            Step::Field { code, .. } => numeric(*code),
+            Step::Composite(_) => false,
+        });
+        Self {
+            format,
+            unicode,
+            ascii,
+        }
+    }
+
+    /// Read one value, reusing scratch for Unicode and formats with words or zones.
+    pub fn read<R: FormattedRules>(
+        &self,
+        rules: &R,
+        input: &str,
+        scratch: &mut Vec<u32>,
+    ) -> Result<NativeOutput<R::Region>, FormatError> {
+        if self.ascii {
+            let view = Utf8View::new(input, scratch, self.unicode);
+            if let Some(bytes) = view.byte_slice() {
+                return read(self.format, bytes, self.unicode, |_, _, _| {
+                    // The format was checked once before reading this batch.
+                    Err(FormatError::Mismatch)
+                });
+            }
+        } else {
+            scratch.clear();
+            scratch.extend(input.chars().map(u32::from));
+        }
+        read_native(self.format, rules, scratch, self.unicode)
+    }
+}
+
 fn system_word(format: &Format, code: char, input: &[u32]) -> Option<(i32, usize)> {
     let words = format.system_words.get(&code)?;
     if words.is_empty() && code == 'p' {
@@ -447,23 +497,24 @@ fn minimum_numeric_tail(steps: &[Step], unicode: UnicodeVersion) -> usize {
 }
 
 fn read_number(
-    input: &[u32],
+    input: &[impl Copy + Into<u32>],
     pos: &mut usize,
     code: char,
     tail: usize,
     unicode: UnicodeVersion,
 ) -> Result<i64, FormatError> {
-    if matches!(code, 'e' | 'k' | 'l') && input.get(*pos) == Some(&32) {
+    if matches!(code, 'e' | 'k' | 'l') && input.get(*pos).copied().map(Into::into) == Some(32) {
         *pos += 1;
     }
-    let negative = matches!(code, 'Y' | 'G') && input.get(*pos) == Some(&45);
+    let negative =
+        matches!(code, 'Y' | 'G') && input.get(*pos).copied().map(Into::into) == Some(45);
     if negative {
         *pos += 1;
     }
     let begin = *pos;
     let run = input[begin..]
         .iter()
-        .take_while(|v| unicode.decimal(**v).is_some())
+        .take_while(|v| unicode.decimal((**v).into()).is_some())
         .count();
     let available = run.saturating_sub(tail);
     let max = match code {
@@ -500,7 +551,7 @@ fn read_number(
         for &c in &input[begin..begin + length] {
             value = value
                 .checked_mul(10)
-                .and_then(|v| v.checked_add(unicode.decimal(c)?))
+                .and_then(|v| v.checked_add(unicode.decimal(c.into())?))
                 .ok_or_else(|| overflow("formatted calendar field exceeds signed64"))?;
         }
         if negative {
@@ -657,12 +708,29 @@ pub fn read_native<R: FormattedRules>(
     input: &[u32],
     unicode: UnicodeVersion,
 ) -> Result<NativeOutput<R::Region>, FormatError> {
+    read(format, input, unicode, |step, pos, state| {
+        read_special(format, rules, input, unicode, step, pos, state)
+    })
+}
+
+fn read<T: Copy + Into<u32>, R>(
+    format: &Format,
+    input: &[T],
+    unicode: UnicodeVersion,
+    mut special: impl FnMut(&Step, &mut usize, &mut State<R>) -> Result<(), FormatError>,
+) -> Result<NativeOutput<R>, FormatError> {
     let mut state = State::default();
     let mut pos = 0;
     for step in &format.steps {
         match step {
             Step::Literal(value) => {
-                if !input[pos..].starts_with(value) {
+                if !input[pos..].get(..value.len()).is_some_and(|prefix| {
+                    prefix
+                        .iter()
+                        .copied()
+                        .map(Into::into)
+                        .eq(value.iter().copied())
+                }) {
                     return Err(FormatError::Mismatch);
                 }
                 pos += value.len();
@@ -671,7 +739,7 @@ pub fn read_native<R: FormattedRules>(
                 let begin = pos;
                 while input
                     .get(pos)
-                    .is_some_and(|c| char::from_u32(*c).is_some_and(char::is_whitespace))
+                    .is_some_and(|c| char::from_u32((*c).into()).is_some_and(char::is_whitespace))
                 {
                     pos += 1;
                 }
@@ -679,15 +747,9 @@ pub fn read_native<R: FormattedRules>(
                     return Err(FormatError::Mismatch);
                 }
             }
-            Step::Composite(c) => {
-                return Err(runtime(format!(
-                    "unexpanded locale directive %{}",
-                    directive(*c)
-                )));
-            }
-            Step::Field { code, system, tail } => {
+            Step::Field { code, tail, .. } if numeric(*code) => {
                 let tail = *tail;
-                if numeric(*code) && *code != 'f' {
+                if *code != 'f' {
                     let value =
                         read_number(input, &mut pos, *code, tail, unicode).map_err(|e| {
                             if matches!(e, FormatError::Overflow(_)) {
@@ -719,11 +781,11 @@ pub fn read_native<R: FormattedRules>(
                         'U' | 'W' => state.week = Some((value, *code == 'W')),
                         _ => {}
                     }
-                } else if *code == 'f' {
+                } else {
                     let begin = pos;
                     let run = input[pos..]
                         .iter()
-                        .take_while(|v| unicode.decimal(**v).is_some())
+                        .take_while(|v| unicode.decimal((**v).into()).is_some())
                         .count();
                     let count = run.saturating_sub(tail);
                     if count == 0 {
@@ -731,72 +793,97 @@ pub fn read_native<R: FormattedRules>(
                     }
                     let mut ns = 0;
                     for &c in &input[pos..pos + count.min(9)] {
-                        ns = ns * 10 + unicode.decimal(c).unwrap_or(0);
+                        ns = ns * 10 + unicode.decimal(c.into()).unwrap_or(0);
                     }
                     ns *= 10_i64.pow((9 - count.min(9)) as u32);
                     state.nanos = ns;
                     pos = begin + count;
-                } else {
-                    let rule = match code {
-                        'b' | 'B' => Some(Rule::Month),
-                        'a' | 'A' => Some(Rule::Weekday),
-                        'p' => Some(Rule::Ampm),
-                        _ => None,
-                    };
-                    if let Some(rule) = rule {
-                        let (value, count) = if *system {
-                            system_word(format, *code, &input[pos..])
-                        } else {
-                            rules.word(rule, &input[pos..])
-                        }
-                        .ok_or(FormatError::Mismatch)?;
-                        pos += count;
-                        match code {
-                            'b' | 'B' => state.month = Some(i64::from(value)),
-                            'a' | 'A' => state.weekday = Some(i64::from(value)),
-                            'p' => state.ampm = Some(value),
-                            _ => {}
-                        }
-                    } else if *code == 'Z' {
-                        if let Some((registered, count)) = rules.region(&input[pos..]) {
-                            if !R::available(&registered) {
-                                return Err(value_error(
-                                    "registered %Z region is unavailable; restore its timezone data",
-                                ));
-                            }
-                            state.zone = Some(FormattedZone::Region(registered));
-                            pos += count;
-                        } else if let Some((_, count)) = rules.word(Rule::Utc, &input[pos..]) {
-                            state.zone = Some(FormattedZone::Offset(0));
-                            pos += count;
-                        } else if let Some((seconds, count)) = rules.word(Rule::Tz, &input[pos..]) {
-                            state.zone =
-                                Some(FormattedZone::Offset(i64::from(seconds) * 1_000_000));
-                            pos += count;
-                        } else {
-                            return Err(value_error(
-                                "%Z name is unknown; register it with Configs.add_tzone/add_tzoffset, or use %z for a numeric offset",
-                            ));
-                        }
-                    } else if *code == 'z' {
-                        state.numeric_offset = Some(
-                            offset(input, &mut pos, unicode).map_err(|_| FormatError::Mismatch)?,
-                        );
-                    }
                 }
             }
+            step => special(step, &mut pos, &mut state)?,
         }
     }
     if pos != input.len() {
         let rest: String = input[pos..]
             .iter()
             .take(120)
-            .map(|v| char::from_u32(*v).unwrap_or('\u{fffd}'))
+            .map(|v| char::from_u32((*v).into()).unwrap_or('\u{fffd}'))
             .collect();
         return Err(value_error(format!("unconverted data remains: {rest}")));
     }
     finished(state)
 }
+// The ASCII specialization has no reference to this code-point-only reader.
+#[cold]
+#[inline(never)]
+fn read_special<R: FormattedRules>(
+    format: &Format,
+    rules: &R,
+    input: &[u32],
+    unicode: UnicodeVersion,
+    step: &Step,
+    pos: &mut usize,
+    state: &mut State<R::Region>,
+) -> Result<(), FormatError> {
+    let (code, system) = match step {
+        Step::Field { code, system, .. } => (*code, *system),
+        Step::Composite(code) => {
+            return Err(runtime(format!(
+                "unexpanded locale directive %{}",
+                directive(*code)
+            )));
+        }
+        _ => return Err(FormatError::Mismatch),
+    };
+    let rule = match code {
+        'b' | 'B' => Some(Rule::Month),
+        'a' | 'A' => Some(Rule::Weekday),
+        'p' => Some(Rule::Ampm),
+        _ => None,
+    };
+    if let Some(rule) = rule {
+        let text = &input[*pos..];
+        let (value, count) = if system {
+            system_word(format, code, text)
+        } else {
+            rules.word(rule, text)
+        }
+        .ok_or(FormatError::Mismatch)?;
+        *pos += count;
+        match rule {
+            Rule::Month => state.month = Some(i64::from(value)),
+            Rule::Weekday => state.weekday = Some(i64::from(value)),
+            Rule::Ampm => state.ampm = Some(value),
+            _ => {}
+        }
+    } else if code == 'Z' {
+        let text = &input[*pos..];
+        if let Some((registered, count)) = rules.region(text) {
+            if !R::available(&registered) {
+                return Err(value_error(
+                    "registered %Z region is unavailable; restore its timezone data",
+                ));
+            }
+            state.zone = Some(FormattedZone::Region(registered));
+            *pos += count;
+        } else if let Some((_, count)) = rules.word(Rule::Utc, text) {
+            state.zone = Some(FormattedZone::Offset(0));
+            *pos += count;
+        } else if let Some((seconds, count)) = rules.word(Rule::Tz, text) {
+            state.zone = Some(FormattedZone::Offset(i64::from(seconds) * 1_000_000));
+            *pos += count;
+        } else {
+            return Err(value_error(
+                "%Z name is unknown; register it with Configs.add_tzone/add_tzoffset, or use %z for a numeric offset",
+            ));
+        }
+    } else if code == 'z' {
+        state.numeric_offset =
+            Some(offset(input, pos, unicode).map_err(|_| FormatError::Mismatch)?);
+    }
+    Ok(())
+}
+
 fn offset(input: &[u32], pos: &mut usize, unicode: UnicodeVersion) -> Result<i64, FormatError> {
     if input.get(*pos) == Some(&90) {
         *pos += 1;
@@ -951,6 +1038,24 @@ mod native_tests {
         )
         .unwrap();
         assert!(matches!(value.zone, FormattedZone::Offset(28_800_000_000)));
+    }
+
+    #[test]
+    fn formatted_ascii_leaves_scratch_untouched_and_unicode_reuses_it() {
+        let format = format("%Y%m%dT%H:%M:%S.%f");
+        let reader = FormatReader::new(&format, UNICODE);
+        let rules = NativeRules::library();
+        let mut scratch = vec![0x10ffff];
+        let ascii = "20240102T12:34:56.123456789";
+        let unicode = "٢٠٢٤٠١٠٢T١٢:٣٤:٥٦.١٢٣٤٥٦٧٨٩";
+        let ascii_result = reader.read(&rules, ascii, &mut scratch).unwrap();
+        assert_eq!(scratch, [0x10ffff]);
+        let unicode_result = reader.read(&rules, unicode, &mut scratch).unwrap();
+        assert_eq!(scratch, unicode.chars().map(u32::from).collect::<Vec<_>>());
+        assert_eq!(ascii_result.fields, [2024, 1, 2, 12, 34, 56, 123456]);
+        assert_eq!(ascii_result.fields, unicode_result.fields);
+        assert_eq!(ascii_result.tail, 789);
+        assert_eq!(ascii_result.tail, unicode_result.tail);
     }
 
     #[test]

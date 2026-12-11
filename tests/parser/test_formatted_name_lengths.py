@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pickle
 import polars as pl
 import pytest
-from rstimes import Configs, Pddt, Pldt, Pydt
+from rstimes import Configs, Pddt, Pldt, Pydt, _native
 from rstimes.errors import ConfigError
 
 FMT = "%d %B %Y"
@@ -136,3 +136,98 @@ def test_long_name_table_boundary_keeps_every_complete_prefix(entry, count):
         assert actual == Pydt(2024, 10, 14)
     else:
         assert actual == [_ticks(10), -(1 << 63) if entry == "Pddt" else None]
+
+
+def _assert_native_formatted_batch(fmt, chunks, expected, **options):
+    source = pl.concat([pl.Series("text", chunk, dtype=pl.String) for chunk in chunks],
+                       rechunk=False)
+    assert source.n_chunks() == len(chunks)
+    frame = pl.DataFrame(source)
+    dtype = pl.Datetime("ns", options.get("tz"))
+    expr = pl.col("text").pldt.strptime(fmt, unit="ns", **options)
+    query = frame.lazy().select(expr)
+    assert query.collect_schema()["text"] == dtype
+    for result in (Pldt.strptime(source, fmt, unit="ns", **options),
+                   frame.select(expr)["text"], query.collect()["text"],
+                   query.collect(engine="streaming")["text"]):
+        assert result.name == "text"
+        assert result.dtype == dtype
+        assert result.to_physical().to_list() == expected
+
+
+def test_formatted_ascii_distinct_rows_and_null_across_chunks():
+    base = datetime(1969, 12, 31, 23, 52)
+    values = [base + timedelta(seconds=i) for i in range(1024)]
+    fmt = "%Y-%m-%dT%H:%M:%S"
+    texts = [value.strftime(fmt) for value in values]
+    expected = [(i - 480) * 1_000_000_000 for i in range(len(values))]
+    _assert_native_formatted_batch(fmt, [texts[:512], [None, *texts[512:]]],
+                                  [*expected[:512], None, *expected[512:]])
+    for index in (0, 480, 1023):
+        assert Pydt.strptime(texts[index], fmt) == values[index]
+
+
+def test_formatted_adjacent_widths_unicode_digits_and_fraction():
+    fmt = "%Y%m%dT%H%M%S.%f"
+    ascii_text = "19700101T000000.123456789"
+    unicode_text = "١٩٦٩١٢٣١T٢٣٥٩٥٩.٩٩٩٩٩٩٩٩٩"
+    _assert_native_formatted_batch(fmt, [[ascii_text, None], [unicode_text]],
+                                  [123_456_789, None, -1])
+    native_format = _native._strptime_compile(fmt)
+    assert _native._pydt_strptime(Pydt, unicode_text, native_format) == (
+        datetime(1969, 12, 31, 23, 59, 59, 999999)
+    )
+
+
+@pytest.mark.parametrize("zone_text", ["+08:00", "eastword"])
+def test_formatted_unicode_literal_and_timezones_keep_true_ns(zone_text):
+    cfg = Configs()
+    cfg.add_tzoffset("eastword", hours=8)
+    directive = "%z" if zone_text.startswith("+") else "%Z"
+    fmt = f"%Y年%m月%d日 %H:%M:%S.%f {directive}"
+    text = f"1970年01月01日 08:00:00.000000007 {zone_text}"
+    _assert_native_formatted_batch(fmt, [[text], [None, text]], [7, None, 7],
+                                  tz="UTC", cfg=cfg)
+
+
+def test_formatted_locale_words_use_the_expanded_format():
+    import locale
+
+    previous = locale.setlocale(locale.LC_TIME)
+    try:
+        locale.setlocale(locale.LC_TIME, "C")
+        values = [datetime(1970, 1, 1), datetime(1970, 1, 2, 12)]
+        texts = [value.strftime("%c") for value in values]
+        _assert_native_formatted_batch("%c", [[texts[0]], [None, texts[1]]],
+                                      [0, None, 129_600_000_000_000])
+        assert Pydt.strptime(texts[1], "%c") == values[1]
+    finally:
+        locale.setlocale(locale.LC_TIME, previous)
+
+
+def test_formatted_multichunk_first_bad_row_preserves_bounded_control_preview():
+    fmt = "%Y-%m-%d"
+    first = "2024\x00" + "A" * 180
+    source = pl.concat([
+        pl.Series("text", ["1970-01-01", None]),
+        pl.Series("text", [first, "2024-02-30"]),
+    ], rechunk=False)
+    frame = pl.DataFrame(source)
+    # The ordered DST policy retains all rows in one plugin input batch.
+    expr = pl.col("text").pldt.strptime(fmt, unit="ns", tz="UTC", ambiguous="infer")
+    query = frame.lazy().select(expr)
+    assert query.collect_schema()["text"] == pl.Datetime("ns", "UTC")
+    for error_type, execute in (
+        (ValueError, lambda: Pldt.strptime(source, fmt, unit="ns")),
+        (pl.exceptions.ComputeError, lambda: frame.select(expr)),
+        (pl.exceptions.ComputeError, query.collect),
+        (pl.exceptions.ComputeError, lambda: query.collect(engine="streaming")),
+    ):
+        with pytest.raises(error_type) as caught:
+            execute()
+        message = str(caught.value)
+        assert "row 2" in message
+        assert r'input "2024\0AAAA' in message
+        assert f"(length {len(first)})" in message
+        assert "\x00" not in message and "2024-02-30" not in message
+    assert frame["text"].to_list() == ["1970-01-01", None, first, "2024-02-30"]
