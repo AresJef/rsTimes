@@ -1,5 +1,5 @@
 """P09 production native sequence core on already prepared integer endpoints."""
-from datetime import timedelta
+from datetime import timedelta, timezone
 import numpy as np
 import pandas as pd
 from _fixed_pandas3 import date_range as fixed_date_range
@@ -104,3 +104,47 @@ def test_positive_linear_range_can_span_more_than_signed64_ticks():
     result = Pddt.date_range(np.datetime64(-maximum, "ns"), periods=2,
                             freq=f"{2 * maximum}ns", unit="ns")
     assert result.asi8.tolist() == [-maximum, maximum]
+
+
+@pytest.mark.parametrize("tz", [None, timezone.utc, timezone(timedelta(hours=2)),
+                                "America/New_York"])
+def test_equal_spacing_preserves_absolute_ticks_and_timezone(tz):
+    from rstimes import Pddt
+
+    result = Pddt.date_range(0, end=12, periods=4, unit="ns", tz=tz,
+                            inclusive="neither")
+    assert result.asi8.tolist() == [4, 8]
+    assert result.unit == "ns"
+    assert str(result.tz) == str(tz)
+
+
+@pytest.mark.parametrize("start,end,periods,inclusive,expected", [
+    (-(2**63 - 1), 2**63 - 1, 2, "both", [-(2**63 - 1), 2**63 - 1]),
+    (2**63 - 1, -(2**63 - 1), 2, "both", [2**63 - 1, -(2**63 - 1)]),
+    (5, 0, 4, "right", [3, 1, 0]),
+    (5, 5, 4, "left", [5, 5, 5, 5]),
+    (5, 5, 4, "neither", [5, 5]),
+    (5, 0, 0, "both", []),
+    (5, 0, 1, "both", [5]),
+])
+def test_linspace_full_signed_domain_and_trimming(start, end, periods, inclusive, expected):
+    from rstimes import Pddt
+
+    assert Pddt.date_range(start, end=end, periods=periods, unit="ns",
+                           inclusive=inclusive).asi8.tolist() == expected
+
+
+def test_linspace_rejects_excluded_invalid_endpoints_and_checks_untrimmed_mask():
+    from rstimes import Pddt
+
+    with pytest.raises(OverflowError, match="end"):
+        Pddt.date_range(0, end="2500-01-01", periods=2, unit="ns", inclusive="left")
+    with pytest.raises(ValueError, match="end"):
+        Pddt.date_range(0, end="2000-01-01 00:00:00.000000001", periods=2,
+                        unit="us", inclusive="left")
+    with pytest.raises(ValueError, match="length"):
+        Pddt.date_range(0, end=12, periods=4, unit="ns", inclusive="neither",
+                        ambiguous=[False, False])
+    with pytest.raises(OverflowError, match=r"result\[0\]"):
+        _pddt_range_sequence(-(2**63), 0, 3, None, _pddt_policies("raise", "raise"),
+                             "ns", None, "right")

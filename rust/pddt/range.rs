@@ -5,7 +5,7 @@ use crate::error_context::range_generate_error;
 use crate::range_calendar::{Business, Frequency, Kind, Plan};
 use crate::range_generate::Inclusive;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDelta, PyDict};
+use pyo3::types::{PyBytes, PyDelta, PyDict, PyTzInfo};
 
 type RangeOutput<'py> = (Bound<'py, PyBytes>, &'static str, Py<PyAny>, usize, usize);
 
@@ -654,6 +654,24 @@ fn _pddt_range_sequence<'py>(
         })
     {
         return pack_naive_range(py, input, length);
+    }
+    if input.frequency.is_none()
+        && policy.is_scalar()
+        && match target {
+            None => true,
+            Some(zone) => zone.as_ptr() == PyTzInfo::utc(py)?.as_ptr(),
+        }
+        && let Some(range) = crate::range_generate::physical_range(&input, i64::MIN + 1)
+    {
+        Rows::check_capacity(range.len)?;
+        let data = PyBytes::new_with(py, range.len * 8, |bytes| {
+            for (slot, tick) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(range.ticks()) {
+                *slot = tick.to_ne_bytes();
+            }
+            Ok(())
+        })?;
+        let zone = target.map_or_else(|| py.None(), |zone| zone.clone().unbind());
+        return Ok((data, unit.name(), zone, range.trim.left, range.trim.right));
     }
     let mut rows = Rows::new(unit);
     if let Some(length) = periods {

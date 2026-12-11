@@ -7,6 +7,7 @@ use crate::epoch::{Options, Unit, Zone as HostZone};
 use crate::range_calendar::{Kind, Plan};
 use crate::range_generate::{self, Input};
 use crate::temporal_zone::Zone;
+use polars::prelude::{Int64Chunked, IntoSeries, TimeZone};
 use pyo3::prelude::*;
 use pyo3_polars::PySeries;
 use rstimes_core::zone::etc_gmt::fixed_offset_to_iana;
@@ -331,7 +332,6 @@ fn _pldt_range<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let unit = inputs.unit.max(Unit::Millisecond);
-    let mut rows = Rows::new(unit);
     range_generate::arity(
         inputs.coordinates[0].is_some(),
         inputs.coordinates[1].is_some(),
@@ -339,21 +339,48 @@ fn _pldt_range<'py>(
         plan.is_some(),
     )
     .map_err(|error| Failure::from(error).python(py, "Pldt.date_range"))?;
+    let input = |inclusive| Input {
+        start: inputs.coordinates[0],
+        end: inputs.coordinates[1],
+        periods,
+        frequency: plan.as_ref().map(|plan| &plan.frequency),
+        unit,
+        inclusive,
+        known_start: inputs.known[0],
+        known_end: inputs.known[1],
+    };
+    if policy.value.is_scalar()
+        && inputs.zone.as_ref().is_none_or(|zone| zone.fixed_seconds() == Some(0))
+        && let Ok(closed) = inclusive(closed)
+        && let Some(range) = range_generate::physical_range(&input(closed), i64::MIN)
+        // Keep the original Rows capacity gate for excessive period counts.
+        && range.len <= isize::MAX as usize / std::mem::size_of::<Option<i128>>()
+    {
+        // Build the final Int64 values buffer with a fallible allocation.
+        // from_vec transfers ownership without copying or inventing nulls.
+        let mut ticks = Vec::new();
+        ticks.try_reserve_exact(range.len).map_err(|_| {
+            Failure::new(ErrorKind::Memory, "cannot allocate the date column")
+                .python(py, "Pldt.date_range")
+        })?;
+        ticks.extend(range.ticks());
+        let timezone =
+            TimeZone::opt_try_new(inputs.zone.as_ref().map(Zone::key)).map_err(|error| {
+                Failure::new(ErrorKind::Value, error.to_string()).python(py, "Pldt.date_range")
+            })?;
+        let result = Int64Chunked::from_vec(name.into(), ticks)
+            .into_datetime(super::input::resolution(unit), timezone)
+            .into_series();
+        let length = result.len() - range.trim.left - range.trim.right;
+        return super::export(py, &result.slice(range.trim.left as i64, length), target);
+    }
+    let mut rows = Rows::new(unit);
     if let Some(periods) = periods {
         rows.reserve(periods)
             .map_err(|error| error.python(py, "Pldt.date_range"))?;
     }
     let trim = range_generate::generate(
-        Input {
-            start: inputs.coordinates[0],
-            end: inputs.coordinates[1],
-            periods,
-            frequency: plan.as_ref().map(|plan| &plan.frequency),
-            unit,
-            inclusive: inclusive(closed).map_err(|error| error.python(py, "Pldt.date_range"))?,
-            known_start: inputs.known[0],
-            known_end: inputs.known[1],
-        },
+        input(inclusive(closed).map_err(|error| error.python(py, "Pldt.date_range"))?),
         |value, instant| -> Result<(), Failure> {
             if instant {
                 tick(value, unit)?;

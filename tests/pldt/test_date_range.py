@@ -126,6 +126,38 @@ def test_integer_interpolation_order_empty_and_singleton():
     assert ticks(Pldt.date_range("2024-01-01",end="2024-01-03",freq="D",inclusive="neither"))==[tick("2024-01-02")]
 
 
+@pytest.mark.parametrize("start,end", [(-(2**63), 2**63 - 1), (2**63 - 1, -(2**63))])
+@pytest.mark.parametrize("tz", [None, "UTC"])
+def test_linspace_full_signed_domain_keeps_minimum_valid(start, end, tz):
+    result = Pldt.date_range(start, end=end, periods=2, unit="ns", tz=tz, name="stamp")
+    assert (result.name, result.dtype, ticks(result), result.null_count()) == (
+        "stamp", pl.Datetime("ns", tz), [start, end], 0,
+    )
+
+
+@pytest.mark.parametrize("args,expected", [
+    (dict(start=-(2**63), periods=3, freq="ns"), [-(2**63), -(2**63) + 1, -(2**63) + 2]),
+    (dict(end=4, periods=3, freq="-3ns"), [10, 7, 4]),
+    (dict(start=10, end=2, freq="-3ns", inclusive="neither"), [7, 4]),
+    (dict(start=5, end=5, periods=4, inclusive="neither"), [5, 5]),
+])
+def test_physical_range_keeps_direction_inclusive_and_integer_validity(args, expected):
+    result = Pldt.date_range(**args, unit="ns")
+    assert ticks(result) == expected
+    assert result.null_count() == 0
+
+
+def test_physical_range_does_not_bypass_endpoint_errors_or_row_mask():
+    with pytest.raises(OverflowError, match="end"):
+        Pldt.date_range(0, end="2500-01-01", periods=2, unit="ns", inclusive="left")
+    with pytest.raises(ValueError, match="end"):
+        Pldt.date_range(0, end="2000-01-01 00:00:00.000000001", periods=2,
+                        unit="us", inclusive="left")
+    with pytest.raises(ValueError, match="length"):
+        Pldt.date_range(0, periods=4, freq="ns", unit="ns", inclusive="right",
+                        ambiguous=[False, False, False])
+
+
 def test_calendar_days_and_actual_24_hours_differ_across_dst():
     kwargs={"periods":3,"tz":"America/New_York"}
     calendar=Pldt.date_range("2024-03-09 12:00",freq="D",**kwargs)
