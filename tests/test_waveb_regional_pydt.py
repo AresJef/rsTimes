@@ -53,13 +53,16 @@ def test_utc_aliases_and_fixed_zone_names_agree_with_native_rules():
     from rstimes._pldt.tz import prepare_timezone
 
     assert len(_UTC_ALIASES) == 17
+    assert _UTC_ALIASES == frozenset(_native._utc_aliases())
     for alias in _UTC_ALIASES:
         assert named_timezone(alias.upper()) is timezone.utc
         assert prepare_timezone(alias.upper()).key == "UTC"
         assert _native._pldt_named_zone_context(alias.upper()).fixed_seconds == 0
     for hour in range(-23, 24):
         tz = timezone(timedelta(hours=hour))
-        name = fixed_offset_to_iana(hour * 3_600_000_000)
+        offset = hour * 3_600_000_000
+        name = fixed_offset_to_iana(offset)
+        assert name == _native._fixed_offset_to_iana(offset)
         if -12 <= hour <= 14:
             assert name is not None
             assert prepare_timezone(tz).key == name
@@ -73,6 +76,12 @@ def test_utc_aliases_and_fixed_zone_names_agree_with_native_rules():
             prepare_timezone(invalid)
         with pytest.raises(ValueError):
             _native._pldt_named_zone_context(invalid)
+
+
+@pytest.mark.parametrize("offset", [1, -(2**63) - 1, 2**63, -(10**100), 10**100])
+def test_fixed_offset_to_iana_rejects_unsupported_integers_without_overflow(offset):
+    assert _native._fixed_offset_to_iana(offset) is None
+    assert fixed_offset_to_iana(offset) is None
 
 
 def test_retired_diagnostic_exports_are_absent():
@@ -271,3 +280,92 @@ def test_dublin_clock_boundary_preserves_the_actual_occurrence(fold):
     assert source.to_start_of("h").astimezone(timezone.utc) == expected
     assert source.to_end_of("h").astimezone(timezone.utc) == expected + timedelta(hours=1, microseconds=-1)
     assert source.floor("h").astimezone(timezone.utc) == expected
+
+
+@pytest.mark.parametrize("operation", ["add", "to_day"])
+@pytest.mark.parametrize("fail", [False, True])
+def test_scalar_calendar_movement_roundtrips_fold_zero_before_reading_fold_one(operation, fail):
+    events = []
+    marker = LookupError("real fromutc callback")
+    offset = timedelta(hours=2)
+
+    class Zone(tzinfo):
+        def utcoffset(self, value):
+            events.append(("offset", value.fold))
+            return offset
+
+        def dst(self, value):
+            return timedelta(0)
+
+        def fromutc(self, value):
+            events.append(("fromutc", value.fold))
+            if fail:
+                raise marker
+            return value + offset
+
+    zone = Zone()
+    source = Pydt(2024, 1, 15, 12, tzinfo=zone)
+
+    def move():
+        return source.add(months=1) if operation == "add" else source.to_day(1)
+
+    events.clear()
+    if fail:
+        with pytest.raises(LookupError) as caught:
+            move()
+        assert caught.value is marker
+        assert events == [("offset", 0), ("fromutc", 0)]
+    else:
+        result = move()
+        expected = (2, 15) if operation == "add" else (1, 16)
+        assert (result.month, result.day, result.hour, result.fold) == (*expected, 12, 0)
+        assert result.tzinfo is zone
+        assert events == [("offset", 0), ("fromutc", 0), ("offset", 1), ("offset", 0)]
+
+
+def test_scalar_calendar_movement_builtin_fromutc_early_return():
+    events = []
+
+    class Zone(tzinfo):
+        def utcoffset(self, value):
+            events.append(("offset", value.hour, value.fold))
+            assert value.fold == 0
+            return timedelta(hours=2)
+
+        def dst(self, value):
+            events.append(("dst", value.hour, value.fold))
+            return timedelta(0)
+
+    zone = Zone()
+    assert Zone.fromutc is tzinfo.fromutc
+    source = Pydt(2024, 1, 15, 12, tzinfo=zone)
+    events.clear()
+    result = source.add(months=1)
+    assert (result.month, result.day, result.hour, result.fold) == (2, 15, 12, 0)
+    assert result.tzinfo is zone
+    assert events == [("offset", 12, 0), ("offset", 10, 0), ("dst", 10, 0), ("dst", 12, 0)]
+
+
+def test_scalar_calendar_movement_and_boundary_stop_on_absent_fold_zero_offset():
+    events = []
+
+    class Zone(tzinfo):
+        def utcoffset(self, value):
+            events.append(("offset", value.fold))
+            return None
+
+        def fromutc(self, value):
+            raise AssertionError("an absent offset must not reach fromutc")
+
+    zone = Zone()
+    source = Pydt(2024, 1, 15, 12, tzinfo=zone)
+    for move, expected in (
+        (lambda: source.add(months=1), (2, 15, 12)),
+        (lambda: source.to_day(1), (1, 16, 12)),
+        (lambda: source.to_start_of("D"), (1, 15, 0)),
+    ):
+        events.clear()
+        result = move()
+        assert (result.month, result.day, result.hour) == expected
+        assert result.fold == 0 and result.tzinfo is zone
+        assert events == [("offset", 0)]

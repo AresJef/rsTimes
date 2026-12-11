@@ -7,7 +7,7 @@
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDate, PyDateTime, PyType};
-use rstimes_core::epoch::{NumpyUnit, scaled_ticks};
+use rstimes_core::epoch::{NUMPY_GENERIC_CODE, NumpyUnit, scaled_ticks};
 
 static TYPES: PyOnceLock<(Py<PyType>, Py<PyType>)> = PyOnceLock::new();
 
@@ -418,6 +418,12 @@ pub(crate) fn duration_ticks(value: &Bound<'_, PyAny>) -> PyResult<Option<(i64, 
         .transpose()
 }
 
+#[pyfunction]
+pub(crate) fn _numpy_date_codes(py: Python<'_>) -> PyResult<Bound<'_, pyo3::types::PyDict>> {
+    use pyo3::types::IntoPyDict;
+    NumpyUnit::DATE_CODES.iter().copied().into_py_dict(py)
+}
+
 /// Convert the dtype spelling to NumPy's native code.
 pub(crate) fn unit_code(name: &str) -> Option<i32> {
     NumpyUnit::from_name(name).map(|unit| unit as i32)
@@ -453,7 +459,7 @@ fn unsupported_unit(unit: i32, datetime: bool) -> PyErr {
         11 => "ps",
         12 => "fs",
         13 => "as",
-        14 => "generic",
+        NUMPY_GENERIC_CODE => "generic",
         _ => "unknown",
     };
     crate::error_context::type_error(format!(

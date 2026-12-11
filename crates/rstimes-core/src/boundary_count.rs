@@ -9,6 +9,38 @@ pub enum Error {
     /// The coordinate or result exceeds the supported range.
     Capacity(&'static str),
 }
+/// Which endpoints a boundary difference counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inclusive {
+    /// Count one endpoint.
+    One,
+    /// Count both endpoints.
+    Both,
+    /// Count neither endpoint.
+    Neither,
+}
+
+impl Inclusive {
+    /// Decode the common public option.
+    pub fn parse(value: &str) -> Result<Self, Error> {
+        match value {
+            "one" => Ok(Self::One),
+            "both" => Ok(Self::Both),
+            "neither" => Ok(Self::Neither),
+            _ => Err(Error::Value("inclusive must be 'one', 'both' or 'neither'")),
+        }
+    }
+
+    /// Adjustment applied by the signed boundary difference.
+    pub fn adjustment(self) -> i128 {
+        match self {
+            Self::One => 0,
+            Self::Both => 1,
+            Self::Neither => -1,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 /// A unit's boundary lattice.
 pub enum Bucket {
@@ -208,6 +240,17 @@ pub fn finish(left: i128, right: i128, absolute: bool, adjustment: i128) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inclusive_names_and_adjustments() {
+        for (name, adjustment) in [("one", 0), ("both", 1), ("neither", -1)] {
+            assert_eq!(Inclusive::parse(name).unwrap().adjustment(), adjustment);
+        }
+        assert!(matches!(
+            Inclusive::parse("One"),
+            Err(Error::Value("inclusive must be 'one', 'both' or 'neither'"))
+        ));
+    }
 
     #[test]
     fn wide_calendar_target_is_narrowed_only_at_the_result() {

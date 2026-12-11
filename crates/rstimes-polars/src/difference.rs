@@ -54,17 +54,7 @@ fn plan(unit: &str, absolute: bool, inclusive: &str) -> Result<Plan, Failure> {
     Ok(Plan {
         bucket: Bucket::parse(unit)?,
         absolute,
-        adjustment: match inclusive {
-            "one" => 0,
-            "both" => 1,
-            "neither" => -1,
-            _ => {
-                return Err(Failure::new(
-                    Kind::Value,
-                    "inclusive must be 'one', 'both' or 'neither'",
-                ));
-            }
-        },
+        adjustment: boundary_count::Inclusive::parse(inclusive)?.adjustment(),
     })
 }
 fn source_meta(source: &DataType) -> Result<(Unit, bool), Failure> {

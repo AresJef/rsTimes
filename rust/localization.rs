@@ -6,9 +6,9 @@ pub(crate) use cldr::native_name;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDateAccess, PyDateTime, PyString, PyType, PyTzInfo};
+use pyo3::types::{PyDateAccess, PyDateTime, PyInt, PyString, PyTuple, PyType, PyTzInfo};
 use rstimes_core::format::localization as cldr;
-use rstimes_core::zone::local;
+use rstimes_core::zone::{etc_gmt, local};
 static PYTZ_TYPES: PyOnceLock<Vec<Py<PyType>>> = PyOnceLock::new();
 static ENGLISH: PyOnceLock<[Py<PyString>; 19]> = PyOnceLock::new();
 // Only compiled CLDR groups can occupy a slot; arbitrary locale text is never retained.
@@ -160,8 +160,21 @@ pub(crate) fn calendar_name(
     Ok(names[position].bind(py).clone())
 }
 
+#[pyfunction]
+fn _utc_aliases(py: Python<'_>) -> PyResult<Bound<'_, PyTuple>> {
+    PyTuple::new(py, etc_gmt::UTC_ALIASES)
+}
+
+#[pyfunction]
+fn _fixed_offset_to_iana(offset_us: &Bound<'_, PyInt>) -> Option<String> {
+    // Out-of-range Python integers cannot encode an Etc/GMT offset.
+    etc_gmt::fixed_offset_to_iana(offset_us.extract::<i64>().ok()?)
+}
+
 /// Register the small independent services; registration does not probe local time.
 pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_utc_aliases, module)?)?;
+    module.add_function(wrap_pyfunction!(_fixed_offset_to_iana, module)?)?;
     module.add_function(wrap_pyfunction!(_local_timezone_name, module)?)?;
     module.add_function(wrap_pyfunction!(local_timezone_identity, module)?)?;
     module.add_function(wrap_pyfunction!(publish_local_timezone_identity, module)?)?;

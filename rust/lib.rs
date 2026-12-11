@@ -91,6 +91,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     protocol::install(module)?;
     state::configure(module.py())?;
     localization::configure(module)?;
+    module.add_function(wrap_pyfunction!(numpy_scalar::_numpy_date_codes, module)?)?;
     parser::configure(module)?;
     pydt::configure(module)?;
     pydt_compare::configure(module)?;

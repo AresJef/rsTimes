@@ -1,17 +1,33 @@
 """Checks that use the stored type and content of Python values."""
 
 from types import FunctionType
-from typing import TypeGuard
+from typing import TypeGuard, TypeVar, cast
 
 import numpy as np
 
 from .._native import _bool_option
+from ..errors import _own_error
 from .optional import loaded_pandas, loaded_polars
 
 
 def is_text(value: object) -> TypeGuard[str]:
     kind = type(value)
     return kind is str or issubclass(kind, str)
+
+
+_UnitT = TypeVar("_UnitT", bound=str)
+
+
+def validate_unit(
+    value: object, units: tuple[_UnitT, ...], type_message: str, value_message: str,
+) -> _UnitT:
+    if type(value) is not str:
+        if not is_text(value):
+            raise _own_error(TypeError(type_message), "unit", value)
+        value = str.__str__(value)
+    if value not in units:
+        raise _own_error(ValueError(value_message), "unit", value)
+    return cast(_UnitT, value)
 
 
 def is_integer(value: object) -> TypeGuard[int]:

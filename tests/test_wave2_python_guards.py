@@ -103,6 +103,22 @@ def test_w2_03_spoofed_str_class_rejected_without_side_effects(entry, parameter,
     _assert_own_argument_error(caught.value, entry, parameter)
 
 
+def test_shared_unit_validation_uses_stored_text_and_preserves_container_rules():
+    class UnitText(str):
+        def __str__(self):
+            raise AssertionError("unit validation must not call a text override")
+
+        def __eq__(self, other):
+            raise AssertionError("unit validation must compare builtin strings")
+
+    assert Pddt([0], unit=UnitText("s")).unit == "s"
+    assert Pldt([0], unit=UnitText("us")).dtype == pl.Datetime("us")
+    with pytest.raises(TypeError, match="must be a string unit"):
+        Pddt([0], unit=1)
+    with pytest.raises(ValueError, match=r"Polars has no Datetime\(s\)"):
+        Pldt([0], unit=UnitText("s"))
+
+
 @pytest.mark.parametrize("entry", ["core", "Pddt", "Pldt"])
 def test_w2_04_scheme_a_core_import_no_optional_backends(entry, tmp_path):
     script = """
@@ -513,5 +529,49 @@ except ImportError as error:
     assert "rstimes[pandas]" in str(error)
 else:
     raise AssertionError("to_pandas accepted a missing pandas dependency")
+""", tmp_path)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+
+
+def test_require_polars_marks_missing_dependency_and_preserves_nested_import_error(tmp_path):
+    result = _run_isolated("""
+import builtins
+import sys
+
+from rstimes._core.optional import require_polars
+from rstimes.errors import _ORIGIN_KEY, _OWN_TOKEN
+
+assert "polars" not in sys.modules
+real_import = builtins.__import__
+missing = ModuleNotFoundError("test missing Polars", name="polars")
+nested = ModuleNotFoundError("test broken Polars", name="polars._utils")
+failure = missing
+
+def import_polars(name, *args, **kwargs):
+    if name == "polars":
+        raise failure
+    return real_import(name, *args, **kwargs)
+
+builtins.__import__ = import_polars
+try:
+    require_polars()
+except ImportError as error:
+    assert type(error) is ImportError
+    assert str(error) == 'Pldt requires Polars; install "rstimes[polars]".'
+    assert vars(error)[_ORIGIN_KEY][0] is _OWN_TOKEN
+else:
+    raise AssertionError("expected the missing Polars error")
+
+failure = nested
+try:
+    require_polars()
+except ImportError as error:
+    assert error is nested
+    assert _ORIGIN_KEY not in vars(error)
+else:
+    raise AssertionError("expected the original nested import error")
+
+builtins.__import__ = real_import
+assert require_polars() is sys.modules["polars"]
 """, tmp_path)
     assert result.returncode == 0, (result.stdout, result.stderr)

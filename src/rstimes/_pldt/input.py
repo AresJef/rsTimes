@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from datetime import date, timedelta, timezone
 from polars.plugins import register_plugin_function
 from sys import modules as _SYS_MODULES
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from zoneinfo import ZoneInfo
 from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, _SeriesT, _unit as validate_unit, pl
 from .. import pldt as _public
@@ -19,6 +19,7 @@ from .._core.types import is_text
 from .._native import (
     _bool_option,
     _integer_arg,
+    _numpy_date_codes,
     _pldt_calendar,
     _pldt_combine,
     _pldt_date_buffer,
@@ -58,9 +59,13 @@ from .tz import (
 )
 
 
+if TYPE_CHECKING:
+    from .._native import _PldtZoneContext
+
+
 _NUMPY_FLOAT_TYPES = (np.float16, np.float32, np.float64)
 
-_NUMPY_DATE_CODES = {"Y": 0, "M": 1, "W": 2, "D": 4, "h": 5, "m": 6, "s": 7, "ms": 8, "us": 9, "ns": 10, "generic": 14}
+_NUMPY_DATE_CODES = _numpy_date_codes()
 
 def _name(value):
     """Prepare stored name text before fallback, comparison or native output."""
@@ -112,14 +117,30 @@ def _pandas_timestamp_column(value) -> pl.Series | None:
         return result
     return None
 
+def _timedelta_us(delta: timedelta) -> int:
+    return (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+
+
+def _pandas_datetime_timezone(
+    value: object,
+) -> tuple[timezone | ZoneInfo | None, _PldtZoneContext | None, int | None] | None:
+    source = _resolve_zone(value)
+    if isinstance(source, timezone):
+        return source, None, _timedelta_us(source.utcoffset(None))
+    if isinstance(source, ZoneInfo):
+        return source, _prepare_source_zone(source), None
+    if source is None:
+        return None, None, None
+    return None
+
+
 def _zone_key(zone):
     if zone is None:
         return None
     if isinstance(zone, ZoneInfo):
         return _prepare_zone(zone, "data").key
     if isinstance(zone, timezone):
-        delta = zone.utcoffset(None)
-        offset_us = (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+        offset_us = _timedelta_us(zone.utcoffset(None))
         key = fixed_offset_to_iana(offset_us)
         if key is not None:
             return key
@@ -526,15 +547,9 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
             if issubclass(source_type, pandas.datetime_array):
                 if size is not None:
                     raise _own_error(ValueError("omit size for a collection"), "size", size)
-                source_zone = _resolve_zone(data.tz)
-                if source_zone is None or isinstance(source_zone, (timezone, ZoneInfo)):
-                    rule = None
-                    offset = None
-                    if isinstance(source_zone, timezone):
-                        delta = source_zone.utcoffset(None)
-                        offset = (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
-                    elif source_zone is not None:
-                        rule = _prepare_source_zone(source_zone)
+                prepared = _pandas_datetime_timezone(data.tz)
+                if prepared is not None:
+                    source_zone, rule, offset = prepared
                     if source_zone is None or offset is not None or rule is not None:
                         carrier = pl.Series(name if name is not None else _name(source_name) or "", _base_array(data.asi8))
                         result = _pldt_date_buffer(carrier, target, kind, _NUMPY_DATE_CODES[data.unit], rule,
@@ -648,14 +663,9 @@ def _part_source(value, clock, keep_zone):
             value = value.array
             source_type = type(value)
         if issubclass(source_type, pandas.datetime_array):
-            source_zone = _resolve_zone(value.tz)
-            if source_zone is None or isinstance(source_zone, (timezone, ZoneInfo)):
-                rule, offset = None, None
-                if isinstance(source_zone, timezone):
-                    delta = source_zone.utcoffset(None)
-                    offset = (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
-                elif source_zone is not None:
-                    rule = _prepare_source_zone(source_zone)
+            prepared = _pandas_datetime_timezone(value.tz)
+            if prepared is not None:
+                source_zone, rule, offset = prepared
                 if source_zone is None or offset is not None or rule is not None:
                     carrier = pl.Series("", _base_array(value.asi8))
                     return _pldt_parts_buffer(carrier, clock, _NUMPY_DATE_CODES[value.unit], 1,
@@ -666,7 +676,7 @@ def _part_source(value, clock, keep_zone):
                     # including the metadata of empty/all-missing clocks.
                     fixed = source_zone.utcoffset(None) if type(source_zone) is ZoneInfo else None
                     if fixed is not None:
-                        offset = (fixed.days * 86400 + fixed.seconds) * 1_000_000 + fixed.microseconds
+                        offset = _timedelta_us(fixed)
                         if not -86_400_000_000 < offset < 86_400_000_000:
                             raise _own_error(ValueError("source UTC offset must be strictly within 24 hours"), parameter, value)
                         carrier = pl.Series("", _base_array(value.asi8))

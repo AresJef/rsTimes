@@ -10,8 +10,7 @@ from pathlib import Path
 from typing import Literal, SupportsFloat, SupportsIndex, TypeAlias, TypeVar
 from ..delta import Delta
 from .. import _native
-from ..errors import _own_error
-from .._core.types import is_text
+from .._core.types import validate_unit
 from typing import TYPE_CHECKING, overload
 
 if TYPE_CHECKING:
@@ -63,7 +62,7 @@ _PldtT = TypeVar("_PldtT", bound="Pldt")
 _PLUGIN_PATH = Path(_native.__file__)
 
 
-_UNITS = ("ms", "us", "ns")
+_UNITS: tuple[_Unit, ...] = ("ms", "us", "ns")
 
 
 @overload
@@ -75,10 +74,7 @@ def _unit(value: object, optional: Literal[True]) -> _Unit | None: ...
 def _unit(value, optional=False):
     if value is None and optional:
         return None
-    if not is_text(value):
-        raise _own_error(TypeError("must be a string: 'ms', 'us' or 'ns'"), "unit", value)
-    if type(value) is not str:
-        value = str.__str__(value)
-    if value not in _UNITS:
-        raise _own_error(ValueError("must be 'ms', 'us' or 'ns'; Polars has no Datetime(s)"), "unit", value)
-    return value
+    return validate_unit(
+        value, _UNITS, "must be a string: 'ms', 'us' or 'ns'",
+        "must be 'ms', 'us' or 'ns'; Polars has no Datetime(s)",
+    )
