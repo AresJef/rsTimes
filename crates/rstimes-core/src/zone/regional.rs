@@ -284,6 +284,7 @@ impl SnapCache {
         }
     }
 
+    #[inline]
     fn choices<Z: RegionalZone>(
         &mut self,
         spec: Snap,
@@ -358,6 +359,7 @@ fn adjacent<Z: RegionalZone>(
 }
 
 /// Compare adjacent existing starts in UTC; only clock periods unfold both starts.
+#[inline]
 pub fn snap<Z: RegionalZone>(
     spec: Snap,
     wall: i128,
@@ -373,17 +375,24 @@ pub fn snap<Z: RegionalZone>(
     // cannot win even with the greatest possible difference in UTC offsets.
     let lower_inside = limits.is_none_or(|(min, _)| lower >= min);
     let upper_inside = limits.is_none_or(|(_, max)| upper <= max);
-    let mut starts = Vec::with_capacity(8);
-    if lower_inside || upper - wall + 2 * DAY >= wall - lower {
-        starts.push(lower);
-    }
-    if upper_inside || wall - lower + 2 * DAY >= upper - wall {
-        starts.push(upper);
-    }
+    let include_lower = lower_inside || upper - wall + 2 * DAY >= wall - lower;
+    let include_upper = upper_inside || wall - lower + 2 * DAY >= upper - wall;
+    // Two adjacent starts, then at most three starts from each repeated offset.
+    let mut starts = [
+        if include_lower { lower } else { upper },
+        upper,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ];
+    let mut len = usize::from(include_lower) + usize::from(include_upper);
     let mut best: Option<Resolved> = None;
-    let mut expanded = false;
+    let mut may_expand = spec.period.clock();
     let mut next = 0;
-    while let Some(&start) = starts.get(next) {
+    while let Some(&start) = starts.get(next).filter(|_| next < len) {
         next += 1;
         for value in cache
             .choices(spec, start, start >= wall, zone, quantum)?
@@ -399,11 +408,8 @@ pub fn snap<Z: RegionalZone>(
                 best = Some(value);
             }
         }
-        if !expanded
-            && spec.period.clock()
-            && let Candidates::Repeated(first, second) = zone.candidates(start)?
-        {
-            expanded = true;
+        if may_expand && let Candidates::Repeated(first, second) = zone.candidates(start)? {
+            may_expand = false;
             for offset in [start - first, start - second] {
                 let aligned = spec
                     .period
@@ -412,10 +418,14 @@ pub fn snap<Z: RegionalZone>(
                     .0;
                 for direction in [-1, 0, 1] {
                     let candidate = spec.shift(aligned, direction).map_err(Z::period_error)?;
-                    if !starts.contains(&candidate)
+                    if !starts.iter().take(len).any(|&start| start == candidate)
                         && limits.is_none_or(|(min, max)| (min..=max).contains(&candidate))
                     {
-                        starts.push(candidate);
+                        let slot = starts.get_mut(len).ok_or_else(|| {
+                            Z::zone_error(ZoneError::Internal("too many adjacent Snap starts"))
+                        })?;
+                        *slot = candidate;
+                        len += 1;
                     }
                 }
             }

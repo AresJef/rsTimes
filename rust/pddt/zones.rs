@@ -53,6 +53,7 @@ pub(super) fn candidates(wall: i128, zone: &Bound<'_, PyAny>) -> PyResult<Candid
     HostRegion::column(zone).candidates(wall)
 }
 
+#[inline]
 pub(super) fn localize(
     wall: i128,
     zone: &Bound<'_, PyAny>,
