@@ -100,23 +100,6 @@ struct Types {
     duration: ExactType<PyDelta>,
 }
 
-#[cfg(not(Py_GIL_DISABLED))]
-#[inline(always)]
-unsafe fn borrow_list_item<'a, 'py>(
-    values: &'a Bound<'py, PyList>,
-    index: usize,
-) -> Borrowed<'a, 'py, PyAny> {
-    // SAFETY: the caller holds the GIL and checked the live length without
-    // intervening Python code. Finish all reads or take ownership of the item
-    // before a callback or allocation can remove it from the list.
-    unsafe {
-        Borrowed::from_ptr(
-            values.py(),
-            ffi::PyList_GET_ITEM(values.as_ptr(), index as isize),
-        )
-    }
-}
-
 #[inline(always)]
 fn python_add<'py>(
     left: &Bound<'py, PyAny>,
@@ -138,6 +121,8 @@ struct Batch<'a, 'py> {
     hours: Option<i64>,
     relative_date: Option<crate::civil::RelativeDateMove>,
     native: bool,
+    dates: bool,
+    relative: Option<(*mut ffi::PyTypeObject, [Py<PyString>; 16])>,
     types: &'a Types,
     addition: &'a PreparedAddition,
     numpy: Option<crate::numpy_scalar::ExactTypes>,
@@ -219,7 +204,29 @@ impl<'py> Batch<'_, 'py> {
                 } => {}
             }
         }
+        if self.dates && self.types.date.has_instance(value) {
+            return add_date_subclass(self, value);
+        }
+        if let Some((class, keys)) = &self.relative
+            && type_ptr(value) == *class
+        {
+            return add_relative(self, value, keys);
+        }
         self.add_foreign(value)
+    }
+
+    fn apply_item(&self, index: usize, value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        self.add(value).map_err(|error| {
+            crate::error_context::item(
+                value.py(),
+                error,
+                "Delta.apply_many",
+                "values",
+                index,
+                Some(value),
+                false,
+            )
+        })
     }
 
     /// Retain the current item and run the complete Python addition protocol.
@@ -231,224 +238,8 @@ impl<'py> Batch<'_, 'py> {
         // Own a reference before dispatch; exact native kernels finish all input
         // reads before allocation and do not call user arithmetic methods.
         crate::interop::reject_nat(value, "Delta.apply_many", "value")?;
-        let value = value.clone();
-        python_add(&value, self.slf)
+        python_add(value, self.slf)
     }
-}
-
-/// Fill a live exact list using one fixed batch dispatch mode.
-///
-/// Foreign-first batches already select full Python dispatch for every item.
-/// Keep their loop frame independent of the unused native calendar/Delta paths;
-/// both modes still own items across callbacks and reread the live input size.
-/// # Errors
-/// Propagates the same input, arithmetic and output errors as the general loop.
-#[inline(never)]
-fn fill_list<'py, const NATIVE: bool>(
-    batch: &Batch<'_, 'py>,
-    values: &Bound<'py, PyList>,
-    mut output: Output<'py>,
-    start: usize,
-) -> PyResult<Bound<'py, PyList>> {
-    let mut index = start;
-    while index < values.len() {
-        // SAFETY: The live length was checked under the GIL. No callback runs
-        // before borrowing this slot; foreign dispatch owns it before calling
-        // Python, and native kernels finish reads before any allocation.
-        #[cfg(not(Py_GIL_DISABLED))]
-        let value = unsafe { borrow_list_item(values, index) };
-        #[cfg(Py_GIL_DISABLED)]
-        let value = values.get_item(index)?;
-        let result = if NATIVE {
-            batch.add(&value)
-        } else {
-            batch.add_foreign(&value)
-        }
-        .map_err(|error| {
-            // A foreign callback may have removed this borrowed slot. Its
-            // item was owned during that callback and its error was fetched
-            // before release; reporting the index needs no later item access.
-            crate::error_context::item(
-                values.py(),
-                error,
-                "Delta.apply_many",
-                "values",
-                index,
-                None,
-                false,
-            )
-        })?;
-        output.push(result)?;
-        index += 1;
-    }
-    output.finish()
-}
-
-/// Keep native arithmetic lists ahead of calendar and foreign preparation.
-///
-/// Each item is checked independently. A later foreign item still receives full
-/// dispatch, and the live input length is reread after every possible callback.
-/// Calendar preparation is deferred until the first mixed item; the remaining
-/// suffix then uses the ordinary loop without assuming a homogeneous list.
-///
-/// # Errors
-/// Preserves checked arithmetic, foreign callbacks and output allocation errors.
-#[inline(never)]
-fn fill_arithmetic_list<'py>(
-    slf: &Bound<'py, Delta>,
-    values: &Bound<'py, PyList>,
-    addition: &PreparedAddition,
-    arithmetic_types: (ExactType<Delta>, ExactType<PyDelta>),
-    numpy: Option<crate::numpy_scalar::ExactTypes>,
-    mut output: Output<'py>,
-    first: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyList>> {
-    let (delta_type, duration_type) = arithmetic_types;
-    // The first item was already taken before preparation/output allocation.
-    // Keep that object even if a collection callback changed the live list.
-    let operand = Operand::new(first);
-    let first_result = (|| -> PyResult<Bound<'py, PyAny>> {
-        Ok(if let Some(delta) = operand.cast(&delta_type) {
-            delta_type.allocate(slf.py(), addition.add_delta(delta.get())?)?
-        } else if let Some(duration) = operand.cast(&duration_type) {
-            delta_type.allocate(slf.py(), addition.add_duration(duration)?)?
-        } else {
-            first.add(slf).map_err(crate::error_context::external)?
-        })
-    })()
-    .map_err(|error| {
-        crate::error_context::argument(
-            values.py(),
-            error,
-            "Delta.apply_many",
-            "values[0]",
-            values.as_any(),
-        )
-    })?;
-    output.push(first_result)?;
-    let mut index = 1;
-    while index < values.len() {
-        // SAFETY: The live input list owns this slot under the GIL. The exact
-        // type check proves the Delta layout; its complete payload is read
-        // before allocation. Other items enter the ordinary loop at this index,
-        // retaining Batch::add's callback ownership.
-        #[cfg(not(Py_GIL_DISABLED))]
-        let value = unsafe { borrow_list_item(values, index) };
-        #[cfg(Py_GIL_DISABLED)]
-        let value = values.get_item(index)?;
-        let operand = Operand::new(&value);
-        let result = if let Some(delta) = operand.cast(&delta_type) {
-            addition.add_delta(delta.get())
-        } else if let Some(duration) = operand.cast(&duration_type) {
-            addition.add_duration(duration)
-        } else {
-            break;
-        }
-        .map_err(|error| {
-            // A foreign callback may have removed this borrowed slot. Its
-            // item was owned during that callback and its error was fetched
-            // before release; reporting the index needs no later item access.
-            crate::error_context::item(
-                values.py(),
-                error,
-                "Delta.apply_many",
-                "values",
-                index,
-                None,
-                false,
-            )
-        })?;
-        output.push(delta_type.allocate(slf.py(), result)?)?;
-        index += 1;
-    }
-    if index >= values.len() {
-        return output.finish();
-    }
-    // Build the complete context once at the first mixed item, then retain
-    // ordinary native/foreign dispatch for the remaining live list.
-    let fields = slf.get().native_value();
-    let types = Types {
-        delta: delta_type,
-        datetime: ExactType::of(slf.py()),
-        date: ExactType::of(slf.py()),
-        duration: duration_type,
-    };
-    let batch = Batch {
-        slf,
-        fields: &fields,
-        empty: !slf.get().__bool__(),
-        hours: crate::calendar::batch_hours(&fields),
-        relative_date: fields
-            .absolute()
-            .is_empty()
-            .then(|| crate::civil::RelativeDateMove::prepare(&fields, 1))
-            .flatten(),
-        native: true,
-        types: &types,
-        addition,
-        numpy,
-    };
-    fill_list::<true>(&batch, values, output, index)
-}
-
-/// Fill a foreign-first list using the public Python addition protocol.
-///
-/// Every input has a strong reference across callbacks. Errors are fetched
-/// before releasing it; the visible output always contains complete objects.
-/// # Errors
-/// Propagates Python operation and output allocation errors unchanged.
-#[inline(never)]
-fn fill_foreign_list<'py, const DATE: bool, const RELATIVE: bool>(
-    batch: &Batch<'_, 'py>,
-    values: &Bound<'py, PyList>,
-    mut output: Output<'py>,
-) -> PyResult<Bound<'py, PyList>> {
-    let slf = batch.slf;
-    let py = values.py();
-    let relative_type = crate::interop::exact_relative_type(py).unwrap_or(std::ptr::null_mut());
-    let relative_keys = RELATIVE.then(|| crate::interop::relative_keys(py));
-    let date_type = DATE.then(|| ExactType::<PyDate>::of(py));
-    // used is also the number of consumed inputs; callbacks can change Python
-    // lists, but cannot change this Rust counter. Keep only one live index.
-    while output.used < values.len() {
-        // SAFETY: The GIL and freshly checked live size protect the slot.
-        // Its new reference survives callbacks which remove it from the list.
-        #[cfg(not(Py_GIL_DISABLED))]
-        let value = unsafe { borrow_list_item(values, output.used) }.to_owned();
-        #[cfg(Py_GIL_DISABLED)]
-        let value = values.get_item(output.used)?;
-        let result = if date_type.as_ref().is_some_and(|ty| ty.has_instance(&value)) {
-            add_date_subclass(batch, &value)
-        } else if RELATIVE && type_ptr(&value) == relative_type {
-            add_relative(
-                batch,
-                &value,
-                relative_keys
-                    .as_ref()
-                    .ok_or_else(|| crate::error_context::runtime("Missing relative names"))?,
-            )
-        } else {
-            crate::interop::reject_nat(&value, "Delta.apply_many", "value")
-                .and_then(|()| python_add(&value, slf))
-        };
-        // Keep the current item alive while formatting failure context. Python
-        // callbacks may already have removed this item from the input list.
-        let result = result.map_err(|error| {
-            crate::error_context::item(
-                py,
-                error,
-                "Delta.apply_many",
-                "values",
-                output.used,
-                Some(&value),
-                false,
-            )
-        });
-        // Preserve error-fetch-before-destructor ordering of the Bound path.
-        drop(value);
-        output.push(result?)?;
-    }
-    output.finish()
 }
 
 /// Run both required addition turns for a date subtype and an exact Delta.
@@ -528,61 +319,18 @@ pub(crate) fn apply<'py>(
     values: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyList>> {
     let py = slf.py();
-    let initial_output =
-        if values.is_exact_instance_of::<PyList>() && values.cast::<PyList>()?.is_empty() {
-            let output = Output::new(py, 0)?;
-            // Allocation may permit collection callbacks. Recheck the live input;
-            // if it grew, reuse this output and retain ordinary dynamic traversal.
-            if values.cast::<PyList>()?.is_empty() {
-                return output.finish();
-            }
-            Some(output)
-        } else {
-            None
-        };
     let list = values.cast_exact::<PyList>().ok();
-    let first = list
-        .filter(|list| !list.is_empty())
-        .map(|list| list.get_item(0))
-        .transpose()?;
+    let tuple = values.cast_exact::<PyTuple>().ok();
+    let first = match list {
+        Some(list) if !list.is_empty() => match list.get_item(0) {
+            Ok(value) => Some(value),
+            Err(error) if error.is_instance_of::<pyo3::exceptions::PyIndexError>(py) => None,
+            Err(error) => return Err(error),
+        },
+        _ => None,
+    };
     let addition = PreparedAddition::new(slf.get());
-    // The installed exact-base cache already proves the receiver's live type;
-    // other builds and subclasses retain the normal SDK identity lookup.
     let (delta_type, exact_delta) = ExactType::from_receiver(slf);
-    if exact_delta && values.is_exact_instance_of::<PyList>() {
-        let values = values.cast::<PyList>()?;
-        if !values.is_empty() {
-            let duration_type = match datetime_api(py) {
-                Some(api) => ExactType(api.DeltaType, PhantomData),
-                None => ExactType::of(py),
-            };
-            // SAFETY: The nonempty exact list owns its first item under the GIL.
-            // This selects a loop only; each later item is checked independently.
-            let initial = first
-                .as_ref()
-                .ok_or_else(|| crate::error_context::runtime("missing initial list item"))?;
-            let actual = type_ptr(initial);
-            if actual == delta_type.0 || actual == duration_type.0 {
-                // Capture existing NumPy identities before any result allocation,
-                // preserving the original first-item preparation across callbacks.
-                // Exact arithmetic inputs reuse the proven native identities.
-                let numpy = crate::numpy_scalar::ExactTypes::cached(py);
-                let output = match initial_output {
-                    Some(output) => output,
-                    None => Output::new(py, values.len())?,
-                };
-                return fill_arithmetic_list(
-                    slf,
-                    values,
-                    &addition,
-                    (delta_type, duration_type),
-                    numpy,
-                    output,
-                    initial,
-                );
-            }
-        }
-    }
     let fields = slf.get().native_value();
     let empty = !slf.get().__bool__();
     let types = match datetime_api(py) {
@@ -599,60 +347,32 @@ pub(crate) fn apply<'py>(
             duration: ExactType::of(py),
         },
     };
-    let capacity = if values.is_exact_instance_of::<PyList>() {
-        values.cast::<PyList>()?.len()
-    } else if values.is_exact_instance_of::<PyTuple>() {
-        values.cast::<PyTuple>()?.len()
-    } else {
-        0
-    };
-    // A first foreign operand chooses full Python dispatch for the whole
-    // sequence. This is correct for later builtin values too, and avoids four
-    // redundant type comparisons per item in ordinary foreign batches.
-    let numpy = if exact_delta && values.is_exact_instance_of::<PyList>() && capacity > 0 {
-        let first = first
-            .as_ref()
-            .ok_or_else(|| crate::error_context::runtime("missing initial list item"))?;
-        match crate::numpy_scalar::ExactTypes::cached(py) {
-            Some(types) => Some(types),
-            None => crate::numpy_scalar::ExactTypes::for_value(first)?,
-        }
-    } else {
-        None
-    };
-    let native = if exact_delta && values.is_exact_instance_of::<PyList>() && capacity > 0 {
-        let first = first
-            .as_ref()
-            .ok_or_else(|| crate::error_context::runtime("missing initial list item"))?;
+    // The first retained item selects the dispatch mode, never the type of
+    // later inputs. A mixed list still verifies every item independently.
+    let mut native = exact_delta;
+    let mut numpy = None;
+    let mut dates = false;
+    let mut relative = None;
+    if exact_delta && let Some(first) = &first {
         let actual = type_ptr(first);
-        numpy.as_ref().is_some_and(|types| types.matches(first))
-            || [
-                types.delta.0,
-                types.datetime.0,
-                types.date.0,
-                types.duration.0,
-            ]
-            .contains(&actual)
-    } else {
-        exact_delta
-    };
-    // Callback-free native results benefit from one initialized allocation.
-    // For subclasses/foreign operands, a growing list avoids initializing None
-    // and makes cyclic GC scan only the completed prefix during callbacks.
-    // An exact tuple has a stable length. Output still publishes only complete
-    // objects, so callbacks may safely inspect or change its initialized prefix.
-    let reserved = if exact_delta
-        && (values.is_exact_instance_of::<PyTuple>()
-            || (native && values.is_exact_instance_of::<PyList>()))
-    {
-        capacity
-    } else {
-        0
-    };
-    let mut output = match initial_output {
-        Some(output) => output,
-        None => Output::new(py, reserved)?,
-    };
+        let builtin = [
+            types.delta.0,
+            types.datetime.0,
+            types.date.0,
+            types.duration.0,
+        ]
+        .contains(&actual);
+        numpy = match crate::numpy_scalar::ExactTypes::cached(py) {
+            Some(types) => Some(types),
+            None if !builtin => crate::numpy_scalar::ExactTypes::for_value(first)?,
+            None => None,
+        };
+        native = builtin || numpy.as_ref().is_some_and(|types| types.matches(first));
+        dates = !native && types.date.has_instance(first);
+        if !native && !dates && crate::interop::exact_relative_type(py) == Some(actual) {
+            relative = Some((actual, crate::interop::relative_keys(py)));
+        }
+    }
     let batch = Batch {
         slf,
         fields: &fields,
@@ -668,58 +388,36 @@ pub(crate) fn apply<'py>(
             None
         },
         native,
+        dates,
+        relative,
         types: &types,
         addition: &addition,
         numpy,
     };
-    if values.is_exact_instance_of::<PyList>() {
-        let values = values.cast::<PyList>()?;
-        if let Some(first) = &first {
-            output.push(batch.add(first).map_err(|error| {
-                crate::error_context::item(
-                    py,
-                    error,
-                    "Delta.apply_many",
-                    "values",
-                    0,
-                    Some(first),
-                    false,
-                )
-            })?)?;
+    let capacity = list.map_or_else(
+        || tuple.map_or(0, |values| values.len()),
+        |values| values.len(),
+    );
+    let mut output = Vec::with_capacity(capacity);
+    if let Some(list) = list {
+        if let Some(first) = first {
+            output.push(batch.apply_item(0, &first)?);
         }
-        return if native {
-            fill_list::<true>(&batch, values, output, usize::from(first.is_some()))
-        } else {
-            if exact_delta
-                && first
-                    .as_ref()
-                    .is_some_and(|item| types.date.has_instance(item))
-            {
-                fill_foreign_list::<true, false>(&batch, values, output)
-            } else if exact_delta
-                && first.as_ref().is_some_and(|item| {
-                    crate::interop::exact_relative_type(py)
-                        .is_some_and(|class| type_ptr(item) == class)
-                })
-            {
-                fill_foreign_list::<false, true>(&batch, values, output)
-            } else {
-                fill_foreign_list::<false, false>(&batch, values, output)
-            }
-        };
-    } else if values.is_exact_instance_of::<PyTuple>() {
-        for (index, value) in values.cast::<PyTuple>()?.iter().enumerate() {
-            output.push(batch.add(&value).map_err(|error| {
-                crate::error_context::item(
-                    py,
-                    error,
-                    "Delta.apply_many",
-                    "values",
-                    index,
-                    Some(&value),
-                    false,
-                )
-            })?)?;
+        // Read the live length after callbacks, and own each item before any
+        // Python operation can remove it. Concurrent truncation ends iteration.
+        let mut index = output.len();
+        while index < list.len() {
+            let value = match list.get_item(index) {
+                Ok(value) => value,
+                Err(error) if error.is_instance_of::<pyo3::exceptions::PyIndexError>(py) => break,
+                Err(error) => return Err(error),
+            };
+            output.push(batch.apply_item(index, &value)?);
+            index += 1;
+        }
+    } else if let Some(tuple) = tuple {
+        for (index, value) in tuple.iter().enumerate() {
+            output.push(batch.apply_item(index, &value)?);
         }
     } else {
         for (index, value) in values
@@ -743,124 +441,10 @@ pub(crate) fn apply<'py>(
                         true,
                     )
                 })?;
-            output.push(batch.add(&value).map_err(|error| {
-                crate::error_context::item(
-                    py,
-                    error,
-                    "Delta.apply_many",
-                    "values",
-                    index,
-                    Some(&value),
-                    false,
-                )
-            })?)?;
+            output.push(batch.apply_item(index, &value)?);
         }
     }
-    output.finish()
-}
-
-/// A result list publishing only initialized result slots.
-///
-/// Spare capacity stays outside the visible size. Checked replacement also
-/// handles callbacks that discover and modify the published list through GC.
-struct Output<'py> {
-    list: Bound<'py, PyList>,
-    reserved: usize,
-    used: usize,
-}
-
-impl<'py> Output<'py> {
-    /// Allocate the expected list once, checking allocation before any writes.
-    /// # Errors
-    /// Propagates Python allocation failure.
-    fn new(py: Python<'py>, length: usize) -> PyResult<Self> {
-        #[cfg(Py_GIL_DISABLED)]
-        let list = PyList::empty(py);
-        #[cfg(not(Py_GIL_DISABLED))]
-        let list = {
-            // SAFETY: The input length fits Py_ssize_t. PyList_New returns a
-            // new reference or null with an exception, both handled by Bound.
-            let list =
-                unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyList_New(length as isize))? }
-                    .cast_into::<PyList>()?;
-            // SAFETY: PyList_New allocated null slots, and no Python callback runs
-            // before this full-ABI size update. No slot owns a reference yet. GC and
-            // error cleanup must see size zero while allocated capacity is retained.
-            unsafe {
-                (*list.as_ptr().cast::<ffi::PyListObject>()).ob_base.ob_size = 0;
-            }
-            list
-        };
-        Ok(Self {
-            list,
-            reserved: length,
-            used: 0,
-        })
-    }
-
-    /// Install an owned result or append if callbacks expanded the input.
-    /// # Errors
-    /// Preserves growth allocation errors without exposing a partial result.
-    #[inline(always)]
-    fn push(&mut self, value: Bound<'py, PyAny>) -> PyResult<()> {
-        #[cfg(Py_GIL_DISABLED)]
-        {
-            // The initialized prefix remains observable to actual callbacks.
-            // Public list operations synchronize their storage. We retain no
-            // raw slot or native guard across any destructor callback; CPython
-            // owns its internal critical-section and reentry protocol.
-            if self.used < self.list.len() {
-                self.list.set_item(self.used, value)?;
-            } else {
-                self.list.append(value)?;
-            }
-        }
-        #[cfg(not(Py_GIL_DISABLED))]
-        {
-            // SAFETY: the exact list is live under the GIL. Read its current size
-            // once before any callback; publication below still owns every slot.
-            let list = self.list.as_ptr().cast::<ffi::PyListObject>();
-            let length = unsafe { (*list).ob_base.ob_size };
-            if self.used < length as usize {
-                // SAFETY: Every visible slot is initialized before callbacks. The GIL
-                // and freshly checked live size protect GET/SET with no intervening
-                // callback. Install the new owned reference before decref can run a
-                // destructor; no access to old follows that decref.
-                unsafe {
-                    let old = ffi::PyList_GET_ITEM(self.list.as_ptr(), self.used as isize);
-                    ffi::PyList_SET_ITEM(self.list.as_ptr(), self.used as isize, value.into_ptr());
-                    ffi::Py_DECREF(old);
-                }
-            } else {
-                // SAFETY: This owned exact CPython list is accessed with the GIL.
-                // Its live size/capacity are read after callbacks. An allocated
-                // slot beyond size has no owned reference. Store the owned result
-                // before publishing size; neither action invokes Python, so GC can
-                // only observe the fully initialized prefix. Public append handles
-                // growth and allocation errors when no spare capacity remains.
-                unsafe {
-                    if (*list).allocated > length {
-                        (*list).ob_item.add(length as usize).write(value.into_ptr());
-                        (*list).ob_base.ob_size = length + 1;
-                    } else {
-                        self.list.append(value)?;
-                    }
-                }
-            }
-        }
-        self.used += 1;
-        Ok(())
-    }
-
-    /// Preserve final reservation-based trimming after a shortened input.
-    /// # Errors
-    /// Propagates truncation allocation errors.
-    fn finish(self) -> PyResult<Bound<'py, PyList>> {
-        if self.used < self.reserved {
-            self.list.del_slice(self.used, self.reserved)?;
-        }
-        Ok(self.list)
-    }
+    PyList::new(py, output)
 }
 
 /// Invoke the first turn when the caller has established Python's operand order.

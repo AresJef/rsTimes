@@ -4,9 +4,8 @@ Only copy/save operations enter this module. Date operations never scan state.
 """
 from copy import copy, deepcopy
 from typing import cast
-from .._core.protocol import definition as _definition
 from .._core.protocol import copy_reduction, reconstruct_copy, NATIVE_COPY
-from .._core.protocol import snapshot as _snapshot_state
+from .._core.protocol import apply_state, reduce_ex
 
 from ..errors import _own_error, _external_error
 from .._pddt.range import _ARRAY_HAS_FREQ
@@ -39,33 +38,12 @@ def capture(value):
     return dictionary or None
 
 
-def apply(value,state):
-    """Apply ordinary business state, leaving the validated date core alone."""
-    if state is None:
-        return
-    if issubclass(type(state),tuple):
-        if len(state)!=2:
-            raise _own_error(ValueError("business state must contain a dictionary and slots"),"state",state)
-        dictionary,slots=state
-    else:
-        dictionary,slots=state,None
-    for name,part in (("dictionary",dictionary),("slots",slots)):
-        if part is not None and not issubclass(type(part),dict):
-            raise _own_error(TypeError("must be a dictionary or None"),"state."+name,part)
-    dictionary, slots = _snapshot_state(dictionary), _snapshot_state(slots)
-    entries=() if slots is None else dict.items(slots)
-    for part in (dictionary,slots):
-        if part is not None and any(key in _CORE_KEYS for key in dict.keys(part)):
-            raise _own_error(ValueError("business state cannot replace internal date or cache fields"),"state",state)
-    if any(not issubclass(type(key),str) for key,_ in entries):
-        raise _own_error(TypeError("slot names must be strings"),"state.slots",slots)
-    try:
-        if dictionary is not None:
-            value.__dict__.update(dictionary)
-        for key,item in entries:
-            setattr(value,key,item)
-    except Exception as error:
-        raise _external_error(error)
+def apply(value, state):
+    return apply_state(value, state, _CORE_KEYS)
+
+
+def reduce(value, protocol):
+    return reduce_ex(value, protocol, _DEFAULT_REDUCERS[1])
 
 
 def state(value):

@@ -1,5 +1,6 @@
 """Explicit Wave 2 acceptance guards for Python boundaries and optional imports."""
 
+import importlib.util
 import json
 import re
 import subprocess
@@ -228,6 +229,87 @@ def _run_isolated(source, cwd, *args):
     )
 
 
+@pytest.mark.parametrize("backend", ["pytz", "pandas", "polars"])
+def test_native_passive_read_does_not_wait_for_partial_import(backend, tmp_path):
+    if importlib.util.find_spec(backend) is None:
+        pytest.skip(f"requires {backend}")
+    result = _run_isolated("""
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, tzinfo
+from threading import Event
+
+from rstimes import Pydt, parse_to_epoch
+
+backend = sys.argv[1]
+assert backend not in sys.modules
+first_export = {"pytz": "__version__", "pandas": "__version__", "polars": "Series"}
+published, release = Event(), Event()
+
+def trace(frame, event, arg):
+    if (event == "line" and frame.f_code.co_name == "<module>"
+            and frame.f_globals.get("__name__") == backend):
+        assert sys.modules[backend].__dict__ is frame.f_globals
+        assert first_export[backend] not in frame.f_globals
+        published.set()
+        assert release.wait(12)
+        sys.settrace(None)
+        return None
+    return trace
+
+def load():
+    sys.settrace(trace)
+    try:
+        return __import__(backend)
+    finally:
+        sys.settrace(None)
+
+class CustomZone(tzinfo):
+    def utcoffset(self, value):
+        return timedelta(hours=1)
+
+class CustomDatetime(datetime):
+    pass
+
+def check_while_import_paused():
+    if backend == "pytz":
+        zone = CustomZone()
+        value = Pydt(2024, 1, 1, tzinfo=zone)
+        assert value.tzinfo is zone and value.utcoffset() == timedelta(hours=1)
+    elif backend == "pandas":
+        assert parse_to_epoch(CustomDatetime(1970, 1, 1), unit="ns") == 0
+    else:
+        try:
+            parse_to_epoch(object())
+        except TypeError as error:
+            assert "Polars Datetime Series" in str(error)
+        else:
+            raise AssertionError("unsupported epoch input accepted")
+
+with ThreadPoolExecutor(2) as pool:
+    pending = pool.submit(load)
+    try:
+        assert published.wait(10)
+        pool.submit(check_while_import_paused).result(timeout=2)
+    finally:
+        release.set()
+    module = pending.result(timeout=12)
+
+if backend == "pytz":
+    value = Pydt(2024, 1, 1, tzinfo=module.timezone("America/New_York"))
+    assert value.tzinfo.key == "America/New_York"
+    assert value.utcoffset() == timedelta(hours=-5)
+elif backend == "pandas":
+    assert parse_to_epoch(module.Timestamp(7, unit="ns"), unit="ns") == 7
+else:
+    series = module.Series([7], dtype=module.Datetime("ns"))
+    assert parse_to_epoch(series, unit="ns") == 7
+print(True)
+""", tmp_path, backend)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert result.stdout.strip() == "True"
+
+
 def test_pddt_does_not_wait_for_partially_initialized_polars(tmp_path):
     result = _run_isolated("""
 from concurrent.futures import ThreadPoolExecutor
@@ -314,8 +396,8 @@ for name, probe in (("pandas", loaded_pandas), ("polars", loaded_polars)):
     assert probe() is None
     for symbol in exports[name]:
         setattr(first, symbol, object())
-    assert probe() is first
-    second = Module(name)
+    assert probe() is None
+    second = ModuleType(name)
     sys.modules[name] = second
     assert probe() is None
     for symbol in exports[name]:

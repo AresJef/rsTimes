@@ -3,140 +3,15 @@
 //! The private base adds no instance storage. Ordinary comparisons retain
 //! datetime's stored-field rules; Python subclasses keep normal dispatch.
 
+use crate::protocol::comparison_slot;
 use pyo3::ffi;
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyDateAccess, PyDateTime, PyDict, PyTimeAccess, PyTuple, PyType};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicPtr, Ordering};
 
 static COMPARE: OnceLock<ffi::richcmpfunc> = OnceLock::new();
 static SUBTRACT: OnceLock<ffi::binaryfunc> = OnceLock::new();
-// The existing PyOnceLock owns the type reference. This is only a pointer-
-// equality shortcut, never an independently dereferenced foreign type pointer.
-static TIMESTAMP: AtomicPtr<ffi::PyTypeObject> = AtomicPtr::new(std::ptr::null_mut());
-
-/// Own the public native descriptor; no pandas instance layout is assumed.
-struct TimestampAccess {
-    _descriptor: Py<PyAny>,
-    getter: ffi::getter,
-    closure: usize,
-    comparator: ffi::richcmpfunc,
-    zero: Py<PyAny>,
-}
-static TIMESTAMP_ACCESS: PyOnceLock<Option<TimestampAccess>> = PyOnceLock::new();
-
-/// Read live comparison metadata through the public type-slot API on t builds.
-///
-/// # Safety
-/// The caller retains the actual ready type through its live operand or owner.
-#[inline(always)]
-unsafe fn comparison_slot(kind: *mut ffi::PyTypeObject) -> Option<ffi::richcmpfunc> {
-    #[cfg(Py_GIL_DISABLED)]
-    {
-        let slot = unsafe { ffi::PyType_GetSlot(kind, ffi::Py_tp_richcompare) };
-        if slot.is_null() {
-            None
-        } else {
-            // SAFETY: the public slot ID fixes this exact callback signature.
-            Some(unsafe { std::mem::transmute::<*mut std::ffi::c_void, ffi::richcmpfunc>(slot) })
-        }
-    }
-    #[cfg(not(Py_GIL_DISABLED))]
-    unsafe {
-        (*kind).tp_richcompare
-    }
-}
-
-/// Cache only a type whose own instances have datetime storage.
-fn cache_timestamp_type(py: Python<'_>) {
-    if let Some(kind) = crate::interop::timestamp_type(py) {
-        // SAFETY: the retained class and imported datetime type are live.
-        if unsafe { ffi::PyType_IsSubtype(kind, (*ffi::PyDateTimeAPI()).DateTimeType) != 0 } {
-            TIMESTAMP.store(kind, Ordering::Relaxed);
-        }
-    }
-}
-
-/// Resolve pandas' original native property and comparison wrappers once.
-fn prepare_timestamp_access(value: &Bound<'_, PyAny>) -> PyResult<()> {
-    let py = value.py();
-    let Some(kind) = crate::interop::timestamp_type(py) else {
-        return Ok(());
-    };
-    crate::python_cache::get_or_prepare(&TIMESTAMP_ACCESS, py, || -> PyResult<_> {
-        // SAFETY: the shared type cache owns this proven Timestamp base type.
-        let class =
-            unsafe { Bound::<PyAny>::from_borrowed_ptr(py, kind.cast()) }.cast_into::<PyType>()?;
-        let descriptor = class
-            .getattr("nanosecond")
-            .map_err(crate::error_context::external)?;
-        // A Python replacement property must stay on the general protocol path.
-        if unsafe {
-            ffi::Py_TYPE(descriptor.as_ptr()) != std::ptr::addr_of_mut!(ffi::PyGetSetDescr_Type)
-        } {
-            return Ok(None);
-        }
-        // SAFETY: the exact descriptor type proves both public C structures.
-        let definition = unsafe { &*(descriptor.as_ptr() as *const ffi::PyGetSetDescrObject) };
-        if definition.d_getset.is_null() {
-            return Ok(None);
-        }
-        let owner = definition.d_common.d_type;
-        // A borrowed descriptor can belong to an unrelated extension type.
-        // Prove the cached class layout before directly invoking its getter.
-        if owner.is_null() || unsafe { ffi::PyType_IsSubtype(kind, owner) == 0 } {
-            return Ok(None);
-        }
-        for name in ["__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__"] {
-            let wrapper = class
-                .getattr(name)
-                .map_err(crate::error_context::external)?;
-            // Only the original native wrappers sharing this property owner
-            // qualify; Python or borrowed-method overrides retain dispatch.
-            if unsafe {
-                ffi::Py_TYPE(wrapper.as_ptr()) != std::ptr::addr_of_mut!(ffi::PyWrapperDescr_Type)
-                    || (*(wrapper.as_ptr() as *const ffi::PyWrapperDescrObject))
-                        .d_common
-                        .d_type
-                        != owner
-            } {
-                return Ok(None);
-            }
-        }
-        let Some(comparator) = (unsafe { comparison_slot(kind) }) else {
-            return Ok(None);
-        };
-        let getset = unsafe { &*definition.d_getset };
-        if getset.name.is_null() {
-            return Ok(None);
-        }
-        let Some(getter) = getset.get else {
-            return Ok(None);
-        };
-        // SAFETY: value has the proven descriptor owner's Timestamp layout.
-        // The descriptor stays owned by the cache for the getter/closure lifetime.
-        let sample = unsafe {
-            Bound::<PyAny>::from_owned_ptr_or_err(py, getter(value.as_ptr(), getset.closure))?
-        };
-        if !sample.is_exact_instance_of::<pyo3::types::PyInt>()
-            || !(0..=999).contains(&sample.extract::<i32>()?)
-        {
-            return Ok(None);
-        }
-        let zero = 0_i32.into_pyobject(py)?.into_any();
-        Ok(Some(TimestampAccess {
-            getter,
-            closure: getset.closure as usize,
-            comparator,
-            zero: zero.unbind(),
-            _descriptor: descriptor.unbind(),
-        }))
-    })?;
-    Ok(())
-}
-
 /// Reverse relational operands while leaving equality operations unchanged.
 #[inline(always)]
 fn swapped(operation: i32) -> i32 {
@@ -197,7 +72,6 @@ fn foreign_compare(
     if !crate::interop::is_timestamp(right)? {
         return Ok(None);
     }
-    cache_timestamp_type(right.py());
     // Match datetime: identical timezone objects compare local fields, ignoring
     // fold. Different timezone objects compare their represented UTC instants.
     // SAFETY: the C slot proves the receiver layout and the check above proves
@@ -259,15 +133,11 @@ unsafe fn compare_foreign(
         let left_bound = unsafe { Borrowed::from_ptr(py, left) };
         let right_bound = unsafe { Borrowed::from_ptr(py, right) };
         if crate::interop::is_timestamp(&right_bound)? {
-            cache_timestamp_type(py);
-            prepare_timestamp_access(&right_bound)?;
             // pandas' own comparator handles ordinary real years and nanos
             // directly, including reflected user comparisons. Its wide-year
             // datetime carrier needs the explicit integer path below instead.
             if let Some(slot) = unsafe { comparison_slot(ffi::Py_TYPE(right)) } {
-                let standard_timestamp = TIMESTAMP_ACCESS
-                    .get(py)
-                    .and_then(Option::as_ref)
+                let standard_timestamp = crate::interop::timestamp_comparison(py)
                     .is_some_and(|access| std::ptr::fn_addr_eq(slot, access.comparator));
                 if !standard_timestamp {
                     // A custom result owns the decision. NotImplemented only
@@ -429,11 +299,11 @@ unsafe extern "C" fn compare(
             if let Some(answer) = same_zone_compare(left, right, operation) {
                 return answer;
             }
-        } else if kind == TIMESTAMP.load(Ordering::Relaxed) {
+        } else if crate::interop::timestamp_type(Python::assume_attached()) == Some(kind) {
             let year = ffi::PyDateTime_GET_YEAR(right);
             if !matches!(year, 1970 | 1972) {
                 let py = Python::assume_attached();
-                if let Some(Some(access)) = TIMESTAMP_ACCESS.get(py) {
+                if let Some(access) = crate::interop::timestamp_comparison(py) {
                     let original = comparison_slot(kind)
                         .is_some_and(|slot| std::ptr::fn_addr_eq(slot, access.comparator));
                     let zone = ffi::PyDateTime_DATE_GET_TZINFO(left);
@@ -444,8 +314,7 @@ unsafe extern "C" fn compare(
                         // compare may call memcmp even for this fixed size.
                         if matches!(operation, ffi::Py_EQ | ffi::Py_NE) {
                             let equal = if a == b {
-                                let tail =
-                                    (access.getter)(right, access.closure as *mut std::ffi::c_void);
+                                let tail = access.getter.call(right);
                                 if tail.is_null() {
                                     return comparison_failed(operation, "other.nanosecond");
                                 }
@@ -466,8 +335,7 @@ unsafe extern "C" fn compare(
                             // Invoke pandas' own property getter instead of
                             // guessing any private pandas field offset. Its
                             // validated integer zero is retained by the cache.
-                            let tail =
-                                (access.getter)(right, access.closure as *mut std::ffi::c_void);
+                            let tail = access.getter.call(right);
                             if tail.is_null() {
                                 return comparison_failed(operation, "other.nanosecond");
                             }
@@ -509,7 +377,7 @@ unsafe extern "C" fn compare(
         }
         if let Some(standard) = COMPARE.get().copied() {
             // A cached Timestamp with a wide carrier still needs true ticks.
-            if kind == TIMESTAMP.load(Ordering::Relaxed) {
+            if crate::interop::timestamp_type(Python::assume_attached()) == Some(kind) {
                 return compare_foreign(left, right, operation, standard);
             }
             return call_standard(left, right, operation, standard);
@@ -530,16 +398,14 @@ fn native_span_equivalent(
     // SAFETY: the arguments have real datetime layout; the exact cached
     // Timestamp type and owned native descriptor prove the getter receiver.
     let answer = unsafe {
-        if ffi::Py_TYPE(right.as_ptr()) == TIMESTAMP.load(Ordering::Relaxed)
+        if crate::interop::timestamp_type(py) == Some(ffi::Py_TYPE(right.as_ptr()))
             && !matches!(right.get_year(), 1970 | 1972)
             && ffi::PyDateTime_DATE_GET_TZINFO(left.as_ptr())
                 == ffi::PyDateTime_DATE_GET_TZINFO(right.as_ptr())
         {
-            if let Some(Some(access)) = TIMESTAMP_ACCESS.get(py) {
-                let tail = Bound::<PyAny>::from_owned_ptr_or_err(
-                    py,
-                    (access.getter)(right.as_ptr(), access.closure as *mut std::ffi::c_void),
-                )?;
+            if let Some(access) = crate::interop::timestamp_comparison(py) {
+                let tail =
+                    Bound::<PyAny>::from_owned_ptr_or_err(py, access.getter.call(right.as_ptr()))?;
                 tail.as_ptr() == access.zero.as_ptr()
             } else {
                 false
@@ -579,8 +445,6 @@ pub(crate) fn _pydt_datetime_sub<'py>(
     if !right.is_exact_instance_of::<PyDateTime>() && !crate::pydt::is_exact(right) {
         crate::interop::reject_nat(right, "Pydt.__sub__", "other")?;
         if crate::interop::is_timestamp(right)? {
-            cache_timestamp_type(py);
-            prepare_timestamp_access(right)?;
             if native_span_equivalent(left, right)? {
                 return standard_sub(left, right);
             }

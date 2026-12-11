@@ -11,36 +11,11 @@ use pyo3::PyTypeInfo;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{
-    PyBool, PyDate, PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyString, PyTuple, PyType,
-};
+use pyo3::types::{PyBool, PyDate, PyDateTime, PyDelta, PyDict, PyString, PyTuple, PyType};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::sync::OnceLock;
 static ORIGINAL_NEW: OnceLock<ffi::newfunc> = OnceLock::new();
-
-static ORIGINAL_FACTORY: OnceLock<ffi::PyCFunctionFastWithKeywords> = OnceLock::new();
-static FACTORY_OWNER: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-static FACTORY_METHOD: OnceLock<FactoryMethod> = OnceLock::new();
-static SPAN: SimpleMethod = SimpleMethod::new();
-static MANY: SimpleMethod = SimpleMethod::new();
-
-/// Retain one original method and the immutable metadata of its direct entry.
-struct SimpleMethod {
-    original: OnceLock<ffi::PyCFunctionFastWithKeywords>,
-    owner: PyOnceLock<Py<PyAny>>,
-    definition: OnceLock<FactoryMethod>,
-}
-
-impl SimpleMethod {
-    const fn new() -> Self {
-        Self {
-            original: OnceLock::new(),
-            owner: PyOnceLock::new(),
-            definition: OnceLock::new(),
-        }
-    }
-}
 
 /// Recognize the original Delta allocation slot without invoking Python hooks.
 /// Pickle can use NEWOBJ only when that slot accepts complete native payloads.
@@ -59,253 +34,6 @@ pub(crate) fn uses_native_new(class: &Bound<'_, PyType>) -> bool {
         (*class.as_type_ptr())
             .tp_new
             .is_some_and(|slot| slot as *const () == allocate as *const ())
-    }
-}
-
-/// Retain the original immutable method metadata with one checked callback substitution.
-struct FactoryMethod(ffi::PyMethodDef);
-// SAFETY: Names/docs remain alive through FACTORY_OWNER. The static method is
-// initialized once, then only read by attached CPython descriptor calls.
-unsafe impl Send for FactoryMethod {}
-unsafe impl Sync for FactoryMethod {}
-
-/// Avoid generic argument extraction for the normal one-positional-argument factory.
-///
-/// # Safety
-/// The class-method descriptor provides a live subtype receiver and a live
-/// FASTCALL argument array. Nonstandard shapes delegate to the original callback
-/// unchanged; the common path borrows exactly its one live argument.
-unsafe extern "C" fn from_relative(
-    receiver: *mut ffi::PyObject,
-    args: *const *mut ffi::PyObject,
-    count: ffi::Py_ssize_t,
-    keywords: *mut ffi::PyObject,
-) -> *mut ffi::PyObject {
-    if count != 1 || !keywords.is_null() {
-        return match ORIGINAL_FACTORY.get() {
-            Some(original) => unsafe { original(receiver, args, count, keywords) },
-            None => {
-                let py = unsafe { Python::assume_attached() };
-                crate::error_context::runtime("Delta factory callback is missing").restore(py);
-                ptr::null_mut()
-            }
-        };
-    }
-    let py = unsafe { Python::assume_attached() };
-    let outcome = catch_unwind(AssertUnwindSafe(|| -> PyResult<_> {
-        // SAFETY: CPython's class descriptor validated receiver as a subtype.
-        // count==1 establishes args[0]; all borrows end before returning.
-        let class = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<PyType>() };
-        let value = unsafe { Borrowed::from_ptr(py, *args) };
-        Bound::new(py, Delta::from_relativedelta(&class, &value)?).map(Bound::into_ptr)
-    }));
-    match outcome {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            error.restore(py);
-            ptr::null_mut()
-        }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while converting relativedelta").restore(py);
-            ptr::null_mut()
-        }
-    }
-}
-
-/// Preserve factory descriptor flags, docs/signature and unusual-call error handling.
-///
-/// # Errors
-/// Propagates descriptor allocation or dictionary insertion errors. An unrecognized
-/// CPython descriptor shape is left unchanged rather than read through a cast.
-fn install_factory(
-    py: Python<'_>,
-    class: &Bound<'_, PyType>,
-    dictionary: &Bound<'_, PyDict>,
-) -> PyResult<()> {
-    if py.version_info().minor != 13 {
-        return Ok(());
-    }
-    let owner = FACTORY_OWNER.get_or_try_init(py, || -> PyResult<_> {
-        Ok(dictionary
-            .get_item("from_relativedelta")?
-            .ok_or_else(|| crate::error_context::runtime("Delta factory is missing"))?
-            .unbind())
-    })?;
-    // SAFETY: Verify the actual CPython descriptor type before accessing its
-    // full-ABI PyMethodDescrObject layout; spoofed __class__ cannot qualify.
-    if unsafe { ffi::Py_TYPE(owner.bind(py).as_ptr()) }
-        != ptr::addr_of_mut!(ffi::PyClassMethodDescr_Type)
-    {
-        return Ok(());
-    }
-    let definition =
-        unsafe { (*owner.bind(py).as_ptr().cast::<ffi::PyMethodDescrObject>()).d_method };
-    if definition.is_null() {
-        return Ok(());
-    }
-    let original = unsafe { *definition };
-    if original.ml_name.is_null()
-        || original.ml_flags != (ffi::METH_FASTCALL | ffi::METH_KEYWORDS | ffi::METH_CLASS)
-    {
-        return Ok(());
-    }
-    let _ = ORIGINAL_FACTORY.set(unsafe { original.ml_meth.PyCFunctionFastWithKeywords });
-    let method = FACTORY_METHOD.get_or_init(|| {
-        FactoryMethod(ffi::PyMethodDef {
-            ml_meth: ffi::PyMethodDefPointer {
-                PyCFunctionFastWithKeywords: from_relative,
-            },
-            ..original
-        })
-    });
-    let descriptor = unsafe {
-        Bound::from_owned_ptr_or_err(
-            py,
-            ffi::PyDescr_NewClassMethod(class.as_type_ptr(), ptr::addr_of!(method.0).cast_mut()),
-        )
-    }?;
-    dictionary.set_item("from_relativedelta", descriptor)
-}
-
-/// Call the existing fixed-duration kernel for omitted or positional None starts.
-///
-/// # Safety
-/// The descriptor validates a live Delta receiver, and CPython holds its arguments
-/// and the GIL. All other signatures retain the original SDK parser and errors.
-unsafe extern "C" fn fixed_span(
-    receiver: *mut ffi::PyObject,
-    args: *const *mut ffi::PyObject,
-    count: ffi::Py_ssize_t,
-    keywords: *mut ffi::PyObject,
-) -> *mut ffi::PyObject {
-    if !keywords.is_null() || !(count == 0 || (count == 1 && unsafe { *args == ffi::Py_None() })) {
-        return match SPAN.original.get() {
-            Some(original) => unsafe { original(receiver, args, count, keywords) },
-            None => {
-                let py = unsafe { Python::assume_attached() };
-                crate::error_context::runtime("Delta duration callback is missing").restore(py);
-                ptr::null_mut()
-            }
-        };
-    }
-    let py = unsafe { Python::assume_attached() };
-    let outcome = catch_unwind(AssertUnwindSafe(|| -> PyResult<_> {
-        // SAFETY: The checked method descriptor owns the receiver through return.
-        // The frozen payload is borrowed only while the original kernel runs.
-        let value = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
-        value.get().fixed_timedelta(py).map(Bound::into_ptr)
-    }));
-    match outcome {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            let none = py.None();
-            crate::error_context::argument(py, error, "Delta.to_timedelta", "start", none.bind(py))
-                .restore(py);
-            ptr::null_mut()
-        }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while converting Delta duration").restore(py);
-            ptr::null_mut()
-        }
-    }
-}
-
-/// Keep the SDK's method name, signature and documentation with a narrow fast path.
-/// # Errors
-/// Propagates descriptor allocation and dictionary insertion errors.
-fn install_simple_method(
-    py: Python<'_>,
-    class: &Bound<'_, PyType>,
-    dictionary: &Bound<'_, PyDict>,
-    name: &str,
-    cache: &'static SimpleMethod,
-    callback: ffi::PyCFunctionFastWithKeywords,
-) -> PyResult<()> {
-    if py.version_info().minor != 13 {
-        return Ok(());
-    }
-    let owner = cache.owner.get_or_try_init(py, || -> PyResult<_> {
-        Ok(dictionary
-            .get_item(name)?
-            .ok_or_else(|| crate::error_context::runtime("Delta method is missing"))?
-            .unbind())
-    })?;
-    // SAFETY: Only an actual CPython method descriptor has this full-ABI layout.
-    if unsafe { ffi::Py_TYPE(owner.bind(py).as_ptr()) }
-        != ptr::addr_of_mut!(ffi::PyMethodDescr_Type)
-    {
-        return Ok(());
-    }
-    let definition =
-        unsafe { (*owner.bind(py).as_ptr().cast::<ffi::PyMethodDescrObject>()).d_method };
-    if definition.is_null() {
-        return Ok(());
-    }
-    let original = unsafe { *definition };
-    if original.ml_name.is_null() || original.ml_flags != (ffi::METH_FASTCALL | ffi::METH_KEYWORDS)
-    {
-        return Ok(());
-    }
-    let _ = cache
-        .original
-        .set(unsafe { original.ml_meth.PyCFunctionFastWithKeywords });
-    let method = cache.definition.get_or_init(|| {
-        FactoryMethod(ffi::PyMethodDef {
-            ml_meth: ffi::PyMethodDefPointer {
-                PyCFunctionFastWithKeywords: callback,
-            },
-            ..original
-        })
-    });
-    // SAFETY: Original metadata is kept alive by cache.owner; the copied method
-    // definition is immutable and lives for every replacement descriptor.
-    let descriptor = unsafe {
-        Bound::from_owned_ptr_or_err(
-            py,
-            ffi::PyDescr_NewMethod(class.as_type_ptr(), ptr::addr_of!(method.0).cast_mut()),
-        )
-    }?;
-    dictionary.set_item(name, descriptor)
-}
-
-/// Borrow the one positional collection and call the unchanged bulk implementation.
-/// # Safety
-/// The descriptor validates the receiver and CPython owns all arguments under
-/// the GIL. Keyword and malformed calls delegate to the original SDK callback.
-unsafe extern "C" fn apply_many(
-    receiver: *mut ffi::PyObject,
-    args: *const *mut ffi::PyObject,
-    count: ffi::Py_ssize_t,
-    keywords: *mut ffi::PyObject,
-) -> *mut ffi::PyObject {
-    if count != 1 || !keywords.is_null() {
-        return match MANY.original.get() {
-            Some(original) => unsafe { original(receiver, args, count, keywords) },
-            None => {
-                let py = unsafe { Python::assume_attached() };
-                crate::error_context::runtime("Delta collection callback is missing").restore(py);
-                ptr::null_mut()
-            }
-        };
-    }
-    let py = unsafe { Python::assume_attached() };
-    let outcome = catch_unwind(AssertUnwindSafe(|| -> PyResult<_> {
-        // SAFETY: Receiver and args[0] stay owned throughout iteration and every
-        // Python callback. No mutable Rust payload borrow crosses those callbacks.
-        let delta = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
-        let values = unsafe { Borrowed::from_ptr(py, *args) };
-        crate::bulk::apply(&delta, &values).map(Bound::into_ptr)
-    }));
-    match outcome {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            error.restore(py);
-            ptr::null_mut()
-        }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while applying Delta collection").restore(py);
-            ptr::null_mut()
-        }
     }
 }
 
@@ -567,19 +295,9 @@ fn type_namespace<'py>(class: &Bound<'py, PyType>) -> PyResult<Bound<'py, PyDict
                 .map_err(PyErr::from);
         }
     }
-    #[cfg(Py_3_12)]
-    {
-        // SAFETY: the public API accepts this retained ready type and returns
-        // a new reference. The dictionary is read only, never mutated here.
-        unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyType_GetDict(class.as_type_ptr())) }
-            .and_then(|value| value.cast_into::<PyDict>().map_err(PyErr::from))
-    }
-    #[cfg(not(Py_3_12))]
-    {
-        Err(crate::error_context::runtime(
-            "actual type namespace is unavailable",
-        ))
-    }
+    // SAFETY: the ready type is retained and the API returns a new reference.
+    unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyType_GetDict(class.as_type_ptr())) }
+        .and_then(|value| value.cast_into::<PyDict>().map_err(PyErr::from))
 }
 
 /// Retain the actual MRO without accepting a metaclass's replacement property.
@@ -611,24 +329,50 @@ fn actual_mro<'py>(class: &Bound<'py, PyType>) -> PyResult<Bound<'py, PyTuple>> 
         .map_err(PyErr::from)
 }
 
-/// Read the descriptor binding slot through the public API on t interpreters.
-/// The descriptor's owned reference keeps its actual type and callback alive.
-fn descriptor_get(value: &Bound<'_, PyAny>) -> Option<ffi::descrgetfunc> {
-    #[cfg(Py_GIL_DISABLED)]
-    {
-        let slot =
-            unsafe { ffi::PyType_GetSlot(value.get_type().as_type_ptr(), ffi::Py_tp_descr_get) };
-        if slot.is_null() {
-            None
-        } else {
-            // SAFETY: Py_tp_descr_get identifies this exact C callback type.
-            Some(unsafe { std::mem::transmute::<*mut std::ffi::c_void, ffi::descrgetfunc>(slot) })
+// Use the synchronized slot reader for mutable types on free-threaded builds.
+macro_rules! type_slot {
+    ($name:ident, $slot:ident, $field:ident, $signature:ty) => {
+        /// Read the named slot from a live ready type on an attached thread.
+        ///
+        /// # Safety
+        /// The caller owns a reference to the type or an instance of it.
+        #[inline(always)]
+        pub(crate) unsafe fn $name(kind: *mut ffi::PyTypeObject) -> Option<$signature> {
+            #[cfg(Py_GIL_DISABLED)]
+            {
+                let slot = unsafe { ffi::PyType_GetSlot(kind, ffi::$slot) };
+                if slot.is_null() {
+                    None
+                } else {
+                    // SAFETY: CPython's slot ID fixes the callback signature.
+                    Some(unsafe { std::mem::transmute::<*mut std::ffi::c_void, $signature>(slot) })
+                }
+            }
+            #[cfg(not(Py_GIL_DISABLED))]
+            // SAFETY: the caller retains the ready type and holds the GIL.
+            unsafe {
+                (*kind).$field
+            }
         }
-    }
-    #[cfg(not(Py_GIL_DISABLED))]
-    unsafe {
-        (*ffi::Py_TYPE(value.as_ptr())).tp_descr_get
-    }
+    };
+}
+
+type_slot!(
+    comparison_slot,
+    Py_tp_richcompare,
+    tp_richcompare,
+    ffi::richcmpfunc
+);
+type_slot!(
+    descriptor_slot,
+    Py_tp_descr_get,
+    tp_descr_get,
+    ffi::descrgetfunc
+);
+
+fn descriptor_get(value: &Bound<'_, PyAny>) -> Option<ffi::descrgetfunc> {
+    // SAFETY: the retained descriptor keeps its actual type live.
+    unsafe { descriptor_slot(ffi::Py_TYPE(value.as_ptr())) }
 }
 
 /// Reuse fixed lookup keys without caching any mutable method definition.
@@ -918,123 +662,14 @@ static METHODS: Definitions = Definitions([
     definition(c"__rsub__", rsub, c"Subtract this Delta from a date/datetime, timedelta or supported NumPy scalar.\n\nParameters\n----------\nother : object\n    Left-hand date, duration or relativedelta operand.\n\nrelativedelta is also supported; direct reflected Delta calls return\nNotImplemented. Return types and calendar errors follow reflected dispatch,\nwith OverflowError for unrepresentable negation or subtraction."),
 ]);
 
-// Only CPython's checked getset descriptor calls this callback. Receiver
-// ownership and its actual Delta subtype have already been checked by CPython.
-/// Read the field selected by a checked CPython getset descriptor.
+/// Return the immutable value hash through CPython's numeric slot.
 ///
 /// # Safety
-/// The descriptor verifies a live Delta subtype receiver. Its callback fixes
-/// one valid field index at compile time. No borrow escapes and the
-/// result follows getset owned-reference conventions.
-unsafe extern "C" fn getter<const INDEX: usize>(
-    receiver: *mut ffi::PyObject,
-    _closure: *mut std::ffi::c_void,
-) -> *mut ffi::PyObject {
-    let py = unsafe { Python::assume_attached() };
-    let result = catch_unwind(AssertUnwindSafe(|| -> PyResult<_> {
-        // Borrow is confined to this callback; the descriptor keeps receiver
-        // alive. No Rust reference escapes, and no mutable borrow is held.
-        let receiver = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
-        let value = receiver.get().relative(INDEX);
-        if INDEX >= 8 && value == -1 {
-            return Ok(py.None().into_ptr());
-        }
-        Ok(unsafe { ffi::PyLong_FromLongLong(value) })
-    }));
-    match result {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            error.restore(py);
-            ptr::null_mut()
-        }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while reading Delta property").restore(py);
-            ptr::null_mut()
-        }
-    }
-}
-/// Return the ordinary representation through a checked native repr slot.
-/// # Safety
-/// CPython supplies a live Delta subtype while attached. Python subclass slot
-/// overrides still dispatch normally. The result owns one string reference;
-/// exceptions and Rust panics are translated before crossing the ABI.
-unsafe extern "C" fn representation(receiver: *mut ffi::PyObject) -> *mut ffi::PyObject {
-    let py = unsafe { Python::assume_attached() };
-    let outcome = catch_unwind(AssertUnwindSafe(|| {
-        let receiver = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
-        Delta::__repr__(&receiver).map(Bound::into_ptr)
-    }));
-    match outcome {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            error.restore(py);
-            ptr::null_mut()
-        }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while formatting Delta").restore(py);
-            ptr::null_mut()
-        }
-    }
-}
-
-// CPython truth testing supplies a live receiver whose numeric slot belongs
-// to Delta. The borrow and Python token do not leave this C callback.
-/// Read the derived truth flag through the native numeric slot.
-///
-/// # Safety
-/// CPython supplies a live Delta receiver while attached. No Rust borrow escapes;
-/// -1 reports an active Python error.
-unsafe extern "C" fn truth(receiver: *mut ffi::PyObject) -> std::ffi::c_int {
-    let py = unsafe { Python::assume_attached() };
-    // SDK's frozen payload read and one bounded flag read cannot panic or call
-    // Python. Keep the numeric leaf free of unrelated exception machinery.
-    let receiver = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
-    i32::from(receiver.get().__bool__())
-}
-
-// CPython hash dispatch guarantees a live Delta receiver. The raw hash value
-// is returned only after the existing Rust hash/cache implementation succeeds.
-/// Return the checked cached Python tuple hash through tp_hash.
-///
-/// # Safety
-/// CPython supplies a live Delta receiver while attached. Errors set a Python
-/// exception and return -1; normal hashes retain Python's sentinel convention.
+/// CPython supplies a live Delta subtype on an attached thread.
 unsafe extern "C" fn hash(receiver: *mut ffi::PyObject) -> ffi::Py_hash_t {
     let py = unsafe { Python::assume_attached() };
     let receiver = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
-    // The immutable value's initialized atomic cache read cannot panic or call
-    // Python. Keep tuple construction and exception handling on the cold path.
-    let cached = receiver.get().cached_hash();
-    if cached != -1 {
-        return cached;
-    }
-    // The verified native calculation only reads immutable fields and performs
-    // infallible integer operations. Keep the repeated cache check and fallible
-    // interpreter fallback behind the existing exception/panic boundary.
-    if let Some(value) = receiver.get().native_hash() {
-        return value;
-    }
-    hash_uncached(py, &receiver)
-}
-
-/// Compute an uncached hash and keep exception handling outside the cached slot.
-/// # Errors
-/// Returns -1 after restoring a computation exception; no borrow escapes.
-#[cold]
-#[inline(never)]
-fn hash_uncached(py: Python<'_>, receiver: &Bound<'_, Delta>) -> ffi::Py_hash_t {
-    let result = catch_unwind(AssertUnwindSafe(|| receiver.get().__hash__(py)));
-    match result {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            error.restore(py);
-            -1
-        }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while hashing Delta").restore(py);
-            -1
-        }
-    }
+    receiver.get().__hash__()
 }
 
 /// Restore the original failure with its true public arithmetic direction.
@@ -1087,34 +722,73 @@ unsafe fn binary<const SUBTRACT: bool>(
         let left = unsafe { Borrowed::from_ptr(py, left) };
         let right = unsafe { Borrowed::from_ptr(py, right) };
         let class = Delta::type_object_raw(py);
-        let api = unsafe { ffi::PyDateTimeAPI() };
-        if !api.is_null() {
+        if let Some(datetime_api) = unsafe { ffi::PyDateTimeAPI().as_ref() } {
+            // Exact builtin dates need no repeated membership tests. Left-hand
+            // Delta subtraction still takes the original unsupported-date path.
             let left_type = unsafe { ffi::Py_TYPE(left.as_ptr()) };
             let right_type = unsafe { ffi::Py_TYPE(right.as_ptr()) };
-            let date_pair = if right_type == class {
-                Some((&right, &left, left_type))
+            let date_class = datetime_api.DateType;
+            let datetime_class = datetime_api.DateTimeType;
+            let pair = if right_type == class {
+                Some((&right, &left, left_type, if SUBTRACT { -1 } else { 1 }))
             } else if left_type == class && !SUBTRACT {
-                Some((&left, &right, right_type))
+                Some((&left, &right, right_type, 1))
             } else {
                 None
             };
-            if let Some((delta, other, actual)) = date_pair {
+            if let Some((delta, other, actual, sign)) = pair {
                 let delta = unsafe { delta.cast_unchecked::<Delta>() };
+                // Empty Delta returns a checked date subtype unchanged. This
+                // includes Pydt, and avoids unrelated foreign-type dispatch.
+                // Python's left-hand operation has already had its normal turn;
+                // subclass constructors are not called by this identity result.
                 if !delta.get().__bool__()
-                    && (actual == unsafe { (*api).DateTimeType }
-                        || actual == unsafe { (*api).DateType }
-                        || (unsafe { ffi::PyObject_TypeCheck(other.as_ptr(), (*api).DateType) }
-                            != 0
-                            && unsafe { ffi::PyDateTime_GET_YEAR(other.as_ptr()) } != 1))
+                    && (actual == datetime_class
+                        || actual == date_class
+                        || unsafe { ffi::PyObject_TypeCheck(other.as_ptr(), date_class) } != 0)
                 {
-                    // Year-one subtypes retain the checked NaT route below.
+                    if actual != datetime_class
+                        && actual != date_class
+                        && unsafe { ffi::PyDateTime_GET_YEAR(other.as_ptr()) } == 1
+                    {
+                        crate::interop::reject_nat(other, "Delta date arithmetic", "other")?;
+                    }
+                    // SAFETY: other is a live date/datetime subtype under the GIL;
+                    // the numeric slot must return an owned reference.
                     return Ok(unsafe { ffi::Py_NewRef(other.as_ptr()) });
                 }
+                let result = if actual == datetime_class {
+                    let datetime = unsafe { other.cast_unchecked::<PyDateTime>() };
+                    // Exact builtin values have no foreign carrier or nanosecond tail.
+                    // Retain the no-change shortcut and reuse the batch's proven kernel.
+                    if delta.get().preserves_datetime_clock(&datetime) {
+                        return Ok(unsafe { ffi::Py_NewRef(other.as_ptr()) });
+                    }
+                    crate::interop::apply_builtin_datetime_fields(
+                        &delta.get().native_value(),
+                        false,
+                        other,
+                        &datetime,
+                        sign,
+                    )?
+                } else if actual == date_class {
+                    let date = unsafe { other.cast_unchecked::<PyDate>() };
+                    crate::interop::apply_date_only(delta.get(), other, &date, sign)?
+                } else {
+                    None
+                };
+                if let Some(result) = result {
+                    return Ok(result.into_ptr());
+                }
             }
-            let duration_type = unsafe { (*api).DeltaType };
-            let duration_pair = if left_type == class && right_type == duration_type {
+            let duration_class = datetime_api.DeltaType;
+            let duration_pair = if left_type == class
+                && unsafe { ffi::PyObject_TypeCheck(right.as_ptr(), duration_class) != 0 }
+            {
                 Some((&left, &right, false))
-            } else if right_type == class && left_type == duration_type {
+            } else if right_type == class
+                && unsafe { ffi::PyObject_TypeCheck(left.as_ptr(), duration_class) != 0 }
+            {
                 Some((&right, &left, SUBTRACT))
             } else {
                 None
@@ -1123,12 +797,9 @@ unsafe fn binary<const SUBTRACT: bool>(
                 let delta = unsafe { delta.cast_unchecked::<Delta>() };
                 let duration = unsafe { duration.cast_unchecked::<PyDelta>() };
                 return unsafe {
-                    builtin_duration_result::<SUBTRACT>(py, delta.get(), &duration, class, reverse)
+                    duration_result::<SUBTRACT>(py, delta.get(), &duration, class, reverse)
                 };
             }
-        }
-        if let Some(value) = unsafe { binary_builtin::<SUBTRACT>(py, left, right, class) }? {
-            return Ok(value);
         }
         unsafe { binary_foreign::<SUBTRACT>(py, left, right, class) }
     }));
@@ -1141,144 +812,24 @@ unsafe fn binary<const SUBTRACT: bool>(
         }
     }
 }
-/// Combine a proven exact timedelta in a frame that needs no date/foreign state.
+/// Combine a genuine timedelta, retaining any pandas nanosecond remainder.
 ///
 /// # Errors
 /// Preserves checked final normalization and native result-allocation errors.
 /// # Safety
-/// The caller proves the exact builtin duration and the live ready Delta class;
+/// The caller proves real duration ancestry and the live ready Delta class;
 /// both immutable operands remain owned by the outer C call through completion.
 #[inline(never)]
-unsafe fn builtin_duration_result<const SUBTRACT: bool>(
+unsafe fn duration_result<const SUBTRACT: bool>(
     py: Python<'_>,
     delta: &Delta,
     duration: &Bound<'_, PyDelta>,
     class: *mut ffi::PyTypeObject,
     reverse: bool,
 ) -> PyResult<*mut ffi::PyObject> {
-    let result = delta.with_duration_parts(
-        i64::from(duration.get_days()),
-        i64::from(duration.get_seconds()),
-        i64::from(duration.get_microseconds()),
-        SUBTRACT,
-        reverse,
-    )?;
+    let result = delta.with_duration(duration, SUBTRACT, reverse)?;
     unsafe { new_delta(py, result, class) }
 }
-/// Apply the existing builtin date/datetime/duration routes in their own frame.
-///
-/// # Errors
-/// Preserves calendar, normalization, allocation and actual callback failures.
-/// A genuine unsupported pair returns None without creating a Python error.
-///
-/// # Safety
-/// The attached caller owns both live operands and a ready Delta class. Actual
-/// builtin/layout checks below precede every payload read; the caller catches panic.
-#[inline(never)]
-unsafe fn binary_builtin<'py, const SUBTRACT: bool>(
-    py: Python<'py>,
-    left: Borrowed<'_, 'py, PyAny>,
-    right: Borrowed<'_, 'py, PyAny>,
-    class: *mut ffi::PyTypeObject,
-) -> PyResult<Option<*mut ffi::PyObject>> {
-    let datetime_api = unsafe { ffi::PyDateTimeAPI() };
-    if !datetime_api.is_null() {
-        // Exact builtin dates need no repeated membership tests. Left-hand
-        // Delta subtraction still takes the original unsupported-date path.
-        let left_type = unsafe { ffi::Py_TYPE(left.as_ptr()) };
-        let right_type = unsafe { ffi::Py_TYPE(right.as_ptr()) };
-        let date_class = unsafe { (*datetime_api).DateType };
-        let datetime_class = unsafe { (*datetime_api).DateTimeType };
-        let pair = if right_type == class {
-            Some((&right, &left, left_type, if SUBTRACT { -1 } else { 1 }))
-        } else if left_type == class && !SUBTRACT {
-            Some((&left, &right, right_type, 1))
-        } else {
-            None
-        };
-        if let Some((delta, other, actual, sign)) = pair {
-            let delta = unsafe { delta.cast_unchecked::<Delta>() };
-            // Empty Delta returns a checked date subtype unchanged. This
-            // includes Pydt, and avoids unrelated foreign-type dispatch.
-            // Python's left-hand operation has already had its normal turn;
-            // subclass constructors are not called by this identity result.
-            if !delta.get().__bool__()
-                && (actual == datetime_class
-                    || actual == date_class
-                    || unsafe { ffi::PyObject_TypeCheck(other.as_ptr(), date_class) } != 0)
-            {
-                if actual != datetime_class
-                    && actual != date_class
-                    && unsafe { ffi::PyDateTime_GET_YEAR(other.as_ptr()) } == 1
-                {
-                    crate::interop::reject_nat(other, "Delta date arithmetic", "other")?;
-                }
-                // SAFETY: other is a live date/datetime subtype under the GIL;
-                // the numeric slot must return an owned reference.
-                return Ok(Some(unsafe { ffi::Py_NewRef(other.as_ptr()) }));
-            }
-            let result = if actual == datetime_class {
-                let datetime = unsafe { other.cast_unchecked::<PyDateTime>() };
-                // Exact builtin values have no foreign carrier or nanosecond tail.
-                // Retain the no-change shortcut and reuse the batch's proven kernel.
-                if delta.get().preserves_datetime_clock(&datetime) {
-                    return Ok(Some(unsafe { ffi::Py_NewRef(other.as_ptr()) }));
-                }
-                crate::interop::apply_builtin_datetime_fields(
-                    &delta.get().native_value(),
-                    false,
-                    other,
-                    &datetime,
-                    sign,
-                )?
-            } else if actual == date_class {
-                let date = unsafe { other.cast_unchecked::<PyDate>() };
-                crate::interop::apply_date_only(delta.get(), other, &date, sign)?
-            } else {
-                None
-            };
-            if let Some(result) = result {
-                return Ok(Some(result.into_ptr()));
-            }
-        }
-        let duration_class = unsafe { (*datetime_api).DeltaType };
-        if unsafe {
-            ffi::Py_TYPE(left.as_ptr()) == class
-                && ffi::PyObject_TypeCheck(right.as_ptr(), duration_class) != 0
-        } {
-            // The exact Delta and genuine timedelta subtype have proven
-            // native layouts. Python has already tried reflected overrides;
-            // these C fields match the existing fallback's duration reads.
-            let delta = unsafe { left.cast_unchecked::<Delta>() };
-            let duration = unsafe { right.cast_unchecked::<PyDelta>() };
-            return unsafe {
-                new_delta(
-                    py,
-                    delta.get().with_duration(&duration, SUBTRACT, false)?,
-                    class,
-                )
-            }
-            .map(Some);
-        }
-        if unsafe {
-            ffi::Py_TYPE(right.as_ptr()) == class
-                && ffi::PyObject_TypeCheck(left.as_ptr(), duration_class) != 0
-        } {
-            let delta = unsafe { right.cast_unchecked::<Delta>() };
-            let duration = unsafe { left.cast_unchecked::<PyDelta>() };
-            return unsafe {
-                new_delta(
-                    py,
-                    delta.get().with_duration(&duration, SUBTRACT, SUBTRACT)?,
-                    class,
-                )
-            }
-            .map(Some);
-        }
-    }
-    Ok(None)
-}
-
 /// Dispatch non-exact or foreign operands outside the compact Delta frame.
 ///
 /// # Errors
@@ -1396,181 +947,7 @@ unsafe extern "C" fn number_sub(
     unsafe { binary::<true>(left, right) }
 }
 
-/// Apply a native unary operation without repeating Python descriptor checks.
-///
-/// # Safety
-/// CPython's inherited numeric slot supplies a live Delta or Delta subclass
-/// under the GIL. The native value remains borrowed only during the callback;
-/// the result is a new owned base Delta. Errors and panics never cross the ABI.
-#[inline(always)]
-unsafe fn unary<const ABSOLUTE: bool>(receiver: *mut ffi::PyObject) -> *mut ffi::PyObject {
-    let py = unsafe { Python::assume_attached() };
-    let outcome = catch_unwind(AssertUnwindSafe(|| -> PyResult<_> {
-        let receiver = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
-        let value = if ABSOLUTE {
-            receiver.get().__abs__()?
-        } else {
-            receiver.get().__neg__()?
-        };
-        Bound::new(py, value).map(Bound::into_ptr)
-    }));
-    match outcome {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            let input = unsafe { Borrowed::from_ptr(py, receiver) };
-            crate::error_context::argument(
-                py,
-                error,
-                if ABSOLUTE {
-                    "Delta.__abs__"
-                } else {
-                    "Delta.__neg__"
-                },
-                "value",
-                &input,
-            )
-            .restore(py);
-            ptr::null_mut()
-        }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while applying a unary Delta operation")
-                .restore(py);
-            ptr::null_mut()
-        }
-    }
-}
-
-/// Delegate the numeric negation slot to checked native negation.
-///
-/// # Safety
-/// Inherits unary's live-Delta and attached-thread requirements.
-unsafe extern "C" fn number_negative(receiver: *mut ffi::PyObject) -> *mut ffi::PyObject {
-    unsafe { unary::<false>(receiver) }
-}
-
-/// Delegate the numeric absolute-value slot to checked grouped-sign behavior.
-///
-/// # Safety
-/// Inherits unary's live-Delta and attached-thread requirements.
-unsafe extern "C" fn number_absolute(receiver: *mut ffi::PyObject) -> *mut ffi::PyObject {
-    unsafe { unary::<true>(receiver) }
-}
-
-// type_call invokes tp_init with an instance of this type, a live argument
-// tuple, and either a live dictionary or NULL. No borrowed value escapes.
-/// Preserve an already initialized immutable Delta in CPython's tp_init slot.
-///
-/// # Safety
-/// The method descriptor validates a live Delta subtype receiver. Arguments
-/// are caller-owned FASTCALL slots; they are never read or retained.
-unsafe extern "C" fn initialize_direct(
-    _receiver: *mut ffi::PyObject,
-    _args: *const *mut ffi::PyObject,
-    _count: ffi::Py_ssize_t,
-    _keywords: *mut ffi::PyObject,
-) -> *mut ffi::PyObject {
-    // Construction has already installed the value. A direct repeated call
-    // accepts the same arguments and cannot overwrite immutable fields.
-    unsafe { ffi::Py_NewRef(ffi::Py_None()) }
-}
-struct Initializer(ffi::PyMethodDef);
-// CPython only reads this process-lifetime descriptor definition.
-unsafe impl Sync for Initializer {}
-static INITIALIZER: Initializer = Initializer(ffi::PyMethodDef {
-    ml_name: c"__init__".as_ptr(),
-    ml_meth: ffi::PyMethodDefPointer {
-        PyCFunctionFastWithKeywords: initialize_direct,
-    },
-    ml_flags: ffi::METH_FASTCALL | ffi::METH_KEYWORDS,
-    ml_doc: c"Initialization is completed when the object is created.
-
-Repeated calls leave its value unchanged."
-        .as_ptr(),
-    // No instance data is retained by this definition.
-});
-
-struct Getters([ffi::PyGetSetDef; 17]);
-// Static readonly names, docstrings and field-specific callback pointers.
-// CPython does not mutate this table.
-unsafe impl Sync for Getters {}
-/// Build a readonly field descriptor with static name and documentation.
-///
-/// INDEX selects one of the17 validated fields at compile time.
-const fn property<const INDEX: usize>(
-    name: &'static std::ffi::CStr,
-    doc: &'static std::ffi::CStr,
-) -> ffi::PyGetSetDef {
-    ffi::PyGetSetDef {
-        name: name.as_ptr(),
-        get: Some(getter::<INDEX>),
-        set: None,
-        doc: doc.as_ptr(),
-        closure: ptr::null_mut(),
-    }
-}
-static GETTERS: Getters = Getters([
-    property::<0>(
-        c"years",
-        c"int: Normalized relative years; months are carried into this value.",
-    ),
-    property::<1>(
-        c"months",
-        c"int: Relative months after grouping years, in 0..11.",
-    ),
-    property::<2>(
-        c"days",
-        c"int: Relative days, including normalized weeks and clock carries.",
-    ),
-    property::<3>(c"hours", c"int: Normalized relative hours, in 0..23."),
-    property::<4>(c"minutes", c"int: Normalized relative minutes, in 0..59."),
-    property::<5>(c"seconds", c"int: Normalized relative seconds, in 0..59."),
-    property::<6>(
-        c"microseconds",
-        c"int: Normalized relative microseconds, in 0..999999.",
-    ),
-    property::<7>(
-        c"nanoseconds",
-        c"int: Normalized relative nanosecond tail, from 0 through 999.",
-    ),
-    property::<8>(
-        c"year",
-        c"int | None: Absolute year replacement, or None when unset.",
-    ),
-    property::<9>(
-        c"month",
-        c"int | None: Absolute month replacement (1..12), or None when unset.",
-    ),
-    property::<10>(
-        c"day",
-        c"int | None: Absolute day replacement (1..31), or None when unset.",
-    ),
-    property::<11>(
-        c"weekday",
-        c"int | None: Absolute weekday replacement (Monday=0 to Sunday=6), or None.",
-    ),
-    property::<12>(
-        c"hour",
-        c"int | None: Absolute hour replacement (0..23), or None when unset.",
-    ),
-    property::<13>(
-        c"minute",
-        c"int | None: Absolute minute replacement (0..59), or None when unset.",
-    ),
-    property::<14>(
-        c"second",
-        c"int | None: Absolute second replacement (0..59), or None when unset.",
-    ),
-    property::<15>(
-        c"microsecond",
-        c"int | None: Absolute microsecond replacement (0..999999), or None.",
-    ),
-    property::<16>(
-        c"nanosecond",
-        c"int | None: Absolute nanosecond tail in0..999, or None.",
-    ),
-]);
-
-/// Attach checked methods, getters and selected slots to this extension's Delta.
+/// Attach checked methods and selected slots to this extension's Delta.
 ///
 /// # Errors
 /// Propagates descriptor allocation/type-dictionary errors and raises RuntimeError
@@ -1591,16 +968,6 @@ pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
     // stay attached to our own type; PyType_Modified invalidates caches.
     let dictionary = unsafe { Bound::from_borrowed_ptr(py, (*class_ptr).tp_dict) };
     let dictionary = dictionary.cast::<PyDict>()?;
-    install_factory(py, &class, dictionary)?;
-    install_simple_method(py, &class, dictionary, "to_timedelta", &SPAN, fixed_span)?;
-    install_simple_method(py, &class, dictionary, "apply_many", &MANY, apply_many)?;
-    let initializer = unsafe {
-        Bound::from_owned_ptr_or_err(
-            py,
-            ffi::PyDescr_NewMethod(class_ptr, ptr::addr_of!(INITIALIZER.0).cast_mut()),
-        )
-    }?;
-    dictionary.set_item("__init__", initializer)?;
     for (index, name) in ["__add__", "__radd__", "__sub__", "__rsub__"]
         .into_iter()
         .enumerate()
@@ -1608,13 +975,6 @@ pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
         let method = ptr::addr_of!(METHODS.0[index]).cast_mut();
         let descriptor =
             unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyDescr_NewMethod(class_ptr, method)) }?;
-        dictionary.set_item(name, descriptor)?;
-    }
-    for (index, name) in crate::delta::value::FIELD_NAMES.into_iter().enumerate() {
-        let definition = ptr::addr_of!(GETTERS.0[index]).cast_mut();
-        let descriptor = unsafe {
-            Bound::from_owned_ptr_or_err(py, ffi::PyDescr_NewGetSet(class_ptr, definition))
-        }?;
         dictionary.set_item(name, descriptor)?;
     }
     // This ready heap type owns a non-null numeric-method table because the
@@ -1626,14 +986,9 @@ pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
         ));
     }
     unsafe {
-        (*numbers).nb_bool = Some(truth);
         (*numbers).nb_add = Some(number_add);
         (*numbers).nb_subtract = Some(number_sub);
-        (*numbers).nb_negative = Some(number_negative);
-        (*numbers).nb_absolute = Some(number_absolute);
         (*class_ptr).tp_hash = Some(hash);
-        // str keeps its original dynamic delegation to the current repr slot.
-        (*class_ptr).tp_repr = Some(representation);
         // Base values are complete after tp_new; direct __init__ remains a no-op.
         // Python subclasses still derive their own initialization slot normally.
         (*class_ptr).tp_init = None;

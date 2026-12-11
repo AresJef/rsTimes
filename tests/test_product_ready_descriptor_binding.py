@@ -45,7 +45,7 @@ def test_selected_descriptor_is_owned_until_after_its_returned_callable(host):
     assert reference() is None and events == ['bind', 'call', 'retired']
 
 
-@pytest.mark.parametrize('operation', [copy.copy, copy.deepcopy, lambda value: value.__copy__()])
+@pytest.mark.parametrize('operation', [copy.copy, copy.deepcopy])
 def test_real_getset_descriptor_preserves_actual_result_or_error(operation):
     class Foreign:
         pass

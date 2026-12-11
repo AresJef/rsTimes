@@ -2,10 +2,13 @@
 
 from .types import is_text
 from typing import TypeVar
-from types import BuiltinMethodType, MethodDescriptorType, MethodType
+from types import MethodType
 import copy as _copy
 from copy import Error
 from copyreg import dispatch_table
+from operator import index, is_
+
+from ..errors import _critical, _external_error, _location_error, _own_error, _preview
 
 _TYPE_MRO = type.__dict__["__mro__"]
 _TYPE_DICT = type.__dict__["__dict__"]
@@ -42,24 +45,15 @@ def _method_reduction(value, defaults):
     """Choose actual methods after the caller has checked the live registry."""
     extended = getattr(value, "__reduce_ex__", None)
     if extended is not None and not (type(extended) is MethodType
-            and extended.__self__ is value and extended.__func__ is defaults[0]
-            or _native_method(value, extended, defaults[0])):
+            and extended.__self__ is value and extended.__func__ is defaults[0]):
         return extended(4)
     basic = getattr(value, "__reduce__", None)
     if (type(basic) is MethodType and basic.__self__ is value
-            and basic.__func__ is defaults[1]
-            or _native_method(value, basic, defaults[1])):
+            and basic.__func__ is defaults[1]):
         return NATIVE_COPY
     if basic:
         return basic()
     raise Error("un(deep)copyable object of type %s" % type(value))
-
-
-def _native_method(value, method, original):
-    """Compare a real PyO3 bound builtin with the retained native descriptor."""
-    return (type(method) is BuiltinMethodType
-            and type(original) is MethodDescriptorType
-            and method == original.__get__(value, type(value)))
 
 
 def reconstruct_copy(value, reduction, memo):
@@ -90,3 +84,71 @@ def snapshot(part: dict[_Key, _Value] | None) -> dict[_Key, _Value] | None:
     # dict.copy/update can dispatch overridden keys/getitem for a subclass.
     # Materialize the builtin item view first; keys/values remain shallow refs.
     return dict(tuple(dict.items(part)))
+
+
+def reduce_ex(value, protocol, default):
+    """Validate pickle's integer protocol before selecting the actual reducer."""
+    try:
+        index(protocol)
+    except Exception as error:
+        raise _external_error(error)
+    if definition(type(value), "__reduce__") is default:
+        return default(value)
+    try:
+        return value.__reduce__()
+    except Exception as error:
+        raise _external_error(error)
+
+
+def _update_scalar_dict(value, dictionary):
+    value.__dict__.update(tuple(dict.items(dictionary)))
+
+
+def apply_pydt_state(value, state):
+    """Keep the scalar codec's exact container and string-key contract."""
+    apply_state(value, state, admit=is_, update=_update_scalar_dict, string_keys=True)
+
+
+def _update_dict(value, dictionary):
+    value.__dict__.update(dictionary)
+
+
+def apply_state(value, state, protected=(), *,
+                protected_error="business state cannot replace internal date or cache fields",
+                admit=issubclass, update=_update_dict, string_keys=False):
+    """Validate both state containers before applying a private snapshot."""
+    if state is None:
+        return
+    if admit(type(state), tuple):
+        if len(state) != 2:
+            error = TypeError if admit is is_ else ValueError
+            raise _own_error(error("business state must be a dictionary or dictionary/slots pair"), "state", state)
+        dictionary, slots = state
+    else:
+        dictionary, slots = state, None
+    for label, part in (("dictionary", dictionary), ("slots", slots)):
+        if part is not None and not admit(type(part), dict):
+            raise _own_error(TypeError("must be a dictionary or None"), "state." + label, part)
+    dictionary, slots = snapshot(dictionary), snapshot(slots)
+    for label, part in (("dictionary", dictionary), ("slots", slots)):
+        if part is None:
+            continue
+        if any(key in part for key in protected):
+            raise _own_error(ValueError(protected_error), "state." + label, part)
+        if (label == "slots" or string_keys) and any(not admit(type(key), str) for key in part):
+            message = ("must contain dictionaries with string keys"
+                       if string_keys else "slot names must be strings")
+            raise _own_error(TypeError(message), "state." + label, part)
+    if dictionary is not None:
+        try:
+            update(value, dictionary)
+        except Exception as error:
+            raise _location_error(_external_error(error), "", "state dictionary assignment")
+    if slots is not None:
+        for name, item in dict.items(slots):
+            try:
+                setattr(value, name, item)
+            except Exception as error:
+                if _critical(error):
+                    raise
+                raise _location_error(_external_error(error), "", "state slot " + _preview(name))

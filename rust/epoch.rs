@@ -4,7 +4,6 @@ use crate::parser::fields::{Fields, Iso, Lenient, Nano, Policy, Precision, Stric
 
 use polars::prelude::TimeUnit;
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDateTime, PyTzInfoAccess};
 use pyo3::{Borrowed, ffi};
 use pyo3_polars::PySeries;
@@ -12,40 +11,16 @@ use pyo3_polars::export::polars_arrow::temporal_conversions::{
     timestamp_ms_to_datetime_opt, timestamp_us_to_datetime_opt,
 };
 
-static POLARS_SERIES: PyOnceLock<Py<PyType>> = PyOnceLock::new();
-
-/// Retain the actual Series class from the single shared dependency attempt.
-pub(crate) fn prepare_polars_type(series: &Bound<'_, PyAny>) -> PyResult<()> {
-    if !series.is_none() {
-        let candidate = series.cast::<PyType>()?.clone().unbind();
-        let _ = POLARS_SERIES.set(series.py(), candidate);
-    }
-    Ok(())
-}
-
 /// Test the real cached Series ancestry without imports or name-based hints.
 pub(crate) fn is_polars_series(value: &Bound<'_, PyAny>) -> bool {
     let py = value.py();
-    if POLARS_SERIES.get(py).is_none()
-        && let Some(module) = crate::interop::loaded_module(py, pyo3::intern!(py, "polars"))
-        && let Ok(Some(series)) = module.dict().get_item("Series")
-        && series.cast::<PyType>().is_ok()
-    {
-        // prepare_polars_type applies the same actual-type check as registration.
-        let _ = prepare_polars_type(&series);
-    }
-    let Some(series) = POLARS_SERIES.get(py) else {
+    let Some(series) = crate::interop::polars_series(py) else {
         return false;
     };
     // SAFETY: both the live object and interpreter-owned class remain valid.
-    unsafe {
-        ffi::PyType_IsSubtype(
-            ffi::Py_TYPE(value.as_ptr()),
-            series.bind(value.py()).as_type_ptr(),
-        ) != 0
-    }
+    unsafe { ffi::PyType_IsSubtype(ffi::Py_TYPE(value.as_ptr()), series.as_type_ptr()) != 0 }
 }
-use pyo3::types::{PyDelta, PyDeltaAccess, PyFloat, PyInt, PyString, PyType};
+use pyo3::types::{PyDelta, PyDeltaAccess, PyFloat, PyInt, PyString};
 
 pub(crate) use rstimes_core::epoch::Unit;
 
@@ -68,30 +43,16 @@ impl<'a, 'py> FromPyObject<'a, 'py> for EpochUnit<'a, 'py> {
 
     fn extract(value: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
         let text = value.cast::<PyString>()?;
-        {
-            // SAFETY: ready CPython Unicode is immutable and the
-            // argument remains borrowed under the GIL. Kind1 and length1/2
-            // prove the complete byte span; no UTF8 encoding is required.
-            let recognized = unsafe {
-                let length = ffi::PyUnicode_GET_LENGTH(text.as_ptr());
-                if ffi::PyUnicode_KIND(text.as_ptr()) == ffi::PyUnicode_1BYTE_KIND
-                    && matches!(length, 1 | 2)
-                {
-                    match std::slice::from_raw_parts(
-                        ffi::PyUnicode_DATA(text.as_ptr()).cast::<u8>(),
-                        length as usize,
-                    ) {
-                        b"s" => Some(Unit::Second),
-                        b"ms" => Some(Unit::Millisecond),
-                        b"us" => Some(Unit::Microsecond),
-                        b"ns" => Some(Unit::Nanosecond),
-                        _ => None,
-                    }
-                } else {
-                    None
-                }
+        let view = crate::parser::text::TextView::new(&text);
+        if view.len() <= 2 {
+            let unit = match view.as_ascii_str() {
+                Some("s") => Some(Unit::Second),
+                Some("ms") => Some(Unit::Millisecond),
+                Some("us") => Some(Unit::Microsecond),
+                Some("ns") => Some(Unit::Nanosecond),
+                _ => None,
             };
-            if let Some(unit) = recognized {
+            if let Some(unit) = unit {
                 return Ok(Self::Known(unit));
             }
         }
@@ -488,12 +449,12 @@ fn read_polars(value: &Bound<'_, PyAny>, ignoretz: bool) -> PyResult<Parsed> {
             // This neither calls a source subclass exporter nor fits the
             // shifted date into a narrow intermediate date column.
             let py = value.py();
-            let Some(series_type) = POLARS_SERIES.get(py) else {
+            let Some(series_type) = crate::interop::polars_series(py) else {
                 return Err(crate::error_context::runtime(
                     "native Series type is unavailable",
                 ));
             };
-            let host = crate::pldt::export(py, &source.0, series_type.bind(py).as_any())?;
+            let host = crate::pldt::export(py, &source.0, series_type.as_any())?;
             let clock = host.getattr("dt").map_err(crate::error_context::external)?;
             let base = clock
                 .call_method0("base_utc_offset")

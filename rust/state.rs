@@ -1,9 +1,8 @@
-//! Versioned serialization and copying for this package's Delta objects.
+//! Versioned serialization for this package's Delta objects.
 //!
 //! The state marker is rstimes.delta and the format version is 2. External state
-//! is fully validated before native fields are committed; trusted native copies
-//! reuse that validated payload. Pickle can execute Python code and is supported
-//! only for trusted data. Old cyTimes pickle and Cython entry points are excluded.
+//! is fully validated before allocating native state. Pickle can execute Python
+//! code and is supported only for trusted data.
 
 use crate::delta::Delta;
 
@@ -13,10 +12,6 @@ use pyo3::types::{PyBytes, PyCFunction, PyDict, PyInt, PyString, PyTuple};
 static DEFAULT_STATE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static DELTA_STATE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static DELTA_REDUCE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-static DEFAULT_REDUCERS: PyOnceLock<Py<PyTuple>> = PyOnceLock::new();
-static COPY_REGISTRY: PyOnceLock<Py<PyDict>> = PyOnceLock::new();
-static COPY_PROTOCOL: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-static DICT_DESCRIPTOR_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static STATE_MARKER: PyOnceLock<Py<PyString>> = PyOnceLock::new();
 
 /// Reuse only the immutable format name, never instance fields or metadata.
@@ -41,45 +36,38 @@ pub(crate) fn configure(py: Python<'_>) -> PyResult<()> {
             .ok_or_else(|| crate::error_context::runtime("Delta state method is unavailable"))?;
         let _ = cache.set(py, method.unbind());
     }
-    let defaults = PyTuple::new(
-        py,
-        [
-            class.getattr("__reduce_ex__")?,
-            class.getattr("__reduce__")?,
-        ],
-    )?;
-    let _ = DEFAULT_REDUCERS.set(py, defaults.unbind());
-    let registry = py.import("copyreg")?.getattr("dispatch_table")?;
-    let _ = COPY_REGISTRY.set(py, registry.cast_into::<PyDict>()?.unbind());
-    let descriptor = py.import("types")?.getattr("GetSetDescriptorType")?;
-    let _ = DICT_DESCRIPTOR_TYPE.set(py, descriptor.cast_into::<PyType>()?.unbind());
     Ok(())
 }
 
-/// Compare the live inherited hook with the original saved base definition.
-fn overrides(
-    slf: &Bound<'_, Delta>,
+/// Resolve a subclass hook once, retaining that exact binding for the call.
+fn custom_hook<'py>(
+    slf: &Bound<'py, Delta>,
     name: &str,
     original: &PyOnceLock<Py<PyAny>>,
-) -> PyResult<bool> {
-    // The declared immutable_type base cannot acquire new state hooks. Mutable
-    // Python subclasses still inspect their live definitions on every call.
+) -> PyResult<Option<Bound<'py, PyAny>>> {
     if slf.is_exact_instance_of::<Delta>() {
-        return Ok(false);
+        return Ok(None);
     }
-    let original = original
-        .get(slf.py())
-        .ok_or_else(|| crate::error_context::runtime("Delta state methods are not initialized"))?;
-    Ok(crate::protocol::method_definition(&slf.get_type(), name)?
-        .is_none_or(|method| !method.is(original.bind(slf.py()))))
+    let py = slf.py();
+    let method = slf.getattr(name).map_err(crate::error_context::external)?;
+    if method.is_exact_instance_of::<PyCFunction>() {
+        let descriptor = original
+            .get(py)
+            .ok_or_else(|| crate::error_context::runtime("Delta state method is unavailable"))?;
+        let expected = descriptor
+            .bind(py)
+            .call_method1("__get__", (slf, slf.get_type()))?;
+        if method.eq(&expected)? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(method))
 }
 
 /// Preserve an explicit whole-recipe override when pickle calls reduce_ex.
 pub(crate) fn reduce_ex<'py>(slf: &Bound<'py, Delta>) -> PyResult<Bound<'py, PyAny>> {
-    if overrides(slf, "__reduce__", &DELTA_REDUCE)? {
-        return slf
-            .call_method0("__reduce__")
-            .map_err(crate::error_context::external);
+    if let Some(method) = custom_hook(slf, "__reduce__", &DELTA_REDUCE)? {
+        return method.call0().map_err(crate::error_context::external);
     }
     reduce(slf)
 }
@@ -456,9 +444,8 @@ pub fn _restore_delta<'py>(
 /// Propagates class/state lookup and allocation errors.
 pub fn reduce<'py>(slf: &Bound<'py, Delta>) -> PyResult<Bound<'py, PyAny>> {
     reduce_with(slf, || {
-        if overrides(slf, "__getstate__", &DELTA_STATE)? {
-            slf.call_method0("__getstate__")
-                .map_err(crate::error_context::external)
+        if let Some(method) = custom_hook(slf, "__getstate__", &DELTA_STATE)? {
+            method.call0().map_err(crate::error_context::external)
         } else {
             capture_metadata(slf)
         }
@@ -501,194 +488,4 @@ fn reduce_with<'py>(
             .into_pyobject(py)?
             .into_any(),
     )
-}
-
-/// Retain only the library helper module, never business eligibility or state.
-fn copy_protocol(py: Python<'_>) -> PyResult<&'static Py<PyAny>> {
-    crate::python_cache::get_or_prepare(&COPY_PROTOCOL, py, || {
-        Ok(py.import("rstimes._core.protocol")?.into_any().unbind())
-    })
-}
-
-/// Delegate complete recipe unpacking and the original memo to standard copy.
-fn reconstruct_copy<'py>(
-    slf: &Bound<'py, Delta>,
-    reduction: &Bound<'py, PyAny>,
-    memo: Option<&Bound<'py, PyDict>>,
-) -> PyResult<Bound<'py, PyAny>> {
-    copy_protocol(slf.py())?
-        .bind(slf.py())
-        .call_method1("reconstruct_copy", (slf, reduction, memo))
-        .map_err(crate::error_context::external)
-}
-
-/// Native builtin equality compares the actual receiver and C method identity.
-/// Only exact builtin methods reach it, never a business equality callback.
-fn original_method(
-    slf: &Bound<'_, Delta>,
-    actual: &Bound<'_, PyAny>,
-    original: &PyOnceLock<Py<PyAny>>,
-) -> PyResult<bool> {
-    if !actual.is_exact_instance_of::<PyCFunction>() {
-        return Ok(false);
-    }
-    let original = original
-        .get(slf.py())
-        .ok_or_else(|| crate::error_context::runtime("Delta state methods are not initialized"))?;
-    let expected = original
-        .bind(slf.py())
-        .call_method1("__get__", (slf, slf.get_type()))?;
-    actual.eq(&expected)
-}
-
-/// Reuse the existing live MRO/storage reader, without binding every default
-/// builtin or entering Python's reducer selector for an ordinary passive type.
-fn native_copy_protocol(slf: &Bound<'_, Delta>) -> PyResult<bool> {
-    const NAMES: [&str; 6] = [
-        "__reduce_ex__",
-        "__reduce__",
-        "__getstate__",
-        "__setstate__",
-        "__getattribute__",
-        "__getattr__",
-    ];
-    let py = slf.py();
-    let actual = slf.get_type();
-    let (inherited, storage) =
-        crate::protocol::inherited_methods(&actual, &py.get_type::<Delta>(), &NAMES)?;
-    if !inherited {
-        return Ok(false);
-    }
-    if let Some(descriptor) = storage {
-        let native_type = DICT_DESCRIPTOR_TYPE.get(py).ok_or_else(|| {
-            crate::error_context::runtime("Delta dictionary descriptor type is not initialized")
-        })?;
-        if !descriptor.get_type().is(native_type.bind(py)) {
-            return Ok(false);
-        }
-        let storage = crate::protocol::bind_descriptor(&descriptor, slf.as_any(), &actual)?;
-        let storage = storage.cast::<PyDict>()?;
-        if !storage.is_empty() {
-            for name in [
-                pyo3::intern!(py, "__reduce_ex__"),
-                pyo3::intern!(py, "__reduce__"),
-                pyo3::intern!(py, "__getstate__"),
-                pyo3::intern!(py, "__setstate__"),
-            ] {
-                if storage.contains(name)? {
-                    return Ok(false);
-                }
-            }
-        }
-    }
-    Ok(true)
-}
-
-/// Return a distinct shallow/deep copy with the same immutable values and subtype.
-///
-/// Deepcopy registers the new object before recursive metadata copying so shared
-/// references and cycles retain Python's normal copy behavior.
-/// # Errors
-/// Propagates allocation, dictionary setter and deepcopy callback errors.
-pub fn copy_object<'py>(
-    slf: &Bound<'py, Delta>,
-    memo: Option<&Bound<'py, PyDict>>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let py = slf.py();
-    // Registration is live even for the immutable exact base. Holding the
-    // registry object does not cache any business class's eligibility.
-    let registry = COPY_REGISTRY
-        .get(py)
-        .ok_or_else(|| crate::error_context::runtime("Delta copy registry is not initialized"))?;
-    if let Some(registered) = registry.bind(py).get_item(slf.get_type())?
-        && !registered.is_none()
-        && (memo.is_none()
-            || registered
-                .is_truthy()
-                .map_err(crate::error_context::external)?)
-    {
-        let reduction = registered
-            .call1((slf,))
-            .map_err(crate::error_context::external)?;
-        return reconstruct_copy(slf, &reduction, memo);
-    }
-    if slf.is_exact_instance_of::<Delta>() {
-        let result = Bound::new(py, slf.get().copied())?.into_any();
-        if let Some(memo) = memo {
-            memo.set_item(slf.as_ptr() as usize, &result)?;
-        }
-        return Ok(result);
-    }
-    if !native_copy_protocol(slf)? {
-        let protocol = copy_protocol(py)?.bind(py);
-        let defaults = DEFAULT_REDUCERS.get(py).ok_or_else(|| {
-            crate::error_context::runtime("Delta copy methods are not initialized")
-        })?;
-        let reduction = protocol
-            .call_method1("_method_reduction", (slf, defaults.bind(py)))
-            .map_err(crate::error_context::external)?;
-        if !reduction.is(&protocol.getattr("NATIVE_COPY")?) {
-            return reconstruct_copy(slf, &reduction, memo);
-        }
-        // Retain the selected getter across callbacks. A None state needs no
-        // setter lookup; non-None state is applied by the mature result protocol.
-        let getstate = slf
-            .getattr("__getstate__")
-            .map_err(crate::error_context::external)?;
-        let native_getstate = original_method(slf, &getstate, &DELTA_STATE)?;
-        let reduction = reduce_with(slf, || {
-            if native_getstate {
-                capture_metadata(slf)
-            } else {
-                getstate.call0().map_err(crate::error_context::external)
-            }
-        })?;
-        return reconstruct_copy(slf, &reduction, memo);
-    }
-    let result = allocate_value(py, &slf.get_type(), slf.get().copied())?;
-    if let Some(memo) = memo {
-        memo.set_item(slf.as_ptr() as usize, &result)?;
-    }
-    let metadata = capture_metadata(slf)?;
-    let metadata = if let Some(memo) = memo {
-        py.import("copy")?
-            .getattr("deepcopy")
-            .map_err(crate::error_context::external)?
-            .call1((&metadata, memo))
-            .map_err(crate::error_context::external)?
-    } else {
-        metadata
-    };
-    // Shallow metadata is our independent snapshot. Deepcopy can expose the
-    // returned dictionaries through memo, so detach those before real setters.
-    if let Ok(pair) = metadata.cast::<PyTuple>() {
-        let dictionary = pair.get_item(0)?;
-        let dictionary = if dictionary.is_none() || memo.is_none() {
-            dictionary
-        } else {
-            dictionary.cast::<PyDict>()?.copy()?.into_any()
-        };
-        // deepcopy can expose its copied slot dictionary through memo. Retain
-        // every entry before either a __dict__ setter or a slot setter runs.
-        let entries = pair
-            .get_item(1)?
-            .cast::<PyDict>()?
-            .iter()
-            .map(|(name, value)| Ok((name.cast_into::<PyString>()?, value)))
-            .collect::<PyResult<Vec<_>>>()?;
-        if !dictionary.is_none() {
-            result.setattr(pyo3::intern!(py, "__dict__"), dictionary)?;
-        }
-        for (name, value) in entries {
-            result.setattr(name, value)?;
-        }
-    } else if !metadata.is_none() {
-        let dictionary = if memo.is_some() {
-            metadata.cast::<PyDict>()?.copy()?.into_any()
-        } else {
-            metadata
-        };
-        result.setattr(pyo3::intern!(py, "__dict__"), dictionary)?;
-    }
-    Ok(result)
 }

@@ -1,4 +1,4 @@
-"""Tuple bulk addition preserves live Python dispatch and owned output prefixes."""
+"""Tuple bulk addition preserves live Python dispatch and private result staging."""
 import gc
 from datetime import date, datetime, timedelta
 
@@ -21,7 +21,7 @@ def test_tuple_bulk_keeps_order_types_and_values(values):
     assert [type(value) for value in actual] == [type(value) for value in expected]
 
 
-def test_tuple_callback_can_change_a_discovered_completed_output_prefix():
+def test_tuple_callback_cannot_discover_partial_output():
     first, second, third = object(), object(), object()
     calls = []
 
@@ -30,20 +30,13 @@ def test_tuple_callback_can_change_a_discovered_completed_output_prefix():
             calls.append(len(calls))
             if len(calls) == 1:
                 return first
-            if len(calls) == 2:
-                for value in gc.get_objects():
-                    if type(value) is list and len(value) == 1 and value[0] is first:
-                        value.clear()
-                        value.extend(("changed", "replaced", "replaced"))
-                        break
-                else:
-                    raise AssertionError("the completed output prefix was not visible")
-                return second
-            return third
+            assert not any(type(value) is list and value and value[0] is first
+                           for value in gc.get_objects())
+            return second if len(calls) == 2 else third
 
     result = Delta(days=1).apply_many((Item(), Item(), Item()))
     assert calls == [0, 1, 2]
-    assert result[0] == "changed" and result[1] is second and result[2] is third
+    assert result == [first, second, third]
 
 
 def test_tuple_subclass_keeps_its_real_iteration_protocol():

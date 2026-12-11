@@ -1,3 +1,4 @@
+import copy
 from datetime import datetime, timedelta
 from typing_extensions import assert_type
 import numpy as np
@@ -43,8 +44,8 @@ class DateIndex(Pddt):
 assert_type(DateIndex(["2024-01-01"]).pddt.replace(day=2), DateIndex)
 
 # PR-008: real business reconstruction is not restricted to a Delta return.
-assert_type(delta.__copy__(), object)
-assert_type(delta.__deepcopy__({}), object)
+assert_type(copy.copy(delta), Delta)
+assert_type(copy.deepcopy(delta), Delta)
 
 class BusinessCopy(Delta):
     def __copy__(self) -> str:

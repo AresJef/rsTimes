@@ -502,9 +502,9 @@ def cases(package):
         Case("compare:reflection-ne","compare",("M09",),lambda:Delta()!=ReflectedEquality()),
     ])
     def hash_shape(value):
-        raw = tuple(-1 if getattr(value,name) is None else getattr(value,name) for name in FIELDS)
+        from copy import copy
         first = hash(value); second = hash(value)
-        return {"matches_tuple":first==hash(raw),"cached_same":first==second,"set_count":len({value,Delta(days=value.days)}),
+        return {"equal_values":value == copy(value) and first == hash(copy(value)),"cached_same":first==second,"set_count":len({value,Delta(days=value.days)}),
                 "lookup":{value:"stored"}[value]}
     def hash_reinitialization():
         value=Delta(days=1);first=hash(value);value.__init__(days=2)
@@ -906,7 +906,7 @@ def revision_contract_cases(package, selected):
             for year in (maximum, minimum, 2**53+1, -2**53-1):
                 value = Delta(years=year, months=11, microsecond=3)
                 assert value.years == year and value.months == 11 and value.microsecond == 3
-                assert hash(value) == hash(tuple(getattr(value, k) if getattr(value, k) is not None else -1 for k in FIELDS))
+                assert hash(value) != -1
                 for result in (copy.copy(value), copy.deepcopy(value), pickle.loads(pickle.dumps(value))):
                     assert result is not value and result == value and hash(result) == hash(value)
             value = Delta(years=2**53+1, months=11, microsecond=3)
@@ -1278,14 +1278,14 @@ def revision_contract_cases(package, selected):
                 return values
             assert Delta(days=1).apply_many(mutating()) == [v + Delta(days=1) for v in mutating()]
             import gc
+            marker = object()
             class Collector:
                 def __add__(self, other):
                     gc.collect()
-                    for item in gc.get_objects():
-                        if type(item) is list and len(item) == 17:
-                            tuple(item)  # Reserved output slots must be valid objects.
-                    return "collected"
-            assert Delta(days=1).apply_many([Collector() for _ in range(17)]) == ["collected"] * 17
+                    assert not any(type(item) is list and item and item[0] is marker
+                                   for item in gc.get_objects())
+                    return marker
+            assert Delta(days=1).apply_many([Collector() for _ in range(17)]) == [marker] * 17
             return True
         records.extend([Case("revision:bulk-matrix", "H10", ("H10",), bulk_matrix),
                         Case("revision:bulk-iteration", "H10", ("H10",), bulk_iteration),

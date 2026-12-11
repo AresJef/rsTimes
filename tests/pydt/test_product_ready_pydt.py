@@ -38,9 +38,11 @@ def test_restore_validates_the_same_snapshot_with_interleaved_source_edit():
     import linecache
     import sys
 
+    from rstimes._core.protocol import apply_state
+
     dictionary = {"saved": "good"}
     value = Pydt(2024, 1, 2)
-    code = Pydt.__setstate__.__code__
+    code = apply_state.__code__
     injected = False
     previous = sys.gettrace()
 
@@ -48,7 +50,7 @@ def test_restore_validates_the_same_snapshot_with_interleaved_source_edit():
         nonlocal injected
         if frame.f_code is code and event == "line" and not injected:
             statement = linecache.getline(code.co_filename, frame.f_lineno).lstrip()
-            if statement.startswith("slot_items ="):
+            if statement.startswith("if dictionary is not None:"):
                 dictionary[12345] = "unvalidated source edit"
                 injected = True
         return interleave

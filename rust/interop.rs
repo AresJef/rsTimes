@@ -13,14 +13,29 @@ use pyo3::types::{
 
 static DATE_KEYS: PyOnceLock<[Py<PyString>; 9]> = PyOnceLock::new();
 static RELATIVE_KEYS: PyOnceLock<[Py<PyString>; 16]> = PyOnceLock::new();
-static PANDAS_TIMESTAMP: PyOnceLock<Py<PyType>> = PyOnceLock::new();
-static PANDAS_TIMEDELTA: PyOnceLock<Py<PyType>> = PyOnceLock::new();
-
 /// Retained public base property, optionally using its public C getter directly.
 struct BaseProperty {
     descriptor: Py<PyAny>,
-    native: Option<(ffi::getter, usize)>,
+    native: Option<NativeGetter>,
 }
+#[derive(Clone, Copy)]
+pub(crate) struct NativeGetter {
+    owner: usize,
+    callback: ffi::getter,
+    closure: usize,
+}
+
+impl NativeGetter {
+    fn owner(self) -> *mut ffi::PyTypeObject {
+        self.owner as *mut _
+    }
+
+    /// The caller proves the real receiver layout and retains the property.
+    pub(crate) unsafe fn call(self, receiver: *mut ffi::PyObject) -> *mut ffi::PyObject {
+        unsafe { (self.callback)(receiver, self.closure as *mut _) }
+    }
+}
+
 impl BaseProperty {
     /// Retain a public base descriptor and its validated native getter, if available.
     fn prepare(class: &Bound<'_, PyType>, name: &str) -> PyResult<Self> {
@@ -40,7 +55,19 @@ impl BaseProperty {
                 }
             {
                 let getset = unsafe { &*definition.d_getset };
-                getset.get.map(|getter| (getter, getset.closure as usize))
+                getset
+                    .get
+                    .filter(|_| {
+                        // SAFETY: a ready getset definition retains a NUL-terminated name.
+                        !getset.name.is_null()
+                            && unsafe { std::ffi::CStr::from_ptr(getset.name) }.to_bytes()
+                                == name.as_bytes()
+                    })
+                    .map(|callback| NativeGetter {
+                        owner: definition.d_common.d_type as usize,
+                        callback,
+                        closure: getset.closure as usize,
+                    })
             } else {
                 None
             }
@@ -53,13 +80,17 @@ impl BaseProperty {
         })
     }
 
+    fn native(&self) -> Option<NativeGetter> {
+        self.native
+    }
+
     /// The caller has proved real inheritance from this property's base type.
     fn read<'py>(&self, value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        if let Some((getter, closure)) = self.native {
+        if let Some(getter) = self.native {
             // SAFETY: actual ancestry is proved by every caller; the retained
             // descriptor owns the getter and closure for the complete call.
             return unsafe {
-                Bound::from_owned_ptr_or_err(value.py(), getter(value.as_ptr(), closure as *mut _))
+                Bound::from_owned_ptr_or_err(value.py(), getter.call(value.as_ptr()))
             }
             .map_err(crate::error_context::external);
         }
@@ -80,9 +111,63 @@ struct TimestampProperties {
     subtract: Py<PyAny>,
     reflected_subtract: Py<PyAny>,
     replace_needs_tail: bool,
+    comparison: Option<TimestampComparison>,
 }
-static TIMESTAMP_PROPERTIES: PyOnceLock<TimestampProperties> = PyOnceLock::new();
-static DURATION_PROPERTY: PyOnceLock<BaseProperty> = PyOnceLock::new();
+/// Comparator and public nanosecond property proven to have the same native owner.
+pub(crate) struct TimestampComparison {
+    pub(crate) getter: NativeGetter,
+    pub(crate) comparator: ffi::richcmpfunc,
+    pub(crate) zero: Py<PyAny>,
+}
+
+impl TimestampComparison {
+    fn prepare(class: &Bound<'_, PyType>, nanos: &BaseProperty) -> PyResult<Option<Self>> {
+        let Some(getter) = nanos.native() else {
+            return Ok(None);
+        };
+        for name in ["__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__"] {
+            let Some(wrapper) = crate::protocol::method_definition(class, name)? else {
+                return Ok(None);
+            };
+            // SAFETY: the exact wrapper type proves this descriptor layout.
+            // A borrowed wrapper owned by a different class cannot qualify.
+            if unsafe {
+                ffi::Py_TYPE(wrapper.as_ptr()) != std::ptr::addr_of_mut!(ffi::PyWrapperDescr_Type)
+                    || (*wrapper.as_ptr().cast::<ffi::PyWrapperDescrObject>())
+                        .d_common
+                        .d_type
+                        != getter.owner()
+            } {
+                return Ok(None);
+            }
+        }
+        // SAFETY: the retained timestamp class owns this ready type.
+        let Some(comparator) = (unsafe { crate::protocol::comparison_slot(class.as_type_ptr()) })
+        else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            getter,
+            comparator,
+            zero: 0_i32.into_pyobject(class.py())?.into_any().unbind(),
+        }))
+    }
+}
+
+struct PandasCapabilities {
+    timestamp: Py<PyType>,
+    duration: Py<PyType>,
+    nat: Py<PyType>,
+    timestamp_properties: TimestampProperties,
+    duration_ticks: BaseProperty,
+}
+
+struct PolarsCapabilities {
+    series: Py<PyType>,
+}
+
+static PANDAS: PyOnceLock<PandasCapabilities> = PyOnceLock::new();
+static POLARS: PyOnceLock<PolarsCapabilities> = PyOnceLock::new();
 
 /// Publish the type objects captured by the shared optional-dependency entry.
 ///
@@ -98,24 +183,41 @@ pub(crate) fn _configure_optional(
     timestamp_replace_needs_tail: bool,
 ) -> PyResult<()> {
     prepare_pandas_types(py, timestamp, duration, nat, timestamp_replace_needs_tail)?;
-    crate::epoch::prepare_polars_type(series)
+    if !series.is_none() && POLARS.get(py).is_none() {
+        let series = series.cast::<PyType>()?.clone().unbind();
+        let _ = POLARS.set(py, PolarsCapabilities { series });
+    }
+    Ok(())
 }
 
-/// Read an already-loaded module without import hooks or module attribute callbacks.
+/// Read the current module entry without waiting for its import to finish.
 pub(crate) fn loaded_module<'py>(
     py: Python<'py>,
     name: &Bound<'py, PyString>,
 ) -> Option<Bound<'py, PyModule>> {
-    // SAFETY: CPython returns a new reference, including on free-threaded builds.
-    let module = unsafe { ffi::PyImport_GetModule(name.as_ptr()) };
-    if module.is_null() {
-        let _ = PyErr::take(py);
-        return None;
+    // SAFETY: the attached interpreter owns this dictionary for its lifetime.
+    let modules = unsafe { Borrowed::from_ptr(py, ffi::PyImport_GetModuleDict()) };
+    // PyO3's dict lookup takes a strong reference under free-threading even
+    // if a concurrent import replaces or removes the entry immediately after.
+    let module = modules.cast::<PyDict>().ok()?.get_item(name).ok()??;
+    module.cast_into_exact::<PyModule>().ok()
+}
+
+/// Borrow the actual Series type once the already-loaded package exposes it.
+pub(crate) fn polars_series(py: Python<'_>) -> Option<&Bound<'_, PyType>> {
+    if POLARS.get(py).is_none()
+        && let Some(module) = loaded_module(py, pyo3::intern!(py, "polars"))
+        && let Ok(Some(series)) = module.dict().get_item("Series")
+        && let Ok(series) = series.cast_into::<PyType>()
+    {
+        let _ = POLARS.set(
+            py,
+            PolarsCapabilities {
+                series: series.unbind(),
+            },
+        );
     }
-    // SAFETY: the non-null reference is owned by this function.
-    unsafe { Bound::from_owned_ptr(py, module) }
-        .cast_into::<PyModule>()
-        .ok()
+    POLARS.get(py).map(|access| access.series.bind(py))
 }
 
 fn discover_pandas(py: Python<'_>) -> PyResult<()> {
@@ -159,85 +261,87 @@ fn prepare_pandas_types(
     nat: &Bound<'_, PyAny>,
     timestamp_replace_needs_tail: bool,
 ) -> PyResult<()> {
-    let candidates = [timestamp, duration, nat].map(|value| {
-        if value.is_none() {
-            Ok(None)
-        } else {
-            value
-                .cast::<PyType>()
-                .map(|kind| Some(kind.clone().unbind()))
-                .map_err(PyErr::from)
-        }
-    });
-    let [timestamp, duration, nat] = candidates;
-    let types = [timestamp?, duration?, nat?];
-    if let Some(kind) = &types[0] {
-        let class = kind.bind(py);
-        let replace = class
-            .getattr("replace")
-            .map_err(crate::error_context::external)?;
-        let as_unit = class
-            .getattr("as_unit")
-            .map_err(crate::error_context::external)?;
-        // The actual compiled callable class is shared by pandas' two public
-        // methods. Python replacements remain external callbacks even when
-        // installed before this adapter is initialized; no name-based gate.
-        // SAFETY: the owned callable is live under the GIL; this only checks
-        // its public CPython type and never assumes a Cython object layout.
-        let standard_replace = (!unsafe { ffi::PyFunction_Check(replace.as_ptr()) != 0 }
-            && replace.get_type().is(as_unit.get_type()))
-        .then(|| replace.unbind());
-        let properties = TimestampProperties {
-            ticks: BaseProperty::prepare(class, "asm8")?,
-            unit: BaseProperty::prepare(class, "unit")?,
-            year: BaseProperty::prepare(class, "year")?,
-            nanos: BaseProperty::prepare(class, "nanosecond")?,
-            standard_replace,
-            bound_method_type: loaded_module(py, pyo3::intern!(py, "types"))
-                .and_then(|module| module.dict().get_item("MethodType").ok().flatten())
-                .ok_or_else(|| crate::error_context::runtime("types.MethodType is unavailable"))?
-                .cast_into::<PyType>()?
-                .unbind(),
-            add: class
-                .getattr("__add__")
-                .map_err(crate::error_context::external)?
-                .unbind(),
-            subtract: class
-                .getattr("__sub__")
-                .map_err(crate::error_context::external)?
-                .unbind(),
-            reflected_subtract: class
-                .getattr("__rsub__")
-                .map_err(crate::error_context::external)?
-                .unbind(),
-            replace_needs_tail: timestamp_replace_needs_tail,
-        };
-        let _ = TIMESTAMP_PROPERTIES.set(py, properties);
+    if PANDAS.get(py).is_some() || (timestamp.is_none() && duration.is_none() && nat.is_none()) {
+        return Ok(());
     }
-    if let Some(kind) = &types[1] {
-        let property = BaseProperty::prepare(kind.bind(py), "asm8")?;
-        let _ = DURATION_PROPERTY.set(py, property);
-    }
-    for (cache, kind) in [&PANDAS_TIMESTAMP, &PANDAS_TIMEDELTA, &PANDAS_NAT]
-        .into_iter()
-        .zip(types)
+    let class = timestamp.cast::<PyType>()?;
+    let duration = duration.cast::<PyType>()?;
+    let nat = nat.cast::<PyType>()?;
+    if !class.is_subclass_of::<PyDateTime>()?
+        || !duration.is_subclass_of::<PyDelta>()?
+        || !nat.is_subclass_of::<PyDateTime>()?
     {
-        if let Some(kind) = kind {
-            let _ = cache.set(py, kind);
-        }
+        return Err(crate::error_context::type_error(
+            "invalid pandas scalar classes",
+        ));
     }
+    let replace = class
+        .getattr("replace")
+        .map_err(crate::error_context::external)?;
+    let as_unit = class
+        .getattr("as_unit")
+        .map_err(crate::error_context::external)?;
+    // The actual compiled callable class is shared by pandas' two public
+    // methods. Python replacements remain external callbacks even when
+    // installed before this adapter is initialized; no name-based gate.
+    // SAFETY: the owned callable is live under the GIL; this only checks
+    // its public CPython type and never assumes a Cython object layout.
+    let standard_replace = (!unsafe { ffi::PyFunction_Check(replace.as_ptr()) != 0 }
+        && replace.get_type().is(as_unit.get_type()))
+    .then(|| replace.unbind());
+    let nanos = BaseProperty::prepare(class, "nanosecond")?;
+    let comparison = TimestampComparison::prepare(class, &nanos)?;
+    let properties = TimestampProperties {
+        ticks: BaseProperty::prepare(class, "asm8")?,
+        unit: BaseProperty::prepare(class, "unit")?,
+        year: BaseProperty::prepare(class, "year")?,
+        nanos,
+        comparison,
+        standard_replace,
+        bound_method_type: loaded_module(py, pyo3::intern!(py, "types"))
+            .and_then(|module| module.dict().get_item("MethodType").ok().flatten())
+            .ok_or_else(|| crate::error_context::runtime("types.MethodType is unavailable"))?
+            .cast_into::<PyType>()?
+            .unbind(),
+        add: class
+            .getattr("__add__")
+            .map_err(crate::error_context::external)?
+            .unbind(),
+        subtract: class
+            .getattr("__sub__")
+            .map_err(crate::error_context::external)?
+            .unbind(),
+        reflected_subtract: class
+            .getattr("__rsub__")
+            .map_err(crate::error_context::external)?
+            .unbind(),
+        replace_needs_tail: timestamp_replace_needs_tail,
+    };
+    let duration_ticks = BaseProperty::prepare(duration, "asm8")?;
+    let snapshot = PandasCapabilities {
+        timestamp: class.clone().unbind(),
+        duration: duration.clone().unbind(),
+        nat: nat.clone().unbind(),
+        timestamp_properties: properties,
+        duration_ticks,
+    };
+    let _ = PANDAS.set(py, snapshot);
     Ok(())
 }
 
-/// Prove actual pandas ancestry from the once-published shared type reference.
-fn pandas_scalar(value: &Bound<'_, PyAny>, cache: &PyOnceLock<Py<PyType>>) -> PyResult<bool> {
+/// Prove actual pandas ancestry from a consistently published capability set.
+fn pandas_scalar(
+    value: &Bound<'_, PyAny>,
+    select: impl FnOnce(&PandasCapabilities) -> &Py<PyType>,
+) -> PyResult<bool> {
     let py = value.py();
-    if cache.get(py).is_none() {
+    if PANDAS.get(py).is_none() {
         discover_pandas(py)?;
     }
-    let Some(class) = cache.get(py) else {
+    let Some(snapshot) = PANDAS.get(py) else {
         return Ok(false);
     };
+    let class = select(snapshot);
     // Both operands are real types, so use C ancestry rather than allocating a
     // temporary type reference or consulting a Python __subclasscheck__ hook.
     // SAFETY: value and the retained cached class are live under the GIL.
@@ -253,8 +357,6 @@ fn pandas_scalar(value: &Bound<'_, PyAny>, cache: &PyOnceLock<Py<PyType>>) -> Py
 pub(crate) fn needs_true_year(year: i32) -> bool {
     matches!(year, 1 | 1970 | 1972)
 }
-
-static PANDAS_NAT: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 
 /// Reject actual pandas missing dates before reading their datetime base storage.
 /// Ordinary values require no pandas import or Python callbacks.
@@ -287,7 +389,7 @@ pub(crate) fn is_nat(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     if unsafe { ffi::PyDate_Check(value.as_ptr()) == 0 } {
         return Ok(false);
     }
-    pandas_scalar(value, &PANDAS_NAT)
+    pandas_scalar(value, |snapshot| &snapshot.nat)
 }
 
 /// Actual Timestamp wall fields and sub-microsecond remainder from public ticks.
@@ -312,7 +414,7 @@ pub(crate) fn timestamp_parts(value: &Bound<'_, PyAny>) -> PyResult<Option<([i64
     if value.is_exact_instance_of::<PyDateTime>() || crate::pydt::is_exact(value) {
         return Ok(None);
     }
-    if !pandas_scalar(value, &PANDAS_TIMESTAMP)? {
+    if !pandas_scalar(value, |snapshot| &snapshot.timestamp)? {
         return Ok(None);
     }
     let fields = timestamp_local_fields(value)?;
@@ -322,9 +424,12 @@ pub(crate) fn timestamp_parts(value: &Bound<'_, PyAny>) -> PyResult<Option<([i64
 
 /// Return the already committed Timestamp descriptors; never prepare them on a hot call.
 fn timestamp_properties(py: Python<'_>) -> PyResult<&TimestampProperties> {
-    TIMESTAMP_PROPERTIES.get(py).ok_or_else(|| {
-        crate::error_context::runtime("pandas Timestamp properties are not initialized")
-    })
+    PANDAS
+        .get(py)
+        .map(|snapshot| &snapshot.timestamp_properties)
+        .ok_or_else(|| {
+            crate::error_context::runtime("pandas Timestamp properties are not initialized")
+        })
 }
 
 /// Read actual local fields from a proven Timestamp, without any offset callback.
@@ -496,20 +601,25 @@ pub(crate) fn duration_nanoseconds(value: &Bound<'_, PyAny>) -> PyResult<Option<
     // SAFETY: only the actual type of the live object is read.
     if unsafe { ffi::PyDelta_Check(value.as_ptr()) == 0 }
         || value.is_exact_instance_of::<PyDelta>()
-        || !pandas_scalar(value, &PANDAS_TIMEDELTA)?
+        || !pandas_scalar(value, |snapshot| &snapshot.duration)?
     {
         return Ok(None);
     }
-    let property = DURATION_PROPERTY.get(value.py()).ok_or_else(|| {
-        crate::error_context::runtime("pandas Timedelta property is not initialized")
-    })?;
+    let property = PANDAS
+        .get(value.py())
+        .map(|snapshot| &snapshot.duration_ticks)
+        .ok_or_else(|| {
+            crate::error_context::runtime("pandas Timedelta property is not initialized")
+        })?;
     let scalar = property.read(value)?;
     crate::numpy_scalar::duration_nanoseconds(&scalar)
 }
 
 /// Retain the prepared actual pandas duration base for reflected protocol checks.
 pub(crate) fn timedelta_type(py: Python<'_>) -> Option<Bound<'_, PyType>> {
-    PANDAS_TIMEDELTA.get(py).map(|class| class.bind(py).clone())
+    PANDAS
+        .get(py)
+        .map(|snapshot| snapshot.duration.bind(py).clone())
 }
 
 /// Prove actual Timestamp ancestry, including children whose names differ.
@@ -521,22 +631,27 @@ pub(crate) fn is_timestamp(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     {
         return Ok(false);
     }
-    pandas_scalar(value, &PANDAS_TIMESTAMP)
+    pandas_scalar(value, |snapshot| &snapshot.timestamp)
 }
 
 /// Borrow the cached base type, retained by the interpreter-aware type cache.
 pub(crate) fn timestamp_type(py: Python<'_>) -> Option<*mut ffi::PyTypeObject> {
-    PANDAS_TIMESTAMP
+    PANDAS
         .get(py)
-        .map(|class| class.bind(py).as_type_ptr())
+        .map(|snapshot| snapshot.timestamp.bind(py).as_type_ptr())
 }
 
 /// Borrow the already registered scalar class for a necessary dynamic carrier.
 pub(crate) fn timestamp_class(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
-    PANDAS_TIMESTAMP
+    PANDAS
         .get(py)
-        .map(|class| class.bind(py))
+        .map(|snapshot| snapshot.timestamp.bind(py))
         .ok_or_else(|| crate::error_context::runtime("pandas Timestamp is not registered"))
+}
+
+/// Borrow the comparison capability from the same snapshot as its descriptors.
+pub(crate) fn timestamp_comparison(py: Python<'_>) -> Option<&TimestampComparison> {
+    PANDAS.get(py)?.timestamp_properties.comparison.as_ref()
 }
 
 /// Read the nanosecond remainder only from a proven pandas Timestamp.
