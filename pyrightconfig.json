@@ -5,7 +5,6 @@
   "include": [
     "src/rstimes",
     "tools/check_typing.py",
-    "tools/check_documentation.py",
     "tools/check_public_docs.py",
     "tools/distribution_manifest.py",
     "tools/download_public.py",

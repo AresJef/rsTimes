@@ -3,7 +3,7 @@
 Only copy/save operations enter this module. Date operations never scan state.
 """
 from copy import copy, deepcopy
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from .._core.protocol import copy_reduction, reconstruct_copy, NATIVE_COPY
 from .._core.protocol import apply_state, reduce_ex
 
@@ -13,7 +13,14 @@ from .._pddt.range import _ARRAY_HAS_FREQ
 # Actual DatetimeIndex-owned keys verified in all three supported environments.
 # Other underscore-prefixed business fields remain ordinary user state.
 _CORE_KEYS=frozenset(("_data","_name","_cache","_id","_references"))
-_DEFAULT_REDUCERS = None
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    # Pddt registers both reducers before its reconstruction hooks can run.
+    _Reducer = Callable[..., str | tuple[object, ...]]
+    _DEFAULT_REDUCERS: tuple[_Reducer, _Reducer]
+else:
+    _DEFAULT_REDUCERS = None
 if not _ARRAY_HAS_FREQ:
     # pandas3.1 owns frequency on the Index; it belongs to the date core.
     _CORE_KEYS = _CORE_KEYS | {"_freq"}

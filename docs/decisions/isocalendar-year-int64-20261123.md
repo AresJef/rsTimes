@@ -44,14 +44,14 @@
 
 | 面向用户的位置 | 所需文案与例子 | 逐项验收 |
 | --- | --- | --- |
-| `Pddt.isocalendar`。`src/rstimes/pddt.py` 第 3319 行、`pddt.pyi` 第 2208 行 → `api/reference/rstimes/pddt/index.html#rstimes.pddt.Pddt.isocalendar`。 | “Get the ISO week year, week number, and weekday for each date.” Returns 说明 “The table keeps your date index. The year column uses nullable Int64. The week and day columns use nullable UInt32. A missing date leaves all three cells missing.” 将只显示第 53 周的首例换成第 4 节的负年加缺失例。 | A/B/D。两包实际 `inspect.getdoc(Pddt.isocalendar)`、安装存根及渲染 Returns 均能回答“负年能取吗、哪列变了、索引和缺失怎样”。同版网页有 Pddt 自己的例子。 |
+| `Pddt.isocalendar`。`src/rstimes/pddt.py` → `api/reference/rstimes/pddt/index.html#rstimes.pddt.Pddt.isocalendar`。 | “Get the ISO week year, week number, and weekday for each date.” Returns 说明 “The table keeps your date index. The year column uses nullable Int64. The week and day columns use nullable UInt32. A missing date leaves all three cells missing.” 将只显示第 53 周的首例换成第 4 节的负年加缺失例。 | A/B/D。两包实际 `inspect.getdoc(Pddt.isocalendar)`、安装包内联声明及渲染 Returns 均能回答“负年能取吗、哪列变了、索引和缺失怎样”。同版网页有 Pddt 自己的例子。 |
 | `Pldt.isocalendar`。`src/rstimes/pldt.pyi` 第 2307 行 → `api/reference/rstimes/pldt/index.html#rstimes.pldt.Pldt.isocalendar`。 | “Get the ISO week year, week number, and weekday for each date in this column.” Returns 写明原生 Struct Series、原名及 “The year field uses Int64. The week and day fields use UInt32. A missing date gives a null result.” 本地例用 `Pldt(...).isocalendar()` 展示完整负年记录与 null。 | A/B/C/D。查实际 Pldt 帮助、独立存根块和 API 页。点开 Pldt 指南锚点，看到类方法的真实调用。 |
 | `Series.pldt.isocalendar`。`pldt.pyi` 第 6697 行 → `api/polars-series.html#polars.Series.pldt.isocalendar`。 | “Read the ISO week fields from a Polars date Series.” Returns 给同一 Struct、字段类型、名称与 null。用原生 Series 算 `2021-01-01`，显示 `year=2020, week=53, day=5`，让读者看出它与公历年的差别。 | A/B/C/D。示例含注册导入及 `source.pldt.isocalendar()`，源码外复制可执行。拿可运行且输出相同的 `Pldt.isocalendar()` 例子替换时，此接收者检查须失败。 |
 | `Expr.pldt.isocalendar`。`pldt.pyi` 第 10675 行 → `api/polars-expressions.html#polars.Expr.pldt.isocalendar`。 | “Build an expression that returns the ISO week fields for each date.” Returns 写明实际计算后得到同一 Struct。举例使用 `pl.col("event").pldt.isocalendar()`。Raises 解释地区日期超出支持范围会在 `select` 或 `collect` 算行时报 `polars.exceptions.ComputeError`。 | B/C/D。检查 Expr 特有的存根和 HTML。点到 Expr 例、实际 `select` 和 lazy `collect`，核名称、低于零的年值与 schema。换成能算出同一结果的 eager 例应精确报到本入口。 |
 | 三个 Polars 入口的共享运行帮助。`src/rstimes/pldt.py` 的 `_QueryMethods.isocalendar` 第 2984 行。 | 共用一份说明，保留 “On a Pldt”“On a native Polars Series”“In a Polars query” 等简短标签，分别给真实接收者及同版路线。eager 错误可写 “A date can fit in the column and still be outside the range supported for its named time zone.” Expr 段说明发生在算行阶段。保留实际的无效输入类型说明。 | C/D/E。在两份安装分别通过类、真实 Series 的命名空间、真实 Expr 的命名空间读取运行帮助，允许它们共用同一函数。按标签验证各自路径及对应结果，删除一条应报出该入口。 |
-| 相邻的 `isoyear()` 提示。`pldt.py` 第 2409 行，`pldt.pyi` 第 1840、6230、10158 行及对应三张 API 页的 `.isoyear` 锚点。 | 清理将单年查询解释成规避 UInt32 表容量的措辞。用一句 “Get just the ISO week year. It can be negative.” 相应原生 Series/Expr 返回和地区时区限制按该入口的既有帮助保留。Pddt 的 `pddt.py:3008`、`pddt.pyi:1954` 已说明有符号，复核其文字即可。 | A/C/E。一句解释适合此用途，可链接本接收者的同版日历表示例。不要把三字段内容复制到每个单年查询。读者不能得到换成 `isoyear()` 就能绕过地区时区范围的暗示。 |
+| 相邻的 `isoyear()` 提示。`pldt.py` 第 2409 行，`pldt.pyi` 第 1840、6230、10158 行及对应三张 API 页的 `.isoyear` 锚点。 | 清理将单年查询解释成规避 UInt32 表容量的措辞。用一句 “Get just the ISO week year. It can be negative.” 相应原生 Series/Expr 返回和地区时区限制按该入口的既有帮助保留。Pddt 的 `pddt.py` 已说明有符号，复核其文字即可。 | A/C/E。一句解释适合此用途，可链接本接收者的同版日历表示例。不要把三字段内容复制到每个单年查询。读者不能得到换成 `isoyear()` 就能绕过地区时区范围的暗示。 |
 
-[两种 Pddt 文案来源][pdpy] · [Pddt 存根][pdstub] · [共享 Polars 帮助][plpy] · [三个独立的 Polars 存根块][plstub]
+[Pddt 内联类型与帮助][pdpy] · [共享 Polars 帮助][plpy] · [三个独立的 Polars 存根块][plstub]
 
 ## 4. Pages、仓内指南与发行文案逐页落点
 
@@ -171,7 +171,6 @@ Pages 用同一产品绑定的输入重新生成。每改完一页就运行该�
 [calrs]: ../../rust/calendar_query.rs
 [pdrs]: ../../rust/pddt/queries.rs
 [pdpy]: ../../src/rstimes/pddt.py
-[pdstub]: ../../src/rstimes/pddt.pyi
 [plrs]: ../../rust/pldt/queries.rs
 [plpy]: ../../src/rstimes/pldt.py
 [plstub]: ../../src/rstimes/pldt.pyi

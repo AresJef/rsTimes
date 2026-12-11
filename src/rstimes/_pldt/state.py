@@ -5,6 +5,7 @@ inspect business dictionaries, slots, reduction hooks or namespace caches.
 """
 
 from copy import copy, deepcopy
+from typing import TYPE_CHECKING
 
 from . import pl
 from .._native import _pldt_core, _pldt_copy_core
@@ -14,7 +15,14 @@ from .._core.polars_interop import plain_series
 from ..errors import _own_error, _external_error
 
 _BASE = None
-_DEFAULT_REDUCERS = None
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    # Pldt registers both reducers before its reconstruction hooks can run.
+    _Reducer = Callable[..., str | tuple[object, ...]]
+    _DEFAULT_REDUCERS: tuple[_Reducer, _Reducer]
+else:
+    _DEFAULT_REDUCERS = None
 _NAMESPACE_DESCRIPTOR = pl.api.NameSpace
 
 
