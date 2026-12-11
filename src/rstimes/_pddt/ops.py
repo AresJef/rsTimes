@@ -175,11 +175,27 @@ def _from_calendar(cls: type[_PddtT], components, kind, size, tz, unit, name, am
     return _new_factory_index(cls, packed, selected, zone, source_name if name is None else name)
 
 _UNSET = object()
+_TRANSFORM_ROLES: dict[str, tuple[tuple[str, bool], ...]] = {}
 
 def _transformed(self: _PddtT, kind, values, entry, policy=None, target=None, replace_zone=False) -> _PddtT:
     length = len(self)
-    components = [_component(value, length, entry, kind, index, parameter)
-        for index, (value, (parameter, _)) in enumerate(zip(values, _date_transform_roles(kind), strict=True))]
+    roles = _TRANSFORM_ROLES.get(kind)
+    if roles is None:
+        # A concurrent first reader may publish the same immutable tuple.
+        roles = tuple(_date_transform_roles(kind))
+        _TRANSFORM_ROLES[kind] = roles
+    components = []
+    increment = kind in ("add", "sub")
+    zero = None
+    for index, (value, (parameter, _)) in enumerate(zip(values, roles, strict=True)):
+        if increment and type(value) is int and value == 0:
+            if zero is None:
+                # Every increment role accepts the same required integer.
+                zero = _component(value, length, entry, kind, index, parameter)
+            component = zero
+        else:
+            component = _component(value, length, entry, kind, index, parameter)
+        components.append(component)
     packed, selected, zone, changed = _pddt_transform(_snapshot_ticks(self.asi8),
         self.unit, self.tz, kind, components, entry, policy, target, replace_zone)
     if not changed:

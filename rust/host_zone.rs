@@ -11,6 +11,9 @@ use rstimes_core::zone::temporal_zone::ZoneError;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::Mutex;
+
+const MIN_DATETIME_NS: i128 = -62_135_596_800_000_000_000;
+const MAX_DATETIME_NS: i128 = 253_402_300_799_999_999_999;
 /// Necessary dynamic protocol carrier, offset and wall value from one conversion.
 pub(crate) fn utc_local<'py>(
     ns: i128,
@@ -45,12 +48,6 @@ pub(crate) fn utc_local<'py>(
     Ok((local, offset, wall + ns.rem_euclid(1000)))
 }
 
-struct WallProbe<'py> {
-    fields: [i64; 7],
-    carrier: Bound<'py, PyDateTime>,
-    offsets: Option<(i64, i64)>,
-}
-
 #[derive(Clone, Copy)]
 struct ScalarOffsets {
     wall_us: i128,
@@ -60,14 +57,17 @@ struct ScalarOffsets {
 /// A host-owned timezone. The generic core never receives the Python object itself.
 pub(crate) struct HostRegion<'a, 'py> {
     zone: &'a Bound<'py, PyAny>,
+    exact_zoneinfo: bool,
     scalar: bool,
     latest: Cell<Option<ScalarOffsets>>,
 }
 
 impl<'a, 'py> HostRegion<'a, 'py> {
+    #[inline]
     pub(crate) fn column(zone: &'a Bound<'py, PyAny>) -> Self {
         Self {
             zone,
+            exact_zoneinfo: pydt::is_exact_zoneinfo(zone),
             scalar: false,
             latest: Cell::new(None),
         }
@@ -76,11 +76,18 @@ impl<'a, 'py> HostRegion<'a, 'py> {
     pub(crate) fn scalar(zone: &'a Bound<'py, PyAny>) -> Self {
         Self {
             zone,
+            exact_zoneinfo: pydt::is_exact_zoneinfo(zone),
             scalar: true,
             latest: Cell::new(None),
         }
     }
 
+    #[inline]
+    pub(crate) fn is_exact_zoneinfo(&self) -> bool {
+        self.exact_zoneinfo
+    }
+
+    #[inline(always)]
     fn carrier(&self, wall: i128) -> PyResult<([i64; 7], Bound<'py, PyDateTime>)> {
         let fields = crate::parser::objects::wide_microsecond_fields(wall.div_euclid(1000))?;
         if !(1..=9999).contains(&fields[0]) {
@@ -94,20 +101,14 @@ impl<'a, 'py> HostRegion<'a, 'py> {
         ))
     }
 
-    fn probe(&self, wall: i128) -> PyResult<WallProbe<'py>> {
-        let (fields, carrier) = self.carrier(wall)?;
+    fn scalar_offsets(&self, wall: i128) -> PyResult<Option<(i64, i64)>> {
+        let (_, carrier) = self.carrier(wall)?;
         let offsets = pydt::regional_offsets(&carrier, self.zone)?;
-        if self.scalar {
-            self.latest.set(Some(ScalarOffsets {
-                wall_us: wall.div_euclid(1000),
-                offsets,
-            }));
-        }
-        Ok(WallProbe {
-            fields,
-            carrier,
+        self.latest.set(Some(ScalarOffsets {
+            wall_us: wall.div_euclid(1000),
             offsets,
-        })
+        }));
+        Ok(offsets)
     }
 
     /// Read the fold of a selected scalar occurrence. An offset-free target
@@ -115,14 +116,57 @@ impl<'a, 'py> HostRegion<'a, 'py> {
     pub(crate) fn selected_fold(&self, wall: i128, instant: i128) -> PyResult<Option<i32>> {
         let offsets = match self.latest.get() {
             Some(probe) if probe.wall_us == wall.div_euclid(1000) => probe.offsets,
-            _ => self.probe(wall)?.offsets,
+            _ => self.scalar_offsets(wall)?,
         };
         Ok(offsets.map(|(first, second)| {
             i32::from(first != second && wall - instant == i128::from(second) * 1000)
         }))
     }
+
+    // Keep the custom protocol out of the standard column probe.
+    #[inline(never)]
+    fn custom_candidates(
+        &self,
+        wall: i128,
+        before: i64,
+        after: i64,
+        fields: &[i64; 7],
+        carrier: &Bound<'py, PyDateTime>,
+    ) -> PyResult<Candidates> {
+        let zone = self.zone;
+        let left = wall - i128::from(before) * 1000;
+        let right = wall - i128::from(after) * 1000;
+        // A real custom protocol may not follow ZoneInfo's offset ordering.
+        // Validate candidates through the already-consumed offsets, without asking
+        // utcoffset a second time for the same probe.
+        let valid = |offset| -> PyResult<bool> {
+            let back = pydt::roundtrip_offset(carrier, zone, offset)?;
+            Ok(&pydt::parts(back.cast::<pyo3::types::PyDateTime>()?) == fields)
+        };
+        let a = valid(before)?;
+        let b = if self.scalar && (before == after || a && pydt::uses_builtin_fromutc(zone)?) {
+            false
+        } else {
+            valid(after)?
+        };
+        match (a, b) {
+            (true, true) if left != right => {
+                Ok(Candidates::Repeated(left.min(right), left.max(right)))
+            }
+            (true, _) => Ok(Candidates::One(left)),
+            (_, true) => Ok(Candidates::One(right)),
+            _ if before != after => Ok(Candidates::Gap {
+                before: before.min(after),
+                after: before.max(after),
+            }),
+            _ => Err(crate::error_context::value_error(
+                "timezone cannot confirm any existing local date",
+            )),
+        }
+    }
 }
 
+#[inline]
 fn ordered_candidates(wall: i128, before: i64, after: i64) -> Candidates {
     let first = wall - i128::from(before) * 1000;
     if after > before {
@@ -154,13 +198,17 @@ impl RegionalZone for HostRegion<'_, '_> {
         crate::error_context::period_error(error)
     }
 
+    #[inline]
     fn candidates(&self, wall: i128) -> PyResult<Candidates> {
         let zone = self.zone;
-        let WallProbe {
-            fields,
-            carrier,
-            offsets,
-        } = self.probe(wall)?;
+        let (fields, carrier) = self.carrier(wall)?;
+        let offsets = pydt::regional_offsets(&carrier, zone)?;
+        if self.scalar {
+            self.latest.set(Some(ScalarOffsets {
+                wall_us: wall.div_euclid(1000),
+                offsets,
+            }));
+        }
         let Some((before, after)) = offsets else {
             return if self.scalar {
                 Ok(Candidates::One(wall))
@@ -170,56 +218,28 @@ impl RegionalZone for HostRegion<'_, '_> {
                 ))
             };
         };
-        if pydt::standard_region(zone)? {
+        if self.exact_zoneinfo || pydt::standard_region(zone)? {
             return Ok(ordered_candidates(wall, before, after));
         }
-        let left = wall - i128::from(before) * 1000;
-        let right = wall - i128::from(after) * 1000;
-        // A real custom protocol may not follow ZoneInfo's offset ordering.
-        // Validate candidates through the already-consumed offsets, without asking
-        // utcoffset a second time for the same probe.
-        let valid = |offset| -> PyResult<bool> {
-            let back = pydt::roundtrip_offset(&carrier, zone, offset)?;
-            Ok(pydt::parts(back.cast::<pyo3::types::PyDateTime>()?) == fields)
-        };
-        let a = valid(before)?;
-        let b = if self.scalar && (before == after || a && pydt::uses_builtin_fromutc(zone)?) {
-            false
-        } else {
-            valid(after)?
-        };
-        match (a, b) {
-            (true, true) if left != right => {
-                Ok(Candidates::Repeated(left.min(right), left.max(right)))
-            }
-            (true, _) => Ok(Candidates::One(left)),
-            (_, true) => Ok(Candidates::One(right)),
-            _ if before != after => Ok(Candidates::Gap {
-                before: before.min(after),
-                after: before.max(after),
-            }),
-            _ => Err(crate::error_context::value_error(
-                "timezone cannot confirm any existing local date",
-            )),
-        }
+        self.custom_candidates(wall, before, after, &fields, &carrier)
     }
 
     fn boundary_candidates(&self, wall: i128) -> PyResult<Candidates> {
         if !self.scalar {
             return self.candidates(wall);
         }
-        Ok(match self.probe(wall)?.offsets {
+        Ok(match self.scalar_offsets(wall)? {
             Some((before, after)) => ordered_candidates(wall, before, after),
             None => Candidates::One(wall),
         })
     }
-
     fn validate_boundary(&self, selected: Resolved) -> PyResult<()> {
         if self.scalar
             && self
                 .latest
                 .get()
                 .is_some_and(|probe| probe.offsets.is_some())
+            && !self.exact_zoneinfo
             && !pydt::standard_region(self.zone)?
         {
             let (fields, carrier) = self.carrier(selected.wall)?;
@@ -246,10 +266,11 @@ impl RegionalZone for HostRegion<'_, '_> {
         utc_local(instant, self.zone).map(|(_, _, wall)| wall)
     }
 
+    #[inline]
     fn boundary_wall(&self, aligned: i128, candidate: i128, wall: i128) -> PyResult<i128> {
         if self.scalar && aligned.div_euclid(1000) == candidate.div_euclid(1000) {
-            // datetime sees only a microsecond. Keep its established wall fields
-            // even when the equivalent UTC carrier lies beyond its civil years.
+            // datetime sees only a microsecond. Scalar operations also retain
+            // the wall fields when the equivalent UTC carrier is out of range.
             Ok(wall + (aligned - candidate))
         } else {
             self.wall(aligned)
@@ -257,8 +278,7 @@ impl RegionalZone for HostRegion<'_, '_> {
     }
 
     fn wall_limits(&self) -> Option<(i128, i128)> {
-        self.scalar
-            .then_some((-62_135_596_800_000_000_000, 253_402_300_799_999_999_999))
+        self.scalar.then_some((MIN_DATETIME_NS, MAX_DATETIME_NS))
     }
 }
 
@@ -336,6 +356,20 @@ struct ZoneOrigins {
     reduce: Py<PyAny>,
     file_error: Py<PyType>,
     entries: Mutex<VecDeque<OriginEntry>>,
+}
+
+fn zone_origins(py: Python<'_>, base: &Bound<'_, PyType>) -> PyResult<&'static ZoneOrigins> {
+    crate::python_cache::get_or_prepare(&ZONE_ORIGIN, py, || {
+        Ok(ZoneOrigins {
+            reduce: base.getattr("__reduce__")?.unbind(),
+            file_error: py
+                .import("pickle")?
+                .getattr("PicklingError")?
+                .cast_into::<PyType>()?
+                .unbind(),
+            entries: Mutex::new(VecDeque::new()),
+        })
+    })
 }
 
 impl ZoneOrigins {
@@ -436,21 +470,10 @@ fn pddt_named_zone_rules(
             }
         }
     }
-    let origin = crate::python_cache::get_or_prepare(&ZONE_ORIGIN, py, || {
-        Ok(ZoneOrigins {
-            reduce: base.getattr("__reduce__")?.unbind(),
-            file_error: py
-                .import("pickle")?
-                .getattr("PicklingError")?
-                .cast_into::<PyType>()?
-                .unbind(),
-            entries: Mutex::new(VecDeque::new()),
-        })
-    })?;
     // The original standard descriptor reports file provenance before doing
     // any _unpickle lookup. The live check above makes that lookup safe too.
     // No object pickle override, private C layout or key-based guess is used.
-    origin.named(value)
+    zone_origins(py, base)?.named(value)
 }
 
 /// A stored key proves rule equality only for reliable live named rules.

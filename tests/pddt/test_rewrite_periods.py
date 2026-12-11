@@ -197,10 +197,178 @@ def test_snap_considers_both_repeated_starts_and_skips_entire_missing_days():
     assert x.snap("h")[0].hour==3
 
 
+@pytest.mark.parametrize("unit,scale", [("us", 10**6), ("ns", 10**9)])
+@pytest.mark.parametrize("method,seconds,offsets", [
+    ("to_start_of", -1200, (-3600, 0, -7200)),
+    ("to_end_of", -3600, (-3600, -1800, -7200)),
+])
+def test_boundary_projects_aligned_candidates_through_the_original_file_zone(unit, scale, method, seconds, offsets):
+    from datetime import datetime
+    from io import BytesIO
+    from struct import pack
+    from zoneinfo import ZoneInfo
+
+    header = pack(">4sc15x6I", b"TZif", b"\0", 0, 0, 0, 2, 3, 6)
+    transitions = pack(">2i2B", -1800, 1800, 1, 2)
+    types = b"".join(pack(">iBB", offset, 0, i * 2) for i, offset in enumerate(offsets))
+    zone = ZoneInfo.from_file(BytesIO(header + transitions + types + b"A\0B\0C\0"), key="America/New_York")
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    instant = epoch + timedelta(seconds=seconds)
+    source = Pddt([instant], unit=unit).tz_convert(zone)
+    result = getattr(source, method)("h")
+    expected = 3600 * scale - int(method == "to_end_of")
+    assert result.tz is zone and result.unit == unit and result.asi8.tolist() == [expected]
+
+    actual_us = int(result.asi8[0]) // (scale // 10**6)
+    wall = (epoch + timedelta(microseconds=actual_us)).astimezone(zone).replace(tzinfo=None)
+    lower = instant.astimezone(zone).replace(minute=0, second=0, microsecond=0, tzinfo=None)
+    assert lower <= wall < lower + timedelta(hours=1)
+    assert wall == lower + (timedelta(hours=1, microseconds=-1) if method == "to_end_of" else timedelta())
+
+
+def test_nuuk_october_2023_boundaries_project_inside_the_source_hour():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo("America/Nuuk")
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    start = datetime(2023, 10, 28, 20, tzinfo=timezone.utc)
+    instants = [start + timedelta(minutes=15 * i) for i in range(57)]
+    source = Pddt(instants, unit="us").tz_convert(zone)
+    for method in ("to_start_of", "to_end_of"):
+        ticks = getattr(source, method)("h").asi8.tolist()
+        for instant, tick in zip(instants, ticks, strict=True):
+            lower = instant.astimezone(zone).replace(minute=0, second=0, microsecond=0, tzinfo=None)
+            actual = (epoch + timedelta(microseconds=tick)).astimezone(zone).replace(tzinfo=None)
+            assert lower <= actual < lower + timedelta(hours=1)
+
+
+@pytest.mark.parametrize("descending", [False, True])
+@pytest.mark.parametrize("key,walls,expected", [
+    ("America/New_York", [f"2024-03-{day:02d} 09:00" for day in range(5, 16)],
+     [f"2024-03-{day:02d} 00:00" for day in range(5, 16)]),
+    ("Pacific/Apia", ["2011-12-29 09:00", "2011-12-29 12:00", "2011-12-31 10:00", "2011-12-31 20:00"],
+     ["2011-12-29 00:00", "2011-12-31 00:00", "2011-12-31 00:00", "2012-01-01 00:00"]),
+])
+def test_snap_reuses_adjacent_verified_boundaries_in_both_orders(descending, key, walls, expected):
+    order = slice(None, None, -1 if descending else 1)
+    source = Pddt(walls[order], tz=key, unit="us", name="stamp")
+    result = source.snap("D")
+    ticks = Pddt(expected[order], tz=key, unit="us").asi8.tolist()
+    assert result.asi8.tolist() == ticks
+    assert result.name == source.name and result.dtype == source.dtype
+
+
 def test_snap_losing_far_boundary_does_not_cause_false_ns_overflow():
     x=Pddt(np.array([-2**63+1,2**63-1],dtype="i8").view("datetime64[ns]"))
     got=x.snap("Y")
     assert got.year.tolist()==[1678,2262]
+
+
+@pytest.mark.parametrize("method", ["round", "floor", "ceil", "snap"])
+def test_repeated_sources_and_shared_wall_targets_keep_each_fold(method):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo("America/New_York")
+    first = datetime(2024, 11, 3, 1, 13, tzinfo=zone)
+    second = first.replace(minute=14, fold=1)
+    dates = Pddt([first, first, None, second, second], unit="us", name="event")
+    result = getattr(dates, method)("h" if method == "snap" else "30min")
+    assert [None if pd.isna(value) else value.fold for value in result] == [0, 0, None, 1, 1]
+    assert result.name == "event" and result.unit == "us"
+    minute = 30 if method == "ceil" else 0
+    assert [value.minute for value in result if not pd.isna(value)] == [minute] * 4
+
+
+@pytest.mark.parametrize("method", ["round", "snap"])
+def test_repeated_instants_keep_custom_timezone_callback_order(method):
+    from datetime import datetime, tzinfo
+    from zoneinfo import ZoneInfo
+
+    events = []
+    base = ZoneInfo("America/New_York")
+
+    class DynamicZone(tzinfo):
+        def fromutc(self, value):
+            events.append(("fromutc", value.hour, value.minute))
+            return base.fromutc(value.replace(tzinfo=base)).replace(tzinfo=self)
+
+        def utcoffset(self, value):
+            if value is not None:
+                events.append(("offset", value.hour, value.minute, value.fold))
+                return base.utcoffset(value.replace(tzinfo=base))
+            return None
+
+        def dst(self, value):
+            return base.dst(value.replace(tzinfo=base)) if value is not None else None
+
+    zone = DynamicZone()
+    value = datetime(2024, 1, 1, 12, 13, tzinfo=zone)
+    single, repeated = Pddt([value]), Pddt([value] * 3)
+    events.clear()
+    expected = getattr(single, method)("h").asi8.tolist()
+    row_events = events.copy()
+    assert row_events[0] == ("fromutc", 17, 13)
+    events.clear()
+    assert getattr(repeated, method)("h").asi8.tolist() == expected * 3
+    assert events == row_events * 3
+
+
+@pytest.mark.parametrize("method", ["round", "snap"])
+def test_repeated_instants_keep_same_key_file_zone_periods(method):
+    from importlib.resources import files
+    from pathlib import Path
+    from zoneinfo import TZPATH, ZoneInfo
+
+    key = "America/New_York"
+    path = next((file for root in TZPATH if (file := Path(root) / "Australia/Lord_Howe").is_file()), None)
+    if path is None:
+        path = files("tzdata.zoneinfo").joinpath("Australia", "Lord_Howe")
+    with path.open("rb") as zone_file:
+        file_zone = ZoneInfo.from_file(zone_file, key=key)
+    source = Pddt(["2024-06-01 00:20Z"] * 2, unit="us")
+    for zone, target in [(ZoneInfo(key), "00:00"), (file_zone, "00:30")]:
+        result = getattr(source.tz_convert(zone), method)("h")
+        expected = pd.Timestamp(f"2024-06-01 {target}Z").as_unit("us").asm8.view("i8")
+        assert result.tzinfo is zone and result.asi8.tolist() == [expected] * 2
+
+
+def test_transform_roles_and_zero_components_are_safe_in_parallel(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from rstimes._pddt import ops
+
+    monkeypatch.setattr(ops, "_TRANSFORM_ROLES", {})
+    source = Pddt(["2024-03-09 12:34", None], tz="America/New_York", unit="us", name="stamp")
+    missing = -2**63
+    expected = {
+        "add": pd.Timestamp("2024-03-10 16:34Z"),
+        "sub": pd.Timestamp("2024-03-08 17:34Z"),
+        "replace": pd.Timestamp("2024-03-09 14:34Z"),
+    }
+    start = Barrier(6, timeout=30)
+
+    def transform(index):
+        method = list(expected)[index % len(expected)]
+        start.wait()
+        if method == "replace":
+            result = source.pddt.replace(hour=9)
+            with pytest.raises(ValueError, match=r"day.*inclusive range"):
+                source.pddt.replace(day=32, hour=24)
+        else:
+            operation = getattr(source, method)
+            result = operation(days=1)
+            with pytest.raises(TypeError, match=rf"Pddt\.{method}.*days.*bool"):
+                operation(days=False, hours=1.5)
+            assert operation() is source
+        tick = expected[method].as_unit("us").asm8.view("i8")
+        assert result.asi8.tolist() == [tick, missing]
+        assert result.tzinfo is source.tzinfo and result.unit == "us" and result.name == "stamp"
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(transform, range(6)))
+    assert set(ops._TRANSFORM_ROLES) == set(expected)
 
 
 def test_snap_all_554_approved_names_have_independent_calendar_expectations():

@@ -1,5 +1,6 @@
 //! Owned batch fields and checked final date-buffer materialization.
 use crate::epoch::{Parsed, Unit, Zone};
+use crate::host_zone::HostRegion;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -327,10 +328,28 @@ fn finalize<'py, const LOSSLESS: bool>(
     let unit = requested.unwrap_or(rows.unit);
     policy.check_len(rows.values.len())?;
     let length = rows.values.len();
-    let mut offsets = vec![None; rows.zones.len()];
+    let mut prepared: Vec<_> = rows
+        .zones
+        .iter()
+        .map(|zone| {
+            let region = match zone {
+                Zone::Object(object) => Some(HostRegion::column(object.bind(py))),
+                _ => None,
+            };
+            (None, region)
+        })
+        .collect();
     let mut pending = Vec::new();
-    let reuse_forward = policy.reuses_forward_localization();
-    let mut previous_forward = None;
+    // All valid rows must come from the same naive role and share one target.
+    // Rows with parsed source zones may already have been grouped by named rules.
+    let reusable = policy.is_scalar()
+        && rows.zones.len() == 2
+        && target.is_some_and(|target| !target.is_none())
+        && prepared
+            .get(selected)
+            .and_then(|(_, region)| region.as_ref())
+            .is_some_and(HostRegion::is_exact_zoneinfo);
+    let mut previous_localized = None;
     for (i, (value, source)) in rows.values.iter_mut().zip(&rows.sources).enumerate() {
         let Some(ns) = value else {
             continue;
@@ -343,12 +362,12 @@ fn finalize<'py, const LOSSLESS: bool>(
         } else {
             source.zone
         };
-        let offset = if let Some(value) = offsets[zone] {
-            value
-        } else {
-            let value = fixed_offset(py, &rows.zones[zone])?;
-            offsets[zone] = Some(value);
-            value
+        let (offset, region) = prepared
+            .get_mut(zone)
+            .ok_or_else(|| crate::error_context::runtime("missing prepared timezone slot"))?;
+        let offset = match *offset {
+            Some(value) => value,
+            None => *offset.insert(fixed_offset(py, &rows.zones[zone])?),
         };
         if let Some(offset) = offset {
             *ns = ns
@@ -358,27 +377,23 @@ fn finalize<'py, const LOSSLESS: bool>(
             if policy.infers() && pending.is_empty() {
                 pending.resize(length, None);
             }
-            let Zone::Object(object) = &rows.zones[zone] else {
-                return Err(crate::error_context::runtime(
-                    "missing regional timezone object",
-                ));
-            };
             let wall = *ns;
-            let tz = object.bind(py);
-            if let Some((previous_zone, previous_wall, localized)) = previous_forward
-                && (previous_zone, previous_wall) == (zone, wall)
+            if let Some((previous_wall, localized)) = previous_localized
+                && previous_wall == wall
             {
                 *value = localized;
                 continue;
             }
-            let localized = super::zones::localize(wall, tz, policy, unit, i, zone, &mut pending)
+            let region = region
+                .as_ref()
+                .ok_or_else(|| crate::error_context::runtime("missing regional timezone object"))?;
+            let localized = policy
+                .localize(wall, region, unit, i, zone, &mut pending)
                 .map_err(|error| {
-                crate::error_context::location(py, error, entry, &format!("result[{i}]"))
-            })?;
-            // The exact ZoneInfo instance has immutable rules. A policy with a
-            // mask or inference depends on the row, so its results stay local.
-            if reuse_forward && crate::pydt::is_exact_zoneinfo(tz) {
-                previous_forward = Some((zone, wall, localized));
+                    crate::error_context::location(py, error, entry, &format!("result[{i}]"))
+                })?;
+            if reusable {
+                previous_localized = Some((wall, localized));
             }
             *value = localized;
         }
