@@ -25,8 +25,8 @@ from .parser import Configs
 from ._native import _pldt_restore_core
 from ._pldt.state import _class as _state_class, _shell as _state_shell, _mark_sorted as _state_mark_sorted
 from ._pldt.state import (register as _state_register, capture as _capture_state,
-                          apply as _apply_state, recipe as _state_recipe, copy_value as _state_copy)
-from ._core.protocol import definition as _state_definition
+                          apply as _apply_state, recipe as _state_recipe, copy_value as _state_copy,
+                          reduce as _state_reduce)
 from ._core.polars_interop import plain_series as _plain_series, register as _register_polars_base
 from ._native import _pldt_check_numpy, _pldt_check_temporal
 from ._pldt.tz import prepare_timezone as _prepare_zone
@@ -1628,12 +1628,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
             The true final result exceeds the current unit/target capacity."""
-        if _state_definition(type(self), "__reduce__") is not Pldt.__reduce__:
-            try:
-                return self.__reduce__()
-            except Exception as error:
-                raise _external_error(error)
-        return _state_recipe(self, _restore_pldt)
+        return _state_reduce(self, protocol)
 
     def to_numpy(self, *, writable: _Boolean=False, allow_copy: _Boolean=True, allow_nat_collision: _Boolean=False) -> np.ndarray:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY030; see tests/typing/pyright_exceptions.json.
         """Use Polars' NumPy export, rejecting valid ticks that collide with NaT.

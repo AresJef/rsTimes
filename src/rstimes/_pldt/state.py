@@ -9,7 +9,7 @@ from copy import copy, deepcopy
 from . import pl
 from .._native import _pldt_core, _pldt_copy_core
 from .._core.protocol import definition, copy_reduction, reconstruct_copy, NATIVE_COPY
-from .._core.protocol import snapshot as _snapshot_state
+from .._core.protocol import apply_state, reduce_ex
 from .._core.polars_interop import plain_series
 from ..errors import _own_error, _external_error
 
@@ -45,35 +45,19 @@ def capture(value):
     return (dictionary or None, slots) if slots else dictionary or None
 
 
+def _update_dict(value, dictionary):
+    object.__getattribute__(value, "__dict__").update(dictionary)
+
+
 def apply(value, state):
-    """Apply ordinary state after core restoration, leaving its buffer intact."""
-    if state is None:
-        return
-    if issubclass(type(state), tuple):
-        if len(state) != 2:
-            raise _own_error(ValueError('business state must be a dictionary or dictionary/slots pair'), 'state', state)
-        dictionary, slots = state
-    else:
-        dictionary, slots = state, None
-    prepared = []
-    for label, part in (('dictionary', dictionary), ('slots', slots)):
-        if part is not None and not issubclass(type(part), dict):
-            raise _own_error(TypeError('must be a dictionary or None'), 'state.' + label, part)
-        part = _snapshot_state(part)
-        if part is not None and '_s' in part:
-            raise _own_error(ValueError('business state cannot replace the validated native date core'), 'state.' + label, part)
-        prepared.append(part)
-    dictionary, slots = prepared
-    if slots is not None and any(not issubclass(type(key), str) for key in dict.keys(slots)):
-        raise _own_error(TypeError('slot names must be strings'), 'state.slots', slots)
-    try:
-        if dictionary is not None:
-            object.__getattribute__(value, '__dict__').update(dictionary)
-        if slots is not None:
-            for key, item in dict.items(slots):
-                setattr(value, key, item)
-    except Exception as error:
-        raise _external_error(error)
+    return apply_state(
+        value, state, ("_s",), update=_update_dict,
+        protected_error="business state cannot replace the validated native date core",
+    )
+
+
+def reduce(value, protocol):
+    return reduce_ex(value, protocol, _DEFAULT_REDUCERS[1])
 
 
 def _class(cls):

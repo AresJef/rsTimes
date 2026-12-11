@@ -2,7 +2,7 @@
 
 import sys
 from types import ModuleType
-from typing import Literal, TYPE_CHECKING, TypeGuard, cast
+from typing import Literal, TYPE_CHECKING, TypeGuard
 
 from .._native import _configure_optional
 from ..errors import _own_error
@@ -52,9 +52,9 @@ def require_polars():
 
 
 def _has_exports(module: object, exports: tuple[str, ...]) -> TypeGuard[ModuleType]:
-    if not issubclass(type(module), ModuleType):
+    if type(module) is not ModuleType:
         return False
-    namespace = ModuleType.__getattribute__(cast(ModuleType, module), "__dict__")
+    namespace = vars(module)
     return all(name in namespace for name in exports)
 
 

@@ -76,6 +76,144 @@ impl Unit {
     }
 }
 
+/// Supported NumPy temporal units, using their public dtype codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum NumpyUnit {
+    /// NumPy `Y` unit.
+    Year = 0,
+    /// NumPy `M` unit.
+    Month = 1,
+    /// NumPy `W` unit.
+    Week = 2,
+    /// NumPy `D` unit.
+    Day = 4,
+    /// NumPy `h` unit.
+    Hour = 5,
+    /// NumPy `m` unit.
+    Minute = 6,
+    /// NumPy `s` unit.
+    Second = 7,
+    /// NumPy `ms` unit.
+    Millisecond = 8,
+    /// NumPy `us` unit.
+    Microsecond = 9,
+    /// NumPy `ns` unit.
+    Nanosecond = 10,
+}
+
+impl NumpyUnit {
+    /// Identify a supported unit from its native dtype code.
+    pub fn from_code(code: i32) -> Option<Self> {
+        Some(match code {
+            0 => Self::Year,
+            1 => Self::Month,
+            2 => Self::Week,
+            4 => Self::Day,
+            5 => Self::Hour,
+            6 => Self::Minute,
+            7 => Self::Second,
+            8 => Self::Millisecond,
+            9 => Self::Microsecond,
+            10 => Self::Nanosecond,
+            _ => return None,
+        })
+    }
+
+    /// Identify a supported unit from its dtype spelling.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "Y" => Self::Year,
+            "M" => Self::Month,
+            "W" => Self::Week,
+            "D" => Self::Day,
+            "h" => Self::Hour,
+            "m" => Self::Minute,
+            "s" => Self::Second,
+            "ms" => Self::Millisecond,
+            "us" => Self::Microsecond,
+            "ns" => Self::Nanosecond,
+            _ => return None,
+        })
+    }
+
+    /// Finest supported output resolution for a tick in this dtype.
+    pub fn resolution(self) -> Unit {
+        match self {
+            Self::Millisecond => Unit::Millisecond,
+            Self::Microsecond => Unit::Microsecond,
+            Self::Nanosecond => Unit::Nanosecond,
+            _ => Unit::Second,
+        }
+    }
+
+    /// Nanoseconds per fixed tick. Calendar years and months have no fixed scale.
+    pub fn fixed_scale(self) -> Option<i128> {
+        Some(match self {
+            Self::Year | Self::Month => return None,
+            Self::Week => 604_800_000_000_000,
+            Self::Day => 86_400_000_000_000,
+            Self::Hour => 3_600_000_000_000,
+            Self::Minute => 60_000_000_000,
+            Self::Second => 1_000_000_000,
+            Self::Millisecond => 1_000_000,
+            Self::Microsecond => 1_000,
+            Self::Nanosecond => 1,
+        })
+    }
+
+    /// NumPy's Gregorian-cycle averages for duration years and months.
+    pub fn average_duration_scale(self) -> i128 {
+        match self {
+            Self::Year => 31_556_952_000_000_000,
+            Self::Month => 2_629_746_000_000_000,
+            fixed => fixed.fixed_scale().expect("fixed NumPy unit"),
+        }
+    }
+
+    /// Split scaled ticks into whole days and a nanosecond remainder.
+    ///
+    /// The input is an i64 tick times a positive i32 multiplier.
+    pub fn split_days(self, ticks: i128) -> (i128, u64) {
+        const DAY_NS: i128 = 86_400_000_000_000;
+        let scale = self.average_duration_scale();
+        if self == Self::Week {
+            return (ticks * 7, 0);
+        }
+        if scale > DAY_NS {
+            let seconds = ticks * (scale / 1_000_000_000);
+            return (
+                seconds.div_euclid(86_400),
+                (seconds.rem_euclid(86_400) * 1_000_000_000) as u64,
+            );
+        }
+        let per_day = (DAY_NS / scale) as i64;
+        if let Ok(narrow) = i64::try_from(ticks) {
+            return (
+                i128::from(narrow.div_euclid(per_day)),
+                narrow.rem_euclid(per_day) as u64 * scale as u64,
+            );
+        }
+        let per_day = i128::from(per_day);
+        (
+            ticks.div_euclid(per_day),
+            (ticks.rem_euclid(per_day) * scale) as u64,
+        )
+    }
+
+    /// Resolve calendar year and month ticks to the first day of their period.
+    pub fn calendar_parts(self, ticks: i128) -> Option<(i128, u8)> {
+        match self {
+            Self::Year => Some((1970_i128.checked_add(ticks)?, 1)),
+            Self::Month => Some((
+                1970_i128.checked_add(ticks.div_euclid(12))?,
+                (ticks.rem_euclid(12) + 1) as u8,
+            )),
+            _ => None,
+        }
+    }
+}
+
 /// Decoded epoch with the source dtype's finest supported resolution.
 #[derive(Debug, PartialEq, Eq)]
 pub struct DecodedEpoch {
@@ -88,15 +226,17 @@ pub struct DecodedEpoch {
 /// Classify a NumPy date dtype, including the generic NaT code.
 #[inline]
 pub fn numpy_date_unit(code: i32) -> Result<Unit, CoreError> {
-    match code {
-        0..=2 | 4..=7 | 14 => Ok(Unit::Second),
-        8 => Ok(Unit::Millisecond),
-        9 => Ok(Unit::Microsecond),
-        10 => Ok(Unit::Nanosecond),
-        _ => Err(CoreError::value(
-            "unsupported NumPy date unit; use years through nanoseconds",
-        )),
+    if code == 14 {
+        // The generic dtype is used by NaT, which callers handle separately.
+        return Ok(Unit::Second);
     }
+    NumpyUnit::from_code(code)
+        .map(NumpyUnit::resolution)
+        .ok_or_else(unsupported_date_unit)
+}
+
+fn unsupported_date_unit() -> CoreError {
+    CoreError::value("unsupported NumPy date unit; use years through nanoseconds")
 }
 
 /// Apply NumPy's positive dtype multiplier before precision conversion.
@@ -117,52 +257,23 @@ pub fn decode_numpy_ticks(
     multiplier: i32,
 ) -> Result<DecodedEpoch, CoreError> {
     let ticks = scaled_ticks(ticks, multiplier)?;
-    let (ns, unit) = match code {
-        0 | 1 => {
-            let months = if code == 0 {
-                ticks
-                    .checked_mul(12)
-                    .ok_or_else(|| CoreError::overflow("NumPy year overflow"))?
-            } else {
-                ticks
-            };
-            let year = months
-                .div_euclid(12)
-                .checked_add(1970)
-                .ok_or_else(|| CoreError::overflow("NumPy year overflow"))?;
-            let month = (months.rem_euclid(12) + 1) as u8;
-            let ordinal = crate::civil::ordinal(year, month, 1).map_err(CoreError::overflow)?;
-            let nanos = ordinal
-                .checked_sub(719_163)
-                .and_then(|days| days.checked_mul(86_400_000_000_000))
-                .ok_or_else(|| CoreError::overflow("NumPy datetime epoch overflow"))?;
-            (nanos, Unit::Second)
-        }
-        2 | 4..=10 => {
-            let (scale, unit) = match code {
-                2 => (604_800_000_000_000, Unit::Second),
-                4 => (86_400_000_000_000, Unit::Second),
-                5 => (3_600_000_000_000, Unit::Second),
-                6 => (60_000_000_000, Unit::Second),
-                7 => (1_000_000_000, Unit::Second),
-                8 => (1_000_000, Unit::Millisecond),
-                9 => (1000, Unit::Microsecond),
-                _ => (1, Unit::Nanosecond),
-            };
-            (
-                ticks
-                    .checked_mul(scale)
-                    .ok_or_else(|| CoreError::overflow("NumPy datetime epoch overflow"))?,
-                unit,
-            )
-        }
-        _ => {
-            return Err(CoreError::value(
-                "unsupported NumPy datetime unit; use years through nanoseconds",
-            ));
-        }
-    };
-    Ok(DecodedEpoch { nanos: ns, unit })
+    let unit = NumpyUnit::from_code(code).ok_or_else(unsupported_date_unit)?;
+    let nanos = if let Some(scale) = unit.fixed_scale() {
+        ticks.checked_mul(scale)
+    } else {
+        let (year, month) = unit
+            .calendar_parts(ticks)
+            .ok_or_else(|| CoreError::overflow("NumPy year overflow"))?;
+        let ordinal = crate::civil::ordinal(year, month, 1).map_err(CoreError::overflow)?;
+        ordinal
+            .checked_sub(719_163)
+            .and_then(|days| days.checked_mul(86_400_000_000_000))
+    }
+    .ok_or_else(|| CoreError::overflow("NumPy datetime epoch overflow"))?;
+    Ok(DecodedEpoch {
+        nanos,
+        unit: unit.resolution(),
+    })
 }
 
 #[cfg(test)]

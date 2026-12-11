@@ -85,7 +85,7 @@ fn _free_threaded_build() -> bool {
 /// Propagates type registration and descriptor installation errors.
 #[pymodule(gil_used = false)]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    delta::configure_hash(module.py());
+    delta::configure_names(module.py());
     module.add_class::<delta::Delta>()?;
     numeric::configure(module)?;
     protocol::install(module)?;

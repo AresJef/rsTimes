@@ -67,6 +67,21 @@ impl<'a> TextView<'a> {
     pub(crate) fn len(&self) -> usize {
         self.length
     }
+    /// Borrow ASCII storage without an encoding conversion.
+    #[inline]
+    pub(crate) fn as_ascii_str(&self) -> Option<&'a str> {
+        if self.kind != ffi::PyUnicode_1BYTE_KIND {
+            return None;
+        }
+        // SAFETY: the immutable owner retains the complete one-byte span.
+        let bytes = unsafe { std::slice::from_raw_parts(self.data.cast::<u8>(), self.length) };
+        if !bytes.is_ascii() {
+            return None;
+        }
+        // SAFETY: ASCII is valid UTF-8.
+        Some(unsafe { std::str::from_utf8_unchecked(bytes) })
+    }
+
     /// Limit the view while retaining its borrowed Python owner.
     pub(super) fn truncate(&mut self, end: usize) {
         self.length = end.min(self.length);

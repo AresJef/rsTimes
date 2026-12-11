@@ -57,7 +57,7 @@ from ._pddt.compat import (
 )
 from ._pddt.range import prepared_range_array as _range_prepared_array
 from .parser import Configs
-from ._pddt.state import capture as _capture_state, apply as _apply_state, recipe as _pickle_recipe, copy_value as _copy_value, _definition as _state_definition, register as _register_state
+from ._pddt.state import capture as _capture_state, apply as _apply_state, recipe as _pickle_recipe, copy_value as _copy_value, reduce as _state_reduce, register as _register_state
 from ._core.localization import resolve_timezone as _timezone, local_timezone as _local_timezone
 
 from ._pddt.buffer import _localize_values, _utc_values, _wall_values
@@ -3329,12 +3329,7 @@ class Pddt(pd.DatetimeIndex):
         str or tuple
             A valid pickle recipe, including the result of a real user hook.
         """
-        if _state_definition(type(self),"__reduce__") is not Pddt.__reduce__:
-            try:
-                return self.__reduce__()
-            except Exception as error:
-                raise _external_error(error)
-        return Pddt.__reduce__(self)
+        return _state_reduce(self, protocol)
 
 
 _register_index(Pddt)

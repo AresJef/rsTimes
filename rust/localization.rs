@@ -43,32 +43,25 @@ pub(crate) fn loaded_pytz(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     let cached = if let Some(types) = PYTZ_TYPES.get(py) {
         Some(types)
     } else {
-        // SAFETY: the attached interpreter owns its live module dictionary.
-        // A miss remains retryable without importing sys on every custom zone.
-        let modules = unsafe { Borrowed::from_ptr(py, ffi::PyImport_GetModuleDict()) };
-        let modules = modules.cast::<pyo3::types::PyDict>()?;
-        let Some(module) = modules.get_item("pytz")? else {
+        // An incomplete import remains retryable.
+        let Some(module) = crate::interop::loaded_module(py, pyo3::intern!(py, "pytz")) else {
             return Ok(false);
         };
-        let Some(tzinfo) = modules.get_item("pytz.tzinfo")? else {
+        let Some(tzinfo) = crate::interop::loaded_module(py, pyo3::intern!(py, "pytz.tzinfo"))
+        else {
+            return Ok(false);
+        };
+        let (Some(utc), Some(fixed), Some(base)) = (
+            module.dict().get_item("utc")?,
+            module.dict().get_item("_FixedOffset")?,
+            tzinfo.dict().get_item("BaseTzInfo")?,
+        ) else {
             return Ok(false);
         };
         let types = vec![
-            module
-                .getattr("utc")
-                .map_err(crate::error_context::external)?
-                .get_type()
-                .unbind(),
-            module
-                .getattr("_FixedOffset")
-                .map_err(crate::error_context::external)?
-                .cast_into::<PyType>()?
-                .unbind(),
-            tzinfo
-                .getattr("BaseTzInfo")
-                .map_err(crate::error_context::external)?
-                .cast_into::<PyType>()?
-                .unbind(),
+            utc.get_type().unbind(),
+            fixed.cast_into::<PyType>()?.unbind(),
+            base.cast_into::<PyType>()?.unbind(),
         ];
         let _ = PYTZ_TYPES.set(py, types);
         PYTZ_TYPES.get(py)

@@ -34,7 +34,8 @@ def test_signed_groups_and_maximum_bounded_clock_are_independent(years, days, mo
     expected = (years, months, days, *expected_clock, *([-1]*9))
     assert public_core(value) == expected
     assert value.__getstate__()[2] == expected
-    assert hash(value) == hash(expected)
+    reconstructed = copy.copy(value)
+    assert reconstructed == value and hash(reconstructed) == hash(value) != -1
 
 
 @pytest.mark.parametrize("microsecond", [None, 0, 999999])

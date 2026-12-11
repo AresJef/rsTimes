@@ -6,8 +6,6 @@ methods. Call str(value) explicitly when conversion is intended.
 """
 from datetime import datetime, date as _date, time as _time, timezone
 from zoneinfo import ZoneInfo, available_timezones
-from operator import index as _index
-from typing import cast
 from numpy import bool_ as _numpy_bool
 from ._native import (
     _pydt_register,
@@ -55,12 +53,12 @@ from ._native import parse as _parse, _pydt_strftime
 from ._native import _PydtBase, _pydt_binary, _pydt_clock, _pydt_copy_fold, _pydt_reduce
 from ._native import _pydt_create, _pydt_diff_input
 from ._native import _pydt_day_of_year, _pydt_days_in_month, _pydt_is_leap_year
-from .errors import _raise_argument_context, _own_error, _external_error, _location_error, _preview, _critical
+from .errors import _raise_argument_context, _own_error, _external_error
 
 from ._core.types import boolean as _boolean, public_method_names
 from ._core.pydt_calendar import _CalendarMethods
 from ._core.formatting import prepare_format as _prepare_format
-from ._core.protocol import _snapshot_exact as _snapshot_state
+from ._core.protocol import apply_pydt_state as _apply_state, reduce_ex as _state_reduce
 from ._core.localization import local_timezone as _local_timezone, resolve_timezone as _timezone
 
 __all__ = ["Pydt"]
@@ -3169,11 +3167,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         trust. Old Cython Pydt pickle formats are not supported.
         """
         try:
-            try:
-                _index(protocol)
-            except Exception as error:
-                raise _external_error(error)
-            return _pydt_reduce(self, _restore_pydt, True)
+            return _state_reduce(self, protocol, _DEFAULT_PYDT_REDUCE)
         except Exception as error:
             _raise_argument_context(error, "Pydt.__reduce_ex__", "protocol", protocol)
 
@@ -3192,45 +3186,12 @@ class Pydt(_PydtBase, _CalendarMethods):
         run; existing dictionary attributes are updated. Returns None.
         """
         try:
-            if state is None:
-                return
-            if type(state) is tuple and len(state) == 2:
-                dictionary, slots = state
-            else:
-                dictionary, slots = state, None
-            prepared: list[dict[str, object] | None] = []
-            for value in (dictionary, slots):
-                if value is not None and type(value) is not dict:
-                    raise _own_error(TypeError("must contain dictionaries with string keys"), "state", state)
-                if value is not None:
-                    value = _snapshot_state(value)
-                    for key in value:
-                        if type(key) is not str:
-                            raise _own_error(TypeError("must contain dictionaries with string keys"), "state", state)
-                prepared.append(value)
-            dictionary, slots = prepared
-            # Both snapshots own their dictionary storage. Receiver callbacks can
-            # mutate the supplied state, but cannot alias these private copies.
-            # Keep dictionary update's tuple argument; slots can use a private view.
-            slot_items = slots.items() if slots is not None else ()
-            dictionary_items = tuple(cast(dict[str, object], dictionary).items()) if dictionary is not None else ()
-            if dictionary is not None:
-                try:
-                    self.__dict__.update(dictionary_items)
-                except Exception as error:
-                    raise _location_error(_external_error(error), "", "state dictionary assignment")
-            for name, value in slot_items:
-                try:
-                    setattr(self, name, value)
-                except Exception as error:
-                    if _critical(error):
-                        raise
-                    # A slot name is an exact validated str; no user display hook runs.
-                    raise _location_error(_external_error(error), "", "state slot " + _preview(name))
+            _apply_state(self, state)
         except Exception as error:
             _raise_argument_context(error, "Pydt.__setstate__", "arguments", None)
 
 
 public_method_names(__name__, "Pydt", _CalendarMethods)
 _DEFAULT_PYDT_NEW = Pydt.__new__
+_DEFAULT_PYDT_REDUCE = Pydt.__reduce__
 _pydt_register(Pydt, _timezone)

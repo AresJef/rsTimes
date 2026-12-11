@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 from datetime import date, datetime
-from types import ModuleType
 from typing import Any
 
 from . import pl
@@ -44,15 +43,7 @@ def pandas_types():
         return cached
 
     module = loaded_pandas()
-    if module is None or not issubclass(type(module), ModuleType):
-        return _ABSENT
-    namespace = ModuleType.__getattribute__(module, "__dict__")
-    # Importing pandas can re-enter a public API before its top-level exports
-    # are available. Leave the probe retryable until those exports are present.
-    if not all(name in namespace for name in (
-        "Series", "Index", "DataFrame", "MultiIndex", "Timestamp", "Timedelta",
-        "NA", "NaT", "__version__", "api", "arrays", "ArrowDtype",
-    )):
+    if module is None:
         return _ABSENT
     current = _PandasTypes(module)
     configure_pandas(module)

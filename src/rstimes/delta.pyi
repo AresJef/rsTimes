@@ -1019,33 +1019,3 @@ tuple[object, ...]
     Reconstruction data consumed by pickle; use pickle rather than editing this
     state."""
         ...
-
-    def __copy__(self) -> object:
-        """Return the shallow copy selected by this object's reconstruction protocol.
-
-Returns
--------
-object
-    Without a custom protocol, a separate object of the same Delta type and
-    value, sharing dictionary and slot attribute values. A real reducer or
-    copyreg registration controls its own return type and selected state."""
-        ...
-
-    def __deepcopy__(self, memo: dict[int, object]) -> object:
-        """Return a deep copy using the selected protocol and one shared memo.
-
-Slot values are retained before setters run. A setter may change its own
-metadata or raise an exception without invalidating the remaining slot entries.
-
-Parameters
-----------
-memo : dict[int, object]
-    The deepcopy memo mapping used to preserve shared references and handle
-    cycles.
-
-Returns
--------
-object
-    The default path preserves Delta fields and subtype. A real business recipe
-    may choose another result; shared references and cycles use the same memo."""
-        ...

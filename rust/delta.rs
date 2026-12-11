@@ -9,30 +9,16 @@ use pyo3::types::{
     PyType,
 };
 use std::borrow::Cow;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, Ordering};
 
 use rstimes_core::delta::fixed;
 mod prepare;
 mod runtime;
 pub(crate) use prepare::{
-    FixedFractions, RelativeFields, normalize_relative_fields, relative_input,
+    FixedFractions, RelativeFields, configure_names, normalize_relative_fields, relative_input,
 };
 pub(crate) use rstimes_core::delta::value;
 pub(crate) use runtime::PreparedAddition;
-
-static NATIVE_TUPLE_HASH: AtomicBool = AtomicBool::new(false);
-
-/// Enable allocation-free integer tuple hashing only for the verified interpreter.
-///
-/// Other interpreter versions and pointer widths retain Python's tuple hash.
-pub(crate) fn configure_hash(py: Python<'_>) {
-    prepare::configure_names(py);
-    let version = py.version_info();
-    NATIVE_TUPLE_HASH.store(
-        cfg!(target_pointer_width = "64") && version.major == 3 && version.minor == 13,
-        Ordering::Relaxed,
-    );
-}
 
 /// An immutable calendar increment with relative amounts and optional field settings.
 ///
@@ -521,14 +507,9 @@ impl Delta {
         Self::construct(args, kwargs)
     }
 
-    /// Leave the value unchanged after construction.
-    ///
-    /// Notes
-    /// -----
-    /// Values are set by __new__. Calling __init__ again does not change any
-    /// field or the object's hash. Construct a new Delta to use different values.
+    /// Leave the already initialized immutable value unchanged.
     #[pyo3(signature = (*args, **kwargs))]
-    pub(crate) fn __init__(&self, args: &Bound<'_, PyTuple>, kwargs: Option<&Bound<'_, PyDict>>) {
+    fn __init__(&self, args: &Bound<'_, PyTuple>, kwargs: Option<&Bound<'_, PyDict>>) {
         let _ = (args, kwargs);
     }
 
@@ -594,57 +575,6 @@ impl Delta {
             return Ok(result);
         }
         Ok(py.NotImplemented().into_bound(py))
-    }
-
-    /// Return the shallow copy selected by this object's reconstruction protocol.
-    ///
-    /// Returns
-    /// -------
-    /// object
-    ///     Without a custom protocol, a separate object of the same Delta type
-    ///     and value; dictionary and slot values remain shared. A real business
-    ///     reducer or copyreg registration controls its own return type and state.
-    fn __copy__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
-        crate::state::copy_object(slf, None).map_err(|error| {
-            crate::error_context::argument(
-                slf.py(),
-                error,
-                "Delta.__copy__",
-                "arguments",
-                slf.as_any(),
-            )
-        })
-    }
-    /// Return a deep copy using the selected protocol and one shared memo.
-    ///
-    /// Parameters
-    /// ----------
-    /// memo : dict
-    ///     Python deepcopy's object-identity table, reused for recursion.
-    ///
-    /// Returns
-    /// -------
-    /// object
-    ///     The default path preserves Delta fields and subtype. A real business
-    ///     recipe may choose another result; shared references and cycles use memo.
-    ///
-    /// Raises
-    /// ------
-    /// Exception
-    ///     Allocation, subclass and recursive deepcopy errors propagate.
-    fn __deepcopy__<'py>(
-        slf: &Bound<'py, Self>,
-        memo: &Bound<'py, PyDict>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        crate::state::copy_object(slf, Some(memo)).map_err(|error| {
-            crate::error_context::argument(
-                slf.py(),
-                error,
-                "Delta.__deepcopy__",
-                "memo",
-                memo.as_any(),
-            )
-        })
     }
 
     /// Return the saved fields and additional attributes used by this package.
@@ -761,12 +691,12 @@ impl Delta {
     /// -----
     /// Additional subclass attributes do not change the Delta value or its hash.
     #[inline]
-    pub(crate) fn __hash__(&self, py: Python<'_>) -> PyResult<isize> {
+    pub(crate) fn __hash__(&self) -> isize {
         let cached = self.hash_code.load(Ordering::Relaxed);
         if cached != -1 {
-            return Ok(cached);
+            return cached;
         }
-        self.compute_hash(py)
+        self.compute_hash()
     }
 
     /// Return the runtime class name and set fields in the frozen display order.
@@ -777,6 +707,143 @@ impl Delta {
         representation(slf)
     }
 
+    /// Negate relative components and retain absolute replacements in a new Delta.
+    ///
+    /// Raises
+    /// ------
+    /// OverflowError
+    ///     A relative component cannot be negated or normalized.
+    #[inline(always)]
+    fn __neg__(slf: &Bound<'_, Self>) -> PyResult<Self> {
+        slf.get()
+            .value
+            .negated()
+            .map(Self::from_value)
+            .map_err(|error| {
+                crate::error_context::argument(
+                    slf.py(),
+                    prepare::python_error(error),
+                    "Delta.__neg__",
+                    "value",
+                    slf.as_any(),
+                )
+            })
+    }
+
+    /// Return a new Delta with the frozen grouped-sign absolute-value behavior.
+    ///
+    /// Year/month and day/time groups use their leading normalized component's sign;
+    /// absolute replacement fields are retained.
+    ///
+    /// Raises
+    /// ------
+    /// OverflowError
+    ///     Required negation or normalization cannot be represented.
+    #[inline(always)]
+    fn __abs__(slf: &Bound<'_, Self>) -> PyResult<Self> {
+        slf.get()
+            .value
+            .magnitude()
+            .map(Self::from_value)
+            .map_err(|error| {
+                crate::error_context::argument(
+                    slf.py(),
+                    prepare::python_error(error),
+                    "Delta.__abs__",
+                    "value",
+                    slf.as_any(),
+                )
+            })
+    }
+
+    /// int: Normalized relative years; months are carried into this value.
+    #[getter]
+    fn years(&self) -> i64 {
+        self.relative(0)
+    }
+    /// int: Relative months after grouping years, in 0..11.
+    #[getter]
+    fn months(&self) -> i64 {
+        self.relative(1)
+    }
+    /// int: Relative days, including normalized weeks and clock carries.
+    #[getter]
+    fn days(&self) -> i64 {
+        self.relative(2)
+    }
+    /// int: Normalized relative hours, in 0..23.
+    #[getter]
+    fn hours(&self) -> i64 {
+        self.relative(3)
+    }
+    /// int: Normalized relative minutes, in 0..59.
+    #[getter]
+    fn minutes(&self) -> i64 {
+        self.relative(4)
+    }
+    /// int: Normalized relative seconds, in 0..59.
+    #[getter]
+    fn seconds(&self) -> i64 {
+        self.relative(5)
+    }
+    /// int: Normalized relative microseconds, in 0..999999.
+    #[getter]
+    fn microseconds(&self) -> i64 {
+        self.relative(6)
+    }
+    /// int | None: Absolute year replacement, or None when unset.
+    #[getter]
+    fn year(&self) -> Option<i64> {
+        self.absolute(8)
+    }
+    /// int | None: Absolute month replacement (1..12), or None when unset.
+    #[getter]
+    fn month(&self) -> Option<i64> {
+        self.absolute(9)
+    }
+    /// int | None: Absolute day replacement (1..31), or None when unset.
+    #[getter]
+    fn day(&self) -> Option<i64> {
+        self.absolute(10)
+    }
+    /// int | None: Absolute weekday replacement (Monday=0 to Sunday=6), or None.
+    #[getter]
+    fn weekday(&self) -> Option<i64> {
+        self.absolute(11)
+    }
+    /// int | None: Absolute hour replacement (0..23), or None when unset.
+    #[getter]
+    fn hour(&self) -> Option<i64> {
+        self.absolute(12)
+    }
+    /// int | None: Absolute minute replacement (0..59), or None when unset.
+    #[getter]
+    fn minute(&self) -> Option<i64> {
+        self.absolute(13)
+    }
+    /// int | None: Absolute second replacement (0..59), or None when unset.
+    #[getter]
+    fn second(&self) -> Option<i64> {
+        self.absolute(14)
+    }
+    /// int | None: Absolute microsecond replacement (0..999999), or None.
+    #[getter]
+    fn microsecond(&self) -> Option<i64> {
+        self.absolute(15)
+    }
+    /// int: Normalized relative nanosecond tail, from 0 through 999.
+    #[getter]
+    fn nanoseconds(&self) -> i64 {
+        self.relative(7)
+    }
+    /// int | None: Absolute nanosecond tail in 0..999, or None when unset.
+    #[getter]
+    fn nanosecond(&self) -> Option<i64> {
+        self.absolute(16)
+    }
+}
+
+impl Delta {
     /// Add a Delta, timedelta, relativedelta, date/datetime or NumPy scalar.
     ///
     /// Parameters
@@ -969,122 +1036,5 @@ impl Delta {
             return self.apply_numpy(other.py(), value, true, false, false);
         }
         Ok(other.py().NotImplemented().into_bound(other.py()))
-    }
-
-    /// Negate relative components and retain absolute replacements in a new Delta.
-    ///
-    /// Raises
-    /// ------
-    /// OverflowError
-    ///     A relative component cannot be negated or normalized.
-    #[inline(always)]
-    pub(crate) fn __neg__(&self) -> PyResult<Self> {
-        self.value
-            .negated()
-            .map(Self::from_value)
-            .map_err(prepare::python_error)
-    }
-
-    /// Return a new Delta with the frozen grouped-sign absolute-value behavior.
-    ///
-    /// Year/month and day/time groups use their leading normalized component's sign;
-    /// absolute replacement fields are retained.
-    ///
-    /// Raises
-    /// ------
-    /// OverflowError
-    ///     Required negation or normalization cannot be represented.
-    #[inline(always)]
-    pub(crate) fn __abs__(&self) -> PyResult<Self> {
-        self.value
-            .magnitude()
-            .map(Self::from_value)
-            .map_err(prepare::python_error)
-    }
-
-    /// int: Normalized relative years; months are carried into this value.
-    #[getter]
-    fn years(&self) -> i64 {
-        self.relative(0)
-    }
-    /// int: Relative months after grouping years, in 0..11.
-    #[getter]
-    fn months(&self) -> i64 {
-        self.relative(1)
-    }
-    /// int: Relative days, including normalized weeks and clock carries.
-    #[getter]
-    fn days(&self) -> i64 {
-        self.relative(2)
-    }
-    /// int: Normalized relative hours, in 0..23.
-    #[getter]
-    fn hours(&self) -> i64 {
-        self.relative(3)
-    }
-    /// int: Normalized relative minutes, in 0..59.
-    #[getter]
-    fn minutes(&self) -> i64 {
-        self.relative(4)
-    }
-    /// int: Normalized relative seconds, in 0..59.
-    #[getter]
-    fn seconds(&self) -> i64 {
-        self.relative(5)
-    }
-    /// int: Normalized relative microseconds, in 0..999999.
-    #[getter]
-    fn microseconds(&self) -> i64 {
-        self.relative(6)
-    }
-    /// int | None: Absolute year replacement, or None when unset.
-    #[getter]
-    fn year(&self) -> Option<i64> {
-        self.absolute(8)
-    }
-    /// int | None: Absolute month replacement (1..12), or None when unset.
-    #[getter]
-    fn month(&self) -> Option<i64> {
-        self.absolute(9)
-    }
-    /// int | None: Absolute day replacement (1..31), or None when unset.
-    #[getter]
-    fn day(&self) -> Option<i64> {
-        self.absolute(10)
-    }
-    /// int | None: Absolute weekday replacement (Monday=0 to Sunday=6), or None.
-    #[getter]
-    fn weekday(&self) -> Option<i64> {
-        self.absolute(11)
-    }
-    /// int | None: Absolute hour replacement (0..23), or None when unset.
-    #[getter]
-    fn hour(&self) -> Option<i64> {
-        self.absolute(12)
-    }
-    /// int | None: Absolute minute replacement (0..59), or None when unset.
-    #[getter]
-    fn minute(&self) -> Option<i64> {
-        self.absolute(13)
-    }
-    /// int | None: Absolute second replacement (0..59), or None when unset.
-    #[getter]
-    fn second(&self) -> Option<i64> {
-        self.absolute(14)
-    }
-    /// int | None: Absolute microsecond replacement (0..999999), or None.
-    #[getter]
-    fn microsecond(&self) -> Option<i64> {
-        self.absolute(15)
-    }
-    /// int: Normalized relative nanosecond tail, from 0 through 999.
-    #[getter]
-    fn nanoseconds(&self) -> i64 {
-        self.relative(7)
-    }
-    /// int | None: Absolute nanosecond tail, or None when unset.
-    #[getter]
-    fn nanosecond(&self) -> Option<i64> {
-        self.absolute(16)
     }
 }

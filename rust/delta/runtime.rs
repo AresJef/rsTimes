@@ -1,8 +1,8 @@
 //! Immutable exact-value operations and Python boundary completion.
 
+use super::Delta;
 use super::prepare::{self, RelativeFields};
 use super::value::{AbsoluteField as Field, DeltaValue};
-use super::{Delta, NATIVE_TUPLE_HASH};
 use pyo3::prelude::*;
 use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyTimeAccess, PyTuple};
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -170,14 +170,6 @@ impl Delta {
         self.with_fixed_parts(i128::from(days), clock_ns, subtract, reverse)
     }
 
-    /// A fresh wrapper preserves only the valid immutable hash cache.
-    pub(crate) fn copied(&self) -> Self {
-        Self {
-            value: self.value,
-            hash_code: AtomicIsize::new(self.cached_hash()),
-        }
-    }
-
     /// Explicit state/format expansion; ordinary date operations use DeltaValue.
     pub(crate) fn snapshot(&self) -> [i64; 17] {
         self.value.core17()
@@ -247,49 +239,20 @@ impl Delta {
             && same(Field::Nanosecond, 0)
     }
 
-    /// Return the immutable hash cache; -1 means not calculated.
-    pub(crate) fn cached_hash(&self) -> isize {
-        self.hash_code.load(Ordering::Relaxed)
-    }
-
-    /// Native CPython3.13 tuple hashing, over the complete17-field new state.
-    pub(crate) fn native_hash(&self) -> Option<isize> {
-        if !NATIVE_TUPLE_HASH.load(Ordering::Relaxed) {
-            return None;
-        }
-        const PRIME1: u64 = 11_400_714_785_074_694_791;
-        const PRIME2: u64 = 14_029_467_366_897_019_727;
-        const PRIME5: u64 = 2_870_177_450_012_600_261;
-        const MODULUS: u64 = (1_u64 << 61) - 1;
-        let mut acc = PRIME5;
-        for index in 0..17 {
-            let number = self.relative(index);
-            let magnitude = (number.unsigned_abs() % MODULUS) as i64;
-            let lane = if number < 0 { -magnitude } else { magnitude };
-            let lane = if lane == -1 { -2 } else { lane } as u64;
-            acc = acc
-                .wrapping_add(lane.wrapping_mul(PRIME2))
+    /// Mix the canonical fields with fixed constants independent of Python's hash seed.
+    #[cold]
+    pub(super) fn compute_hash(&self) -> isize {
+        let mut hash = 0x27d4_eb2f_1656_67c5_u64;
+        for field in self.snapshot() {
+            hash = hash
+                .wrapping_add((field as u64).wrapping_mul(0xc2b2_ae3d_27d4_eb4f))
                 .rotate_left(31)
-                .wrapping_mul(PRIME1);
+                .wrapping_mul(0x9e37_79b1_85eb_ca87);
         }
-        acc = acc.wrapping_add(17 ^ (PRIME5 ^ 3_527_539));
-        let hash = if acc == u64::MAX {
-            1_546_275_796
-        } else {
-            acc as isize
-        };
+        let hash = (hash ^ (hash >> 33)) as isize;
+        let hash = if hash == -1 { -2 } else { hash };
         self.hash_code.store(hash, Ordering::Relaxed);
-        Some(hash)
-    }
-
-    /// Complete hashing on other supported interpreters through the tuple API.
-    pub(super) fn compute_hash(&self, py: Python<'_>) -> PyResult<isize> {
-        if let Some(hash) = self.native_hash() {
-            return Ok(hash);
-        }
-        let hash = PyTuple::new(py, self.snapshot())?.hash()?;
-        self.hash_code.store(hash, Ordering::Relaxed);
-        Ok(hash)
+        hash
     }
 
     /// Project a pure fixed Delta to standard timedelta only at this exit.

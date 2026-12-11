@@ -314,8 +314,8 @@ for name, probe in (("pandas", loaded_pandas), ("polars", loaded_polars)):
     assert probe() is None
     for symbol in exports[name]:
         setattr(first, symbol, object())
-    assert probe() is first
-    second = Module(name)
+    assert probe() is None
+    second = ModuleType(name)
     sys.modules[name] = second
     assert probe() is None
     for symbol in exports[name]:
