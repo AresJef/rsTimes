@@ -80,8 +80,6 @@ impl ScalarClass {
             Ok(Self::NumpyDate)
         } else if crate::numpy_scalar::duration_ticks(value)?.is_some() {
             Ok(Self::NumpyDuration)
-        } else if has_index(value) {
-            Ok(Self::Integer)
         } else if has_float(value) {
             Ok(Self::FloatProtocol)
         } else {
@@ -111,36 +109,28 @@ impl InputRole {
             }
         }
         let class = ScalarClass::read(value)?;
-        Ok(match class {
+        let inherent_scalar = match class {
             Missing | Bool | Integer | Float | Text => true,
             Bytes => matches!(
                 self,
                 Self::Component | Self::IntegerFactory | Self::DateFactory | Self::NumericEpoch
             ),
-            Date => {
-                matches!(
-                    self,
-                    Self::DateFactory | Self::DateTarget | Self::Combine | Self::NumericEpoch
-                ) || has_index(value)
-            }
+            Date | NumpyDate => matches!(
+                self,
+                Self::DateFactory | Self::DateTarget | Self::Combine | Self::NumericEpoch
+            ),
             Time => {
                 matches!(self, Self::Combine)
-                    || has_index(value)
                     || matches!(self, Self::NumericEpoch) && has_float(value)
             }
-            NumpyDate => {
-                matches!(
-                    self,
-                    Self::DateFactory | Self::DateTarget | Self::Combine | Self::NumericEpoch
-                ) || has_index(value)
-            }
-            NumpyDuration => matches!(self, Self::NumericEpoch) || has_index(value),
-            Timedelta | Delta => {
-                has_index(value) || matches!(self, Self::NumericEpoch) && has_float(value)
-            }
+            NumpyDuration => matches!(self, Self::NumericEpoch),
+            Timedelta | Delta => matches!(self, Self::NumericEpoch) && has_float(value),
             FloatProtocol => matches!(self, Self::NumericEpoch),
             Other => false,
-        })
+        };
+        // A real index slot qualifies the shape in every role, including
+        // subclasses whose stored type has a separate validation path.
+        Ok(inherent_scalar || has_index(value))
     }
 }
 

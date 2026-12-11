@@ -31,6 +31,68 @@ def test_pldt_invalid_scalar_components_report_the_native_field(method, field, v
         getattr(pl.col("stamp").pldt, method)(**{field: value})
 
 
+@pytest.mark.parametrize("carrier", [pd.Series, pd.Index, pd.array], ids=["series", "index", "extension_array"])
+@pytest.mark.parametrize("execution", ["pldt", "series_pldt", "select", "collect", "streaming"])
+@pytest.mark.parametrize("method,field,values,dtype,expected", [
+    ("replace", "day", [9, 11], "Int64", [datetime(2024, 2, 9), datetime(2024, 3, 11)]),
+    ("to_datetime", "year", [2025, 2026], "Int64", [datetime(2025, 2, 5), datetime(2026, 3, 7)]),
+    ("add", "days", [2, 3], "Int64", [datetime(2024, 2, 7), datetime(2024, 3, 10)]),
+    ("sub", "days", [2, 3], "Int64", [datetime(2024, 2, 3), datetime(2024, 3, 4)]),
+    ("to_next_month", "day", [9, 11], "Int64", [datetime(2024, 3, 9), datetime(2024, 4, 11)]),
+    ("to_next_year", "month", ["Jan", "Apr"], "string", [datetime(2025, 1, 5), datetime(2025, 4, 7)]),
+    ("is_month", "month", [2, 2], "Int64", [True, False]),
+    ("is_month", "month", ["Feb", "Feb"], "string", [True, False]),
+])
+def test_pandas_calendar_fields_keep_the_transform_role(
+    carrier, execution, method, field, values, dtype, expected
+):
+    source_values = [datetime(2024, 2, 5), datetime(2024, 3, 7)]
+    source = pl.Series("stamp", source_values, dtype=pl.Datetime("us"))
+    operand = carrier(values, dtype=dtype)
+    arguments = {field: operand}
+    result_dtype = pl.Boolean if method == "is_month" else pl.Datetime("us")
+    if execution == "pldt":
+        pldt = Pldt(source)
+        owner = pldt.pldt if method == "replace" else pldt
+        result = getattr(owner, method)(**arguments)
+    elif execution == "series_pldt":
+        result = getattr(source.pldt, method)(**arguments)
+    else:
+        expression = getattr(pl.col("stamp").pldt, method)(**arguments)
+        frame = source.to_frame()
+        if execution == "select":
+            result = frame.select(expression)["stamp"]
+        else:
+            query = frame.lazy().select(expression)
+            assert query.collect_schema()["stamp"] == result_dtype
+            collected = query.collect(engine="streaming") if execution == "streaming" else query.collect()
+            result = collected["stamp"]
+    assert (result.name, result.dtype, result.to_list()) == ("stamp", result_dtype, expected)
+    assert source.to_list() == source_values
+    assert list(operand) == values
+
+
+@pytest.mark.parametrize("base", [bytes, bytearray])
+@pytest.mark.parametrize("options", [{}, {"size": 2}], ids=["infer_size", "explicit_size"])
+def test_pddt_combine_rejects_indexed_byte_strings_as_date_scalars(base, options):
+    calls = []
+
+    class IndexedBytes(base):
+        def __index__(self):
+            calls.append("index")
+            return 1
+
+    message = (
+        "Pddt.combine(): date=<IndexedBytes>: expected date/time text, datetime, date, numeric seconds, "
+        "numpy.datetime64 or a one-element Polars Datetime Series"
+    )
+    with pytest.raises(TypeError) as caught:
+        Pddt.combine(IndexedBytes(b"12"), None, **options)
+    assert type(caught.value) is TypeError
+    assert str(caught.value) == message
+    assert calls == []
+
+
 def test_numeric_factory_keeps_a_real_float_protocol_on_a_duration_subclass():
     calls = []
 

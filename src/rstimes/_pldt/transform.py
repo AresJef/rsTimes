@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 
 _UNCHANGED_ZONE = object()
 
-def _component(value, entry, kind, field, parameter, names, *, eager=False) -> tuple[pl.Series | _PldtField, bool]:
+def _component(value, entry, transform, field, parameter, names, *, eager=False) -> tuple[pl.Series | _PldtField, bool]:
     """Read a modification parameter once, preserving None and owning literals."""
     pandas = _pandas_types()
     source_type = type(value)
@@ -68,15 +68,15 @@ def _component(value, entry, kind, field, parameter, names, *, eager=False) -> t
             raise _own_error(TypeError("requires integer fields, not Boolean or floating dtype"), parameter, value)
         source_type = type(value)
     if issubclass(source_type, pandas.column):
-        kind = getattr(value.dtype, "kind", None)
-        if kind not in ("i", "u", "O", "U", "T"):
+        dtype_kind = getattr(value.dtype, "kind", None)
+        if dtype_kind not in ("i", "u", "O", "U", "T"):
             raise _own_error(TypeError("requires integer fields or supported selector names"), parameter, value)
     if issubclass(source_type, pl.Series):
         value = _plain_series(value)
         column = True
         if value.dtype.base_type() is not pl.Object:
-            return _pldt_component_column(value, kind, field, entry, eager), False
-    return _pldt_component_objects(value, column, kind, field, entry, eager)
+            return _pldt_component_column(value, transform, field, entry, eager), False
+    return _pldt_component_objects(value, column, transform, field, entry, eager)
 
 @overload
 def _date_operation(owner: _PldtT, kind: object, components: object, method: object, *, tzinfo: object=_UNCHANGED_ZONE, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT:
