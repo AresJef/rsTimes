@@ -1,67 +1,35 @@
-//! Explicit array localization policies, prepared once and resolved over native rows.
+//! Host adapter for localization over Pddt's exact positional storage.
 use crate::epoch::Unit;
-use crate::pydt;
+use crate::host_zone::{HostRegion, decode_policies, zone_error};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDelta, PyDeltaAccess, PyString};
+use pyo3::types::PyBytes;
+use rstimes_core::zone::policies::{Ambiguous, Nonexistent, Policies as CorePolicies};
+use rstimes_core::zone::regional::RegionalZone;
 
-#[derive(Clone, Copy)]
-enum Ambiguous {
-    Raise,
-    Missing,
-    Infer,
-    Choose(bool),
-    Mask,
-}
-#[derive(Clone, Copy)]
-enum Nonexistent {
-    Raise,
-    Missing,
-    Forward,
-    Backward,
-    Shift(i128),
-}
+pub(super) use crate::local_infer::Pending;
+pub(super) use rstimes_core::zone::regional::Candidates;
 
-/// Private immutable boundary object: its row loop contains only native policy data.
 #[pyclass(frozen, module = "rstimes._native", name = "_PddtPolicies")]
-pub(super) struct Policies {
-    ambiguous: Ambiguous,
-    mask: Vec<u8>,
-    nonexistent: Nonexistent,
-}
+pub(super) struct Policies(CorePolicies);
+
 impl Policies {
-    /// A range endpoint uses its first/last row choice; the full generated
-    /// mask is independently checked before final localization and slicing.
     pub fn endpoint(&self, end: bool) -> Self {
-        let ambiguous = if matches!(self.ambiguous, Ambiguous::Mask) {
-            let value = if end {
-                self.mask.last()
-            } else {
-                self.mask.first()
-            };
-            value.map_or(Ambiguous::Raise, |v| Ambiguous::Choose(*v != 0))
-        } else {
-            self.ambiguous
-        };
-        Self {
-            ambiguous,
-            mask: Vec::new(),
-            nonexistent: self.nonexistent,
-        }
+        Self(self.0.endpoint(end))
     }
     pub fn infers(&self) -> bool {
-        matches!(self.ambiguous, Ambiguous::Infer)
+        self.0.infer()
     }
     pub fn is_scalar(&self) -> bool {
-        !matches!(self.ambiguous, Ambiguous::Infer | Ambiguous::Mask)
+        self.0.is_scalar()
     }
     pub fn reuses_forward_localization(&self) -> bool {
-        matches!(self.nonexistent, Nonexistent::Forward) && self.is_scalar()
+        matches!(self.0.nonexistent, Nonexistent::Forward) && self.is_scalar()
     }
     pub fn check_len(&self, length: usize) -> PyResult<()> {
-        if matches!(self.ambiguous, Ambiguous::Mask) && self.mask.len() != length {
+        if matches!(self.0.ambiguous, Ambiguous::Mask) && self.0.mask.len() != length {
             return Err(crate::error_context::value_error(format!(
                 "ambiguous mask length {} does not match data length {length}",
-                self.mask.len()
+                self.0.mask.len()
             )));
         }
         Ok(())
@@ -73,46 +41,7 @@ fn _pddt_policies(
     ambiguous: &Bound<'_, PyAny>,
     nonexistent: &Bound<'_, PyAny>,
 ) -> PyResult<Policies> {
-    let py = ambiguous.py();
-    let mut mask = Vec::new();
-    let policy=(||->PyResult<Ambiguous>{
-        if crate::numeric::is_bool(ambiguous) {
-            return crate::numeric::boolean(ambiguous).map(Ambiguous::Choose);
-        }
-        if let Ok(text)=ambiguous.cast::<PyString>() {
-            return match text.to_str()? {
-                "raise"=>Ok(Ambiguous::Raise),"NaT"=>Ok(Ambiguous::Missing),"infer"=>Ok(Ambiguous::Infer),
-                _=>Err(crate::error_context::value_error("ambiguous must be 'raise', 'NaT', 'infer', a boolean scalar or an equal-length boolean collection")),
-            };
-        }
-        let values=ambiguous.try_iter().map_err(crate::error_context::external)?;
-        for (i,value) in values.enumerate() {
-            let value=value.map_err(crate::error_context::external)?;
-            mask.push(u8::from(crate::numeric::boolean(&value).map_err(|e|
-                crate::error_context::item(py,e,"Pddt","ambiguous",i,Some(&value),false))?));
-        }
-        Ok(Ambiguous::Mask)
-    })().map_err(|e|crate::error_context::argument(py,e,"Pddt","ambiguous",ambiguous))?;
-    let missing=(||->PyResult<Nonexistent>{
-        if let Ok(text)=nonexistent.cast::<PyString>() {
-            return match text.to_str()? {
-                "raise"=>Ok(Nonexistent::Raise),"NaT"=>Ok(Nonexistent::Missing),
-                "shift_forward"=>Ok(Nonexistent::Forward),"shift_backward"=>Ok(Nonexistent::Backward),
-                _=>Err(crate::error_context::value_error("nonexistent must be 'raise', 'NaT', 'shift_forward', 'shift_backward' or a timedelta")),
-            };
-        }
-        let delta=nonexistent.cast::<PyDelta>().map_err(|_|crate::error_context::type_error(
-            "nonexistent must be a supported string policy or one timedelta"))?;
-        let nanos=if let Some(nanos)=crate::interop::duration_nanoseconds(nonexistent)? {nanos}
-            else {(i128::from(delta.get_days())*86400+i128::from(delta.get_seconds()))*1_000_000_000
-                +i128::from(delta.get_microseconds())*1000};
-        Ok(Nonexistent::Shift(nanos))
-    })().map_err(|e|crate::error_context::argument(py,e,"Pddt","nonexistent",nonexistent))?;
-    Ok(Policies {
-        ambiguous: policy,
-        mask,
-        nonexistent: missing,
-    })
+    decode_policies(ambiguous, nonexistent, false, "Pddt").map(Policies)
 }
 
 #[pyfunction]
@@ -120,99 +49,10 @@ fn _pddt_check_policies(policy: PyRef<'_, Policies>, length: usize) -> PyResult<
     policy.check_len(length)
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Candidates {
-    One(i128),
-    Repeated(i128, i128),
-    Gap { before: i64, after: i64 },
-}
-
-/// Standard regional probes use builtin carriers, retaining the independent ns tail.
-/// Naive and fixed offsets never enter this function.
 pub(super) fn candidates(wall: i128, zone: &Bound<'_, PyAny>) -> PyResult<Candidates> {
-    let fields = crate::parser::objects::wide_microsecond_fields(wall.div_euclid(1000))?;
-    if !(1..=9999).contains(&fields[0]) {
-        return Err(crate::error_context::overflow(
-            "this regional tzinfo protocol requires years 1 through 9999; naive and fixed-offset dates retain the full unit range",
-        ));
-    }
-    let carrier = pydt::wall_carrier(zone.py(), fields, zone)?;
-    let (before, after) = pydt::regional_offsets(&carrier, zone)?.ok_or_else(|| {
-        crate::error_context::value_error(
-            "timezone cannot provide a valid UTC offset for this local date",
-        )
-    })?;
-    let left = wall - i128::from(before) * 1000;
-    let right = wall - i128::from(after) * 1000;
-    if pydt::standard_region(zone)? {
-        return if after > before {
-            Ok(Candidates::Gap { before, after })
-        } else if before == after {
-            Ok(Candidates::One(left))
-        } else {
-            Ok(Candidates::Repeated(left, right))
-        };
-    }
-    // A real custom protocol may not follow ZoneInfo's offset ordering.
-    // Validate candidates through the already-consumed offsets, without asking
-    // utcoffset a second time for the same probe.
-    let valid = |offset| -> PyResult<bool> {
-        let back = pydt::roundtrip_offset(&carrier, zone, offset)?;
-        Ok(pydt::parts(back.cast::<pyo3::types::PyDateTime>()?) == fields)
-    };
-    let (a, b) = (valid(before)?, valid(after)?);
-    match (a, b) {
-        (true, true) if left != right => Ok(Candidates::Repeated(left.min(right), left.max(right))),
-        (true, _) => Ok(Candidates::One(left)),
-        (_, true) => Ok(Candidates::One(right)),
-        _ if before != after => Ok(Candidates::Gap {
-            before: before.min(after),
-            after: before.max(after),
-        }),
-        _ => Err(crate::error_context::value_error(
-            "timezone cannot confirm any existing local date",
-        )),
-    }
+    HostRegion::column(zone).candidates(wall)
 }
 
-pub(super) use crate::local_infer::Pending;
-
-fn choose(
-    policy: &Policies,
-    candidate: Candidates,
-    index: usize,
-    zone: usize,
-    pending: &mut [Option<Pending>],
-) -> PyResult<Option<i128>> {
-    match candidate {
-        Candidates::One(value) => Ok(Some(value)),
-        Candidates::Repeated(first, second) => match policy.ambiguous {
-            Ambiguous::Raise => Err(crate::error_context::value_error(
-                "local time occurs twice; set ambiguous to True, False, 'infer', 'NaT' or a boolean collection",
-            )),
-            Ambiguous::Missing => Ok(None),
-            Ambiguous::Choose(first_choice) => Ok(Some(if first_choice { first } else { second })),
-            Ambiguous::Mask => Ok(Some(if policy.mask[index] != 0 {
-                first
-            } else {
-                second
-            })),
-            Ambiguous::Infer => {
-                pending[index] = Some(Pending {
-                    first,
-                    second,
-                    zone,
-                });
-                Ok(None)
-            }
-        },
-        Candidates::Gap { .. } => Err(crate::error_context::value_error(
-            "the requested nonexistent-time adjustment still lands in a missing local time",
-        )),
-    }
-}
-
-/// Apply one explicit missing-time adjustment, then select actual UTC candidates.
 pub(super) fn localize(
     wall: i128,
     zone: &Bound<'_, PyAny>,
@@ -222,41 +62,18 @@ pub(super) fn localize(
     zone_id: usize,
     pending: &mut [Option<Pending>],
 ) -> PyResult<Option<i128>> {
-    let initial = candidates(wall, zone)?;
-    let Candidates::Gap { before, after } = initial else {
-        return choose(policy, initial, index, zone_id, pending);
-    };
-    let shifted = match policy.nonexistent {
-        Nonexistent::Raise => {
-            return Err(crate::error_context::value_error(
-                "local time does not exist; choose an existing time or set nonexistent to a supported policy",
-            ));
-        }
-        Nonexistent::Missing => return Ok(None),
-        Nonexistent::Shift(delta) => wall
-            .checked_add(delta)
-            .ok_or_else(|| crate::error_context::overflow("nonexistent adjustment overflow"))?,
-        Nonexistent::Forward | Nonexistent::Backward => {
-            let us = i64::try_from(wall.div_euclid(1000))
-                .map_err(|_| crate::error_context::overflow("regional local date overflow"))?;
-            let (last, first) = pydt::gap_edges(us, after - before, zone)?;
-            if matches!(policy.nonexistent, Nonexistent::Forward) {
-                let boundary = i128::from(first) * 1000;
-                -(-boundary).div_euclid(unit.nanos()) * unit.nanos()
-            } else {
-                ((i128::from(last) + 1) * 1000 - 1).div_euclid(unit.nanos()) * unit.nanos()
-            }
-        }
-    };
-    choose(policy, candidates(shifted, zone)?, index, zone_id, pending)
+    policy.0.localize(
+        wall,
+        &HostRegion::column(zone),
+        unit,
+        index,
+        zone_id,
+        pending,
+    )
 }
 
-/// Keep the adopted Python boundary while sharing its native inference rule.
 pub(super) fn infer(values: &mut [Option<i128>], pending: &[Option<Pending>]) -> PyResult<()> {
-    crate::local_infer::infer(values, pending).map_err(|error| match error {
-        crate::local_infer::InferError::Data(message) => crate::error_context::value_error(message),
-        crate::local_infer::InferError::Internal(message) => crate::error_context::runtime(message),
-    })
+    rstimes_core::zone::policies::complete_inference(values, pending).map_err(zone_error)
 }
 
 /// Convert one known instant to wall coordinates without creating a Pddt.

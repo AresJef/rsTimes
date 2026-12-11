@@ -51,7 +51,7 @@ def operation(entry, zone):
 def test_target_policy_and_real_aware_source_are_separate(entry, kind, key):
     zone = {"exact": ZoneInfo, "passive": PassiveZone, "business": BusinessZone}[kind](key) if kind != "fixed" else timezone(timedelta(hours=2))
     action = operation(entry, zone)
-    if kind == "business" and entry != "aware_source":
+    if kind in ("passive", "business") and entry != "aware_source":
         with pytest.raises(ValueError, match="target|encoded|represent"):
             action()
     else:
@@ -76,12 +76,11 @@ def test_invalid_target_is_checked_even_without_valid_rows(values, entry):
         actions[entry]()
 
 
-def test_passive_subclass_business_state_and_ns_are_retained():
+def test_passive_subclass_business_state_is_rejected_as_target():
     zone = PassiveZone("Europe/Paris")
     zone.business = {"name": "allowed"}
-    out = Pldt(["2024-01-01 12:00:00.000000007", None], tz=zone, unit="ns")
-    assert out.to_physical().to_list() == [1704106800000000007, None]
-    assert out.dtype.time_zone == "Europe/Paris"
+    with pytest.raises(ValueError, match="target|encoded|represent"):
+        Pldt(["2024-01-01 12:00:00.000000007", None], tz=zone, unit="ns")
 
 
 def test_instance_override_is_not_mistaken_for_a_passive_subclass():
@@ -104,12 +103,13 @@ def test_source_callback_original_error_survives():
     assert caught.value is original
 
 
-def test_passive_target_is_rechecked_after_a_real_class_edit(monkeypatch):
+def test_passive_target_is_rejected_before_and_after_a_real_class_edit(monkeypatch):
     class LocalZone(ZoneInfo):
         pass
 
     zone = LocalZone("UTC")
-    assert Pldt([0], unit="us", tz=zone).to_physical().to_list() == [0]
+    with pytest.raises(ValueError, match="target|encoded|represent"):
+        Pldt([0], unit="us", tz=zone)
     monkeypatch.setattr(LocalZone, "utcoffset", lambda self, value: timedelta(hours=2))
     with pytest.raises(ValueError, match="target|encoded|represent"):
         Pldt([0], unit="us", tz=zone)

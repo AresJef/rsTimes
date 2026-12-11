@@ -100,23 +100,17 @@ pub fn source_key(zone: &SourceZone) -> Result<Option<String>, Failure> {
     match zone {
         SourceZone::Naive => Ok(None),
         SourceZone::Region(zone) => Ok(Some(zone.key().to_owned())),
-        SourceZone::Offset(offset) => {
-            if *offset == 0 {
-                return Ok(Some("UTC".into()));
-            }
-            if offset % 3_600_000_000 != 0 {
-                return Err(Failure::new(
-                    Kind::Value,
-                    "source fixed offset cannot be represented by Polars; pass explicit tz",
-                ));
-            }
-            Ok(Some(format!(
-                "Etc/GMT{}{}",
-                if *offset > 0 { "-" } else { "+" },
-                offset.unsigned_abs() / 3_600_000_000
-            )))
-        }
+        SourceZone::Offset(offset) => fixed_source_key(*offset).map(Some),
     }
+}
+
+fn fixed_source_key(offset: i64) -> Result<String, Failure> {
+    rstimes_core::zone::etc_gmt::fixed_offset_to_iana(offset).ok_or_else(|| {
+        Failure::new(
+            Kind::Value,
+            "source fixed offset cannot be represented by Polars; pass explicit tz",
+        )
+    })
 }
 
 fn part_dtype(dtype: &DataType, clock: bool) -> bool {
@@ -538,22 +532,7 @@ fn declared_key(prepared: Prepared) -> Result<Option<String>, Failure> {
     match zones.get(index) {
         Some(WireZone::Naive) => Ok(None),
         Some(WireZone::Region(zone)) => Ok(Some(zone.key.clone())),
-        Some(WireZone::Offset(offset)) => {
-            if *offset == 0 {
-                return Ok(Some("UTC".into()));
-            }
-            if offset % 3_600_000_000 != 0 {
-                return Err(Failure::new(
-                    Kind::Value,
-                    "source fixed offset cannot be represented by Polars; pass explicit tz",
-                ));
-            }
-            Ok(Some(format!(
-                "Etc/GMT{}{}",
-                if *offset > 0 { "-" } else { "+" },
-                offset.unsigned_abs() / 3_600_000_000
-            )))
-        }
+        Some(WireZone::Offset(offset)) => fixed_source_key(*offset).map(Some),
         None => Err(Failure::new(
             Kind::Runtime,
             "invalid prepared clock metadata",

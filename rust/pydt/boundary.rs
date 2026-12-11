@@ -3,163 +3,92 @@
 use super::calendar::_pydt_calendar;
 use super::create::build_selected;
 use super::epoch::from_us;
-use super::existing_wall;
 use super::fields::{_pydt_stored_timezone, parts};
 use super::inputs::Integer;
 use super::movement::{calendar_target, result, shifted_days};
-use super::state::ZONEINFO;
-use super::timezone::{
-    builtin_with_fold, gap_edges, ordinary_zone, regional_offsets, roundtrip, standard_region,
-    utc_offset, wall_carrier, wall_us,
-};
-use crate::calendar::dst;
+use super::timezone::{builtin_with_fold, ordinary_zone, utc_offset, wall_us};
 use crate::epoch::offset_us;
+use crate::host_zone::HostRegion;
 use pyo3::exceptions::PyOverflowError;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
+use pyo3::types::PyDateTime;
 use pyo3::types::PyTimeAccess;
-use pyo3::types::{PyDateTime, PyTzInfo};
 use rstimes_core::parser::rules::boundary_names;
+use rstimes_core::period::{Period, Snap};
+use rstimes_core::zone::regional::{self, SnapCache};
 
-/// Select the first/last existing instant inside the requested native period.
+fn scalar_fields(wall: i128) -> PyResult<[i64; 7]> {
+    let us = i64::try_from(wall.div_euclid(1000))
+        .map_err(|_| crate::error_context::overflow("result is outside years 1 through 9999"))?;
+    from_us(us)
+}
+
+fn local_fields(
+    result: regional::Resolved,
+    region: &HostRegion<'_, '_>,
+    value: &Bound<'_, PyDateTime>,
+    is_naive: bool,
+) -> PyResult<([i64; 7], i32)> {
+    let fold = if is_naive {
+        i32::from(value.get_fold())
+    } else {
+        region.selected_fold(result.wall, result.instant)?
+    };
+    Ok((scalar_fields(result.wall)?, fold))
+}
+
+/// Select the first or last existing instant on datetime's microsecond lattice.
 fn optional_period_target(
     value: &Bound<'_, PyDateTime>,
-    fields: [i64; 7],
     lower: i64,
     upper: i64,
     end: bool,
     clock_cycle: bool,
 ) -> PyResult<Option<([i64; 7], i32)>> {
     let zone = _pydt_stored_timezone(value);
-    if ordinary_zone(&zone) {
-        return Ok(Some((fields, i32::from(value.get_fold()))));
-    }
-    let carrier = wall_carrier(value.py(), fields, &zone)?;
-    if let Some((before, after)) = regional_offsets(&carrier, &zone)? {
-        if after <= before {
-            let fold = if after < before && clock_cycle {
-                let original = offset_us(&utc_offset(value)?)?;
-                i32::from(original == Some(after) || original != Some(before) && end)
-            } else {
-                i32::from(end && after < before)
-            };
-            if !standard_region(&zone)? {
-                let probe = wall_carrier(value.py(), fields, &zone)?;
-                let selected = if fold == 0 {
-                    probe
-                } else {
-                    builtin_with_fold(&probe, true)?
-                };
-                if let Some(back) = roundtrip(&selected, &zone)?
-                    && parts(back.cast::<PyDateTime>()?) != fields
-                {
-                    return Err(crate::error_context::value_error(
-                        "custom timezone cannot confirm the requested period boundary",
-                    ));
-                }
-            }
-            return Ok(Some((fields, fold)));
-        }
-        let (last, first) = gap_edges(wall_us(fields), after - before, &zone)?;
-        let target = if end { last } else { first };
-        if target < lower || target > upper {
-            return Ok(None);
-        }
-        return Ok(Some((from_us(target)?, 0)));
-    }
-    // A timezone without an offset is timezone-naive by Python's own protocol.
-    Ok(Some((fields, i32::from(value.get_fold()))))
+    let wall = i128::from(wall_us(parts(value))) * 1000;
+    let offset = offset_us(&utc_offset(value)?)?;
+    let source = wall - i128::from(offset.unwrap_or(0)) * 1000;
+    let region = HostRegion::scalar(&zone);
+    let bounds = (i128::from(lower) * 1000, (i128::from(upper) + 1) * 1000);
+    regional::boundary(bounds, end, clock_cycle, (source, wall), &region, 1000)?
+        .map(|result| local_fields(result, &region, value, offset.is_none()))
+        .transpose()
 }
 
 fn period_target(
     value: &Bound<'_, PyDateTime>,
-    fields: [i64; 7],
     lower: i64,
     upper: i64,
     end: bool,
     clock_cycle: bool,
 ) -> PyResult<([i64; 7], i32)> {
-    optional_period_target(value, fields, lower, upper, end, clock_cycle)?.ok_or_else(|| {
+    optional_period_target(value, lower, upper, end, clock_cycle)?.ok_or_else(|| {
         crate::error_context::value_error("the requested period has no existing local time")
     })
 }
 
-/// Enforce rounding direction after local-time selection, retaining aligned results.
 fn rounded_target(
     value: &Bound<'_, PyDateTime>,
     fields: [i64; 7],
     factor: i64,
     mode: u8,
+    zone: &Bound<'_, PyAny>,
 ) -> PyResult<([i64; 7], i32)> {
-    let zone = _pydt_stored_timezone(value);
-    if ordinary_zone(&zone) {
-        return Ok((fields, i32::from(value.get_fold())));
-    }
-    let carrier = wall_carrier(value.py(), fields, &zone)?;
-    let Some((before, after)) = regional_offsets(&carrier, &zone)? else {
-        return Ok((fields, i32::from(value.get_fold())));
-    };
-    let original = wall_us(parts(value)) - offset_us(&utc_offset(value)?)?.unwrap_or(0);
-    let wall = wall_us(fields);
-    if after <= before {
-        let choices = [(before, 0), (after, 1)];
-        let mut best = None;
-        for (offset, fold) in choices {
-            if !ZONEINFO
-                .get(value.py())
-                .is_some_and(|class| zone.get_type().is(class.bind(value.py())))
-            {
-                let selected = if fold == 0 {
-                    carrier.clone()
-                } else {
-                    builtin_with_fold(&carrier, true)?
-                };
-                if let Some(back) = roundtrip(&selected, &zone)?
-                    && parts(back.cast::<PyDateTime>()?) != fields
-                {
-                    continue;
-                }
-            }
-            dst::consider(
-                &mut best,
-                (i128::from(wall - offset), fold),
-                i128::from(original),
-                mode,
-                dst::Tie::Earlier,
-            );
-        }
-        return best.map(|(_, fold)| (fields, fold)).ok_or_else(|| {
-            crate::error_context::value_error(
-                "no rounded local occurrence preserves the requested direction",
-            )
-        });
-    }
-    let (last, first) = gap_edges(wall, after - before, &zone)?;
-    let [lower, upper] = dst::gap_grid(i128::from(last), i128::from(first), i128::from(factor));
-    let mut best = None;
-    for (wall, offset) in [(lower, before), (upper, after)] {
-        dst::consider(
-            &mut best,
-            (wall - i128::from(offset), wall),
-            i128::from(original),
-            mode,
-            dst::Tie::Later,
-        );
-    }
-    let (_, wall) = best.ok_or_else(|| {
-        crate::error_context::value_error(
-            "no valid rounded boundary preserves the requested direction",
-        )
-    })?;
-    let wall =
-        i64::try_from(wall).map_err(|_| crate::error_context::overflow("rounded date overflow"))?;
-    if !existing_wall(wall, &zone)? {
-        return Err(crate::error_context::value_error(
-            "timezone cannot confirm a valid rounded boundary",
-        ));
-    }
-    Ok((from_us(wall)?, 0))
+    let source_wall = wall_us(parts(value));
+    let offset = offset_us(&utc_offset(value)?)?;
+    let source = i128::from(source_wall - offset.unwrap_or(0)) * 1000;
+    let region = HostRegion::scalar(zone);
+    let selected = regional::rounded(
+        i128::from(wall_us(fields)) * 1000,
+        source,
+        i128::from(factor) * 1000,
+        mode,
+        &region,
+    )?;
+    local_fields(selected, &region, value, offset.is_none())
 }
 
 /// Compute a period boundary and optionally its clock boundary without chained calls.
@@ -266,7 +195,6 @@ pub(super) fn _pydt_boundary<'py>(
             let start = wall_us([fields[0], fields[1], fields[2], 0, 0, 0, 0]);
             (selected, fold) = period_target(
                 value,
-                fields,
                 start,
                 start + 86_400_000_000 - 1,
                 selected[..3] > fields[..3],
@@ -286,7 +214,6 @@ pub(super) fn _pydt_boundary<'py>(
     let finish = boundary_fields(value, unit, true, true)?;
     let (fields, fold) = period_target(
         value,
-        fields,
         wall_us(start),
         wall_us(finish),
         end,
@@ -454,10 +381,8 @@ fn regional_is_boundary(
     let (Some(first), Some(last)) = (boundary(false)?, boundary(true)?) else {
         return Ok(false);
     };
-    let selected = if end { last } else { first };
     let Some((fields, fold)) = optional_period_target(
         value,
-        selected,
         wall_us(first),
         wall_us(last),
         end,
@@ -479,96 +404,7 @@ fn regional_is_boundary(
     Ok(offset_us(&utc_offset(value)?)? == offset_us(&utc_offset(&candidate)?)? && !zone.is_none())
 }
 
-/// Calendar-aligned starts; month names repeat annually, weekday names weekly.
-#[derive(Clone, Copy)]
-struct SnapPeriod {
-    months: i64,
-    step: i64,
-    width_months: i64,
-    width: i64,
-}
-
-fn shift_snap(start: i64, period: SnapPeriod, direction: i64) -> PyResult<i64> {
-    if period.months != 0 {
-        let [year, month, _] =
-            crate::calendar::from_ordinal(start.div_euclid(86_400_000_000) + 719_163)
-                .map_err(crate::error_context::overflow)?;
-        let absolute = year * 12 + month - 1 + direction * period.months;
-        Ok(
-            (crate::calendar::ordinal(absolute.div_euclid(12), absolute.rem_euclid(12) + 1, 1)
-                - 719_163)
-                * 86_400_000_000,
-        )
-    } else {
-        start
-            .checked_add(direction * period.step)
-            .ok_or_else(|| crate::error_context::overflow("period arithmetic overflow"))
-    }
-}
-
-fn snap_period_end(start: i64, period: SnapPeriod) -> PyResult<i64> {
-    if period.width_months != 0 {
-        shift_snap(
-            start,
-            SnapPeriod {
-                months: period.width_months,
-                ..period
-            },
-            1,
-        )
-        .map(|end| end - 1)
-    } else {
-        Ok(start + period.width - 1)
-    }
-}
-
-/// Find the adjacent existing start, skipping a wholly missing aligned period.
-fn snap_candidate(
-    value: &Bound<'_, PyDateTime>,
-    mut start: i64,
-    period: SnapPeriod,
-    later: bool,
-) -> PyResult<([i64; 7], i32)> {
-    for _ in 0..4 {
-        let fields = from_us(start)?;
-        if let Some(result) = optional_period_target(
-            value,
-            fields,
-            start,
-            snap_period_end(start, period)?,
-            false,
-            false,
-        )? {
-            return Ok(result);
-        }
-        if period.months != 0 {
-            start = shift_snap(start, period, if later { 1 } else { -1 })?;
-        } else {
-            let zone = _pydt_stored_timezone(value);
-            let carrier = wall_carrier(value.py(), fields, &zone)?;
-            let (before, after) = regional_offsets(&carrier, &zone)?.ok_or_else(|| {
-                crate::error_context::value_error(
-                    "timezone cannot confirm an existing adjacent period",
-                )
-            })?;
-            let (last, first) = gap_edges(start, after - before, &zone)?;
-            let edge = if later { first } else { last };
-            let slots = (edge - start).div_euclid(period.step);
-            let mut next = start + slots * period.step;
-            // Keep the period containing the first existing instant. Its
-            // beginning may be clipped by the gap, but is still a valid start.
-            if next == start {
-                next = shift_snap(start, period, if later { 1 } else { -1 })?;
-            }
-            start = next;
-        }
-    }
-    Err(crate::error_context::value_error(
-        "timezone cannot confirm adjacent existing periods",
-    ))
-}
-
-/// Snap to an adjacent valid calendar start; an equal distance selects the later one.
+/// Choose a shared Snap boundary and allocate a single scalar datetime.
 #[pyfunction(signature=(value,unit="s"))]
 pub(super) fn _pydt_snap<'py>(
     value: &Bound<'py, PyDateTime>,
@@ -577,175 +413,43 @@ pub(super) fn _pydt_snap<'py>(
     if matches!(unit, "us" | "ns") {
         return Ok(value.clone().into_any());
     }
-    let fields = parts(value);
-    let wall = wall_us(fields);
-    let day = 86_400_000_000;
-    let mut period = SnapPeriod {
-        months: 0,
-        step: 0,
-        width_months: 0,
-        width: 0,
-    };
-    let lower = match unit {
-        "Y" | "Q" | "M" => {
-            let months = match unit {
-                "Y" => 12,
-                "Q" => 3,
-                _ => 1,
-            };
-            period.months = months;
-            period.width_months = months;
-            let month = (fields[1] - 1) / months * months + 1;
-            wall_us([fields[0], month, 1, 0, 0, 0, 0])
-        }
-        "W" => {
-            period.step = 7 * day;
-            period.width = 7 * day;
-            (wall.div_euclid(day)
-                - (crate::calendar::ordinal(fields[0], fields[1], fields[2]) - 1).rem_euclid(7))
-                * day
-        }
-        "D" | "h" | "m" | "min" | "s" | "ms" => {
-            let step = match unit {
-                "D" => day,
-                "h" => 3_600_000_000,
-                "m" | "min" => 60_000_000,
-                "s" => 1_000_000,
-                _ => 1000,
-            };
-            period.step = step;
-            period.width = step;
-            wall.div_euclid(step) * step
-        }
-        _ => {
-            let (month, weekday) = boundary_names(unit);
-            if month >= 1 {
-                period.months = 12;
-                period.width_months = 1;
-                let mut start = wall_us([fields[0], i64::from(month), 1, 0, 0, 0, 0]);
-                if start > wall {
-                    start = shift_snap(start, period, -1)?;
-                }
-                start
-            } else if weekday >= 0 {
-                period.step = 7 * day;
-                period.width = day;
-                let current =
-                    (crate::calendar::ordinal(fields[0], fields[1], fields[2]) - 1).rem_euclid(7);
-                let mut start = wall.div_euclid(day) * day + (i64::from(weekday) - current) * day;
-                if start > wall {
-                    start -= 7 * day;
-                }
-                start
-            } else {
-                return Err(crate::error_context::value_error(
-                    "unit must be Y, Q, M, W, D, h, m, min, s, ms, us, or a stored month/weekday name",
-                ));
-            }
-        }
-    };
+    let period = Period::parse(unit, true).map_err(crate::error_context::period_error)?;
+    let spec = Snap::new(period);
+    let wall_us = wall_us(parts(value));
+    let wall = i128::from(wall_us) * 1000;
     let zone = _pydt_stored_timezone(value);
-    if lower == wall && ordinary_zone(&zone) {
-        return Ok(value.clone().into_any());
-    }
-    let upper = shift_snap(lower, period, 1)?;
-    if ordinary_zone(&zone) {
-        let chosen = if wall - lower < upper - wall {
-            lower
+    let (fields, fold) = if ordinary_zone(&zone) {
+        let instant = if let Some(grid) = spec
+            .grid(0, 1000)
+            .map_err(crate::error_context::period_error)?
+        {
+            grid.nearest(wall_us) * 1000
         } else {
-            upper
+            regional::fixed_snap(spec, wall, wall, 0, 1000)
+                .map_err(crate::error_context::period_error)?
         };
-        return build_selected(
-            &value.get_type(),
-            from_us(chosen)?,
-            &zone,
-            i32::from(value.get_fold()),
-        );
-    }
-    // Outside the target range, a far endpoint cannot win even with a full offset change.
-    if upper > 253_402_300_799_999_999 && wall - lower + 2 * day < upper - wall {
-        let (fields, fold) = snap_candidate(value, lower, period, false)?;
-        return build_selected(&value.get_type(), fields, &zone, fold);
-    }
-    if lower < -62_135_596_800_000_000 && upper - wall + 2 * day < wall - lower {
-        let (fields, fold) = snap_candidate(value, upper, period, true)?;
-        return build_selected(&value.get_type(), fields, &zone, fold);
-    }
-    let left = snap_candidate(value, lower, period, false)?;
-    let right = snap_candidate(value, upper, period, true)?;
-    let source_offset = offset_us(&utc_offset(value)?)?.unwrap_or(0);
-    let source = wall - source_offset;
-    let instant = |candidate: ([i64; 7], i32)| -> PyResult<i64> {
-        let carrier = PyDateTime::new_with_fold(
-            value.py(),
-            candidate.0[0] as i32,
-            candidate.0[1] as u8,
-            candidate.0[2] as u8,
-            candidate.0[3] as u8,
-            candidate.0[4] as u8,
-            candidate.0[5] as u8,
-            candidate.0[6] as u32,
-            Some(zone.cast::<PyTzInfo>()?),
-            candidate.1 != 0,
+        if instant == wall {
+            return Ok(value.clone().into_any());
+        }
+        (scalar_fields(instant)?, i32::from(value.get_fold()))
+    } else {
+        let offset = offset_us(&utc_offset(value)?)?;
+        let source = wall - i128::from(offset.unwrap_or(0)) * 1000;
+        let region = HostRegion::scalar(&zone);
+        let selected = regional::snap(
+            spec,
+            wall,
+            source,
+            &region,
+            1000,
+            &mut SnapCache::new(false),
         )?;
-        Ok(wall_us(candidate.0) - offset_us(&utc_offset(&carrier)?)?.unwrap_or(0))
+        if selected.instant == source {
+            return Ok(value.clone().into_any());
+        }
+        local_fields(selected, &region, value, offset.is_none())?
     };
-    let mut chosen = left;
-    let mut selected_instant = 0;
-    let mut distance = i64::MAX;
-    // A repeated clock boundary has two real occurrences. Calendar periods
-    // still use their first existing start, as the boundary operations do.
-    let clock_period = period.months == 0 && period.step > 0 && period.step < day;
-    let mut candidates = vec![left, right];
-    let mut raw_starts = vec![lower, upper];
-    let mut expanded = false;
-    let mut next = 0;
-    while next < candidates.len() {
-        let candidate = candidates[next];
-        next += 1;
-        let offsets = if clock_period {
-            let carrier = wall_carrier(value.py(), candidate.0, &zone)?;
-            regional_offsets(&carrier, &zone)?
-        } else {
-            None
-        };
-        let repeated = offsets.is_some_and(|(a, b)| b < a);
-        if repeated && !expanded {
-            expanded = true;
-            let (before, after) = offsets
-                .ok_or_else(|| crate::error_context::value_error("missing repeated offsets"))?;
-            // Project the source instant into each offset regime, then include
-            // its adjacent grid boundaries. One neighbour on either side
-            // covers the clipped edge of the other regime at a backward jump.
-            // The candidate count is fixed; no per-second or historical scan.
-            for offset in [before, after] {
-                let projected = wall + offset - source_offset;
-                let aligned = projected.div_euclid(period.step) * period.step;
-                for raw in [aligned - period.step, aligned, aligned + period.step] {
-                    if !raw_starts.contains(&raw)
-                        && (-62_135_596_800_000_000..=253_402_300_799_999_999).contains(&raw)
-                    {
-                        raw_starts.push(raw);
-                        candidates.push(snap_candidate(value, raw, period, raw >= wall)?);
-                    }
-                }
-            }
-        }
-        for fold in 0..=i32::from(repeated) {
-            let candidate = (candidate.0, if repeated { fold } else { candidate.1 });
-            let at = instant(candidate)?;
-            let delta = (source - at).abs();
-            if delta < distance || delta == distance && at > selected_instant {
-                chosen = candidate;
-                selected_instant = at;
-                distance = delta;
-            }
-        }
-    }
-    if chosen.0 == fields && distance == 0 {
-        return Ok(value.clone().into_any());
-    }
-    build_selected(&value.get_type(), chosen.0, &zone, chosen.1)
+    build_selected(&value.get_type(), fields, &zone, fold)
 }
 
 /// Round wall-clock epoch microseconds with integer half-to-even arithmetic.
@@ -829,7 +533,7 @@ pub(super) fn _pydt_round<'py>(
             i32::from(value.get_fold()),
         );
     }
-    let (fields, fold) = rounded_target(value, fields, factor, mode)?;
+    let (fields, fold) = rounded_target(value, fields, factor, mode, &zone)?;
     build_selected(&value.get_type(), fields, &zone, fold)
 }
 

@@ -608,104 +608,7 @@ pub(super) fn _pydt_replace<'py>(
     fold: &Bound<'py, PyAny>,
     unset: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let original = parts(value);
-    if let Some(result) = replace_fast(value, supplied, zone, fold, unset, original)? {
-        return Ok(result);
-    }
-    replace_general(
-        value,
-        supplied,
-        zone,
-        fold,
-        unset,
-        REPLACE_TIMEZONE
-            .get(value.py())
-            .ok_or_else(|| {
-                crate::error_context::runtime("replacement timezone resolver unavailable")
-            })?
-            .bind(value.py()),
-        original,
-    )
-}
-
-/// Replace ordinary fields without invoking Python conversion callbacks.
-fn replace_fast<'py>(
-    value: &Bound<'py, PyDateTime>,
-    supplied: &Bound<'py, PyTuple>,
-    zone: &Bound<'py, PyAny>,
-    fold: &Bound<'py, PyAny>,
-    unset: &Bound<'py, PyAny>,
-    original: [i64; 7],
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let py = value.py();
-    if supplied.len() != 7 {
-        return Ok(None);
-    }
-    let mut fields = original;
-    for (i, item) in supplied.iter().enumerate() {
-        if item.is_none() || item.is(unset) {
-            continue;
-        }
-        if crate::numeric::is_bool(&item) {
-            return Err(crate::error_context::type_error(
-                "replacement fields must be integers; boolean values are not accepted",
-            ));
-        }
-        if !item.is_exact_instance_of::<PyInt>() {
-            return Ok(None);
-        }
-        let mut overflow = 0;
-        // SAFETY: item is a live exact int. The overflow flag avoids creating
-        // or swallowing an exception before the general path validates inputs.
-        let number = unsafe { ffi::PyLong_AsLongLongAndOverflow(item.as_ptr(), &mut overflow) };
-        if unsafe { !ffi::PyErr_Occurred().is_null() } {
-            return Err(crate::error_context::fetch(py));
-        }
-        if overflow != 0 || i32::try_from(number).is_err() {
-            return Ok(None);
-        }
-        fields[i] = number;
-    }
-    // The public constructor reports invalid calendar years as ValueError;
-    // build's OverflowError is reserved for computed results, not replacements.
-    if !(1..=9999).contains(&fields[0]) {
-        return Ok(None);
-    }
-    // SAFETY: the checked live datetime owns its timezone reference.
-    let previous_zone =
-        unsafe { Bound::from_borrowed_ptr(py, ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr())) };
-    let zone = if zone.is(unset) { &previous_zone } else { zone };
-    let fixed = unsafe {
-        ffi::Py_TYPE(zone.as_ptr()) == ffi::Py_TYPE((*ffi::PyDateTimeAPI()).TimeZone_UTC)
-    };
-    if !zone.is_none()
-        && !fixed
-        && !ZONEINFO
-            .get(py)
-            .is_some_and(|class| zone.get_type().is(class.bind(py)))
-    {
-        return Ok(None);
-    }
-    let previous_fold = value.get_fold();
-    let new_fold = if fold.is_none() || fold.is(unset) {
-        previous_fold
-    } else if fold.is_exact_instance_of::<PyInt>() {
-        if fold.eq(0)? {
-            false
-        } else if fold.eq(1)? {
-            true
-        } else {
-            return Ok(None);
-        }
-    } else if crate::numeric::is_bool(fold) {
-        crate::numeric::boolean(fold)?
-    } else {
-        return Ok(None);
-    };
-    if fields == original && zone.is(&previous_zone) && new_fold == previous_fold {
-        return Ok(Some(value.clone().into_any()));
-    }
-    copied(&value.get_type(), fields, zone, i32::from(new_fold)).map(Some)
+    replace_fields(value, supplied, zone, fold, unset, None)
 }
 
 /// Prepare replacement fields natively while preserving dynamic constructor hooks.
@@ -720,26 +623,18 @@ pub(super) fn _pydt_replace_general<'py>(
     unset: &Bound<'py, PyAny>,
     resolve_timezone: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    replace_general(
-        value,
-        supplied,
-        zone,
-        fold,
-        unset,
-        resolve_timezone,
-        parts(value),
-    )
+    replace_fields(value, supplied, zone, fold, unset, Some(resolve_timezone))
 }
 
-/// Retain dynamic index and timezone validation before constructing a replacement.
-fn replace_general<'py>(
+/// Read each replacement field once, then validate timezone and fold before
+/// checking the final calendar range. Child classes keep their constructor.
+fn replace_fields<'py>(
     value: &Bound<'py, PyDateTime>,
     supplied: &Bound<'py, PyTuple>,
     zone: &Bound<'py, PyAny>,
     fold: &Bound<'py, PyAny>,
     unset: &Bound<'py, PyAny>,
-    resolve_timezone: &Bound<'py, PyAny>,
-    original: [i64; 7],
+    resolve_timezone: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = value.py();
     if supplied.len() != 7 {
@@ -747,7 +642,12 @@ fn replace_general<'py>(
             "replacement requires seven fields",
         ));
     }
-    let mut fields = original.map(|field| PyInt::new(py, field).into_any());
+    let class = value.get_type();
+    let exact = CLASS.get(py).is_some_and(|base| class.is(base.bind(py)));
+    let original = parts(value);
+    let mut fields = original;
+    let mut normalized = std::array::from_fn::<_, 7, _>(|_| None);
+    let mut wide = false;
     let mut unchanged = true;
     for (i, item) in supplied.iter().enumerate() {
         if item.is_none() || item.is(unset) {
@@ -758,33 +658,69 @@ fn replace_general<'py>(
                 "replacement fields must be integers; boolean values are not accepted",
             ));
         }
-        // SAFETY: item is live and PyNumber_Index returns a new reference or
-        // exception. Unset fields already own their stored Python integers.
-        let field = unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyNumber_Index(item.as_ptr())) }
-            .map_err(crate::error_context::external)?;
-        unchanged &= field.eq(original[i])?;
-        fields[i] = field;
+        let number = if item.is_exact_instance_of::<PyInt>() {
+            item
+        } else {
+            // SAFETY: item is live and PyNumber_Index returns an owned integer or exception.
+            unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyNumber_Index(item.as_ptr())) }
+                .map_err(crate::error_context::external)?
+        };
+        if exact {
+            let mut overflow = 0;
+            // SAFETY: number is an exact integer, checked directly or normalized by PyNumber_Index.
+            let field =
+                unsafe { ffi::PyLong_AsLongLongAndOverflow(number.as_ptr(), &mut overflow) };
+            if unsafe { !ffi::PyErr_Occurred().is_null() } {
+                return Err(crate::error_context::fetch(py));
+            }
+            if overflow == 0 && i32::try_from(field).is_ok() {
+                fields[i] = field;
+                unchanged &= field == original[i];
+            } else {
+                unchanged = false;
+                wide = true;
+            }
+        } else {
+            unchanged &= number.eq(original[i])?;
+            normalized[i] = Some(number);
+        }
     }
-    // SAFETY: the live datetime owns its stored timezone reference.
-    let previous_zone =
-        unsafe { Bound::from_borrowed_ptr(py, ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr())) };
+
+    let previous_zone = _pydt_stored_timezone(value);
     let zone = if zone.is(unset) {
         previous_zone.clone()
+    } else if resolve_timezone.is_none()
+        && (ordinary_zone(zone) || super::timezone::is_exact_zoneinfo(zone))
+    {
+        zone.clone()
     } else {
+        let resolve_timezone = match resolve_timezone {
+            Some(resolver) => resolver,
+            None => REPLACE_TIMEZONE
+                .get(py)
+                .ok_or_else(|| {
+                    crate::error_context::runtime("replacement timezone resolver unavailable")
+                })?
+                .bind(py),
+        };
         resolve_timezone
             .call1((zone, "tzinfo"))
             .map_err(crate::error_context::external)?
     };
+
     let previous_fold = i32::from(value.get_fold());
     let new_fold = if fold.is_none() || fold.is(unset) {
         previous_fold
     } else if crate::numeric::is_bool(fold) {
         i32::from(crate::numeric::boolean(fold)?)
     } else {
-        // SAFETY: fold is live; the owned integer remains valid for comparison.
-        let number =
+        let number = if fold.is_exact_instance_of::<PyInt>() {
+            fold.clone()
+        } else {
+            // SAFETY: fold is live and the returned integer owns its reference.
             unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyNumber_Index(fold.as_ptr())) }
-                .map_err(crate::error_context::external)?;
+                .map_err(crate::error_context::external)?
+        };
         if number.eq(0)? {
             0
         } else if number.eq(1)? {
@@ -799,47 +735,24 @@ fn replace_general<'py>(
     if unchanged && zone.is(&previous_zone) && new_fold == previous_fold {
         return Ok(value.clone().into_any());
     }
-    let class = value.get_type();
-    if CLASS.get(py).is_some_and(|base| class.is(base.bind(py))) {
-        // Failed construction retains the public constructor's error context.
-        if let Ok(values) = (|| -> PyResult<[i32; 7]> {
-            Ok([
-                fields[0].extract()?,
-                fields[1].extract()?,
-                fields[2].extract()?,
-                fields[3].extract()?,
-                fields[4].extract()?,
-                fields[5].extract()?,
-                fields[6].extract()?,
-            ])
-        })() {
-            let [y, m, d, h, minute, second, us] = &values;
-            if (1..=9999).contains(y)
-                && (1..=12).contains(m)
-                && (1..=crate::calendar::days_in_month(i64::from(*y), i64::from(*m)))
-                    .contains(&i64::from(*d))
-                && (0..24).contains(h)
-                && (0..60).contains(minute)
-                && (0..60).contains(second)
-                && (0..1_000_000).contains(us)
-            {
-                let final_zone = if zone.is_none() {
-                    zone.clone()
-                } else {
-                    resolve_timezone
-                        .call1((&zone, "tzinfo"))
-                        .map_err(crate::error_context::external)?
-                };
-                return normalize_construct(allocate(
-                    &class,
-                    values.map(i64::from),
-                    &final_zone,
-                    new_fold,
-                )?);
-            }
+    if exact {
+        if wide {
+            return Err(crate::error_context::overflow(
+                "Pydt integer exceeds the signed 32-bit range",
+            ));
         }
+        return normalize_construct(allocate(&class, fields, &zone, new_fold)?);
     }
-    call_datetime_fields(&class, fields, &zone, new_fold)
+    call_datetime_fields(
+        &class,
+        std::array::from_fn(|i| {
+            normalized[i]
+                .take()
+                .unwrap_or_else(|| PyInt::new(py, original[i]).into_any())
+        }),
+        &zone,
+        new_fold,
+    )
 }
 
 /// Parse native fields, then preserve the existing final child fromdatetime hook.

@@ -75,8 +75,19 @@ impl From<ZoneError> for Failure {
             ZoneError::Type(_) => Kind::Type,
             ZoneError::Value(_) => Kind::Value,
             ZoneError::Capacity(_) => Kind::Capacity,
+            ZoneError::Internal(_) => Kind::Runtime,
         };
         Self::new(kind, value.to_string())
+    }
+}
+
+impl From<rstimes_core::zone::regional::NativeError> for Failure {
+    fn from(error: rstimes_core::zone::regional::NativeError) -> Self {
+        use rstimes_core::zone::regional::NativeError;
+        match error {
+            NativeError::Zone(error) => error.into(),
+            NativeError::Period(error) => error.into(),
+        }
     }
 }
 
@@ -334,25 +345,14 @@ impl Rows {
             match self.common.map(|index| &self.zones[index]) {
                 None | Some(SourceZone::Naive) => None,
                 Some(SourceZone::Region(zone)) => Some(zone.key().to_owned()),
-                Some(SourceZone::Offset(offset)) => {
-                    if *offset == 0 {
-                        Some("UTC".into())
-                    } else {
-                        if offset % 3_600_000_000 != 0 {
-                            return Err(Failure::new(
-                                Kind::Value,
-                                "this source fixed offset cannot be represented by a Polars timezone; pass tz='UTC' or another supported target",
-                            ));
-                        }
-                        let key = format!(
-                            "Etc/GMT{}{}",
-                            if *offset > 0 { "-" } else { "+" },
-                            offset.unsigned_abs() / 3_600_000_000
-                        );
-                        Zone::named(&key).map_err(|message| Failure::new(Kind::Value, message))?;
-                        Some(key)
-                    }
-                }
+                Some(SourceZone::Offset(offset)) => Some(
+                    rstimes_core::zone::etc_gmt::fixed_offset_to_iana(*offset).ok_or_else(|| {
+                        Failure::new(
+                            Kind::Value,
+                            "this source fixed offset cannot be represented by a Polars timezone; pass tz='UTC' or another supported target",
+                        )
+                    })?,
+                ),
             }
         };
         // With no output zone, a target is absent and every present source

@@ -2,21 +2,19 @@
 
 use super::calendar::{_pydt_calendar, lookup_selector};
 use super::create::build_selected;
-use super::epoch::{epoch_microseconds, from_us};
-use super::existing_wall;
+use super::epoch::from_us;
 use super::fields::{_pydt_stored_timezone, parts};
 use super::inputs::{FieldIndex, Integer};
-use super::state::{CLASS, TZINFO_FROMUTC};
-use super::timezone::{
-    builtin_with_fold, ordinary_zone, regional_offsets, roundtrip, roundtrip_method,
-    roundtrip_offset, standard_region, utc_offset, wall_carrier,
-};
+use super::state::CLASS;
+use super::timezone::{ordinary_zone, utc_offset, wall_us};
 use crate::epoch::offset_us;
+use crate::host_zone::HostRegion;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
+use pyo3::types::PyDateTime;
 use pyo3::types::PyTimeAccess;
-use pyo3::types::{PyDateTime, PyTzInfo};
+use rstimes_core::zone::regional;
 
 /// Build an exact Pydt through datetime's C API; child classes keep construction hooks.
 pub(super) fn result<'py>(
@@ -81,169 +79,25 @@ pub(super) fn calendar_target<const RETAIN_DAY: bool>(
     fields: [i64; 7],
     tz: &Bound<'_, PyAny>,
 ) -> PyResult<([i64; 7], i32)> {
-    let py = original.py();
     if ordinary_zone(tz) {
         return Ok((fields, i32::from(original.get_fold())));
     }
-    let carrier = PyDateTime::new_with_fold(
-        py,
-        fields[0] as i32,
-        fields[1] as u8,
-        fields[2] as u8,
-        fields[3] as u8,
-        fields[4] as u8,
-        fields[5] as u8,
-        fields[6] as u32,
-        Some(tz.cast::<PyTzInfo>()?),
-        false,
-    )?;
-    if standard_region(tz)? {
-        let Some((before, after)) = regional_offsets(&carrier, tz)? else {
-            return Ok((fields, 0));
-        };
-        if after == before {
-            return Ok((fields, 0));
-        }
-        let source_offset = offset_us(&utc_offset(original)?)?;
-        if after < before {
-            return Ok((fields, i32::from(source_offset == Some(after))));
-        }
-        let target_wall = epoch_microseconds(&carrier, false)?;
-        let forward = if source_offset == Some(before) {
-            true
-        } else if source_offset == Some(after) {
-            false
-        } else {
-            target_wall >= epoch_microseconds(original, false)?
-        };
-        if !RETAIN_DAY {
-            let shift = (after - before) * if forward { 1 } else { -1 };
-            let wall = target_wall
-                .checked_add(shift)
-                .ok_or_else(|| crate::error_context::overflow("Pydt local adjustment overflow"))?;
-            if !existing_wall(wall, tz)? {
-                return Err(crate::error_context::value_error(
-                    "timezone cannot confirm a valid calendar target",
-                ));
-            }
-            return Ok((from_us(wall)?, 0));
-        }
-        for candidate in crate::calendar::calendar_gap_targets(
-            i128::from(target_wall) * 1000,
-            i128::from(after - before) * 1000,
-            forward,
-        )
-        .into_iter()
-        .flatten()
-        {
-            let wall = i64::try_from(candidate.div_euclid(1000))
-                .map_err(|_| crate::error_context::overflow("Pydt local adjustment overflow"))?;
-            if existing_wall(wall, tz)? {
-                return Ok((from_us(wall)?, 0));
-            }
-        }
-        return Err(crate::error_context::value_error(
-            "the selected calendar day has no valid local result; choose another date",
-        ));
-    }
-    // Resolve the first occurrence through its own current fromutc method.
-    let Some(before) = offset_us(&utc_offset(&carrier)?)? else {
-        return Ok((fields, 0));
-    };
-    let method = tz
-        .getattr(pyo3::intern!(py, "fromutc"))
-        .map_err(crate::error_context::external)?;
-    // SAFETY: the exact C-method predicate precedes both public accessors;
-    // the owned method and timezone remain alive for pointer comparison.
-    let builtin = unsafe {
-        ffi::PyCFunction_Check(method.as_ptr()) != 0
-            && ffi::PyCFunction_GetSelf(method.as_ptr()) == tz.as_ptr()
-            && ffi::PyCFunction_GetFunction(method.as_ptr()).is_some_and(|actual| {
-                TZINFO_FROMUTC
-                    .get()
-                    .is_some_and(|base| std::ptr::fn_addr_eq(actual, *base))
-            })
-    };
-    let back = roundtrip_method(&carrier, tz, before, &method)?;
-    let back = back.cast::<PyDateTime>()?;
-    // datetime.tzinfo.fromutc always returns a fold=0 carrier. It cannot
-    // confirm a distinct fold=1 occurrence; a successful first round trip
-    // therefore already determines its only valid candidate. Custom methods
-    // keep the full two-candidate protocol below, including live overrides.
-    if builtin && parts(back) == fields && !back.get_fold() {
-        return Ok((fields, 0));
-    }
-    let opposite = builtin_with_fold(&carrier, true)?;
-    let Some(after) = offset_us(&utc_offset(&opposite)?)? else {
-        return Ok((fields, 0));
-    };
-    let valid_before = parts(back) == fields && offset_us(&utc_offset(back)?)? == Some(before);
-    if before == after && valid_before {
-        return Ok((fields, 0));
-    }
-    let later = roundtrip_offset(&opposite, tz, after)?;
-    let later = later.cast::<PyDateTime>()?;
-    let valid_after = parts(later) == fields && offset_us(&utc_offset(later)?)? == Some(after);
-    let source_offset = if valid_before && !valid_after {
-        return Ok((fields, 0));
-    } else if valid_after && !valid_before {
-        return Ok((fields, 1));
+    let wall = i128::from(wall_us(fields)) * 1000;
+    let source_wall = i128::from(wall_us(parts(original))) * 1000;
+    let region = HostRegion::scalar(tz);
+    let (local, instant) =
+        regional::automatic_local::<RETAIN_DAY, _>(wall, source_wall, &region, || {
+            Ok(offset_us(&utc_offset(original)?)?.map(|offset| i128::from(offset) * 1000))
+        })?;
+    let selected = if local == wall {
+        fields
     } else {
-        offset_us(&utc_offset(original)?)?
-    };
-    if valid_before && valid_after {
-        return Ok((
-            fields,
-            i32::from(before != after && source_offset == Some(after)),
-        ));
-    }
-    let wall = epoch_microseconds(&carrier, false)?;
-    let displacement = epoch_microseconds(back, false)? - wall;
-    let forward = if source_offset == Some(before) {
-        true
-    } else if source_offset == Some(after) {
-        false
-    } else {
-        wall >= epoch_microseconds(original, false)?
-    };
-    if !RETAIN_DAY {
-        let candidate = from_us(
-            wall.checked_add(displacement.abs() * if forward { 1 } else { -1 })
-                .ok_or_else(|| crate::error_context::overflow("Pydt local adjustment overflow"))?,
-        )?;
-        let probe = wall_carrier(py, candidate, tz)?;
-        if let Some(back) = roundtrip(&probe, tz)?
-            && parts(back.cast::<PyDateTime>()?) != candidate
-        {
-            return Err(crate::error_context::value_error(
-                "timezone cannot confirm a valid calendar target",
-            ));
-        }
-        return Ok((candidate, 0));
-    }
-    for candidate in crate::calendar::calendar_gap_targets(
-        i128::from(wall) * 1000,
-        i128::from(displacement).abs() * 1000,
-        forward,
-    )
-    .into_iter()
-    .flatten()
-    {
-        let fields = from_us(
-            i64::try_from(candidate.div_euclid(1000))
+        from_us(
+            i64::try_from(local.div_euclid(1000))
                 .map_err(|_| crate::error_context::overflow("Pydt local adjustment overflow"))?,
-        )?;
-        let probe = wall_carrier(py, fields, tz)?;
-        if let Some(back) = roundtrip(&probe, tz)?
-            && parts(back.cast::<PyDateTime>()?) != fields
-        {
-            continue;
-        }
-        return Ok((fields, 0));
-    }
-    Err(crate::error_context::value_error(
-        "the selected calendar day has no valid local result; choose another date",
-    ))
+        )?
+    };
+    Ok((selected, region.selected_fold(local, instant)?))
 }
 
 /// Keep short date movements on fields without adding work to ordinal-validated shifts.

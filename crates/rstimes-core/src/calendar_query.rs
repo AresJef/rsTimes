@@ -65,7 +65,8 @@ pub fn long_year(year: i64) -> Result<bool, Error> {
     let weekday = (start - 1).rem_euclid(7);
     Ok(weekday == 3 || (weekday == 2 && crate::calendar::leap(year)))
 }
-fn leap_count(year: i64) -> i128 {
+/// Count Gregorian leap years strictly before the given year.
+pub fn leap_count(year: i64) -> i128 {
     let before = i128::from(year) - 1;
     before.div_euclid(4) - before.div_euclid(100) + before.div_euclid(400)
 }

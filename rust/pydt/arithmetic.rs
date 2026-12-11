@@ -7,7 +7,8 @@ use super::inputs::Integer;
 use super::movement::{result, shifted_days};
 use super::state::SUB;
 use super::timezone::utc_offset;
-use crate::epoch::offset_us;
+use crate::boundary_count::{self, Bucket, TickBucket};
+use crate::epoch::{Unit, offset_us};
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyDeltaAccess;
@@ -223,32 +224,10 @@ pub(super) fn _pydt_numpy<'py>(
         .map_err(crate::error_context::external)
 }
 
-/// Count a unit's calendar buckets, using integer UTC adjustment for aware values.
-fn bucket(value: &Bound<'_, PyDateTime>, unit: &str, us: i64, aware: bool) -> PyResult<i64> {
-    match unit {
-        "Y" | "Q" | "M" => {
-            let f = if aware {
-                crate::parser::objects::wide_microsecond_fields(i128::from(us))?
-            } else {
-                parts(value)
-            };
-            let year = f[0] - 1970;
-            Ok(match unit {
-                "Y" => year,
-                "Q" => year * 4 + (f[1] - 1) / 3,
-                _ => year * 12 + f[1] - 1,
-            })
-        }
-        "W" => Ok((us.div_euclid(86_400_000_000) + 3).div_euclid(7)),
-        "D" => Ok(us.div_euclid(86_400_000_000)),
-        "h" => Ok(us.div_euclid(3_600_000_000)),
-        "m" | "min" => Ok(us.div_euclid(60_000_000)),
-        "s" => Ok(us.div_euclid(1_000_000)),
-        "ms" => Ok(us.div_euclid(1000)),
-        "us" => Ok(us),
-        _ => Err(crate::error_context::value_error(
-            "unit must be Y, Q, M, W, D, h, m, min, s, ms or us",
-        )),
+fn count_error(error: boundary_count::Error) -> PyErr {
+    match error {
+        boundary_count::Error::Value(message) => crate::error_context::value_error(message),
+        boundary_count::Error::Capacity(message) => crate::error_context::overflow(message),
     }
 }
 
@@ -268,17 +247,27 @@ pub(super) fn _pydt_diff(
             "cannot mix naive and aware datetimes",
         ));
     }
-    let (a, b) = if off1.is_none() && matches!(unit, "Y" | "Q" | "M") {
-        // Calendar buckets consume only year/month for naive inputs.
-        (0, 0)
-    } else {
-        (
-            epoch_microseconds(value, false)? - off1.unwrap_or(0),
-            epoch_microseconds(other, false)? - off2.unwrap_or(0),
-        )
+    if unit == "ns" {
+        return Err(crate::error_context::value_error(
+            "unit must be Y, Q, M, W, D, h, m, min, s, ms or us",
+        ));
+    }
+    let bucket = Bucket::parse(unit).map_err(count_error)?;
+    let plan = TickBucket::new(bucket, Unit::Microsecond);
+    let count = |date: &Bound<'_, PyDateTime>, offset: Option<i64>| {
+        if let (Bucket::Calendar(kind), None) = (bucket, offset) {
+            Ok(boundary_count::month_index(
+                kind,
+                i128::from(date.get_year()),
+                date.get_month(),
+            ))
+        } else {
+            plan.index(epoch_microseconds(date, false)? - offset.unwrap_or(0))
+                .map_err(count_error)
+        }
     };
-    let difference =
-        bucket(value, unit, a, off1.is_some())? - bucket(other, unit, b, off2.is_some())?;
+    let left = count(value, off1)?;
+    let right = count(other, off2)?;
     let adjustment = match inclusive {
         "one" => 0,
         "both" => 1,
@@ -289,11 +278,5 @@ pub(super) fn _pydt_diff(
             ));
         }
     };
-    Ok(if absolute {
-        difference.abs() + adjustment
-    } else if difference < 0 {
-        difference - adjustment
-    } else {
-        difference + adjustment
-    })
+    boundary_count::finish(left, right, absolute, adjustment).map_err(count_error)
 }

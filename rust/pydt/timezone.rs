@@ -3,7 +3,9 @@
 use super::create::{allocate, build};
 use super::epoch::{epoch_microseconds, from_us};
 use super::fields::{_pydt_carrier, _pydt_stored_timezone, parts};
-use super::state::{CLASS, REGION_METHODS, REGION_OFFSET, UTC_REGIONS, ZONEINFO, ZONEINFO_KEY};
+use super::state::{
+    CLASS, REGION_METHODS, REGION_OFFSET, TZINFO_FROMUTC, UTC_REGIONS, ZONEINFO, ZONEINFO_KEY,
+};
 use crate::epoch::offset_us;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
@@ -127,6 +129,23 @@ pub(crate) fn regional_offsets(
         (read_offset(value)?, read_offset(&opposite)?)
     };
     Ok(before.zip(after))
+}
+
+/// Whether the resolved live method is datetime's default fromutc.
+pub(crate) fn uses_builtin_fromutc(tz: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let method = tz
+        .getattr(pyo3::intern!(tz.py(), "fromutc"))
+        .map_err(crate::error_context::external)?;
+    // SAFETY: only a live, bound C method passes the predicate and receiver test.
+    Ok(unsafe {
+        ffi::PyCFunction_Check(method.as_ptr()) != 0
+            && ffi::PyCFunction_GetSelf(method.as_ptr()) == tz.as_ptr()
+            && ffi::PyCFunction_GetFunction(method.as_ptr()).is_some_and(|actual| {
+                TZINFO_FROMUTC
+                    .get()
+                    .is_some_and(|base| std::ptr::fn_addr_eq(actual, *base))
+            })
+    })
 }
 
 /// An unmodified ZoneInfo subtype has the same fold rules as its base. Keep

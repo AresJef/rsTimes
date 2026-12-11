@@ -41,7 +41,17 @@ def local_timezone() -> ZoneInfo:
 
 _UTC_ALIASES = frozenset({"z", "utc", "gmt", "gmt0", "gmt+0", "gmt-0", "zulu",
                          "universal", "greenwich", "etc/utc", "etc/gmt", "etc/gmt0",
-                         "etc/gmt+0", "etc/gmt-0", "etc/zulu", "etc/universal"})
+                         "etc/gmt+0", "etc/gmt-0", "etc/zulu", "etc/universal", "etc/greenwich"})
+
+
+def fixed_offset_to_iana(offset_us: int) -> str | None:
+    """Encode a whole-hour offset covered by the IANA Etc/GMT family."""
+    hour, tail = divmod(offset_us, 3_600_000_000)
+    if tail or not -12 <= hour <= 14:
+        return None
+    if hour == 0:
+        return "UTC"
+    return f"Etc/GMT{'-' if hour > 0 else '+'}{abs(hour)}"
 
 
 def named_timezone(name) -> ZoneInfo | timezone:

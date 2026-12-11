@@ -3,8 +3,13 @@ use crate::pydt;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyType, PyWeakrefMethods, PyWeakrefReference,
+    PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyString, PyType, PyWeakrefMethods,
+    PyWeakrefReference,
 };
+use rstimes_core::zone::policies::{Ambiguous, Nonexistent, Policies};
+use rstimes_core::zone::regional::{Candidates, RegionalZone};
+use rstimes_core::zone::temporal_zone::ZoneError;
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 /// Necessary dynamic protocol carrier, offset and wall value from one conversion.
@@ -39,6 +44,223 @@ pub(crate) fn utc_local<'py>(
         ));
     }
     Ok((local, offset, wall + ns.rem_euclid(1000)))
+}
+
+/// A host-owned timezone. The generic core never receives the Python object itself.
+pub(crate) struct HostRegion<'a, 'py> {
+    zone: &'a Bound<'py, PyAny>,
+    scalar: bool,
+    latest: Cell<Option<(i128, i128, i128)>>,
+}
+
+impl<'a, 'py> HostRegion<'a, 'py> {
+    pub(crate) fn column(zone: &'a Bound<'py, PyAny>) -> Self {
+        Self {
+            zone,
+            scalar: false,
+            latest: Cell::new(None),
+        }
+    }
+
+    pub(crate) fn scalar(zone: &'a Bound<'py, PyAny>) -> Self {
+        Self {
+            zone,
+            scalar: true,
+            latest: Cell::new(None),
+        }
+    }
+
+    /// Read the fold of a scalar occurrence, reusing a probe when available.
+    pub(crate) fn selected_fold(&self, wall: i128, instant: i128) -> PyResult<i32> {
+        let wall_us = wall.div_euclid(1000);
+        if !self
+            .latest
+            .get()
+            .is_some_and(|(previous, _, _)| previous.div_euclid(1000) == wall_us)
+        {
+            self.candidates(wall)?;
+        }
+        Ok(i32::from(self.latest.get().is_some_and(
+            |(previous, first, second)| {
+                previous.div_euclid(1000) == wall_us
+                    && first != second
+                    && instant.div_euclid(1000) == second.div_euclid(1000)
+            },
+        )))
+    }
+}
+
+pub(crate) fn zone_error(error: ZoneError) -> PyErr {
+    match error {
+        ZoneError::Type(message) => crate::error_context::type_error(message),
+        ZoneError::Value(message) => crate::error_context::value_error(message),
+        ZoneError::Capacity(message) => crate::error_context::overflow(message),
+        ZoneError::Internal(message) => crate::error_context::runtime(message),
+    }
+}
+
+impl RegionalZone for HostRegion<'_, '_> {
+    type Error = PyErr;
+
+    fn zone_error(error: ZoneError) -> Self::Error {
+        zone_error(error)
+    }
+
+    fn period_error(error: crate::period::Error) -> Self::Error {
+        crate::error_context::period_error(error)
+    }
+
+    fn candidates(&self, wall: i128) -> PyResult<Candidates> {
+        let zone = self.zone;
+        let fields = crate::parser::objects::wide_microsecond_fields(wall.div_euclid(1000))?;
+        if !(1..=9999).contains(&fields[0]) {
+            return Err(crate::error_context::overflow(
+                "this regional tzinfo protocol requires years 1 through 9999; naive and fixed-offset dates retain the full unit range",
+            ));
+        }
+        let carrier = pydt::wall_carrier(zone.py(), fields, zone)?;
+        let Some((before, after)) = pydt::regional_offsets(&carrier, zone)? else {
+            self.latest.set(Some((wall, wall, wall)));
+            return if self.scalar {
+                Ok(Candidates::One(wall))
+            } else {
+                Err(crate::error_context::value_error(
+                    "timezone cannot provide a valid UTC offset for this local date",
+                ))
+            };
+        };
+        let left = wall - i128::from(before) * 1000;
+        let right = wall - i128::from(after) * 1000;
+        if self.scalar {
+            self.latest.set(Some((wall, left, right)));
+        }
+        if pydt::standard_region(zone)? {
+            return if after > before {
+                Ok(Candidates::Gap { before, after })
+            } else if before == after {
+                Ok(Candidates::One(left))
+            } else {
+                Ok(Candidates::Repeated(left, right))
+            };
+        }
+        // A real custom protocol may not follow ZoneInfo's offset ordering.
+        // Validate candidates through the already-consumed offsets, without asking
+        // utcoffset a second time for the same probe.
+        let valid = |offset| -> PyResult<bool> {
+            let back = pydt::roundtrip_offset(&carrier, zone, offset)?;
+            Ok(pydt::parts(back.cast::<pyo3::types::PyDateTime>()?) == fields)
+        };
+        let a = valid(before)?;
+        let b = if self.scalar && a && pydt::uses_builtin_fromutc(zone)? {
+            false
+        } else {
+            valid(after)?
+        };
+        match (a, b) {
+            (true, true) if left != right => {
+                Ok(Candidates::Repeated(left.min(right), left.max(right)))
+            }
+            (true, _) => Ok(Candidates::One(left)),
+            (_, true) => Ok(Candidates::One(right)),
+            _ if before != after => Ok(Candidates::Gap {
+                before: before.min(after),
+                after: before.max(after),
+            }),
+            _ => Err(crate::error_context::value_error(
+                "timezone cannot confirm any existing local date",
+            )),
+        }
+    }
+
+    fn gap_edges(&self, wall: i128, before: i64, after: i64) -> PyResult<(i128, i128)> {
+        let us = i64::try_from(wall.div_euclid(1000))
+            .map_err(|_| crate::error_context::overflow("regional local date overflow"))?;
+        let (last, first) = pydt::gap_edges(us, after - before, self.zone)?;
+        Ok(((i128::from(last) + 1) * 1000, i128::from(first) * 1000))
+    }
+
+    fn wall(&self, instant: i128) -> PyResult<i128> {
+        utc_local(instant, self.zone).map(|(_, _, wall)| wall)
+    }
+
+    fn boundary_wall(&self, aligned: i128, candidate: i128, wall: i128) -> PyResult<i128> {
+        if self.scalar && aligned.div_euclid(1000) == candidate.div_euclid(1000) {
+            // datetime sees only a microsecond. Keep its established wall fields
+            // even when the equivalent UTC carrier lies beyond its civil years.
+            Ok(wall + (aligned - candidate))
+        } else {
+            self.wall(aligned)
+        }
+    }
+
+    fn wall_limits(&self) -> Option<(i128, i128)> {
+        self.scalar
+            .then_some((-62_135_596_800_000_000_000, 253_402_300_799_999_999_999))
+    }
+}
+
+/// Decode real host values before handing policies to either column adapter.
+pub(crate) fn decode_policies(
+    ambiguous: &Bound<'_, PyAny>,
+    nonexistent: &Bound<'_, PyAny>,
+    expression_mask: bool,
+    entry: &str,
+) -> PyResult<Policies> {
+    let py = ambiguous.py();
+    let mut policy = Policies::strict();
+    policy.ambiguous = (|| {
+        if expression_mask {
+            return Ok(Ambiguous::Mask);
+        }
+        if crate::numeric::is_bool(ambiguous) {
+            return Ok(if crate::numeric::boolean(ambiguous)? {
+                Ambiguous::First
+            } else {
+                Ambiguous::Second
+            });
+        }
+        if let Ok(text) = ambiguous.cast::<PyString>() {
+            return match text.to_str()? {
+                "raise" => Ok(Ambiguous::Raise),
+                "NaT" => Ok(Ambiguous::Missing),
+                "infer" => Ok(Ambiguous::Infer),
+                _ => Err(crate::error_context::value_error(
+                    "ambiguous must be 'raise', 'NaT', 'infer', a boolean scalar or an equal-length boolean collection",
+                )),
+            };
+        }
+        for (row, item) in ambiguous.try_iter().map_err(crate::error_context::external)?.enumerate() {
+            let item = item.map_err(crate::error_context::external)?;
+            let choice = crate::numeric::boolean(&item).map_err(|error| {
+                crate::error_context::item(py, error, entry, "ambiguous", row, Some(&item), false)
+            })?;
+            policy.mask.push(u8::from(choice));
+        }
+        Ok(Ambiguous::Mask)
+    })().map_err(|error| crate::error_context::argument(py, error, entry, "ambiguous", ambiguous))?;
+
+    policy.nonexistent = (|| {
+        if let Ok(text) = nonexistent.cast::<PyString>() {
+            return match text.to_str()? {
+                "raise" => Ok(Nonexistent::Raise),
+                "NaT" => Ok(Nonexistent::Missing),
+                "shift_forward" => Ok(Nonexistent::Forward),
+                "shift_backward" => Ok(Nonexistent::Backward),
+                _ => Err(crate::error_context::value_error(
+                    "nonexistent must be 'raise', 'NaT', 'shift_forward', 'shift_backward' or one timedelta",
+                )),
+            };
+        }
+        let delta = nonexistent.cast::<PyDelta>().map_err(|_| {
+            crate::error_context::type_error("nonexistent requires a supported policy string or one timedelta")
+        })?;
+        policy.shift_ns = crate::interop::duration_nanoseconds(nonexistent)?.unwrap_or_else(|| {
+            (i128::from(delta.get_days()) * 86_400 + i128::from(delta.get_seconds())) * 1_000_000_000
+                + i128::from(delta.get_microseconds()) * 1000
+        });
+        Ok(Nonexistent::Shift)
+    })().map_err(|error| crate::error_context::argument(py, error, entry, "nonexistent", nonexistent))?;
+    Ok(policy)
 }
 
 static ZONE_ORIGIN: PyOnceLock<ZoneOrigins> = PyOnceLock::new();
@@ -115,9 +337,8 @@ impl ZoneOrigins {
     }
 }
 
-/// Check immutable named provenance and current native ZoneInfo capabilities.
-/// The caller supplies retained builtin types; no business capability is cached.
-pub(crate) fn native_named_zone_rules(
+/// Prove equivalent named rules for Pddt identity checks.
+fn pddt_named_zone_rules(
     value: &Bound<'_, PyAny>,
     base: &Bound<'_, PyType>,
     storage_type: &Bound<'_, PyType>,
@@ -190,7 +411,7 @@ pub(crate) fn reliable_named_key(value: &Bound<'_, PyAny>) -> PyResult<Option<Op
                 .unbind(),
         )
     })?;
-    if !native_named_zone_rules(value, base, storage_type.bind(py))? {
+    if !pddt_named_zone_rules(value, base, storage_type.bind(py))? {
         return Ok(Some(None));
     }
     pydt::zoneinfo_key(value)

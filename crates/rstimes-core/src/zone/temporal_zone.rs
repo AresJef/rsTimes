@@ -54,13 +54,16 @@ pub enum ZoneError {
     Capacity(&'static str),
     /// The requested zone or transition cannot be resolved.
     Value(&'static str),
+    /// Prepared timezone data failed an internal invariant.
+    Internal(&'static str),
 }
 impl std::fmt::Display for ZoneError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Capacity(message) | Self::Value(message) | Self::Type(message) => {
-                f.write_str(message)
-            }
+            Self::Capacity(message)
+            | Self::Value(message)
+            | Self::Type(message)
+            | Self::Internal(message) => f.write_str(message),
         }
     }
 }
@@ -100,33 +103,7 @@ pub struct Zone {
 static NAMED: OnceLock<RwLock<HashMap<&'static str, Zone>>> = OnceLock::new();
 
 /// Classify an already validated IANA key without creating regional rules.
-pub fn fixed_name_seconds(key: &str) -> Option<i32> {
-    if matches!(
-        key,
-        "UTC"
-            | "Etc/UTC"
-            | "Etc/GMT"
-            | "GMT"
-            | "GMT0"
-            | "Etc/GMT0"
-            | "Etc/GMT+0"
-            | "Etc/GMT-0"
-            | "Zulu"
-            | "Etc/Zulu"
-            | "Universal"
-            | "Etc/Universal"
-            | "Greenwich"
-            | "Etc/Greenwich"
-    ) {
-        Some(0)
-    } else if let Some(hours) = key.strip_prefix("Etc/GMT-") {
-        hours.parse::<i32>().ok()?.checked_mul(3600)
-    } else if let Some(hours) = key.strip_prefix("Etc/GMT+") {
-        hours.parse::<i32>().ok()?.checked_mul(-3600)
-    } else {
-        None
-    }
-}
+pub use super::etc_gmt::iana_to_fixed_offset as fixed_name_seconds;
 
 fn timestamp(value: i128) -> Result<Timestamp, ZoneError> {
     let seconds = i64::try_from(value.div_euclid(NS_SECOND))
@@ -175,13 +152,16 @@ impl Zone {
         let canonical = tzdb_data::TZ_NAMES
             .iter()
             .copied()
-            .find(|value| *value == key)
-            .ok_or_else(|| {
-                format!(
-                    "timezone {key:?} is not present in native TZDB {}",
-                    tzdb_data::VERSION
-                )
-            })?;
+            .find(|value| *value == key);
+        let Some(canonical) = canonical else {
+            if key != "UTC" && fixed_name_seconds(key) == Some(0) {
+                return Self::named("UTC");
+            }
+            return Err(format!(
+                "timezone {key:?} is not present in native TZDB {}",
+                tzdb_data::VERSION
+            ));
+        };
         let raw = tzdb_data::find_raw(canonical.as_bytes())
             .ok_or("native timezone data is unavailable")?;
         let fixed = fixed_name_seconds(canonical);
@@ -215,6 +195,11 @@ impl Zone {
         {
             return Err("invalid native timezone key".into());
         }
+        if (value.key.starts_with("Etc/GMT+") || value.key.starts_with("Etc/GMT-"))
+            && fixed_name_seconds(&value.key).is_none()
+        {
+            return Err("fixed timezone name is outside the IANA offset range".into());
+        }
         if value.fixed_seconds.is_none()
             && (value.data.is_empty()
                 || tzdb_data::find_raw(value.key.as_bytes()).is_some_and(|raw| raw == value.data))
@@ -222,18 +207,8 @@ impl Zone {
             return Self::named(&value.key);
         }
         let rules = if let Some(offset) = value.fixed_seconds {
-            let expected = if offset == 0 {
-                "UTC".into()
-            } else {
-                if offset % 3600 != 0 || !(-43_200..=50_400).contains(&offset) {
-                    return Err("fixed timezone is not representable by a Polars IANA key".into());
-                }
-                format!(
-                    "Etc/GMT{}{hours}",
-                    if offset > 0 { "-" } else { "+" },
-                    hours = offset.unsigned_abs() / 3600
-                )
-            };
+            let expected = super::etc_gmt::fixed_offset_to_iana(i64::from(offset) * 1_000_000)
+                .ok_or("fixed timezone is not representable by a Polars IANA key")?;
             if (value.key != expected
                 && !(offset == 0
                     && Self::named(&value.key).is_ok_and(|zone| zone.fixed_seconds() == Some(0))))

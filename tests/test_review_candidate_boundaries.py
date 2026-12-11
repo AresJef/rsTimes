@@ -157,10 +157,10 @@ def test_pldt_native_target_keeps_actual_zone_qualification():
     class Rebound(Business):
         utcoffset = ZoneInfo.utcoffset
 
-    for zone in (ZoneInfo("UTC"), ZoneInfo.no_cache("UTC"), Passive("UTC")):
+    for zone in (ZoneInfo("UTC"), ZoneInfo.no_cache("UTC")):
         out = Pldt([0], unit="ns", tz=zone)
         assert out.to_physical().to_list() == [0] and out.dtype.time_zone == "UTC"
-    for zone in (Business("UTC"), Rebound("UTC")):
+    for zone in (Passive("UTC"), Business("UTC"), Rebound("UTC")):
         with pytest.raises(ValueError):
             Pldt([0], unit="ns", tz=zone)
     tzdata = pytest.importorskip("tzdata")

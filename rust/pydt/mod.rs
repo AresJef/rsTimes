@@ -26,8 +26,8 @@ pub(crate) use fields::parts;
 pub(crate) use movement::delta_calendar_fields;
 pub(crate) use state::is_exact;
 pub(crate) use timezone::{
-    existing_wall, fixed_zoneinfo_offset, gap_edges, is_exact_zoneinfo, is_zoneinfo_instance,
-    regional_offsets, roundtrip_offset, standard_fold_dependent, standard_region, utc_offset,
+    fixed_zoneinfo_offset, gap_edges, is_exact_zoneinfo, is_zoneinfo_instance, regional_offsets,
+    roundtrip_offset, standard_fold_dependent, standard_region, uses_builtin_fromutc, utc_offset,
     wall_carrier, zoneinfo_class, zoneinfo_key,
 };
 
@@ -131,7 +131,6 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(epoch::_pydt_from_us, module)?)?;
     module.add_function(wrap_pyfunction!(epoch::_pydt_to_us, module)?)?;
     module.add_function(wrap_pyfunction!(epoch::_pydt_to_seconds, module)?)?;
-    module.add_function(wrap_pyfunction!(calendar::lookup_selector, module)?)?;
     module.add_function(wrap_pyfunction!(calendar::_pydt_calendar, module)?)?;
     module.add_function(wrap_pyfunction!(calendar::_pydt_day_of_year, module)?)?;
     module.add_function(wrap_pyfunction!(calendar::_pydt_days_in_month, module)?)?;

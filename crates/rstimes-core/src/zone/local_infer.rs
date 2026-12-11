@@ -23,6 +23,9 @@ pub struct Pending {
 /// Infer within each consecutive ambiguous run in input order, never by sorting.
 /// One non-increasing step separates its first and second actual UTC candidates.
 pub fn infer(values: &mut [Option<i128>], pending: &[Option<Pending>]) -> Result<(), InferError> {
+    if !pending.is_empty() && pending.len() != values.len() {
+        return Err(InferError::Internal("invalid inference buffer length"));
+    }
     let mut start = 0;
     while start < pending.len() {
         let Some(first) = pending[start] else {
