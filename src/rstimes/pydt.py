@@ -4,9 +4,23 @@ Date text inputs and string defaults accept real str subclasses and read
 their native stored content, without calling __str__ or overridden sequence
 methods. Call str(value) explicitly when conversion is intended.
 """
+
+from __future__ import annotations
+
+import datetime as _dt
 from datetime import datetime, date as _date, time as _time, timezone
+from time import struct_time as _struct_time
+from types import NotImplementedType
+from typing import (
+    TYPE_CHECKING, Literal, Self, SupportsFloat, SupportsIndex, SupportsInt,
+    TypedDict, TypeVar, Unpack, cast, overload,
+)
+
 from zoneinfo import ZoneInfo, available_timezones
+
+import numpy as np
 from numpy import bool_ as _numpy_bool
+
 from ._native import (
     _pydt_register,
     _pydt_shift,
@@ -60,6 +74,42 @@ from ._core.pydt_calendar import _CalendarMethods
 from ._core.formatting import prepare_format as _prepare_format
 from ._core.protocol import apply_pydt_state as _apply_state, reduce_ex as _state_reduce
 from ._core.localization import local_timezone as _local_timezone, resolve_timezone as _timezone
+
+if TYPE_CHECKING:
+    from dateutil.relativedelta import relativedelta
+    from .delta import Delta
+    from .parser import Configs
+
+_TimedeltaT = TypeVar("_TimedeltaT", bound=_dt.timedelta)
+
+type DatetimeLike = str | _dt.date | _dt.datetime | int | float | np.datetime64
+
+
+class _ReplaceFields(TypedDict, total=False):
+    """Keyword fields accepted by Pydt.__replace__.
+
+    Parameters
+    ----------
+    year, month, day, hour, minute, second, microsecond, fold : int or None, optional
+        New numeric fields. Omitted values and None preserve the stored field.
+    tzinfo : tzinfo, str or None, optional
+        Omitted preserves the timezone; None removes it; a name selects ZoneInfo.
+
+    Returns
+    -------
+    _ReplaceFields
+        A keyword dictionary; pass its fields to Pydt.__replace__().
+    """
+    year: SupportsIndex | None
+    month: SupportsIndex | None
+    day: SupportsIndex | None
+    hour: SupportsIndex | None
+    minute: SupportsIndex | None
+    second: SupportsIndex | None
+    microsecond: SupportsIndex | None
+    tzinfo: _dt.tzinfo | str | None
+    fold: SupportsIndex | np.bool_ | None
+
 
 __all__ = ["Pydt"]
 _BOOL_TYPES = (bool, _numpy_bool)
@@ -161,8 +211,19 @@ class Pydt(_PydtBase, _CalendarMethods):
     follow Python's wall-clock subtraction rule, ignoring fold. Values are immutable, and ordinary subclasses may keep their own extra attributes.
     """
 
-    def __new__(cls, year=1, month=1, day=1, hour=0, minute=0, second=0,
-                microsecond=0, tzinfo=None, *, fold=0):
+    def __new__(
+        cls,
+        year: SupportsIndex=1,
+        month: SupportsIndex=1,
+        day: SupportsIndex=1,
+        hour: SupportsIndex=0,
+        minute: SupportsIndex=0,
+        second: SupportsIndex=0,
+        microsecond: SupportsIndex=0,
+        tzinfo: _dt.tzinfo | str | None=None,
+        *,
+        fold: SupportsIndex | np.bool_=0,
+    ) -> Self:
         """Construct a complete value of this class.
 
         Parameters
@@ -211,7 +272,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt", "arguments", None)
 
-    def to_month(self, offset, day=None):
+    def to_month(self, offset: SupportsIndex, day: SupportsIndex | None=None) -> Self:
         """Move by calendar months, limiting the day to the destination month.
 
         Parameters
@@ -245,8 +306,17 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_month", "arguments", None)
 
     @classmethod
-    def parse(cls, dtobj, default=None, yearfirst=None, dayfirst=None,
-              ignoretz=True, isoformat=True, strict=False, cfg=None):
+    def parse(
+        cls,
+        dtobj: DatetimeLike,
+        default: DatetimeLike | None=None,
+        yearfirst: bool | np.bool_ | None=None,
+        dayfirst: bool | np.bool_ | None=None,
+        ignoretz: bool | np.bool_=True,
+        isoformat: bool | np.bool_=True,
+        strict: bool | np.bool_=False,
+        cfg: Configs | None=None,
+    ) -> Self:
         """Parse text or a supported date object into this class.
 
         Parameters
@@ -308,7 +378,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.parse", "dtobj", dtobj)
 
     @classmethod
-    def now(cls, tz=None):
+    def now(cls, tz: _dt.tzinfo | str | None=None) -> Self:
         """Return the current time in a named or supplied timezone.
 
         Parameters
@@ -334,23 +404,23 @@ class Pydt(_PydtBase, _CalendarMethods):
         try:
             if cls is Pydt:
                 if tz is None or type(tz) is timezone or type(tz) is ZoneInfo:
-                    return _pydt_from_instant(datetime.now(tz))
+                    return cast("Self", _pydt_from_instant(datetime.now(tz)))
                 zone = _timezone(tz)
                 if zone is None or type(zone) is timezone or type(zone) is ZoneInfo:
-                    return _pydt_from_instant(datetime.now(zone))
-                return _pydt_convert(datetime.now(timezone.utc), zone, output_class=cls)
+                    return cast("Self", _pydt_from_instant(datetime.now(zone)))
+                return cast("Self", _pydt_convert(datetime.now(timezone.utc), zone, output_class=cls))
             zone = _timezone(tz)
             if zone is None or type(zone) is timezone or type(zone) is ZoneInfo:
                 try:
                     return cls.fromdatetime(datetime.now(zone))
                 except Exception as error:
                     raise _external_error(error)
-            return _pydt_convert(datetime.now(timezone.utc), zone, output_class=cls)
+            return cast("Self", _pydt_convert(datetime.now(timezone.utc), zone, output_class=cls))
         except Exception as error:
             _raise_argument_context(error, "Pydt.now", "arguments", None)
 
     @classmethod
-    def today(cls):
+    def today(cls) -> Self:
         """Return the current local date and time without a timezone.
 
         Returns
@@ -364,7 +434,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.today", "arguments", None)
 
     @classmethod
-    def utcnow(cls):
+    def utcnow(cls) -> Self:
         """Return the current time with the standard UTC timezone attached.
 
         Returns
@@ -374,7 +444,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         """
         try:
             if cls is Pydt:
-                return _pydt_from_instant(datetime.now(timezone.utc))
+                return cast("Self", _pydt_from_instant(datetime.now(timezone.utc)))
             try:
                 return cls.fromdatetime(datetime.now(timezone.utc))
             except Exception as error:
@@ -383,18 +453,19 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.utcnow", "arguments", None)
 
     @classmethod
-    def combine(cls, date=None, time=None, tz=None):  # pyright: ignore[reportIncompatibleMethodOverride] -- TY040; see tests/typing/pyright_exceptions.json.
+    def combine(cls, date: DatetimeLike | None=None, time: DatetimeLike | _dt.time | None=None, tz: _dt.tzinfo | str | None=None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY040; see tests/typing/pyright_exceptions.json.
         """Combine date and time fields; omitted fields use today and midnight.
 
         Parameters
         ----------
-        date : datetime.date | str | None, default None
-            Date fields to copy or combine. A missing combine date uses today; accepted
-            text is parsed with the library rules.
-        time : datetime.time | datetime.datetime | str | None, default None
-            Clock fields to combine. None supplies midnight; an input time retains its
-            stored fold and timezone unless tz replaces the timezone. A datetime supplies
-            only its clock, timezone and fold; pandas NaT raises ValueError.
+        date : DatetimeLike | None, default None
+            A date/datetime, date text, numeric epoch seconds or NumPy datetime64. Only
+            its date fields are used. None uses today; NaT is rejected.
+        time : DatetimeLike | datetime.time | None, default None
+            A time, datetime or other scalar accepted by parse. Only clock fields,
+            timezone and fold are used. None supplies midnight. Text is parsed with a
+            fixed date for missing date fields; NaT is rejected. An explicit tz replaces
+            the input timezone without converting the clock.
         tz : datetime.tzinfo | str | None, default None
             Timezone name or tzinfo to attach without moving clock fields. None keeps
             the input time's timezone, or leaves the result naive when it has none.
@@ -415,28 +486,32 @@ class Pydt(_PydtBase, _CalendarMethods):
 
         Examples
         --------
-        See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pydt.html#pydt-combine-calendar-and-clock
+        >>> import datetime
+        >>> from rstimes import Pydt
+        >>> Pydt.combine(datetime.date(2024, 5, 7), datetime.datetime(2000, 1, 1, 9, 30)).isoformat()
+        '2024-05-07T09:30:00'
         """
         try:
             if date is None:
                 date = _date.today()
             elif type(date) is not _date and not issubclass(type(date), _date):
                 date = _parse(date)
+            date = cast(_date, date)
             if time is None:
                 if cls is Pydt:
                     return _pydt_copy_date(cls, date, _timezone(tz))
                 time = _time()
             elif type(time) is datetime or issubclass(type(time), datetime):
+                time = cast(datetime, time)
                 if cls is Pydt:
                     if tz is not None:
-                        return _pydt_combine(cls, date, time, _timezone(tz))
+                        return cast("Self", _pydt_combine(cls, date, time, _timezone(tz)))
                     result = _pydt_combine(cls, date, time)
                     if result is not None:
-                        return result
+                        return cast("Self", result)
                     source = _pydt_stored_timezone(time)
                     zone = _timezone(source)
-                    return _pydt_combine(cls, date, time, zone, zone is not source)
+                    return cast("Self", _pydt_combine(cls, date, time, zone, zone is not source))
                 if tz is None:
                     source = _pydt_stored_timezone(time)
                     zone = _timezone(source)
@@ -449,16 +524,17 @@ class Pydt(_PydtBase, _CalendarMethods):
                 else:
                     time = _pydt_clock(time)
             elif not issubclass(type(time), _time):
-                time = _parse(time, default=datetime(1970, 1, 1), ignoretz=False).timetz()
+                time = _parse(cast(DatetimeLike, time), default=datetime(1970, 1, 1), ignoretz=False).timetz()
+            time = cast(_time, time)
             if cls is Pydt:
                 if tz is None:
                     result = _pydt_combine(cls, date, time)
                     if result is not None:
-                        return result
+                        return cast("Self", result)
                     zone = _timezone(_time.tzinfo.__get__(time))
                 else:
                     zone = _timezone(tz)
-                return _pydt_combine(cls, date, time, zone)
+                return cast("Self", _pydt_combine(cls, date, time, zone))
             zone = _timezone(tz if tz is not None else _time.tzinfo.__get__(time))
             year = _date.year.__get__(date)
             if year in (1, 1970, 1972):
@@ -476,7 +552,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.combine", "arguments", None)
 
     @classmethod
-    def fromordinal(cls, ordinal, tz=None):
+    def fromordinal(cls, ordinal: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:
         """Build midnight from a Gregorian ordinal; ordinal 1 is 0001-01-01.
 
         Parameters
@@ -509,7 +585,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.fromordinal", "arguments", None)
 
     @classmethod
-    def fromseconds(cls, seconds, tz=None):
+    def fromseconds(cls, seconds: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:
         """Build from epoch seconds, attaching tz without a clock conversion.
 
         Parameters
@@ -560,13 +636,13 @@ class Pydt(_PydtBase, _CalendarMethods):
                     raise _external_error(error)
             if cls is Pydt:
                 return _pydt_from_seconds(cls, numeric, tz)
-            value = _parse(numeric, dtclass=cls)
+            value = _parse(cast("int | float", numeric), dtclass=cls)
             return value if tz is None else value.replace(tzinfo=_timezone(tz))
         except Exception as error:
             _raise_argument_context(error, "Pydt.fromseconds", "arguments", None)
 
     @classmethod
-    def frommicroseconds(cls, us, tz=None):
+    def frommicroseconds(cls, us: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:
         """Build from exact integer epoch microseconds, attaching an optional tz.
 
         Parameters
@@ -607,7 +683,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.frommicroseconds", "arguments", None)
 
     @classmethod
-    def fromtimestamp(cls, ts, tz=None):  # pyright: ignore[reportIncompatibleMethodOverride] -- TY041; see tests/typing/pyright_exceptions.json.
+    def fromtimestamp(cls, ts: int | float, tz: _dt.tzinfo | str | None=None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY041; see tests/typing/pyright_exceptions.json.
         """Build from a POSIX timestamp, converting to tz or naive local time.
 
         Parameters
@@ -645,20 +721,20 @@ class Pydt(_PydtBase, _CalendarMethods):
                 factory = datetime.fromtimestamp
                 zone = _timezone(tz)
                 if zone is None or type(zone) is timezone or type(zone) is ZoneInfo:
-                    return _pydt_from_instant(factory(ts, zone))
-                return _pydt_convert(factory(ts, timezone.utc), zone, output_class=cls)
+                    return cast("Self", _pydt_from_instant(factory(ts, zone)))
+                return cast("Self", _pydt_convert(factory(ts, timezone.utc), zone, output_class=cls))
             zone = _timezone(tz)
             if zone is None or type(zone) is timezone or type(zone) is ZoneInfo:
                 try:
                     return cls.fromdatetime(datetime.fromtimestamp(ts, zone))
                 except Exception as error:
                     raise _external_error(error)
-            return _pydt_convert(datetime.fromtimestamp(ts, timezone.utc), zone, output_class=cls)
+            return cast("Self", _pydt_convert(datetime.fromtimestamp(ts, timezone.utc), zone, output_class=cls))
         except Exception as error:
             _raise_argument_context(error, "Pydt.fromtimestamp", "arguments", None)
 
     @classmethod
-    def utcfromtimestamp(cls, ts):
+    def utcfromtimestamp(cls, ts: int | float) -> Self:
         """Build an aware UTC value from numeric POSIX seconds.
 
         Parameters
@@ -685,7 +761,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             if issubclass(type(ts), _BOOL_TYPES):
                 raise _own_error(TypeError("must be numeric; boolean values are not accepted"), "ts", ts)
             if cls is Pydt:
-                return _pydt_from_instant(datetime.fromtimestamp(ts, timezone.utc))
+                return cast("Self", _pydt_from_instant(datetime.fromtimestamp(ts, timezone.utc)))
             try:
                 return cls.fromdatetime(datetime.fromtimestamp(ts, timezone.utc))
             except Exception as error:
@@ -694,7 +770,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.utcfromtimestamp", "arguments", None)
 
     @classmethod
-    def fromisoformat(cls, dtstr):
+    def fromisoformat(cls, dtstr: str) -> Self:
         """Build from text accepted by datetime.fromisoformat.
 
         Parameters
@@ -724,7 +800,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         """
         try:
             if cls is Pydt:
-                return _pydt_from_instant(datetime.fromisoformat(dtstr))
+                return cast("Self", _pydt_from_instant(datetime.fromisoformat(dtstr)))
             try:
                 return cls.fromdatetime(datetime.fromisoformat(dtstr))
             except Exception as error:
@@ -733,7 +809,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.fromisoformat", "arguments", None)
 
     @classmethod
-    def fromisocalendar(cls, year, week, weekday, tz=None):  # pyright: ignore[reportIncompatibleMethodOverride] -- TY042; see tests/typing/pyright_exceptions.json.
+    def fromisocalendar(cls, year: SupportsIndex, week: SupportsIndex, weekday: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY042; see tests/typing/pyright_exceptions.json.
         """Build an ISO date, limiting high weeks/days to the year's final week/day.
 
         Parameters
@@ -771,7 +847,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.fromisocalendar", "arguments", None)
 
     @classmethod
-    def fromdayofyear(cls, year, doy, tz=None):
+    def fromdayofyear(cls, year: SupportsIndex, doy: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:
         """Build from a year and positive day number, limiting high values to year end.
 
         Parameters
@@ -807,7 +883,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.fromdayofyear", "arguments", None)
 
     @classmethod
-    def fromdate(cls, date, tz=None):
+    def fromdate(cls, date: _dt.date, tz: _dt.tzinfo | str | None=None) -> Self:
         """Copy date fields at midnight and attach an optional timezone.
 
         Parameters
@@ -844,7 +920,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.fromdate", "arguments", None)
 
     @classmethod
-    def fromdatetime(cls, dt, tz=None):
+    def fromdatetime(cls, dt: _dt.datetime, tz: _dt.tzinfo | str | None=None) -> Self:
         """Copy a datetime, optionally replacing its timezone without conversion.
 
         Parameters
@@ -880,18 +956,28 @@ class Pydt(_PydtBase, _CalendarMethods):
         try:
             kind = type(dt)
             if tz is None and cls is Pydt and kind is Pydt:
-                return dt
+                return cast("Self", dt)
             if not issubclass(kind, datetime):
                 raise _own_error(TypeError("must be datetime.datetime"), "dt", dt)
             if tz is None and kind is cls:
-                return dt
+                return cast("Self", dt)
             return _pydt_copy_datetime(cls, dt, None if tz is None else _timezone(tz))
         except Exception as error:
             _raise_argument_context(error, "Pydt.fromdatetime", "arguments", None)
 
-    def replace(self, year=None, month=None, day=None, hour=None,
-                minute=None, second=None, microsecond=None,
-                tzinfo=_UNSET, *, fold=None):
+    def replace(
+        self,
+        year: SupportsIndex | None=None,
+        month: SupportsIndex | None=None,
+        day: SupportsIndex | None=None,
+        hour: SupportsIndex | None=None,
+        minute: SupportsIndex | None=None,
+        second: SupportsIndex | None=None,
+        microsecond: SupportsIndex | None=None,
+        tzinfo: _dt.tzinfo | str | None = cast("_dt.tzinfo | str | None", _UNSET),
+        *,
+        fold: SupportsIndex | np.bool_ | None=None,
+    ) -> Self:
         """Return a new value with selected fields, or self if nothing changes.
 
         Omitted or None numeric fields preserve their stored values. Omitted tzinfo preserves the timezone; tzinfo=None removes it, and a name resolves through ZoneInfo. An invalid date or missing regional time raises ValueError. An unchanged value returns self.
@@ -954,7 +1040,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.replace", "arguments", None)
 
-    def __replace__(self, **changes):
+    def __replace__(self, **changes: Unpack[_ReplaceFields]) -> Self:
         """Return a strict replacement, retaining numeric fields passed as None.
 
         Parameters
@@ -981,7 +1067,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         return self.replace(**changes)
 
     @classmethod
-    def fromdatetime64(cls, dt64, tz=None):
+    def fromdatetime64(cls, dt64: np.datetime64, tz: _dt.tzinfo | str | None=None) -> Self:
         """Copy a NumPy datetime64 scalar at microsecond precision.
 
         Parameters
@@ -1024,7 +1110,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.fromdatetime64", "arguments", None)
 
     @classmethod
-    def strptime(cls, dtstr, fmt, *, cfg=None):
+    def strptime(cls, dtstr: str, fmt: str, *, cfg: Configs | None=None) -> Self:
         """Build a datetime by parsing text with a strptime format.
 
         Parameters
@@ -1064,7 +1150,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.strptime", "arguments", None)
 
-    def dst(self):
+    def dst(self) -> _dt.timedelta | None:
         """Return the timezone's daylight-saving adjustment, or None.
 
         Returns
@@ -1084,7 +1170,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.dst", "arguments", None)
 
-    def timetuple(self):
+    def timetuple(self) -> _struct_time:
         """Return local calendar fields as a time.struct_time.
 
         Returns
@@ -1105,7 +1191,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.timetuple", "arguments", None)
 
-    def timedict(self):
+    def timedict(self) -> dict[str, int]:
         """Return local calendar fields under the standard tm_* names.
 
         Returns
@@ -1119,7 +1205,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.timedict", "arguments", None)
 
-    def utctimedict(self):
+    def utctimedict(self) -> dict[str, int]:
         """Return UTC calendar fields under the standard tm_* names.
 
         Returns
@@ -1132,7 +1218,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.utctimedict", "arguments", None)
 
-    def tomicroseconds(self, utc=False):
+    def tomicroseconds(self, utc: bool | np.bool_=False) -> int:
         """Return exact epoch microseconds; optionally subtract an aware UTC offset.
 
         Parameters
@@ -1170,7 +1256,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.tomicroseconds", "arguments", None)
 
-    def toseconds(self, utc=False):
+    def toseconds(self, utc: bool | np.bool_=False) -> float:
         """Return epoch seconds, including the microsecond fraction.
 
         Parameters
@@ -1226,7 +1312,12 @@ class Pydt(_PydtBase, _CalendarMethods):
         doc="""The length of this calendar month in days, from 28 through 31.""",
     )
 
-    def to_year(self, offset, month=None, day=None):
+    def to_year(
+        self,
+        offset: SupportsIndex,
+        month: SupportsIndex | str | None=None,
+        day: SupportsIndex | None=None,
+    ) -> Self:
         """Move by years, optionally selecting the destination month.
 
         Parameters
@@ -1262,7 +1353,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_year", "arguments", None)
 
-    def to_curr_year(self, month=None, day=None):
+    def to_curr_year(self, month: SupportsIndex | str | None=None, day: SupportsIndex | None=None) -> Self:
         """Select a date in the current year; retain the time.
 
         Parameters
@@ -1295,7 +1386,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_curr_year", "arguments", None)
 
-    def to_prev_year(self, month=None, day=None):
+    def to_prev_year(self, month: SupportsIndex | str | None=None, day: SupportsIndex | None=None) -> Self:
         """Select a date in the previous year; retain the time.
 
         Parameters
@@ -1328,7 +1419,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_prev_year", "arguments", None)
 
-    def to_next_year(self, month=None, day=None):
+    def to_next_year(self, month: SupportsIndex | str | None=None, day: SupportsIndex | None=None) -> Self:
         """Select a date in the next year; retain the time.
 
         Parameters
@@ -1361,7 +1452,12 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_next_year", "arguments", None)
 
-    def to_quarter(self, offset, month=None, day=None):
+    def to_quarter(
+        self,
+        offset: SupportsIndex,
+        month: SupportsIndex | None=None,
+        day: SupportsIndex | None=None,
+    ) -> Self:
         """Move by quarters, optionally selecting the destination month.
 
         Parameters
@@ -1397,7 +1493,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_quarter", "arguments", None)
 
-    def to_curr_quarter(self, month=None, day=None):
+    def to_curr_quarter(self, month: SupportsIndex | None=None, day: SupportsIndex | None=None) -> Self:
         """Select a date in the current quarter; retain the time.
 
         Parameters
@@ -1430,7 +1526,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_curr_quarter", "arguments", None)
 
-    def to_prev_quarter(self, month=None, day=None):
+    def to_prev_quarter(self, month: SupportsIndex | None=None, day: SupportsIndex | None=None) -> Self:
         """Select a date in the previous quarter; retain the time.
 
         Parameters
@@ -1463,7 +1559,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_prev_quarter", "arguments", None)
 
-    def to_next_quarter(self, month=None, day=None):
+    def to_next_quarter(self, month: SupportsIndex | None=None, day: SupportsIndex | None=None) -> Self:
         """Select a date in the next quarter; retain the time.
 
         Parameters
@@ -1496,7 +1592,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_next_quarter", "arguments", None)
 
-    def to_weekday(self, offset, weekday=None):
+    def to_weekday(self, offset: SupportsIndex, weekday: SupportsIndex | str | None=None) -> Self:
         """Move by calendar weeks and optionally select a stored weekday.
 
         Parameters
@@ -1528,7 +1624,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_weekday", "arguments", None)
 
-    def to_curr_weekday(self, weekday=None):
+    def to_curr_weekday(self, weekday: SupportsIndex | str | None=None) -> Self:
         """Select a weekday in the current week; retain the time.
 
         Parameters
@@ -1557,7 +1653,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_curr_weekday", "arguments", None)
 
-    def to_prev_weekday(self, weekday=None):
+    def to_prev_weekday(self, weekday: SupportsIndex | str | None=None) -> Self:
         """Select a weekday in the previous week; retain the time.
 
         Parameters
@@ -1586,7 +1682,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_prev_weekday", "arguments", None)
 
-    def to_next_weekday(self, weekday=None):
+    def to_next_weekday(self, weekday: SupportsIndex | str | None=None) -> Self:
         """Select a weekday in the next week; retain the time.
 
         Parameters
@@ -1615,7 +1711,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_next_weekday", "arguments", None)
 
-    def to_curr_month(self, day=None):
+    def to_curr_month(self, day: SupportsIndex | None=None) -> Self:
         """Select a day in the current month, limiting it to month end.
 
         Parameters
@@ -1645,7 +1741,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_curr_month", "arguments", None)
 
-    def to_prev_month(self, day=None):
+    def to_prev_month(self, day: SupportsIndex | None=None) -> Self:
         """Select a day in the previous month, limiting it to month end.
 
         Parameters
@@ -1675,7 +1771,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_prev_month", "arguments", None)
 
-    def to_next_month(self, day=None):
+    def to_next_month(self, day: SupportsIndex | None=None) -> Self:
         """Select a day in the next month, limiting it to month end.
 
         Parameters
@@ -1710,7 +1806,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_next_month", "arguments", None)
 
-    def to_monday(self):
+    def to_monday(self) -> Self:
         """Return Monday in this week, retaining the time.
 
         Returns
@@ -1724,7 +1820,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_monday", "arguments", None)
 
-    def to_tuesday(self):
+    def to_tuesday(self) -> Self:
         """Return Tuesday in this week, retaining the time.
 
         Returns
@@ -1738,7 +1834,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_tuesday", "arguments", None)
 
-    def to_wednesday(self):
+    def to_wednesday(self) -> Self:
         """Return Wednesday in this week, retaining the time.
 
         Returns
@@ -1752,7 +1848,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_wednesday", "arguments", None)
 
-    def to_thursday(self):
+    def to_thursday(self) -> Self:
         """Return Thursday in this week, retaining the time.
 
         Returns
@@ -1766,7 +1862,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_thursday", "arguments", None)
 
-    def to_friday(self):
+    def to_friday(self) -> Self:
         """Return Friday in this week, retaining the time.
 
         Returns
@@ -1780,7 +1876,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_friday", "arguments", None)
 
-    def to_saturday(self):
+    def to_saturday(self) -> Self:
         """Return Saturday in this week, retaining the time.
 
         Returns
@@ -1794,7 +1890,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_saturday", "arguments", None)
 
-    def to_sunday(self):
+    def to_sunday(self) -> Self:
         """Return Sunday in this week, retaining the time.
 
         Returns
@@ -1808,7 +1904,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_sunday", "arguments", None)
 
-    def to_day(self, offset):
+    def to_day(self, offset: SupportsIndex) -> Self:
         """Move by whole calendar days, retaining the time and timezone.
 
         Parameters
@@ -1837,7 +1933,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_day", "arguments", None)
 
-    def to_yesterday(self):
+    def to_yesterday(self) -> Self:
         """Return the preceding calendar day at the same time.
 
         Returns
@@ -1851,7 +1947,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_yesterday", "arguments", None)
 
-    def to_tomorrow(self):
+    def to_tomorrow(self) -> Self:
         """Return the next calendar day at the same time.
 
         Returns
@@ -1865,7 +1961,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_tomorrow", "arguments", None)
 
-    def normalize(self):
+    def normalize(self) -> Self:
         """Return the first existing local time on this date, retaining the timezone.
 
         A missing midnight selects the first existing time within this date; it never uses the preceding date as a substitute. A wholly missing date has no valid beginning.
@@ -1881,8 +1977,16 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.normalize", "arguments", None)
 
-    def to_datetime(self, year=None, month=None, day=None, hour=None, minute=None,
-                    second=None, microsecond=None):
+    def to_datetime(
+        self,
+        year: SupportsIndex | None=None,
+        month: SupportsIndex | None=None,
+        day: SupportsIndex | None=None,
+        hour: SupportsIndex | None=None,
+        minute: SupportsIndex | None=None,
+        second: SupportsIndex | None=None,
+        microsecond: SupportsIndex | None=None,
+    ) -> Self:
         """Set selected date/time fields; None preserves a field and explicit numbers are checked.
 
         A requested day in 1..31 is limited to the destination month's last day. Other explicit fields must be within their usual ranges; use replace() to require an exact valid date.
@@ -1937,7 +2041,12 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_datetime", "arguments", None)
 
-    def to_date(self, year=None, month=None, day=None):
+    def to_date(
+        self,
+        year: SupportsIndex | None=None,
+        month: SupportsIndex | None=None,
+        day: SupportsIndex | None=None,
+    ) -> Self:
         """Set date fields and limit the final day to the destination month.
 
         None retains a date field. A requested day in 1..31 is limited to the destination month's last day.
@@ -1984,7 +2093,13 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_date", "arguments", None)
 
-    def to_time(self, hour=None, minute=None, second=None, microsecond=None):
+    def to_time(
+        self,
+        hour: SupportsIndex | None=None,
+        minute: SupportsIndex | None=None,
+        second: SupportsIndex | None=None,
+        microsecond: SupportsIndex | None=None,
+    ) -> Self:
         """Set clock fields; None preserves a field and zero sets it to zero.
 
         Explicit clock fields require the integer index protocol; floats, negative values and values above the normal maximum are rejected.
@@ -2027,7 +2142,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_time", "arguments", None)
 
-    def to_first_of(self, unit):
+    def to_first_of(self, unit: str | Literal['Y', 'Q', 'M', 'W']) -> Self:
         """Choose the first day of the calendar period or named month and keep the time of day.
 
         Parameters
@@ -2062,7 +2177,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_first_of", "arguments", None)
 
-    def is_first_of(self, unit):
+    def is_first_of(self, unit: str | Literal['Y', 'Q', 'M', 'W']) -> bool:
         """Test whether this date is the period's first calendar day, ignoring the clock.
 
         Parameters
@@ -2097,7 +2212,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_first_of", "arguments", None)
 
-    def to_last_of(self, unit):
+    def to_last_of(self, unit: str | Literal['Y', 'Q', 'M', 'W']) -> Self:
         """Return the last of a calendar period or named month.
 
         Parameters
@@ -2132,7 +2247,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_last_of", "arguments", None)
 
-    def is_last_of(self, unit):
+    def is_last_of(self, unit: str | Literal['Y', 'Q', 'M', 'W']) -> bool:
         """Test whether this date is the period's last calendar day, ignoring the clock.
 
         Parameters
@@ -2162,7 +2277,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_last_of", "arguments", None)
 
-    def to_start_of(self, unit):
+    def to_start_of(self, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> Self:
         """Move to the first valid instant of the selected period.
 
         For 'us' and its 'ns' alias, return this same object, retaining fold
@@ -2170,7 +2285,8 @@ class Pydt(_PydtBase, _CalendarMethods):
 
         Parameters
         ----------
-        unit : str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']
+        unit : str
+            Use ``Y``, ``Q``, ``M``, ``W``, ``D``, ``h``, ``m``, ``s``, ``ms`` or ``us``.
             Calendar period or stored month name; start/end operations also accept
             stored weekday names and clock units. Unknown or empty names raise
             ValueError.
@@ -2192,15 +2308,19 @@ class Pydt(_PydtBase, _CalendarMethods):
 
         Examples
         --------
-        See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pydt-boundaries.html#reader-pydt-month-boundaries
+        >>> from rstimes import Pydt
+        >>> value = Pydt(2024, 3, 18, 14, 30)
+        >>> print(value.to_first_of("M").isoformat())
+        2024-03-01T14:30:00
+        >>> print(value.to_start_of("M").isoformat())
+        2024-03-01T00:00:00
         """
         try:
             return _pydt_boundary(self, unit, False, True)
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_start_of", "arguments", None)
 
-    def is_start_of(self, unit):
+    def is_start_of(self, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> bool:
         """Test whether this value is the period's first existing local time.
 
         Always True for the native microsecond unit 'us' and its 'ns' alias.
@@ -2237,7 +2357,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_start_of", "arguments", None)
 
-    def to_end_of(self, unit):
+    def to_end_of(self, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> Self:
         """Return the end of a calendar period or named month/weekday.
 
         For 'us' and its 'ns' alias, return this same object, retaining fold
@@ -2275,7 +2395,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.to_end_of", "arguments", None)
 
-    def is_end_of(self, unit):
+    def is_end_of(self, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> bool:
         """Test whether this value is the period's last existing local time.
 
         Always True for the native microsecond unit 'us' and its 'ns' alias.
@@ -2307,7 +2427,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_end_of", "arguments", None)
 
-    def round(self, freq):
+    def round(self, freq: Literal['D', 'h', 'm', 'min', 's', 'ms', 'us', 'ns']) -> Self:
         """Round local clock fields to D, h, m, s, ms or us.
 
         Round local clock fields with ties to even. The result remains frequency-aligned; regional adjustments select an existing boundary.
@@ -2343,7 +2463,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.round", "arguments", None)
 
-    def ceil(self, freq):
+    def ceil(self, freq: Literal['D', 'h', 'm', 'min', 's', 'ms', 'us', 'ns']) -> Self:
         """Ceil local clock fields to D, h, m, s, ms or us.
 
         Choose an existing frequency-aligned result no earlier than the input instant.
@@ -2379,7 +2499,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.ceil", "arguments", None)
 
-    def floor(self, freq):
+    def floor(self, freq: Literal['D', 'h', 'm', 'min', 's', 'ms', 'us', 'ns']) -> Self:
         """Floor local clock fields to D, h, m, s, ms or us.
 
         Choose an existing frequency-aligned result no later than the input instant.
@@ -2415,10 +2535,10 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.floor", "arguments", None)
 
-    def snap(self, unit="s"):
+    def snap(self, unit: str='s') -> Self:
         """Return the nearest existing calendar-period start; equal distances select the later one.
 
-        Units are Y, Q, M, W, D, h, m/min, s, ms and us (ns is an existing alias for the unchanged microsecond value), plus the stored weekday/month names. Weeks start on Monday; a month name repeats annually. Aware distances use actual instants. A partially missing period starts at its first existing local time; wholly missing periods are skipped when finding adjacent starts. Repeated clock boundaries are compared as distinct real instants. Calendar periods use their first existing start. No multi-frequency syntax is accepted.
+        Units are Y, Q, M, W, D, h, m/min, s, ms and us (ns is an existing alias for the unchanged microsecond value), plus the stored weekday/month names. Weeks start on Monday; a month name repeats annually. Aware distances use actual instants. A partially missing period starts at its first existing local time; wholly missing periods are skipped when finding adjacent starts. For calendar periods (D, W, M, Q, Y), a repeated start uses its first occurrence (fold=0), including midnight in America/Havana. Clock periods (h, min, s and finer) compare both occurrences as distinct instants. No multi-frequency syntax is accepted.
 
         Parameters
         ----------
@@ -2454,7 +2574,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.snap", "unit", unit)
 
-    def fsp(self, precision):
+    def fsp(self, precision: SupportsIndex) -> Self:
         """Truncate the stored microseconds to the requested number of decimal places.
 
         Parameters
@@ -2489,7 +2609,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.fsp", "arguments", None)
 
     @property
-    def tz_available(self):
+    def tz_available(self) -> set[str]:
         """Set of timezone keys available to the system's ZoneInfo database.
 
         Returns
@@ -2503,7 +2623,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.tz_available", "arguments", None)
 
     @property
-    def tz(self):
+    def tz(self) -> _dt.tzinfo | None:
         """Timezone attached to this value; an alias of tzinfo.
 
         Returns
@@ -2516,7 +2636,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.tz", "arguments", None)
 
-    def is_local(self):
+    def is_local(self) -> bool:
         """Return whether this value uses the cached process-local timezone.
 
         Returns
@@ -2530,7 +2650,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_local", "arguments", None)
 
-    def is_utc(self):
+    def is_utc(self) -> bool:
         """Return whether this value uses datetime.timezone.utc.
 
         Returns
@@ -2544,7 +2664,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_utc", "arguments", None)
 
-    def is_dst(self):
+    def is_dst(self) -> bool:
         """Return whether the daylight-saving adjustment is nonzero.
 
         Returns
@@ -2571,7 +2691,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_dst", "arguments", None)
 
-    def utcoffset_seconds(self):
+    def utcoffset_seconds(self) -> int | None:
         """Return the UTC offset in whole seconds, or None for a naive value.
 
         Returns
@@ -2584,7 +2704,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.utcoffset_seconds", "arguments", None)
 
-    def astimezone(self, tz=None):
+    def astimezone(self, tz: _dt.tzinfo | str | None=None) -> Self:
         """Express the same instant in tz; None selects the system local timezone.
 
         Parameters
@@ -2628,7 +2748,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.astimezone", "arguments", None)
 
-    def tz_localize(self, tz):
+    def tz_localize(self, tz: _dt.tzinfo | str | None) -> Self:
         """Attach a timezone to naive clock fields, or remove it with tz=None.
 
         Attaching a regional timezone rejects a missing local time. fold selects repeated times only; it never repairs a missing time.
@@ -2661,13 +2781,13 @@ class Pydt(_PydtBase, _CalendarMethods):
         """
         try:
             if tz is None:
-                return self if _pydt_stored_timezone(self) is None else datetime.replace(self, tzinfo=None)
+                return self if _pydt_stored_timezone(self) is None else cast("Self", datetime.replace(self, tzinfo=None))
             zone = _timezone(tz)
             if (type(self) is Pydt and type(zone) is ZoneInfo
                     and datetime.tzinfo.__get__(self) is None
                     and Pydt.__new__ is _DEFAULT_PYDT_NEW
                     and Pydt.__init__ is datetime.__init__):
-                return _pydt_copy_datetime(Pydt, self, zone)
+                return _pydt_copy_datetime(type(self), self, zone)
             try:
                 offset = datetime.utcoffset(self)
             except Exception as error:
@@ -2678,7 +2798,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.tz_localize", "arguments", None)
 
-    def tz_convert(self, tz):
+    def tz_convert(self, tz: _dt.tzinfo | str | None) -> Self:
         """Convert an aware value to tz, preserving its instant.
 
         Parameters
@@ -2720,11 +2840,16 @@ class Pydt(_PydtBase, _CalendarMethods):
             if result is not None:
                 return result
             result = Pydt.astimezone(self, target)
-            return datetime.replace(result, tzinfo=None) if zone is None else result
+            return cast("Self", datetime.replace(result, tzinfo=None) if zone is None else result)
         except Exception as error:
             _raise_argument_context(error, "Pydt.tz_convert", "arguments", None)
 
-    def tz_switch(self, targ_tz, base_tz=None, naive=False):
+    def tz_switch(
+        self,
+        targ_tz: _dt.tzinfo | str | None,
+        base_tz: _dt.tzinfo | str | None=None,
+        naive: bool | np.bool_=False,
+    ) -> Self:
         """Convert timezones, supplying base_tz when this value is naive.
 
         Parameters
@@ -2764,7 +2889,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             if type(naive) is not bool:
                 naive = _boolean(naive, "Pydt.tz_switch", "naive")
             if targ_tz is None:
-                return self if _pydt_stored_timezone(self) is None else datetime.replace(self, tzinfo=None)
+                return self if _pydt_stored_timezone(self) is None else cast("Self", datetime.replace(self, tzinfo=None))
             target = _timezone(targ_tz, "targ_tz")
             value = self
             try:
@@ -2781,12 +2906,23 @@ class Pydt(_PydtBase, _CalendarMethods):
                 result = _pydt_convert(value, target, offset)
                 if result is None:
                     result = Pydt.astimezone(value, target)
-            return datetime.replace(result, tzinfo=None) if naive else result
+            return cast("Self", datetime.replace(result, tzinfo=None) if naive else result)
         except Exception as error:
             _raise_argument_context(error, "Pydt.tz_switch", "arguments", None)
 
-    def add(self, years=0, quarters=0, months=0, weeks=0, days=0, hours=0,
-            minutes=0, seconds=0, milliseconds=0, microseconds=0):
+    def add(
+        self,
+        years: SupportsIndex=0,
+        quarters: SupportsIndex=0,
+        months: SupportsIndex=0,
+        weeks: SupportsIndex=0,
+        days: SupportsIndex=0,
+        hours: SupportsIndex=0,
+        minutes: SupportsIndex=0,
+        seconds: SupportsIndex=0,
+        milliseconds: SupportsIndex=0,
+        microseconds: SupportsIndex=0,
+    ) -> Self:
         """Add calendar and clock amounts using local wall time.
 
         Parameters
@@ -2849,8 +2985,19 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.add", "arguments", None)
 
-    def sub(self, years=0, quarters=0, months=0, weeks=0, days=0, hours=0,
-            minutes=0, seconds=0, milliseconds=0, microseconds=0):
+    def sub(
+        self,
+        years: SupportsIndex=0,
+        quarters: SupportsIndex=0,
+        months: SupportsIndex=0,
+        weeks: SupportsIndex=0,
+        days: SupportsIndex=0,
+        hours: SupportsIndex=0,
+        minutes: SupportsIndex=0,
+        seconds: SupportsIndex=0,
+        milliseconds: SupportsIndex=0,
+        microseconds: SupportsIndex=0,
+    ) -> Self:
         """Subtract calendar and clock amounts using the same rules as add().
 
         Parameters
@@ -2913,7 +3060,13 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.sub", "arguments", None)
 
-    def diff(self, dtobj, unit, absolute=False, inclusive="one"):
+    def diff(
+        self,
+        dtobj: DatetimeLike,
+        unit: Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 'min', 's', 'ms', 'us'],
+        absolute: bool | np.bool_=False,
+        inclusive: Literal['one', 'both', 'neither']='one',
+    ) -> int:
         """Count unit boundaries between this value and a supported date input.
 
         Parameters
@@ -2959,7 +3112,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.diff", "arguments", None)
 
-    def __add__(self, other):  # pyright: ignore[reportIncompatibleMethodOverride] -- TY044; see tests/typing/pyright_exceptions.json.
+    def __add__(self, other: _dt.timedelta | Delta | relativedelta | np.timedelta64) -> Self:
         """Add a supported elapsed duration or calendar adjustment.
 
         Parameters
@@ -2982,11 +3135,11 @@ class Pydt(_PydtBase, _CalendarMethods):
         2
         """
         try:
-            return _pydt_binary(self, other, False)
+            return cast("Self", _pydt_binary(self, other, False))
         except Exception as error:
             _raise_argument_context(error, "Pydt.__add__", "arguments", None)
 
-    def __radd__(self, other):  # pyright: ignore[reportIncompatibleMethodOverride] -- TY045; see tests/typing/pyright_exceptions.json.
+    def __radd__(self, other: _TimedeltaT | Delta | relativedelta | np.timedelta64) -> Self:
         """Add a supported duration on the left, retaining this date class.
 
         Parameters
@@ -3000,11 +3153,74 @@ class Pydt(_PydtBase, _CalendarMethods):
             The adjusted date, with this instance's class.
         """
         try:
-            return _pydt_binary(self, other, False)
+            return cast("Self", _pydt_binary(self, other, False))
         except Exception as error:
             _raise_argument_context(error, "Pydt.__radd__", "arguments", None)
 
-    def __sub__(self, other):  # pyright: ignore[reportIncompatibleMethodOverride] -- TY046; see tests/typing/pyright_exceptions.json.
+    @overload
+    def __sub__(self, other: _dt.datetime | _dt.date | str | np.datetime64) -> _dt.timedelta:
+        """Return the datetime difference as a standard timedelta.
+
+        Parameters
+        ----------
+        other : datetime | date | str | numpy.datetime64
+            Right-hand date/time value or relative increment. Text dates follow parse().
+
+        Returns
+        -------
+        timedelta
+            A signed duration. Ordinary datetime operands follow Python subtraction
+            rules. Pandas Timestamp operands retain nanoseconds until one final
+            nearest-microsecond rounding, with ties to even.
+
+        Raises
+        ------
+        TypeError
+            The operand type is unsupported, or aware and naive datetimes are mixed.
+        ValueError
+            A date or timezone rule is invalid.
+        OverflowError
+            The date difference is outside the supported timedelta range.
+
+        Examples
+        --------
+        >>> import datetime
+        >>> from rstimes import Pydt
+        >>> from pandas import Timestamp
+        >>> Pydt(2024, 1, 1) - Timestamp("2024-01-01 00:00:00.000000877") == datetime.timedelta(microseconds=-1)
+        True
+        """
+        ...
+
+    @overload
+    def __sub__(self, other: _dt.timedelta | Delta | relativedelta | np.timedelta64) -> Self:
+        """Subtract a relative calendar or clock increment, returning this datetime type.
+
+        Parameters
+        ----------
+        other : timedelta | Delta | relativedelta | numpy.timedelta64
+            Right-hand date/time value or relative increment. Text dates follow parse().
+
+        Returns
+        -------
+        Pydt
+            An immutable result of the same Pydt subclass.
+
+        Raises
+        ------
+        TypeError
+            The operand type is unsupported, or aware and naive datetimes are mixed.
+        ValueError
+            A date or timezone rule is invalid.
+        OverflowError
+            The result is outside years 1 through 9999.
+        """
+        ...
+
+    def __sub__(
+        self,
+        other: _dt.datetime | _dt.date | str | np.datetime64 | _dt.timedelta | Delta | relativedelta | np.timedelta64,
+    ) -> _dt.timedelta | Self | NotImplementedType:
         """Subtract a date, elapsed duration, or calendar adjustment.
 
         Parameters
@@ -3027,7 +3243,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         1
         """
         try:
-            return _pydt_binary(self, other, True)
+            return cast("_dt.timedelta | Self | NotImplementedType", _pydt_binary(self, other, True))
         except Exception as error:
             _raise_argument_context(error, "Pydt.__sub__", "arguments", None)
 
@@ -3065,7 +3281,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_future", "arguments", None)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         """Return this class name and its date, clock, timezone and fold fields.
 
         Returns
@@ -3126,7 +3342,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.strftime", "format", format)
 
-    def __format__(self, fmt):
+    def __format__(self, fmt: str) -> str:
         """Format this date with an empty or strftime-style specification.
 
         Parameters
@@ -3160,7 +3376,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.__format__", "fmt", fmt)
 
-    def __reduce_ex__(self, protocol):
+    def __reduce_ex__(self, protocol: SupportsIndex) -> str | tuple[object, ...]:
         """Save date fields separately from independent instance metadata.
 
         Loading restores a new immutable value. Only load pickle data that you
@@ -3171,14 +3387,17 @@ class Pydt(_PydtBase, _CalendarMethods):
         except Exception as error:
             _raise_argument_context(error, "Pydt.__reduce_ex__", "protocol", protocol)
 
-    def __reduce__(self):
+    def __reduce__(self) -> str | tuple[object, ...]:
         """Return the versioned pickle representation."""
         try:
             return _pydt_reduce(self, _restore_pydt)
         except Exception as error:
             _raise_argument_context(error, "Pydt.__reduce__", "arguments", None)
 
-    def __setstate__(self, state: dict[str, object] | tuple[dict[str, object] | None, dict[str, object] | None] | None) -> None:
+    def __setstate__(
+        self,
+        state: dict[str, object] | tuple[dict[str, object] | None, dict[str, object] | None] | None,
+    ) -> None:
         """Restore extra dictionary and slot attributes without changing date fields.
 
         Accept None, a string-keyed dictionary, or a (dictionary, slots) pair
@@ -3189,6 +3408,43 @@ class Pydt(_PydtBase, _CalendarMethods):
             _apply_state(self, state)
         except Exception as error:
             _raise_argument_context(error, "Pydt.__setstate__", "arguments", None)
+
+    if TYPE_CHECKING:
+        # These methods and properties use inherited or native descriptors.
+        def isoweekday(self) -> int:
+            """Return the ISO weekday, Monday=1 through Sunday=7.
+
+            Returns
+            -------
+            int
+                the ISO weekday, Monday=1 through Sunday=7.
+            """
+            ...
+
+        @property
+        def is_leap_year(self) -> bool:
+            """Whether the Gregorian calendar year has February 29."""
+            ...
+
+        @property
+        def day_of_year(self) -> int:
+            """Day of the year as an integer from 1 through 365, or 366 in a leap year."""
+            ...
+
+        @property
+        def days_in_month(self) -> int:
+            """The length of this calendar month in days, from 28 through 31."""
+            ...
+
+        def weekday(self) -> int:
+            """Return the day of the week, Monday=0 through Sunday=6.
+
+            Returns
+            -------
+            int
+                the day of the week, Monday=0 through Sunday=6.
+            """
+            ...
 
 
 public_method_names(__name__, "Pydt", _CalendarMethods)

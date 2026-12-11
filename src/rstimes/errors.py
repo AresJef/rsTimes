@@ -4,6 +4,12 @@ Import these classes from ``rstimes.errors``. Other failures use standard
 Python exceptions. A user callback keeps its original exception object; an
 entry note may explain which public call was being performed.
 """
+
+from __future__ import annotations
+
+__all__: list[str]
+
+from collections.abc import Sized
 from concurrent.futures import CancelledError as _CancelledError
 from typing import NoReturn, TypeVar, cast
 
@@ -86,22 +92,23 @@ def _critical(error: BaseException) -> bool:
     )
 
 
-def _preview(value, original_length: int | None = None) -> str:
+def _preview(value: object, original_length: int | None=None) -> str:
     """Display a bounded builtin value without invoking user display hooks."""
     kind = type(value)
     name = _TYPE_NAME.__get__(kind)
     if kind is str:
-        size = len(value) if original_length is None else original_length
-        shown = repr(value[:96])
+        text = cast(str, value)
+        size = len(text) if original_length is None else original_length
+        shown = repr(text[:96])
         suffix = f"... (length {size})" if size > 96 or len(shown) > 120 else ""
         return shown[:120 - len(suffix)] + suffix
     if kind is int:
-        bits = int.bit_length(value)
+        bits = int.bit_length(cast(int, value))
         return repr(value) if bits <= 256 else f"<int, {bits} bits>"
     if kind is float or kind is bool or kind is type(None):
         return repr(value)
     if any(kind is builtin for builtin in (list, tuple, dict, set, frozenset, bytes, bytearray)):
-        return f"<{name}, length {len(value)}>"
+        return f"<{name}, length {len(cast(Sized, value))}>"
     # A real type name may itself be a str subclass. Read only a bounded
     # prefix through str's builtin implementation before using string methods.
     if type(name) is not str:
@@ -109,7 +116,7 @@ def _preview(value, original_length: int | None = None) -> str:
     return ("<" + name[:116] + ("..." if len(name) > 116 else "") + ">")[:120]
 
 
-def _own_error(error: _Error, parameter: str | None = None, value: object = None) -> _Error:
+def _own_error(error: _Error, parameter: str | None=None, value: object=None) -> _Error:
     """Mark a library-created failure, while its origin is still certain."""
     if _critical(error):
         return error
@@ -184,9 +191,15 @@ def _external_note(error: _Error, entry: str, parameter: str, preview: str | Non
     return error
 
 
-def _argument_error(error: _Error, entry: str, parameter: str, value: object,
-                    has_value: bool = True, prepared_preview: str | None = None,
-                    position: tuple[str, int] | None = None) -> _Error:
+def _argument_error(
+    error: _Error,
+    entry: str,
+    parameter: str,
+    value: object,
+    has_value: bool=True,
+    prepared_preview: str | None=None,
+    position: tuple[str, int] | None=None,
+) -> _Error:
     """Finish a known library failure, or note an untouched external failure."""
     if _critical(error):
         return error
@@ -215,14 +228,12 @@ def _argument_error(error: _Error, entry: str, parameter: str, value: object,
                            else _preview(value)) if has_value else None, has_value, position)
 
 
-def _raise_argument_context(error: BaseException, entry: str, parameter: str,
-                            value: object) -> NoReturn:
+def _raise_argument_context(error: BaseException, entry: str, parameter: str, value: object) -> NoReturn:
     """Raise one completed error without reconstructing the exception object."""
     raise _argument_error(error, entry, parameter, value)
 
 
-def _location_error(error: _Error, entry: str, parameter: str,
-                    position: tuple[str, int] | None = None) -> _Error:
+def _location_error(error: _Error, entry: str, parameter: str, position: tuple[str, int] | None=None) -> _Error:
     """Report a known index without re-reading a callback-invalidated slot."""
     return _argument_error(error, entry, parameter, None, False, position=position)
 

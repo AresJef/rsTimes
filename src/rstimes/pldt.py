@@ -149,6 +149,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
     cfg : Configs or None
         Shared parser rules and explicitly configured source region names.
     tz : str, datetime.tzinfo or None
+        A target must be an IANA name, a built-in datetime.timezone with a
+        representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+        subclasses and ZoneInfo.from_file() are rejected as targets.
         Target zone. Named regions and representable whole-hour fixed offsets use
         native single-zone metadata. UTC normalizes; no hidden source-object table.
     ambiguous, nonexistent : policy
@@ -171,6 +174,10 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
     Native replace/round/diff keep Polars meanings. Date field replacement, date
     round/ceil/floor and boundary-count diff use .pldt. Expressions remain ordinary
     pl.Expr and execute in the native plugin, without a Python row callback.
+
+    For snap, a repeated calendar start (D, W, M, Q, Y) uses its first
+    occurrence (fold=0), including midnight in America/Havana. Clock
+    periods (h, min, s and finer) preserve both occurrences.
     """
 
     def __init__(self, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, tz: _Zone=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> None:
@@ -211,6 +218,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Effective word/region rules; None uses built-in rules. Text with
             a regional name must have that name registered in these rules.
         tz : str, datetime.tzinfo, default None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             A supported target IANA name, ZoneInfo or representable standard
             fixed offset. None retains a supported aware source zone; naive
             sources remain naive. A non-None target localizes naive clocks or
@@ -305,6 +315,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             True isolates source date buffers; False permits safe sharing but does not promise zero-copy
             or an independent snapshot.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Attach the chosen zone to naive dates and convert aware dates to it while keeping
             their instants. With None, use the source timezone when the input can form a single
@@ -328,8 +341,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             rules.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -383,6 +397,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Attach the chosen zone to clocks parsed without a zone and convert aware parsed
             values to it. With None, keep a common zone from the parsed input if one is present.
@@ -396,8 +413,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             rules.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -438,6 +456,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         size : SupportsIndex
             Number of copies of the sampled time. A zero count produces an empty date column.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Display the current instant in this timezone. With None, use the local clock and
             return naive values.
@@ -545,6 +566,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Attach this zone to the local clock fields counted from midnight on 1970-01-01. With
             None, the result is timezone-naive.
@@ -555,8 +579,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Set the result's column name. None keeps the source name when present.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -605,6 +630,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Attach this zone to the local clock fields counted from midnight on 1970-01-01. With
             None, the result is timezone-naive.
@@ -615,8 +643,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Set the result's column name. None keeps the source name when present.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -661,6 +690,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Display each POSIX instant in this timezone. With None, use the system's local clock
             and return a timezone-naive column.
@@ -748,6 +780,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, ZoneInfo or a representable standard fixed offset. Use the source's local
             date. With None the result is naive at midnight. An explicit zone attaches at that midnight.
         unit : {"ms", "us", "ns"} or None
@@ -757,8 +792,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Set the result's column name. None keeps the source name when present.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -798,6 +834,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, ZoneInfo or a representable standard fixed offset. Omit tz or pass None to
             keep the source timezone and instant. An explicit zone reinterprets the source's local clock
             fields in that zone.
@@ -808,8 +847,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Set the result's column name. None keeps the source name when present.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -854,6 +894,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Attach this timezone to the clock read from NumPy. With None, leave the decoded
             clock timezone-naive.
@@ -864,8 +907,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Set the result's column name. None keeps the source name when present.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -909,6 +953,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Attach this timezone at the computed local midnight. With None, return naive dates.
         unit : {"ms", "us", "ns"}, default "us"
@@ -918,8 +965,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Set the result's column name. None keeps the source name when present.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -966,6 +1014,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Attach this timezone at the computed local midnight. With None, return naive dates.
         unit : {"ms", "us", "ns"}, default "us"
@@ -975,8 +1026,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Set the result's column name. None keeps the source name when present.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -1024,6 +1076,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Attach this timezone at the computed local midnight. With None, return naive dates.
         unit : {"ms", "us", "ns"}, default "us"
@@ -1033,8 +1088,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Set the result's column name. None keeps the source name when present.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -1081,6 +1137,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Attach this timezone to the assembled local fields. With None, keep the clock's zone
             when it supplies one. A Polars Time column supplies clock fields and no zone.
@@ -1091,8 +1150,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Set the result's column name. None keeps the source name when present.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -1136,6 +1196,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Attach the chosen zone to naive ISO dates and convert ISO values with a zone to it.
             With None, keep a common zone from the input if one is present.
@@ -1147,8 +1210,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Set the result's column name. None keeps the source name when present.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -1201,6 +1265,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             and semi-month ends (SME) accept 1 through 27. With start, end, and periods supplied,
             freq=None spaces the values evenly between the endpoints. Otherwise None defaults to days.
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Interpret naive endpoints in this timezone and convert aware endpoints into it. With
             None, use a common timezone from the endpoints if present.
@@ -1233,8 +1300,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             rules.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -1308,12 +1376,16 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Parameters
         ----------
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, ZoneInfo or a representable standard fixed offset. Attach the zone to
             naive local clocks. Pass None to remove the zone while keeping the local clock.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -1349,6 +1421,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Parameters
         ----------
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, ZoneInfo or a representable standard fixed offset. The source must be
             timezone-aware. Pass None to convert to UTC and then remove the zone. A target zone
             preserves the instant.
@@ -1383,12 +1458,16 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Parameters
         ----------
         tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, ZoneInfo or a representable standard fixed offset. Omit tz or pass None to
             use the system local timezone. A naive source is interpreted in the local timezone.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current
@@ -1424,6 +1503,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Parameters
         ----------
         targ_tz : str, datetime.tzinfo or None
+            A target must be an IANA name, a built-in datetime.timezone with a
+            representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
+            subclasses and ZoneInfo.from_file() are rejected as targets.
             Required target timezone. Use an IANA name, ZoneInfo or a representable standard fixed
             offset. Pass None to remove the timezone and keep local clocks. A non-None target converts
             the instant. naive=True removes a target timezone after conversion.
@@ -1434,8 +1516,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Remove target timezone metadata after the requested conversion when True.
         ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
-            True chooses the daylight-saving side according to the zone's transition rules, and
-            False chooses the other side. Infer uses the order of the input rows.
+            True selects the earlier occurrence and False selects the later one. In
+            Europe/Dublin, True selects summer standard time and False selects
+            winter time with negative DST. Infer uses the order of the input rows.
         nonexistent : str or datetime.timedelta
             Choose 'raise' (default), 'NaT', 'shift_forward', 'shift_backward', or a single
             timedelta. The shift choices use the closest valid boundary at the current

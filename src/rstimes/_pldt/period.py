@@ -463,6 +463,10 @@ class _PeriodMethods:
 
         Notes
         -----
+        A repeated calendar start (D, W, M, Q, Y) uses its first occurrence
+        (fold=0), including midnight in America/Havana. Clock periods (h, min,
+        s and finer) preserve both occurrences.
+
         In a Polars query, invalid Python options can fail when the expression is created.
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
