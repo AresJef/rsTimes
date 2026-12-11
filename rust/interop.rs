@@ -190,20 +190,17 @@ pub(crate) fn _configure_optional(
     Ok(())
 }
 
-/// Read an already-loaded module without import hooks or module attribute callbacks.
+/// Read the current module entry without waiting for its import to finish.
 pub(crate) fn loaded_module<'py>(
     py: Python<'py>,
     name: &Bound<'py, PyString>,
 ) -> Option<Bound<'py, PyModule>> {
-    // SAFETY: CPython returns a new reference, including on free-threaded builds.
-    let module = unsafe { ffi::PyImport_GetModule(name.as_ptr()) };
-    if module.is_null() {
-        let _ = PyErr::take(py);
-        return None;
-    }
-    // SAFETY: the non-null reference is owned by this function.
-    let module = unsafe { Bound::from_owned_ptr(py, module) };
-    module.cast_exact::<PyModule>().ok().cloned()
+    // SAFETY: the attached interpreter owns this dictionary for its lifetime.
+    let modules = unsafe { Borrowed::from_ptr(py, ffi::PyImport_GetModuleDict()) };
+    // PyO3's dict lookup takes a strong reference under free-threading even
+    // if a concurrent import replaces or removes the entry immediately after.
+    let module = modules.cast::<PyDict>().ok()?.get_item(name).ok()??;
+    module.cast_into_exact::<PyModule>().ok()
 }
 
 /// Borrow the actual Series type once the already-loaded package exposes it.
