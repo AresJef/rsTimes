@@ -55,8 +55,13 @@ pub fn trim_external_bounds(
 ) -> (usize, usize) {
     let [start, end] = coordinates;
     let (left, right) = inclusive;
-    if start.is_some() && start == end && (left || right) {
-        return (0, 0);
+    if start.is_some() && start == end {
+        // A delegated calendar rule may roll away from the requested coordinate.
+        return if !left && !right {
+            (usize::from(count > 0), usize::from(count > 1))
+        } else {
+            (0, 0)
+        };
     }
     let trim_left = usize::from(count > 0 && !left && first.is_some() && first == start);
     let trim_right = usize::from(count > trim_left && !right && last.is_some() && last == end);
@@ -299,24 +304,22 @@ mod external_bounds_tests {
             trim_external_bounds([minimum, Some(1)], minimum, Some(1), 0, (false, false)),
             (0, 0)
         );
-        assert_eq!(
-            trim_external_bounds([minimum, minimum], None, None, 2, (false, false)),
-            (0, 0)
-        );
     }
 
     #[test]
-    fn equal_endpoints_are_kept_if_either_side_is_closed() {
+    fn equal_endpoints_use_row_count_even_when_the_calendar_rule_rolls() {
         let endpoint = Some(42);
+        let rolled = Some(43);
         for (inclusive, count, expected) in [
             ((true, false), 1, (0, 0)),
             ((false, true), 1, (0, 0)),
             ((false, false), 0, (0, 0)),
             ((false, false), 1, (1, 0)),
             ((false, false), 2, (1, 1)),
+            ((false, false), 3, (1, 1)),
         ] {
             assert_eq!(
-                trim_external_bounds([endpoint, endpoint], endpoint, endpoint, count, inclusive),
+                trim_external_bounds([endpoint, endpoint], rolled, rolled, count, inclusive),
                 expected
             );
         }

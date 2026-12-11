@@ -45,6 +45,14 @@ impl Plan {
         self.metadata_scale
     }
 
+    fn with_inferred_precision(&self) -> Self {
+        Self {
+            frequency: self.frequency.clone(),
+            precision: Unit::Second,
+            metadata_scale: self.metadata_scale,
+        }
+    }
+
     #[getter]
     fn calendar_metadata(&self) -> Option<CalendarMetadata> {
         let (class, kwargs) = match self.frequency.kind {

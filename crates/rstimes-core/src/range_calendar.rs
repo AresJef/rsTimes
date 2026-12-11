@@ -632,38 +632,48 @@ fn weekday(text: &str) -> Result<i64, FrequencyError> {
             "weekly frequency requires MON through SUN",
         ))
 }
-fn decimal(text: &str) -> Result<(i128, i128), FrequencyError> {
-    let mut value = 0_i128;
-    let mut denominator = 1_i128;
-    let mut fractional = false;
-    let mut digits = 0;
-    for byte in text.bytes() {
-        if byte == b'.' && !fractional {
-            fractional = true;
-            continue;
-        }
-        if !byte.is_ascii_digit() {
-            return Err(FrequencyError::Value("invalid decimal frequency"));
-        }
-        digits += 1;
-        value = value
-            .checked_mul(10)
-            .and_then(|value| value.checked_add(i128::from(byte - b'0')))
-            .ok_or(FrequencyError::Capacity(
-                "frequency coefficient exceeds native precision",
-            ))?;
-        if fractional {
-            denominator = denominator.checked_mul(10).ok_or(FrequencyError::Capacity(
-                "frequency decimal precision is too large",
-            ))?;
-        }
+const FIXED_CAPACITY: FrequencyError =
+    FrequencyError::Capacity("frequency exceeds native precision");
+
+fn decimal_parts(text: &str) -> Result<(u128, &str), FrequencyError> {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    if (whole.is_empty() && fraction.is_empty())
+        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return Err(FrequencyError::Value("invalid decimal frequency"));
     }
-    if digits == 0 {
-        return Err(FrequencyError::Value(
-            "frequency needs a numeric coefficient",
-        ));
+    let whole = if whole.is_empty() {
+        0
+    } else {
+        whole.parse().map_err(|_| FIXED_CAPACITY)?
+    };
+    Ok((whole, fraction.trim_end_matches('0')))
+}
+
+fn fractional_nanos(fraction: &str, scale: u128) -> Result<u128, FrequencyError> {
+    let mut nanos = 0;
+    for digit in fraction.bytes().rev() {
+        // Higher digits contribute whole multiples of ten at this position.
+        // The carry stays below scale, even for long fractional spellings.
+        let scaled = u128::from(digit - b'0') * scale + nanos;
+        if !scaled.is_multiple_of(10) {
+            return Err(FrequencyError::Value(
+                "frequency is finer than one nanosecond",
+            ));
+        }
+        nanos = scaled / 10;
     }
-    Ok((value, denominator))
+    Ok(nanos)
+}
+
+fn signed_magnitude(value: u128, negative: bool) -> Option<i128> {
+    if negative && value == i128::MIN.unsigned_abs() {
+        Some(i128::MIN)
+    } else {
+        i128::try_from(value)
+            .ok()
+            .map(|value| if negative { -value } else { value })
+    }
 }
 fn scale(unit: &str) -> Option<(i128, Unit)> {
     match unit {
@@ -722,11 +732,8 @@ pub fn parse_frequency(text: &str) -> Result<Option<TextFrequency>, FrequencyErr
             "frequency must be ASCII without whitespace",
         ));
     }
-    let (sign, unsigned) = if let Some(rest) = text.strip_prefix('-') {
-        (-1_i128, rest)
-    } else {
-        (1, text.strip_prefix('+').unwrap_or(text))
-    };
+    let negative = text.starts_with('-');
+    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
     let bytes = unsigned.as_bytes();
     let mut position = 0;
     let mut parts = Vec::new();
@@ -755,43 +762,31 @@ pub fn parse_frequency(text: &str) -> Result<Option<TextFrequency>, FrequencyErr
         parts.push((coefficient, unit));
     }
     if fixed_valid && position == bytes.len() && !parts.is_empty() {
-        if parts.len() == 1 && parts[0].1 == "D" {
-            let (value, denominator) = decimal(parts[0].0)?;
-            if value % denominator == 0 {
-                return text_frequency(
-                    Kind::Days,
-                    i64::try_from(sign * (value / denominator))
-                        .map_err(|_| FrequencyError::Capacity("day multiplier exceeds signed64"))?,
-                    Unit::Second,
-                    0,
-                )
-                .map(Some);
-            }
-        }
-        let mut total = 0_i128;
+        let calendar_day = parts.len() == 1 && parts[0].1 == "D";
+        let mut total = 0_u128;
         let mut precision = Unit::Second;
         let mut metadata_scale = i128::MAX;
         for (coefficient, unit) in parts {
-            let (value, denominator) = decimal(coefficient)?;
+            let (whole, fraction) = decimal_parts(coefficient)?;
+            if calendar_day && fraction.is_empty() {
+                let days = signed_magnitude(whole, negative)
+                    .and_then(|value| i64::try_from(value).ok())
+                    .ok_or(FrequencyError::Capacity("day multiplier exceeds signed64"))?;
+                return text_frequency(Kind::Days, days, Unit::Second, 0).map(Some);
+            }
             let (scale, unit) =
                 scale(unit).ok_or(FrequencyError::Value("unknown fixed frequency"))?;
-            let value = value.checked_mul(scale).ok_or(FrequencyError::Capacity(
-                "frequency exceeds native precision",
-            ))?;
-            if value % denominator != 0 {
-                return Err(FrequencyError::Value(
-                    "frequency is finer than one nanosecond",
-                ));
-            }
-            total = total
-                .checked_add(value / denominator)
-                .ok_or(FrequencyError::Capacity(
-                    "frequency exceeds native precision",
-                ))?;
+            let fractional = fractional_nanos(fraction, scale.unsigned_abs())?;
+            total = whole
+                .checked_mul(scale.unsigned_abs())
+                .and_then(|value| value.checked_add(fractional))
+                .and_then(|value| total.checked_add(value))
+                .ok_or(FIXED_CAPACITY)?;
             precision = precision.max(unit);
             metadata_scale = metadata_scale.min(scale);
         }
-        return fixed_text(sign * total, precision, metadata_scale).map(Some);
+        let step = signed_magnitude(total, negative).ok_or(FIXED_CAPACITY)?;
+        return fixed_text(step, precision, metadata_scale).map(Some);
     }
     let mut split = 0;
     let bytes = text.as_bytes();
@@ -957,5 +952,41 @@ mod frequency_tests {
         let parsed = parse_frequency("1.0D").unwrap().unwrap();
         assert!(matches!(parsed.frequency.kind, Kind::Days));
         assert_eq!(parsed.frequency.n, 1);
+    }
+
+    #[test]
+    fn decimal_scaling_accepts_padding_and_exact_native_limits() {
+        let zeros = "0".repeat(4096);
+        for (coefficient, unit, nanos) in [
+            ("0.25", "h", 900_000_000_000),
+            ("-.5", "us", -500),
+            ("1.", "h", 3_600_000_000_000),
+            ("0.0000000000025", "h", 9),
+        ] {
+            let parsed = parse_frequency(&format!("{coefficient}{zeros}{unit}"))
+                .unwrap()
+                .unwrap();
+            assert!(matches!(parsed.frequency.kind, Kind::Fixed(step) if step == nanos));
+        }
+        let day = parse_frequency(&format!("1.{zeros}D")).unwrap().unwrap();
+        assert!(matches!(day.frequency.kind, Kind::Days));
+        assert_eq!(day.frequency.n, 1);
+        for (text, limit) in [
+            ("170141183460469231731687303715884105.727us", i128::MAX),
+            ("-170141183460469231731687303715884105.728us", i128::MIN),
+        ] {
+            let parsed = parse_frequency(text).unwrap().unwrap();
+            assert!(matches!(parsed.frequency.kind, Kind::Fixed(step) if step == limit));
+        }
+        assert!(matches!(
+            parse_frequency("170141183460469231731687303715884105.728us"),
+            Err(FrequencyError::Capacity(_))
+        ));
+        assert!(matches!(
+            parse_frequency(&format!("0.{zeros}1h")),
+            Err(FrequencyError::Value(
+                "frequency is finer than one nanosecond"
+            ))
+        ));
     }
 }

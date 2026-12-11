@@ -72,3 +72,34 @@ def test_aware_range_preserves_integer_storage_unit(unit):
     assert result.unit == unit
     assert str(result.tz) == "America/New_York"
     assert result.asi8.tolist() == [int(expected_utc.astype("int64"))]
+
+
+
+@pytest.mark.parametrize("suffix,unit,first,last", [
+    ("ns", "us", 16725225600000000, 25948597636854776),
+    ("us", "ms", 16725225600000, 9240097262454776),
+    ("ms", "s", 16725225600, 9223388762080376),
+])
+@pytest.mark.parametrize("periods", [1, 2])
+def test_range_infers_exact_unit_when_pandas_offset_multiplier_is_too_wide(
+    suffix, unit, first, last, periods,
+):
+    args = dict(start=np.datetime64("2500-01-01", "s"), periods=periods,
+                freq=f"9223372036854776000{suffix}")
+    for explicit in ({}, {"unit": unit}):
+        result = Pddt.date_range(**args, **explicit)
+        assert result.unit == unit and result.freq is None
+        assert result.asi8.tolist() == [first, last][:periods]
+
+
+def test_range_wide_pddt_frequency_still_validates_explicit_unit():
+    with pytest.raises(OverflowError):
+        Pddt.date_range(np.datetime64("2500-01-01", "s"), periods=1,
+                        freq="9223372036854776000ns", unit="ns")
+
+
+def test_range_preserves_literal_precision_when_pandas_offset_fits():
+    result = Pddt.date_range(np.datetime64("2024-01-01", "s"), periods=2, freq="1000ns")
+    assert result.unit == "ns"
+    assert type(result.freq) is pd.offsets.Nano
+    assert result.freq == pd.offsets.Nano(1000)

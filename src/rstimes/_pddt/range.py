@@ -85,7 +85,11 @@ def _string_frequency(value):
             raise _external_error(error)
     if plan.tick is not None:
         minimum = cast(int, getattr(plan, "fixed_metadata_scale"))
-        return plan, _metadata_fixed(plan.tick, minimum), False
+        metadata = _metadata_fixed(plan.tick, minimum)
+        if metadata is None:
+            # Without a pandas offset, infer the unit from the exact step.
+            plan = getattr(plan, "with_inferred_precision")()
+        return plan, metadata, False
     class_name, n, fields = cast(
         tuple[str, int, list[tuple[str, int]]], getattr(plan, "calendar_metadata")
     )
