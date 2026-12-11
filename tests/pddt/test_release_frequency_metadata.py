@@ -103,3 +103,95 @@ def test_range_preserves_literal_precision_when_pandas_offset_fits():
     assert result.unit == "ns"
     assert type(result.freq) is pd.offsets.Nano
     assert result.freq == pd.offsets.Nano(1000)
+
+
+@pytest.mark.parametrize("freq,unit,offset", [
+    ("1min", "us", pd.offsets.Minute()),
+    ("1h30min", "us", pd.offsets.Minute(90)),
+    ("-1h30min", "us", pd.offsets.Minute(-90)),
+    ("2s", "s", pd.offsets.Second(2)),
+    ("3ms", "ms", pd.offsets.Milli(3)),
+    ("4us", "us", pd.offsets.Micro(4)),
+    ("5ns", "ns", pd.offsets.Nano(5)),
+    ("-2D", "us", pd.offsets.Day(-2)),
+    (pd.offsets.Minute(60), "us", pd.offsets.Minute(60)),
+    (pd.offsets.Day(2), "us", pd.offsets.Day(2)),
+])
+@pytest.mark.parametrize("layout", ["2.3", "3.0", "3.1"])
+def test_prepared_fixed_metadata_matches_public_validator(monkeypatch, freq, unit, offset, layout):
+    from rstimes import pddt as pddt_module
+    from rstimes._pddt import compat, range as range_module
+
+    args = dict(start="1969-12-31T23:59:59", periods=4, freq=freq, unit=unit,
+                inclusive="right", name="sample")
+    real_factory = range_module._PREPARED_RANGE_ARRAY
+    calls = []
+
+    def prepared(values, *, freq, dtype):
+        calls.append(freq)
+        return real_factory(values, freq=freq, dtype=dtype)
+
+    monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", None)
+    expected = Pddt.date_range(**args)
+    if layout == "3.1":
+        # Simulate Index-owned frequency even when running pandas 2.3/3.0.
+        for module in (range_module, compat, pddt_module):
+            monkeypatch.setattr(module, "_ARRAY_HAS_FREQ", False)
+    elif real_factory is None:
+        pytest.skip("host has no array-owned frequency factory to simulate")
+    else:
+        monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", prepared)
+    result = Pddt.date_range(**args)
+    assert calls == ([] if layout == "3.1" else [offset])
+    assert result.equals(expected)
+    assert (result.unit, result.name, result.freqstr, type(result.freq), result.freq) == (
+        unit, "sample", expected.freqstr, type(offset), offset,
+    )
+
+
+class _CustomFrequencyString(str):
+    def __str__(self):
+        raise AssertionError("the original str storage supplies the frequency")
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"freq": _CustomFrequencyString("1min")},
+    {"tz": "UTC"},
+    {"freq": "ns", "unit": "ns", "start": np.datetime64(2**63 - 2, "ns"), "periods": 2},
+    {"freq": "-1ns", "unit": "ns", "start": np.datetime64(-(2**63) + 2, "ns"), "periods": 2},
+    {"periods": 0},
+])
+def test_unproven_metadata_reaches_the_public_validator(monkeypatch, kwargs):
+    from rstimes._pddt import range as range_module
+
+    args = dict(start="2024-01-10", periods=4, freq="1min", unit="us") | kwargs
+    monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", None)
+    expected = Pddt.date_range(**args)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unproven metadata used the prepared array")
+
+    monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", forbidden)
+    result = Pddt.date_range(**args)
+    assert result.equals(expected)
+    assert (result.freq, result.freqstr) == (expected.freq, expected.freqstr)
+
+
+@pytest.mark.parametrize("replacement", [pd.offsets.Hour(), pd.offsets.Minute(30)])
+def test_replaced_metadata_is_validated_against_the_generated_values(monkeypatch, replacement):
+    from rstimes import pddt as pddt_module
+    from rstimes._pddt import range as range_module
+
+    plan, _, _ = range_module.frequency("60min")
+    monkeypatch.setattr(pddt_module, "_range_frequency", lambda _: (plan, replacement, False))
+    args = dict(start="2024-01-10", periods=4, freq="60min", unit="us")
+    monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", None)
+    expected = Pddt.date_range(**args)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("replacement metadata used the prepared array")
+
+    monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", forbidden)
+    result = Pddt.date_range(**args)
+    assert result.equals(expected)
+    assert (result.freq, result.freqstr) == (expected.freq, expected.freqstr)

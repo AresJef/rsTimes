@@ -29,6 +29,11 @@ if pd is not None:
         _INVALID_METADATA+=tuple(getattr(_pytz_errors,name) for name in
             ("AmbiguousTimeError","NonExistentTimeError"))
     _o = pd.offsets
+    _FIXED_METADATA = (
+        (3600_000_000_000, _o.Hour), (60_000_000_000, _o.Minute),
+        (1_000_000_000, _o.Second), (1_000_000, _o.Milli),
+        (1000, _o.Micro), (1, _o.Nano),
+    )
     # Keys are actual classes, never the operand's class/module display name.
     _NATIVE = {
         _o.Nano: ("fixed", 1), _o.Micro: ("fixed", 1000),
@@ -58,9 +63,7 @@ if pd is not None:
 
 def _metadata_fixed(step, minimum=None):
     """Optional pandas frequency metadata must not narrow the native value range."""
-    for scale, cls in ((3600_000_000_000, _o.Hour), (60_000_000_000, _o.Minute),
-                       (1_000_000_000, _o.Second), (1_000_000, _o.Milli),
-                       (1000, _o.Micro), (1, _o.Nano)):
+    for scale, cls in _FIXED_METADATA:
         if minimum is not None and scale > minimum:
             continue
         if step % scale == 0:
@@ -222,20 +225,55 @@ def prepared_utc_array(values, unit: Literal["s", "ms", "us", "ns"]):
     return _PREPARED_RANGE_ARRAY(values, freq=None, dtype=dtype)
 
 
-def prepared_range_array(values, metadata):
-    if (
-        _PREPARED_RANGE_ARRAY is None
-        or type(metadata) not in (_o.Day, _o.Hour, _o.BQuarterEnd, _o.SemiMonthEnd)
-        or metadata.n not in (-1, 1)
-        or cast("_NativeOffset", metadata).normalize
-        or not len(values)
-    ):
+def prepared_range_array(values, metadata, source, plan):
+    """Attach verified metadata to the native, naive start/periods result."""
+    if _PREPARED_RANGE_ARRAY is None or plan is None or not len(values):
         return None
+    cls = type(metadata)
+    kind, scale = _NATIVE.get(cls, (None, None))
+    unit, _ = np.datetime_data(values.dtype)
     ticks = values.view("int64")
-    # The caller proved regularity using the native fixed/calendar generator.
-    # Limit this shortcut to common microsecond coordinates where pandas can
-    # validate the same lattice, including its exclusive terminal bound.
-    if max(abs(int(ticks[0])), abs(int(ticks[-1]))) >= 8_000_000_000_000_000:
+    first, last = int(ticks[0]), int(ticks[-1])
+    if cls in (_o.BQuarterEnd, _o.SemiMonthEnd):
+        # Keep the existing calendar shortcut at its original resolution.
+        if (unit == "us" and metadata.n in (-1, 1)
+                and not cast("_NativeOffset", metadata).normalize
+                and max(abs(first), abs(last)) < 8_000_000_000_000_000):
+            return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
+        return None
+    if kind not in ("fixed", "days") or cast("_NativeOffset", metadata).normalize:
+        return None
+    source_type = type(source)
+    if source_type is not str and source_type is not timedelta and source is not metadata:
+        return None
+    if kind == "days":
+        nanos = metadata.n * 86_400_000_000_000
+        if getattr(plan, "calendar_metadata") != ("Day", metadata.n, []):
+            return None
+    else:
+        nanos = metadata.n * scale
+        if plan.tick != nanos:
+            return None
+        if source_type is str or source_type is timedelta:
+            minimum = getattr(plan, "fixed_metadata_scale") if source_type is str else abs(nanos)
+            # Preserve the exact class chosen by the literal's metadata
+            # resolution, even if a replacement offset has the same stride.
+            expected = next((offset_type for factor, offset_type in _FIXED_METADATA
+                             if factor <= minimum and nanos % factor == 0), None)
+            if cls is not expected:
+                return None
+    if not 0 < abs(nanos) < 2**63:
+        return None
+    quantum = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}[unit]
+    stride, remainder = divmod(nanos, quantum)
+    span = stride * len(ticks)
+    terminal = first + span
+    # Native generation produces contiguous, non-missing ticks for these
+    # naive plans. Check the retained lattice and pandas' exclusive stop.
+    # pandas 2.3 uses np.arange, whose length calculation divides in double.
+    limit = 8_000_000_000_000_000_000 // quantum
+    if (remainder or last != terminal - stride or abs(span) >= 2**53
+            or max(abs(first), abs(terminal)) >= limit):
         return None
     return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
 
