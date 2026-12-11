@@ -116,8 +116,8 @@ impl Configs {
         let _ = (args, kwargs);
     }
     /// Return a configuration whose later edits do not affect the source.
-    fn __copy__(&self) -> Self {
-        self.independent()
+    fn __copy__(slf: &Bound<'_, Self>) -> PyResult<Self> {
+        Ok(read(slf)?.independent())
     }
     /// Return independent token namespaces and record the copy in memo.
     fn __deepcopy__(slf: &Bound<'_, Self>, memo: &Bound<'_, PyDict>) -> PyResult<Py<Self>> {
@@ -374,26 +374,27 @@ impl Configs {
     ///
     /// This read-only flag defaults to True and takes precedence over dayfirst.
     #[getter]
-    fn yearfirst(&self) -> bool {
-        self.yearfirst
+    fn yearfirst(slf: &Bound<'_, Self>) -> PyResult<bool> {
+        Ok(read(slf)?.yearfirst)
     }
     /// Whether the first non-year value of an ambiguous calendar triple is interpreted as day.
     ///
     /// This read-only flag defaults to False. When yearfirst is True, it selects Y/D/M.
     #[getter]
-    fn dayfirst(&self) -> bool {
-        self.dayfirst
+    fn dayfirst(slf: &Bound<'_, Self>) -> PyResult<bool> {
+        Ok(read(slf)?.dayfirst)
     }
 
     /// Return the configuration class, calendar-order flags, and namespace sizes.
-    fn __repr__(&self) -> String {
+    fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        let cfg = read(slf)?;
         let [jump, pertain, utc, tzoffset, month, weekday, hms, ampm] =
-            self.owners.each_ref().map(|owner| owner.base.len());
-        format!(
+            cfg.owners.each_ref().map(|owner| owner.base.len());
+        Ok(format!(
             "<'Configs' ({}: yearfirst={} dayfirst={} | sizes: jump={} pertain={} utc={} tzoffset={} month={} weekday={} hms={} ampm={})>",
-            ORDER_HINTS[self.order_hint_index()],
-            if self.yearfirst { "True" } else { "False" },
-            if self.dayfirst { "True" } else { "False" },
+            ORDER_HINTS[cfg.order_hint_index()],
+            if cfg.yearfirst { "True" } else { "False" },
+            if cfg.dayfirst { "True" } else { "False" },
             jump,
             pertain,
             utc,
@@ -402,15 +403,16 @@ impl Configs {
             weekday,
             hms,
             ampm,
-        )
+        ))
     }
 
     /// Return the order used to interpret an ambiguous calendar triple.
     ///
     /// The result is "Y/D/M", "Y/M/D", "D/M/Y", or "M/D/Y", according to the
     /// current yearfirst and dayfirst flags.
-    fn order_hint<'py>(&self, py: Python<'py>) -> PyResult<&'py Bound<'py, PyString>> {
-        let index = self.order_hint_index();
+    fn order_hint<'py>(slf: &Bound<'py, Self>) -> PyResult<&'py Bound<'py, PyString>> {
+        let py = slf.py();
+        let index = read(slf)?.order_hint_index();
         let hint = crate::python_cache::get_or_prepare(&ORDER_HINT_STRINGS[index], py, || {
             Ok(PyString::new(py, ORDER_HINTS[index]).unbind())
         })?;

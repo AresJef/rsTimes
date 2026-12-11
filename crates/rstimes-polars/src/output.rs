@@ -3,6 +3,7 @@ use super::finish::{Failure, Kind};
 use crate::epoch::Unit;
 use crate::temporal_zone::{Candidates, Zone};
 use polars::prelude::*;
+use rstimes_core::zone::local::local_zone_rules;
 use serde::{Deserialize, Serialize};
 const DAY: i128 = 86_400_000_000_000;
 #[derive(Serialize, Deserialize)]
@@ -60,11 +61,7 @@ fn meta(source: &Field, options: &Options) -> Result<Field, Failure> {
     }
     Ok(Field::new(source.name().clone(), dtype))
 }
-fn execute<const K: u8>(
-    source: &Series,
-    options: &Options,
-    local_rules: impl FnOnce() -> Result<Zone, Failure>,
-) -> Result<Series, Failure> {
+fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Failure> {
     let field = meta(
         &Field::new(source.name().clone(), source.dtype().clone()),
         options,
@@ -83,7 +80,7 @@ fn execute<const K: u8>(
             .map_err(|e| Failure::new(Kind::Value, e))?
     };
     let local = if K == 3 && !aware && source.len() != source.null_count() {
-        Some(local_rules()?)
+        Some(local_zone_rules().map_err(|error| Failure::new(Kind::Value, error))?)
     } else {
         None
     };
@@ -221,12 +218,8 @@ fn execute<const K: u8>(
     })
 }
 /// Select the compiled output kernel and evaluate the native source.
-pub fn dispatch(
-    source: &Series,
-    options: &Options,
-    local_rules: impl FnOnce() -> Result<Zone, Failure>,
-) -> Result<Series, Failure> {
-    macro_rules! codes{($($code:literal),*)=>{match options.code{$($code=>execute::<$code>(source,options,local_rules),)*_=>Err(Failure::new(Kind::Value,"unknown output code"))}};}
+pub fn dispatch(source: &Series, options: &Options) -> Result<Series, Failure> {
+    macro_rules! codes{($($code:literal),*)=>{match options.code{$($code=>execute::<$code>(source,options),)*_=>Err(Failure::new(Kind::Value,"unknown output code"))}};}
     codes!(0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14)
 }
 #[derive(Deserialize)]
@@ -244,15 +237,11 @@ pub fn output_field(fields: &[Field], kwargs: Kwargs) -> PolarsResult<Field> {
     meta(&fields[0], &options).map_err(|e| e.polars(&options.entry))
 }
 /// Evaluate the output expression on native Series.
-pub fn pldt_output(
-    inputs: &[Series],
-    kwargs: Kwargs,
-    local_rules: impl FnOnce() -> Result<Zone, Failure>,
-) -> PolarsResult<Series> {
+pub fn pldt_output(inputs: &[Series], kwargs: Kwargs) -> PolarsResult<Series> {
     polars_ensure!(inputs.len()==1,InvalidOperation:"output needs one temporal source");
     let options: Options = kwargs
         .prepared
         .into_value()
         .map_err(|e| polars_err!(ComputeError:"{}",e))?;
-    dispatch(&inputs[0], &options, local_rules).map_err(|e| e.polars(&options.entry))
+    dispatch(&inputs[0], &options).map_err(|e| e.polars(&options.entry))
 }

@@ -57,10 +57,10 @@ fn read_object_column(
         .map_err(crate::error_context::external)?
         .enumerate()
     {
+        let item = item.map_err(crate::error_context::external)?;
         if count.is_some_and(|count| row >= count) {
             return Err(length_error());
         }
-        let item = item.map_err(crate::error_context::external)?;
         push(read_object(&item, row)?);
         seen = row + 1;
     }

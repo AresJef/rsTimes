@@ -139,13 +139,8 @@ fn _pldt_prepare_text(
         })?;
     }
     let frozen = if expression.0 {
-        cfg.map(|value| {
-            Py::new(
-                py,
-                super::config::read(value.cast::<Configs>()?)?.independent(),
-            )
-        })
-        .transpose()?
+        cfg.map(|value| super::config::freeze_expression_config(value.cast::<Configs>()?))
+            .transpose()?
     } else {
         None
     };

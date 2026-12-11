@@ -6,6 +6,8 @@ use crate::parser::config::NativeRules;
 use crate::parser::fields::{Lenient, Nano, Precision};
 use crate::parser::text::UnicodeVersion;
 use polars::prelude::*;
+use rstimes_core::epoch::{decode_numpy_ticks, numpy_date_unit, scaled_ticks};
+use rstimes_core::error::CoreError;
 use serde::Deserialize;
 /// Public entry for failures in the boundary-difference operation.
 pub const ENTRY: &str = "Pldt.pldt.diff";
@@ -75,7 +77,11 @@ fn source_meta(source: &DataType) -> Result<(Unit, bool), Failure> {
         )),
     }
 }
-fn target_schema(dtype: &DataType, source_aware: bool, options: &Options) -> Result<(), Failure> {
+fn target_schema(
+    dtype: &DataType,
+    source_aware: bool,
+    options: &Options,
+) -> Result<Option<Unit>, Failure> {
     match (options.storage, dtype) {
         (2, DataType::Binary) => Ok(()),
         (1, DataType::Int64) if options.numpy.is_some() => {
@@ -107,7 +113,23 @@ fn target_schema(dtype: &DataType, source_aware: bool, options: &Options) -> Res
             Kind::Type,
             "targets require dates, text or numeric seconds; Boolean/duration/binary values are not dates",
         )),
-    }
+    }?;
+    options.numpy.map(numpy_unit).transpose()
+}
+
+fn numpy_unit((code, multiplier): (i32, i32)) -> Result<Unit, Failure> {
+    // The generic code is valid metadata for an entirely NaT NumPy array.
+    scaled_ticks(0, multiplier).map_err(numpy_failure)?;
+    numpy_date_unit(code).map_err(numpy_failure)
+}
+
+#[cold]
+fn numpy_failure(error: CoreError) -> Failure {
+    let kind = match error {
+        CoreError::Overflow(_) | CoreError::Capacity(_) => Kind::Capacity,
+        _ => Kind::Value,
+    };
+    Failure::new(kind, super::input::numpy_epoch_error(error))
 }
 fn check_awareness(
     value: Option<(i128, bool)>,
@@ -443,12 +465,9 @@ fn numpy_epochs(
     values.enumerate().map(move |(row, value)| {
         value
             .filter(|v| *v != i64::MIN)
-            .map(|v| {
-                rstimes_core::epoch::decode_numpy_ticks(v, code, multiplier)
-                    .map(|parsed| parsed.nanos)
-            })
+            .map(|v| decode_numpy_ticks(v, code, multiplier).map(|parsed| parsed.nanos))
             .transpose()
-            .map_err(|e| Failure::new(Kind::Capacity, super::input::numpy_epoch_error(e)).at(row))
+            .map_err(|error| numpy_failure(error).at(row))
     })
 }
 
@@ -468,9 +487,8 @@ pub fn execute_numpy_ticks(
     let (source_unit, source_aware) = source_meta(source.dtype())?;
     check_length(source, ticks.len(), false)?;
     check_column_domain(source_aware, target_aware)?;
+    let target_unit = numpy_unit(numpy)?;
     let (code, multiplier) = numpy;
-    let target_unit = rstimes_core::epoch::numpy_date_unit(code)
-        .map_err(|e| Failure::new(Kind::Value, super::input::numpy_epoch_error(e)))?;
     if matches!(code, 7..=10) && multiplier == 1 {
         let values = ticks.map(|value| (value != i64::MIN).then_some(value));
         plan.physical(source, source_unit, values, target_unit, false)
@@ -496,7 +514,7 @@ pub fn execute(
     let (unit, aware) = source_meta(source.dtype())?;
     let scalar = options.scalar;
     check_length(source, target.len(), scalar)?;
-    target_schema(target.dtype(), aware, options)?;
+    let numpy_unit = target_schema(target.dtype(), aware, options)?;
     let type_error = |e: PolarsError| Failure::new(Kind::Type, e.to_string());
     match (options.storage, target.dtype()) {
         (2, DataType::Binary) => {
@@ -519,8 +537,8 @@ pub fn execute(
             let (code, multiplier) = options
                 .numpy
                 .ok_or_else(|| Failure::new(Kind::Value, "missing NumPy target unit"))?;
-            let target_unit = rstimes_core::epoch::numpy_date_unit(code)
-                .map_err(|e| Failure::new(Kind::Value, super::input::numpy_epoch_error(e)))?;
+            let target_unit =
+                numpy_unit.ok_or_else(|| Failure::new(Kind::Value, "missing NumPy target unit"))?;
             let values = target.i64().map_err(type_error)?;
             if matches!(code, 7..=10) && multiplier == 1 {
                 physical_i64(plan, source, unit, values, target_unit, options)
@@ -639,6 +657,48 @@ pub fn pldt_diff(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numpy_epoch_rejects_nonpositive_multiplier_as_value_error() {
+        for multiplier in [0, -1] {
+            let error = numpy_epochs([Some(0)].into_iter(), 10, multiplier)
+                .next()
+                .unwrap()
+                .unwrap_err();
+            assert!(matches!(error.kind, Kind::Value));
+            assert_eq!(error.row, Some(0));
+            assert!(error.message.contains("invalid NumPy unit multiplier"));
+        }
+    }
+
+    #[test]
+    fn numpy_schema_rejects_invalid_metadata_before_execution() {
+        let fields = [
+            Field::new("source".into(), DataType::Date),
+            Field::new("target".into(), DataType::Int64),
+        ];
+        for (numpy, message) in [
+            ((10, 0), "invalid NumPy unit multiplier"),
+            ((10, -1), "invalid NumPy unit multiplier"),
+            ((3, 1), "unsupported NumPy date unit"),
+        ] {
+            let options = Options {
+                version: 1,
+                unit: "ns".into(),
+                absolute: false,
+                inclusive: "one".into(),
+                scalar: false,
+                storage: 1,
+                numpy: Some(numpy),
+                aware: false,
+            };
+            let failure = target_schema(fields[1].dtype(), false, &options).unwrap_err();
+            assert!(matches!(failure.kind, Kind::Value));
+            assert_eq!(failure.row, None);
+            let error = output_field(&fields, options).unwrap_err();
+            assert!(error.to_string().contains(message));
+        }
+    }
 
     #[test]
     fn physical_targets_align_across_unequal_chunk_boundaries() {

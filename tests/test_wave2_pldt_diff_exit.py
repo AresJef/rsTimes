@@ -5,12 +5,13 @@ from datetime import date, datetime, timezone
 from threading import Barrier
 
 import numpy as np
-import pandas as pd
 import polars as pl
 import pytest
 
 from rstimes import Pldt, Pydt
 from rstimes._pldt import query
+
+pd = pytest.importorskip("pandas")
 
 
 def assert_result(result, expected):
@@ -101,6 +102,52 @@ def test_error_locations_and_external_iterator_error():
     with pytest.raises(RuntimeError) as exc:
         source.pldt.diff(failing_target(), "ns")
     assert exc.value is original
+
+
+@pytest.mark.parametrize("size", [0, 2])
+@pytest.mark.parametrize("error_type", [RuntimeError, MemoryError, KeyboardInterrupt])
+@pytest.mark.parametrize("expression", [False, True], ids=["eager", "expr"])
+def test_iterator_failure_at_source_length_preserves_exception(size, error_type, expression):
+    source = Pldt([0] * size, unit="ns", name="clock")
+    original = error_type("failure at source length")
+
+    def failing_target():
+        for _ in range(size):
+            yield date(1970, 1, 1)
+        raise original
+
+    receiver = pl.col("clock") if expression else source
+    with pytest.raises(error_type) as caught:
+        receiver.pldt.diff(failing_target(), "ns")
+    assert caught.value is original
+
+
+def test_eager_diff_stops_at_first_excess_item_without_parsing_it():
+    source = Pldt([0, 1], unit="ns", name="clock")
+
+    def excess_target():
+        yield date(1970, 1, 1)
+        yield date(1970, 1, 1)
+        yield object()
+        raise AssertionError("the iterator advanced beyond the first excess item")
+
+    with pytest.raises(ValueError, match="target length must equal source length"):
+        source.pldt.diff(excess_target(), "ns")
+
+
+def test_eager_diff_bounds_an_infinite_iterator():
+    source = Pldt([0, 1], unit="ns", name="clock")
+    consumed = []
+
+    def endless_target():
+        while True:
+            consumed.append(None)
+            assert len(consumed) <= len(source) + 1
+            yield date(1970, 1, 1)
+
+    with pytest.raises(ValueError, match="target length must equal source length"):
+        source.pldt.diff(endless_target(), "ns")
+    assert len(consumed) == len(source) + 1
 
 
 def test_eager_tick_snapshot_is_immutable_at_native_entry(monkeypatch):

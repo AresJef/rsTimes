@@ -729,18 +729,18 @@ fn scan_prepared<'py, P: Policy>(
     };
     let mut view = TextView::new(input);
     let parsed = if let Some(configuration) = configuration {
-        let native_config = config::read(configuration)?;
-        let mut rules = native_config.native_view();
-        core::read::<P, _, _>(
-            &mut view,
-            &mut rules,
-            default_date,
-            yearfirst,
-            dayfirst,
-            ignoretz,
-            isoformat,
-            None,
-        )
+        config::with_scalar_rules(configuration, |rules| {
+            core::read::<P, _, _>(
+                &mut view,
+                rules,
+                default_date,
+                yearfirst,
+                dayfirst,
+                ignoretz,
+                isoformat,
+                None,
+            )
+        })?
     } else {
         let mut rules = config::DefaultView;
         core::read::<P, _, _>(

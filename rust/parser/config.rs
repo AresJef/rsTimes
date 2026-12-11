@@ -218,7 +218,7 @@ fn editing_conflict() -> PyErr {
 }
 
 /// Read native rules without retaining a borrow across a Python callback.
-pub(crate) fn read<'py>(receiver: &Bound<'py, Configs>) -> PyResult<PyRef<'py, Configs>> {
+fn read<'py>(receiver: &Bound<'py, Configs>) -> PyResult<PyRef<'py, Configs>> {
     let cfg = receiver.try_borrow().map_err(|_| editing_conflict())?;
     #[cfg(Py_GIL_DISABLED)]
     {
@@ -315,7 +315,7 @@ impl Configs {
         }
     }
     /// Share immutable rules; subsequent edits detach only the changed namespace.
-    pub(crate) fn independent(&self) -> Self {
+    fn independent(&self) -> Self {
         Self {
             owners: self.owners.clone(),
             cache: new_display_cache(),
@@ -327,11 +327,11 @@ impl Configs {
         }
     }
     /// Return ordering flags independently of overridden Python attributes.
-    pub(crate) fn flags(&self) -> (bool, bool) {
+    fn flags(&self) -> (bool, bool) {
         (self.yearfirst, self.dayfirst)
     }
     /// Obtain ordinary native recognition storage.
-    pub(crate) fn native_view(&self) -> NativeView<'_> {
+    fn native_view(&self) -> NativeView<'_> {
         NativeView {
             owners: &self.owners,
             zones: &self.zones,
@@ -370,6 +370,22 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.py().run(&code, Some(&globals), None)?;
     module.add_function(wrap_pyfunction!(state::_restore_configs, module)?)?;
     Ok(())
+}
+
+/// Borrow the live rules for a scalar native scan.
+#[inline]
+pub(super) fn with_scalar_rules<T>(
+    receiver: &Bound<'_, Configs>,
+    scan: impl FnOnce(&mut NativeView<'_>) -> T,
+) -> PyResult<T> {
+    let cfg = read(receiver)?;
+    Ok(scan(&mut cfg.native_view()))
+}
+
+/// Freeze a separate Configs for resolving an Expr's default against its snapshot.
+pub(super) fn freeze_expression_config(receiver: &Bound<'_, Configs>) -> PyResult<Py<Configs>> {
+    let cfg = read(receiver)?.independent();
+    Py::new(receiver.py(), cfg)
 }
 
 /// Freeze native recognition data after checking for concurrent editing.

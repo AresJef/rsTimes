@@ -2,6 +2,7 @@
 use super::finish::{Failure, Kind};
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
+use rstimes_core::zone::local::local_zone_rules;
 use serde::Deserialize;
 const DAY: i128 = 86_400_000_000_000;
 
@@ -100,11 +101,7 @@ fn validate_version(options: &Options) -> Result<(), Failure> {
     Ok(())
 }
 use super::input::visit_nanos as visit;
-fn single<const Q: u8>(
-    inputs: &[Series],
-    options: &Options,
-    local_rules: impl FnOnce() -> Result<Zone, Failure>,
-) -> Result<Series, Failure> {
+fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, Failure> {
     let source = &inputs[0];
     let boolean = (100..200).contains(&Q);
     let targets = if targeted(Q) {
@@ -129,7 +126,9 @@ fn single<const Q: u8>(
         Some(if zone_name.is_some() {
             utc
         } else {
-            local_rules()?.wall(utc)?
+            local_zone_rules()
+                .map_err(|error| Failure::new(Kind::Value, error))?
+                .wall(utc)?
         })
     } else {
         None
@@ -372,11 +371,7 @@ fn finish_table<const N: usize>(source: &Series, columns: [Series; N]) -> Result
     )
 }
 /// Run the prepared operation on native Series without Python objects.
-pub fn execute(
-    inputs: &[Series],
-    options: &Options,
-    local_rules: impl FnOnce() -> Result<Zone, Failure>,
-) -> Result<Series, Failure> {
+pub fn execute(inputs: &[Series], options: &Options) -> Result<Series, Failure> {
     if inputs.len() != 1 + usize::from(targeted(options.code)) {
         return Err(Failure::new(Kind::Value, "invalid query input count"));
     }
@@ -387,7 +382,7 @@ pub fn execute(
         &Field::new(inputs[0].name().clone(), inputs[0].dtype().clone()),
         options,
     )?;
-    macro_rules! dispatch{($($id:literal),*)=>{match options.code{$($id=>single::<$id>(inputs,options,local_rules),)*_=>Err(Failure::new(Kind::Value,"unknown query code"))}};}
+    macro_rules! dispatch{($($id:literal),*)=>{match options.code{$($id=>single::<$id>(inputs,options),)*_=>Err(Failure::new(Kind::Value,"unknown query code"))}};}
     dispatch!(
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
         100, 101, 102, 103, 104, 105, 106, 107, 108, 109
@@ -402,10 +397,6 @@ pub fn output_field(fields: &[Field], options: Options) -> PolarsResult<Field> {
     meta(&fields[0], &options).map_err(|e| e.polars(&options.entry))
 }
 /// Evaluate the query expression on native Series.
-pub fn pldt_query(
-    inputs: &[Series],
-    kwargs: Options,
-    local_rules: impl FnOnce() -> Result<Zone, Failure>,
-) -> PolarsResult<Series> {
-    execute(inputs, &kwargs, local_rules).map_err(|e| e.polars(&kwargs.entry))
+pub fn pldt_query(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
+    execute(inputs, &kwargs).map_err(|e| e.polars(&kwargs.entry))
 }

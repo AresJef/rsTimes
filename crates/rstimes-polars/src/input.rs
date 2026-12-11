@@ -483,7 +483,7 @@ pub fn visit_nanos(
 pub fn numpy_epoch_error(error: rstimes_core::error::CoreError) -> String {
     use rstimes_core::error::CoreError;
     let class = match error {
-        CoreError::Overflow(_) => "OverflowError",
+        CoreError::Overflow(_) | CoreError::Capacity(_) => "OverflowError",
         _ => "ValueError",
     };
     format!("{class}: {error}")

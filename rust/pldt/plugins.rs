@@ -82,7 +82,7 @@ fn pldt_transform(inputs: &[Series], kwargs: kernels::operations::Options) -> Po
 
 #[polars_expr(output_type_func_with_kwargs=output_field)]
 fn pldt_output(inputs: &[Series], kwargs: kernels::output::Kwargs) -> PolarsResult<Series> {
-    kernels::output::pldt_output(inputs, kwargs, super::queries::local_rules)
+    kernels::output::pldt_output(inputs, kwargs)
 }
 
 #[polars_expr(output_type_func_with_kwargs=periods_field)]
@@ -92,7 +92,7 @@ fn pldt_period(inputs: &[Series], kwargs: kernels::periods::Options) -> PolarsRe
 
 #[polars_expr(output_type_func_with_kwargs=queries_field)]
 fn pldt_query(inputs: &[Series], kwargs: kernels::queries::Options) -> PolarsResult<Series> {
-    kernels::queries::pldt_query(inputs, kwargs, super::queries::local_rules)
+    kernels::queries::pldt_query(inputs, kwargs)
 }
 
 #[polars_expr(output_type_func_with_kwargs=text_field)]

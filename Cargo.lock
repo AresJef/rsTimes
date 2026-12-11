@@ -2563,7 +2563,6 @@ dependencies = [
 name = "rstimes"
 version = "1.1.2"
 dependencies = [
- "iana-time-zone",
  "polars",
  "polars-core",
  "pyo3",
@@ -2579,6 +2578,7 @@ dependencies = [
 name = "rstimes-core"
 version = "1.1.2"
 dependencies = [
+ "iana-time-zone",
  "jiff",
  "serde",
  "tzdb_data",

@@ -20,7 +20,6 @@ path = "rust/lib.rs"
 [dependencies]
 rstimes-polars = { path = "crates/rstimes-polars" }
 rstimes-core = { path = "crates/rstimes-core" }
-iana-time-zone = "=0.1.65"
 pyo3 = { version = "=0.29.3" }
 polars = { version = "=0.55.1", default-features = false, features = ["dtype-datetime", "dtype-i128", "dtype-i8", "dtype-i16", "dtype-struct"] }
 # Enable the Arrow/Series decoding capabilities used at the existing SDK boundary.

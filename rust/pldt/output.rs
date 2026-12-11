@@ -85,7 +85,7 @@ fn _pldt_output<'py>(
     let py = target.py();
     let options = &context.options;
     let result = py
-        .detach(|| dispatch(&source.0, options, super::queries::local_rules))
+        .detach(|| dispatch(&source.0, options))
         .map_err(|e| e.python(py, &options.entry))?;
     super::export(py, &result, target)
 }

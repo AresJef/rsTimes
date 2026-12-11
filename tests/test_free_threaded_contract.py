@@ -210,6 +210,17 @@ def test_configs_overlapping_edit_reports_conflict_before_a_second_conversion():
                 _ = cfg.month
             with pytest.raises(RuntimeError, match="Configs.*concurrent"):
                 parse_str("7 October 2024", cfg=cfg)
+            readers = (
+                copy.deepcopy, copy.copy, repr,
+                lambda value: value.yearfirst,
+                lambda value: value.dayfirst,
+                lambda value: value.order_hint(),
+            )
+            for reader in readers:
+                with pytest.raises(
+                    RuntimeError, match="Configs: concurrent business editing/reading overlaps"
+                ):
+                    reader(cfg)
             with pytest.raises(RuntimeError, match="Configs.*concurrent"):
                 cfg.add_weekday("workday", Day())
         finally:

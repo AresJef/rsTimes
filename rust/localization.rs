@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDateAccess, PyDateTime, PyString, PyType, PyTzInfo};
 use rstimes_core::format::localization as cldr;
-use std::sync::OnceLock;
+use rstimes_core::zone::local;
 static PYTZ_TYPES: PyOnceLock<Vec<Py<PyType>>> = PyOnceLock::new();
 static ENGLISH: PyOnceLock<[Py<PyString>; 19]> = PyOnceLock::new();
 // Only compiled CLDR groups can occupy a slot; arbitrary locale text is never retained.
@@ -85,26 +85,23 @@ pub(crate) fn loaded_pytz(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(genuine)
 }
 
-// Identity is backend-independent. Backend representations keep their own caches.
-static LOCAL_IDENTITY: OnceLock<String> = OnceLock::new();
-
 /// Read the first successful local identity without triggering discovery.
 #[pyfunction(name = "_local_timezone_identity")]
-pub(crate) fn local_timezone_identity() -> Option<&'static str> {
-    LOCAL_IDENTITY.get().map(String::as_str)
+fn local_timezone_identity() -> Option<&'static str> {
+    local::local_timezone_identity()
 }
 
 /// Publish only after the caller's needed backend validated the candidate.
 /// A competing successful caller may already own the immutable winning name.
 #[pyfunction(name = "_publish_local_timezone_identity")]
-pub(crate) fn publish_local_timezone_identity(name: &str) -> &'static str {
-    LOCAL_IDENTITY.get_or_init(|| name.to_owned()).as_str()
+fn publish_local_timezone_identity(name: &str) -> &'static str {
+    local::publish_local_timezone_identity(name)
 }
 
 /// Resolve a process system IANA name only when the Python local service asks.
 #[pyfunction]
 fn _local_timezone_name() -> PyResult<String> {
-    iana_time_zone::get_timezone().map_err(|error| crate::error_context::value_error(format!(
+    local::system_timezone_name().map_err(|error| crate::error_context::value_error(format!(
         "local timezone could not be identified: {error}; set TZ to an installed IANA timezone name")))
 }
 
