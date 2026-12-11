@@ -520,8 +520,8 @@ class Pydt(_PydtBase, _CalendarMethods):
             Numeric seconds since the naive epoch 1970-01-01. Custom float-convertible
             and integer-index objects are accepted. Boolean values, str, bytes and
         bytearray are rejected.
-            Floating inputs follow parse: round to seven decimal places, then discard
-            the seventh digit for microseconds. tz attaches without a clock conversion.
+            Floating inputs follow parse and round down to the earlier microsecond.
+            tz attaches without a clock conversion.
         tz : datetime.tzinfo | str | None, default None
             Timezone name or tzinfo to attach without converting the clock fields.
             None produces a naive value. Named regions use ZoneInfo; nonexistent

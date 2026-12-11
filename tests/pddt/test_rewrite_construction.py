@@ -93,7 +93,15 @@ def test_default_is_prepared_once_only_when_actual_text_needs_it():
     Pddt([],default=object())
     with pytest.raises(ValueError):Pddt(["12:30"],default="May 7")
     with pytest.raises(TypeError):Pddt(["2024-05-07"],default=True)
-    assert Pddt(["12:30"],default=-1e-9).day.tolist()==[1]
+
+
+@pytest.mark.parametrize("default,expected", [
+    (-1e-9, datetime(1969, 12, 31, 12, 30)),
+    (-9.9e-7, datetime(1969, 12, 31, 12, 30)),
+    (86399.99999996, datetime(1970, 1, 1, 12, 30)),
+])
+def test_float_default_uses_the_date_of_the_earlier_microsecond(default, expected):
+    assert Pddt(["12:30"], default=default)[0] == expected
 
 
 def test_configs_order_and_shared_scanner_are_authoritative():

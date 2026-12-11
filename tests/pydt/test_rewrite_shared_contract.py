@@ -1,11 +1,13 @@
 """P04/P14/P15/P17: public numeric roles and wide native calendar buckets."""
+import ast
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
 
-from rstimes import Pydt
+from rstimes import Pydt, parse, pydt
 
 
 class Index:
@@ -164,3 +166,31 @@ def test_unknown_numeric_text_uses_the_selector_name_error():
 def test_boolean_is_not_epoch_seconds(call, bad):
     with pytest.raises(TypeError):
         call(bad)
+
+
+@pytest.mark.parametrize("seconds,expected", [
+    (0.99999996, datetime(1970, 1, 1, 0, 0, 0, 999999)),
+    (-1e-9, datetime(1969, 12, 31, 23, 59, 59, 999999)),
+    (-9.9e-7, datetime(1969, 12, 31, 23, 59, 59, 999999)),
+    (86399.99999996, datetime(1970, 1, 1, 23, 59, 59, 999999)),
+])
+def test_fromseconds_base_and_subclass_share_parse_microsecond_projection(seconds, expected):
+    class Child(Pydt):
+        pass
+
+    assert parse(seconds) == expected
+    for cls in (Pydt, Child):
+        result = cls.fromseconds(seconds)
+        assert type(result) is cls
+        assert result == expected
+
+
+def test_fromseconds_runtime_and_stub_describe_the_earlier_microsecond():
+    stub_path = Path(pydt.__file__).with_suffix(".pyi")
+    stub = ast.parse(stub_path.read_text(encoding="utf-8"))
+    cls = next(node for node in stub.body if isinstance(node, ast.ClassDef) and node.name == "Pydt")
+    method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "fromseconds")
+    phrase = "Floating inputs follow parse and round down to the earlier microsecond."
+    for doc in (Pydt.fromseconds.__doc__, ast.get_docstring(method)):
+        assert doc is not None and phrase in doc
+        assert "seven decimal places" not in doc

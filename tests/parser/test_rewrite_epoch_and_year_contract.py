@@ -16,9 +16,14 @@ def test_epoch_numeric_precision_is_selected_before_microseconds(value, expected
     assert parse_to_epoch(value, unit="ns") == expected
 
 
-def test_numeric_default_keeps_its_existing_microsecond_role():
-    assert parse_str("12:30", default=-1e-9) == datetime(1970, 1, 1, 12, 30)
-    assert parse_to_epoch("12:30", default=-1e-9, unit="s") == 45000
+@pytest.mark.parametrize("default,expected,epoch_seconds", [
+    (-1e-9, datetime(1969, 12, 31, 12, 30), -41_400),
+    (-9.9e-7, datetime(1969, 12, 31, 12, 30), -41_400),
+    (86399.99999996, datetime(1970, 1, 1, 12, 30), 45_000),
+])
+def test_float_default_uses_the_date_of_the_earlier_microsecond(default, expected, epoch_seconds):
+    assert parse_str("12:30", default=default) == expected
+    assert parse_to_epoch("12:30", default=default, unit="s") == epoch_seconds
 
 
 @pytest.mark.parametrize("isoformat", [True, False])

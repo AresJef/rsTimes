@@ -137,7 +137,7 @@ fn convert_inner(
             if seconds == -1.0 && !ffi::PyErr_Occurred().is_null() {
                 return Err(crate::error_context::fetch(py));
             }
-            let micros = wide_epoch_nanos(seconds)?.div_euclid(1_000);
+            let micros = seconds_to_wide_us(seconds)?;
             if let Ok(micros) = i64::try_from(micros) {
                 return from_microseconds(py, micros, target).map(Some);
             }
@@ -289,13 +289,9 @@ fn integer_microseconds_wide(value: &Bound<'_, PyAny>) -> PyResult<i128> {
         })
 }
 
-/// Prepare a numeric default in its established whole-microsecond date role.
+/// Convert floating epoch seconds to microseconds before checking the output calendar.
 pub(crate) fn seconds_to_wide_us(seconds: f64) -> PyResult<i128> {
-    wide_epoch_nanos(seconds).map(|nanos| nanos / 1_000)
-}
-
-fn wide_epoch_nanos(seconds: f64) -> PyResult<i128> {
-    float_epoch_nanos(seconds, 1_000_000_000).map_err(|error| match error {
+    projected_microseconds(seconds).map_err(|error| match error {
         FloatEpochError::NaN => crate::error_context::value_error("seconds must not be NaN"),
         FloatEpochError::Capacity if !seconds.is_finite() => {
             crate::error_context::overflow("numeric seconds must be finite")
@@ -474,7 +470,10 @@ mod tests {
             (f64::from_bits(1), 0),
             (-f64::from_bits(1), -1),
             (0.00000096, 0),
+            (-1e-9, -1),
             (-0.00000096, -1),
+            (-9.9e-7, -1),
+            (86_399.99999996, 86_399_999_999),
             (0.99999996, 999_999),
             (-0.99999996, -1_000_000),
             (1.23456789, 1_234_567),
