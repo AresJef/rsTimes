@@ -452,20 +452,8 @@ fn _pldt_range_external<'py>(
         };
         rows.push(known.unwrap_or(ns), 0, known.is_some(), source_unit);
     }
-    let (mut left, mut right) = (0, 0);
-    if inputs.coordinates[0].is_some() && inputs.coordinates[0] == inputs.coordinates[1] {
-        if !output.0 && !output.1 {
-            left = usize::from(len > 0);
-            right = usize::from(len > 1);
-        }
-    } else {
-        if !output.0 && first == inputs.coordinates[0] {
-            left = usize::from(len > 0);
-        }
-        if !output.1 && last == inputs.coordinates[1] {
-            right = usize::from(len > left);
-        }
-    }
+    let (left, right) =
+        range_generate::trim_external_bounds(inputs.coordinates, first, last, len, output);
     let result = rows
         .finish(
             name.into(),

@@ -82,3 +82,25 @@ def test_duration_is_fixed_elapsed_and_genuine_custom_offsets_delegate_wholly():
     assert frequency(custom)==(None,custom,True)
     business_hour=pd.offsets.BusinessHour(start="10:00",end="15:00")
     assert frequency(business_hour)==(None,business_hour,True)
+
+
+@pytest.mark.parametrize("freq,nanos", [("1s", 10**9), ("1min", 60 * 10**9),
+                                        ("15min", 900 * 10**9), ("500ms", 500 * 10**6)])
+def test_positive_linear_range_tick_values_and_overflow(freq, nanos):
+    from rstimes import Pddt
+
+    maximum = np.iinfo("int64").max
+    start = np.datetime64(maximum - 2 * nanos, "ns")
+    result = Pddt.date_range(start, periods=3, freq=freq, unit="ns")
+    assert result.asi8.tolist() == [maximum - 2 * nanos, maximum - nanos, maximum]
+    with pytest.raises(OverflowError):
+        Pddt.date_range(start, periods=4, freq=freq, unit="ns")
+
+
+def test_positive_linear_range_can_span_more_than_signed64_ticks():
+    from rstimes import Pddt
+
+    maximum = np.iinfo("int64").max
+    result = Pddt.date_range(np.datetime64(-maximum, "ns"), periods=2,
+                            freq=f"{2 * maximum}ns", unit="ns")
+    assert result.asi8.tolist() == [-maximum, maximum]

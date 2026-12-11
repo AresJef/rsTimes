@@ -1,4 +1,6 @@
 //! Integer calendar frequencies, independent of pandas versions and date objects.
+use crate::epoch::Unit;
+
 const NS_DAY: i128 = 86_400_000_000_000;
 const OVERFLOW: &str = "date_range calendar arithmetic overflow";
 
@@ -546,5 +548,445 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[derive(Debug)]
+/// A syntax or arithmetic failure while reading a frequency string.
+pub enum FrequencyError {
+    /// The string does not describe a supported nonzero frequency.
+    Value(&'static str),
+    /// A numeric component exceeds native arithmetic capacity.
+    Capacity(&'static str),
+}
+/// A checked native frequency decoded from text.
+pub struct TextFrequency {
+    /// Shared calendar rule.
+    pub frequency: Frequency,
+    /// Finest storage unit explicitly named in the text.
+    pub precision: Unit,
+    /// Finest fixed segment scale, for the host's frequency metadata.
+    pub metadata_scale: i128,
+}
+
+fn text_frequency(
+    kind: Kind,
+    n: i64,
+    precision: Unit,
+    metadata_scale: i128,
+) -> Result<TextFrequency, FrequencyError> {
+    if n == 0 || matches!(kind, Kind::Fixed(0)) {
+        return Err(FrequencyError::Value("frequency must not be zero"));
+    }
+    Ok(TextFrequency {
+        frequency: Frequency {
+            kind,
+            n,
+            normalize: false,
+            offset: 0,
+            business: Business {
+                mask: [true, true, true, true, true, false, false],
+                holidays: Vec::new(),
+            },
+        },
+        precision,
+        metadata_scale,
+    })
+}
+
+fn fixed_text(step: i128, precision: Unit, scale: i128) -> Result<TextFrequency, FrequencyError> {
+    text_frequency(
+        Kind::Fixed(step),
+        if step < 0 { -1 } else { 1 },
+        precision,
+        scale,
+    )
+}
+
+fn number(text: &str) -> Result<i64, FrequencyError> {
+    match text {
+        "" | "+" => Ok(1),
+        "-" => Ok(-1),
+        _ => text
+            .parse()
+            .map_err(|_| FrequencyError::Capacity("frequency multiplier exceeds signed64")),
+    }
+}
+fn month(text: &str) -> Result<i64, FrequencyError> {
+    [
+        "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+    ]
+    .iter()
+    .position(|value| *value == text)
+    .map(|value| value as i64 + 1)
+    .ok_or(FrequencyError::Value(
+        "frequency month anchor must be JAN through DEC",
+    ))
+}
+fn weekday(text: &str) -> Result<i64, FrequencyError> {
+    ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+        .iter()
+        .position(|value| *value == text)
+        .map(|value| value as i64)
+        .ok_or(FrequencyError::Value(
+            "weekly frequency requires MON through SUN",
+        ))
+}
+const FIXED_CAPACITY: FrequencyError =
+    FrequencyError::Capacity("frequency exceeds native precision");
+
+fn decimal_parts(text: &str) -> Result<(u128, &str), FrequencyError> {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    if (whole.is_empty() && fraction.is_empty())
+        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return Err(FrequencyError::Value("invalid decimal frequency"));
+    }
+    let whole = if whole.is_empty() {
+        0
+    } else {
+        whole.parse().map_err(|_| FIXED_CAPACITY)?
+    };
+    Ok((whole, fraction.trim_end_matches('0')))
+}
+
+fn fractional_nanos(fraction: &str, scale: u128) -> Result<u128, FrequencyError> {
+    let mut nanos = 0;
+    for digit in fraction.bytes().rev() {
+        // Higher digits contribute whole multiples of ten at this position.
+        // The carry stays below scale, even for long fractional spellings.
+        let scaled = u128::from(digit - b'0') * scale + nanos;
+        if !scaled.is_multiple_of(10) {
+            return Err(FrequencyError::Value(
+                "frequency is finer than one nanosecond",
+            ));
+        }
+        nanos = scaled / 10;
+    }
+    Ok(nanos)
+}
+
+fn signed_magnitude(value: u128, negative: bool) -> Option<i128> {
+    if negative && value == i128::MIN.unsigned_abs() {
+        Some(i128::MIN)
+    } else {
+        i128::try_from(value)
+            .ok()
+            .map(|value| if negative { -value } else { value })
+    }
+}
+fn scale(unit: &str) -> Option<(i128, Unit)> {
+    match unit {
+        "D" => Some((86_400_000_000_000, Unit::Second)),
+        "h" => Some((3_600_000_000_000, Unit::Second)),
+        "min" => Some((60_000_000_000, Unit::Second)),
+        "s" => Some((1_000_000_000, Unit::Second)),
+        "ms" => Some((1_000_000, Unit::Millisecond)),
+        "us" => Some((1000, Unit::Microsecond)),
+        "ns" => Some((1, Unit::Nanosecond)),
+        _ => None,
+    }
+}
+/// Validate the day of month for a semi-month start or end rule.
+pub fn validate_semi_month(start: bool, day: i64) -> Result<(), FrequencyError> {
+    let first = if start { 2 } else { 1 };
+    if (first..=27).contains(&day) {
+        Ok(())
+    } else {
+        Err(FrequencyError::Value(if start {
+            "freq 'SMS' requires a day anchor from 2 through 27"
+        } else {
+            "freq 'SME' requires a day anchor from 1 through 27"
+        }))
+    }
+}
+
+fn fiscal_anchor(code: &str, anchor: &str) -> Result<(), FrequencyError> {
+    let mut parts = anchor.split('-');
+    let (Some("N" | "L"), Some(month_name), Some(weekday_name)) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return Err(FrequencyError::Value("invalid fiscal frequency anchor"));
+    };
+    month(month_name)?;
+    weekday(weekday_name)?;
+    match (code, parts.next(), parts.next()) {
+        ("RE", None, None) => Ok(()),
+        ("REQ", Some(quarter), None)
+            if quarter.bytes().all(|byte| byte.is_ascii_digit())
+                && quarter.parse::<u8>().is_ok_and(|value| value <= 4) =>
+        {
+            Ok(())
+        }
+        _ => Err(FrequencyError::Value("invalid fiscal frequency anchor")),
+    }
+}
+
+/// Decode a compact ASCII frequency; `None` marks a validated delegated rule.
+pub fn parse_frequency(text: &str) -> Result<Option<TextFrequency>, FrequencyError> {
+    if text.is_empty() {
+        return Err(FrequencyError::Value("frequency must not be empty"));
+    }
+    if !text.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(FrequencyError::Value(
+            "frequency must be ASCII without whitespace",
+        ));
+    }
+    let negative = text.starts_with('-');
+    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let bytes = unsigned.as_bytes();
+    let mut position = 0;
+    let mut parts = Vec::new();
+    let mut fixed_valid = true;
+    while position < bytes.len() {
+        let start = position;
+        while bytes
+            .get(position)
+            .is_some_and(|value| value.is_ascii_digit() || *value == b'.')
+        {
+            position += 1;
+        }
+        if position == start {
+            fixed_valid = false;
+            break;
+        }
+        let coefficient = &unsigned[start..position];
+        let unit = ["min", "ms", "us", "ns", "D", "h", "s"]
+            .into_iter()
+            .find(|unit| unsigned[position..].starts_with(unit));
+        let Some(unit) = unit else {
+            fixed_valid = false;
+            break;
+        };
+        position += unit.len();
+        parts.push((coefficient, unit));
+    }
+    if fixed_valid && position == bytes.len() && !parts.is_empty() {
+        let calendar_day = parts.len() == 1 && parts[0].1 == "D";
+        let mut total = 0_u128;
+        let mut precision = Unit::Second;
+        let mut metadata_scale = i128::MAX;
+        for (coefficient, unit) in parts {
+            let (whole, fraction) = decimal_parts(coefficient)?;
+            if calendar_day && fraction.is_empty() {
+                let days = signed_magnitude(whole, negative)
+                    .and_then(|value| i64::try_from(value).ok())
+                    .ok_or(FrequencyError::Capacity("day multiplier exceeds signed64"))?;
+                return text_frequency(Kind::Days, days, Unit::Second, 0).map(Some);
+            }
+            let (scale, unit) =
+                scale(unit).ok_or(FrequencyError::Value("unknown fixed frequency"))?;
+            let fractional = fractional_nanos(fraction, scale.unsigned_abs())?;
+            total = whole
+                .checked_mul(scale.unsigned_abs())
+                .and_then(|value| value.checked_add(fractional))
+                .and_then(|value| total.checked_add(value))
+                .ok_or(FIXED_CAPACITY)?;
+            precision = precision.max(unit);
+            metadata_scale = metadata_scale.min(scale);
+        }
+        let step = signed_magnitude(total, negative).ok_or(FIXED_CAPACITY)?;
+        return fixed_text(step, precision, metadata_scale).map(Some);
+    }
+    let mut split = 0;
+    let bytes = text.as_bytes();
+    if matches!(bytes.first(), Some(b'+' | b'-')) {
+        split += 1;
+    }
+    while bytes.get(split).is_some_and(u8::is_ascii_digit) {
+        split += 1;
+    }
+    let n = number(&text[..split])?;
+    let rest = &text[split..];
+    let (code, anchor) = rest
+        .split_once('-')
+        .map_or((rest, None), |(code, anchor)| (code, Some(anchor)));
+    if matches!(code, "bh" | "cbh" | "RE" | "REQ") {
+        if n == 0 {
+            return Err(FrequencyError::Value("frequency must not be zero"));
+        }
+        match (code, anchor) {
+            ("bh" | "cbh", None) => {}
+            ("RE" | "REQ", Some(anchor)) => fiscal_anchor(code, anchor)?,
+            _ => return Err(FrequencyError::Value("invalid delegated frequency anchor")),
+        }
+        return Ok(None);
+    }
+    let kind = match code {
+        "h" | "min" | "s" | "ms" | "us" | "ns" if anchor.is_none() => {
+            let (scale, unit) =
+                scale(code).ok_or(FrequencyError::Value("unknown fixed frequency"))?;
+            return fixed_text(i128::from(n) * scale, unit, scale).map(Some);
+        }
+        "D" if anchor.is_none() => Kind::Days,
+        "W" => Kind::Week(Some(weekday(anchor.unwrap_or("SUN"))?)),
+        "B" | "C" if anchor.is_none() => Kind::Business {
+            custom: code == "C",
+        },
+        "MS" | "ME" | "BMS" | "BME" if anchor.is_none() => Kind::Boundary {
+            stride: 1,
+            anchor: 1,
+            start: code.ends_with('S'),
+            business: code.starts_with('B'),
+        },
+        "CBMS" | "CBME" if anchor.is_none() => Kind::CustomBusinessMonth {
+            start: code.ends_with('S'),
+        },
+        "QS" | "QE" | "BQS" | "BQE" | "YS" | "YE" | "BYS" | "BYE" => {
+            let start = code.ends_with('S');
+            let stride = if code.contains('Q') { 3 } else { 12 };
+            Kind::Boundary {
+                stride,
+                anchor: anchor
+                    .map(month)
+                    .transpose()?
+                    .unwrap_or(if start { 1 } else { 12 }),
+                start,
+                business: code.starts_with('B'),
+            }
+        }
+        "SMS" | "SME" => {
+            let start = code == "SMS";
+            let day = if let Some(anchor) = anchor {
+                if anchor.is_empty() || !anchor.bytes().all(|value| value.is_ascii_digit()) {
+                    return Err(FrequencyError::Value(
+                        "semi-month frequency needs a numeric day anchor",
+                    ));
+                }
+                anchor
+                    .parse::<i64>()
+                    .map_err(|_| FrequencyError::Capacity("semi-month anchor exceeds signed64"))?
+            } else {
+                15
+            };
+            validate_semi_month(start, day)?;
+            Kind::Semi { start, day }
+        }
+        "WOM" => {
+            let anchor = anchor.ok_or(FrequencyError::Value("WOM needs 1MON through 4SUN"))?;
+            if anchor.len() != 4 || !matches!(anchor.as_bytes()[0], b'1'..=b'4') {
+                return Err(FrequencyError::Value("WOM needs 1MON through 4SUN"));
+            }
+            Kind::WeekOfMonth {
+                weekday: weekday(&anchor[1..])?,
+                week: i64::from(anchor.as_bytes()[0] - b'1'),
+                last: false,
+            }
+        }
+        "LWOM" => Kind::WeekOfMonth {
+            weekday: weekday(anchor.ok_or(FrequencyError::Value("LWOM needs MON through SUN"))?)?,
+            week: 0,
+            last: true,
+        },
+        _ => {
+            return Err(FrequencyError::Value(
+                "unsupported frequency; use current names such as '15min', 'ME' or 'QS-JAN', or a pandas DateOffset for a custom rule",
+            ));
+        }
+    };
+    text_frequency(kind, n, Unit::Second, 0).map(Some)
+}
+
+#[cfg(test)]
+mod frequency_tests {
+    use super::*;
+
+    #[test]
+    fn strict_ascii_frequency_syntax_and_anchors() {
+        for text in [
+            "",
+            " D",
+            "D ",
+            "1h 30min",
+            "1h\t30min",
+            "1\nD",
+            "1\u{000b}D",
+            "1\u{00a0}D",
+            "١D",
+            "1h2",
+            "1h-30min",
+            "M",
+            "H",
+            "m",
+            "T",
+            "0ns",
+            "0D",
+            "WOM-5MON",
+            "QS-XYZ",
+            "SMS-1",
+            "SME-28",
+            "bh-FOO",
+            "cbh-FOO",
+            "RE",
+            "REQ-L-DEC-SAT",
+            "RE-L-dec-SAT",
+        ] {
+            assert!(
+                matches!(parse_frequency(text), Err(FrequencyError::Value(_))),
+                "{text:?}"
+            );
+        }
+        for text in ["bh", "-cbh", "RE-L-DEC-SAT", "2REQ-N-JAN-SUN-4"] {
+            assert!(matches!(parse_frequency(text), Ok(None)), "{text}");
+        }
+        for (text, start, day) in [("SMS-2", true, 2), ("SME-1", false, 1)] {
+            let parsed = parse_frequency(text).unwrap().unwrap();
+            assert!(
+                matches!(parsed.frequency.kind, Kind::Semi { start: s, day: d } if s == start && d == day)
+            );
+        }
+    }
+
+    #[test]
+    fn fixed_segments_keep_exact_ticks_and_metadata_scale() {
+        for (text, nanos, precision, scale) in [
+            ("-1h30min", -5_400_000_000_000, Unit::Second, 60_000_000_000),
+            ("+0.5us", 500, Unit::Microsecond, 1000),
+            ("1.5D", 129_600_000_000_000, Unit::Second, NS_DAY),
+        ] {
+            let parsed = parse_frequency(text).unwrap().unwrap();
+            assert!(matches!(parsed.frequency.kind, Kind::Fixed(step) if step == nanos));
+            assert_eq!(parsed.precision, precision);
+            assert_eq!(parsed.metadata_scale, scale);
+        }
+        let parsed = parse_frequency("1.0D").unwrap().unwrap();
+        assert!(matches!(parsed.frequency.kind, Kind::Days));
+        assert_eq!(parsed.frequency.n, 1);
+    }
+
+    #[test]
+    fn decimal_scaling_accepts_padding_and_exact_native_limits() {
+        let zeros = "0".repeat(4096);
+        for (coefficient, unit, nanos) in [
+            ("0.25", "h", 900_000_000_000),
+            ("-.5", "us", -500),
+            ("1.", "h", 3_600_000_000_000),
+            ("0.0000000000025", "h", 9),
+        ] {
+            let parsed = parse_frequency(&format!("{coefficient}{zeros}{unit}"))
+                .unwrap()
+                .unwrap();
+            assert!(matches!(parsed.frequency.kind, Kind::Fixed(step) if step == nanos));
+        }
+        let day = parse_frequency(&format!("1.{zeros}D")).unwrap().unwrap();
+        assert!(matches!(day.frequency.kind, Kind::Days));
+        assert_eq!(day.frequency.n, 1);
+        for (text, limit) in [
+            ("170141183460469231731687303715884105.727us", i128::MAX),
+            ("-170141183460469231731687303715884105.728us", i128::MIN),
+        ] {
+            let parsed = parse_frequency(text).unwrap().unwrap();
+            assert!(matches!(parsed.frequency.kind, Kind::Fixed(step) if step == limit));
+        }
+        assert!(matches!(
+            parse_frequency("170141183460469231731687303715884105.728us"),
+            Err(FrequencyError::Capacity(_))
+        ));
+        assert!(matches!(
+            parse_frequency(&format!("0.{zeros}1h")),
+            Err(FrequencyError::Value(
+                "frequency is finer than one nanosecond"
+            ))
+        ));
     }
 }

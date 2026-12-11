@@ -251,3 +251,152 @@ def test_static_calendar_offset_quantum_from_date_source():
     result=Pldt.date_range(date(2024,1,1),periods=3,freq=pd.offsets.BusinessDay(offset=timedelta(microseconds=1)))
     expected=pd.date_range(pd.Timestamp("2024-01-01"),periods=3,freq=pd.offsets.BusinessDay(offset=timedelta(microseconds=1)),unit="us")
     assert result.dtype==pl.Datetime("us") and ticks(result)==expected.asi8.tolist()
+
+
+@pytest.mark.parametrize(
+    "freq",
+    ["1h\t30min", "1h 30min", "15 min", " D", "D\n", "1\u00a0D", "١D", "١h",
+     "SMS-1", "bh-FOO", "cbh-FOO"],
+)
+def test_range_frequency_rejection_matches_both_backends(freq):
+    pytest.importorskip("pandas")
+    from rstimes import Pddt
+
+    for backend in (Pddt, Pldt):
+        with pytest.raises(ValueError, match=rf"^{backend.__name__}\.date_range\(\)"):
+            backend.date_range("2024-01-01", periods=0, freq=freq)
+
+
+@pytest.mark.parametrize("freq", ["+1h30min", "-15min", "SME-1", "SMS-2", "QS-FEB", "WOM-3MON"])
+def test_range_frequency_values_match_both_backends(freq):
+    pytest.importorskip("pandas")
+    from rstimes import Pddt
+
+    args = dict(start="2024-01-11", periods=4, unit="us", freq=freq)
+    assert ticks(Pldt.date_range(**args)) == Pddt.date_range(**args).asi8.tolist()
+
+
+def test_invalid_delegate_anchor_does_not_require_pandas(monkeypatch):
+    from rstimes._pldt import input as adapter, pandas_interop
+
+    monkeypatch.setattr(pandas_interop, "_pandas", None)
+    monkeypatch.setattr(pandas_interop, "loaded_pandas", lambda: None)
+    assert adapter._pandas_types().module is None
+    for freq in ("bh-FOO", "cbh-FOO", "RE-FOO", "REQ-L-DEC-SAT"):
+        with pytest.raises(ValueError, match="anchor"):
+            Pldt.date_range("2024-01-01", periods=2, freq=freq)
+    for freq in ("bh", "cbh", "RE-L-DEC-SAT", "REQ-L-DEC-SAT-1"):
+        with pytest.raises(ImportError, match="pandas"):
+            Pldt.date_range("2024-01-01", periods=2, freq=freq)
+
+
+@pytest.mark.parametrize("side", ["start", "end"])
+def test_external_missing_row_is_not_trimmed_at_an_open_endpoint(monkeypatch, side):
+    pd = pytest.importorskip("pandas")
+    from rstimes import Pddt
+
+    stamp = "2024-01-01 09:00"
+    values = [pd.NaT, pd.Timestamp(stamp)] if side == "end" else [pd.Timestamp(stamp), pd.NaT]
+    carrier = pd.DatetimeIndex(values).as_unit("us")
+    monkeypatch.setattr(pd, "date_range", lambda **kwargs: carrier)
+
+    args = {side: stamp, "periods": 2, "freq": "bh", "inclusive": "neither", "unit": "us"}
+    assert ticks(Pldt.date_range(**args)) == [None]
+    assert Pddt.date_range(**args).isna().tolist() == [True]
+
+
+@pytest.mark.parametrize("freq,offset_class,kwargs", [
+    ("+bh", "BusinessHour", {"n": 1}),
+    ("-cbh", "CustomBusinessHour", {"n": -1}),
+    ("RE-L-DEC-SAT", "FY5253", {"variation": "last", "startingMonth": 12, "weekday": 5}),
+    ("REQ-N-JAN-SUN-4", "FY5253Quarter",
+     {"variation": "nearest", "startingMonth": 1, "weekday": 6, "qtr_with_extra_week": 4}),
+])
+def test_valid_delegate_frequencies_use_pandas_offset_rules(freq, offset_class, kwargs):
+    pd = pytest.importorskip("pandas")
+    from rstimes import Pddt
+
+    args = dict(start="2024-01-02 09:00", periods=3, unit="us")
+    expected = pd.date_range(**args, freq=getattr(pd.offsets, offset_class)(**kwargs)).asi8.tolist()
+    assert Pddt.date_range(**args, freq=freq).asi8.tolist() == expected
+    assert ticks(Pldt.date_range(**args, freq=freq)) == expected
+
+
+
+@pytest.mark.parametrize("inclusive", ["both", "left", "right", "neither"])
+def test_equal_external_endpoints_trim_after_pandas_roll(inclusive):
+    pd = pytest.importorskip("pandas")
+    from rstimes import Pddt
+
+    stamp = "2024-03-31 17:00"
+    args = dict(start=stamp, end=stamp, freq=pd.DateOffset(normalize=True, weekday=0),
+                unit="us", inclusive=inclusive)
+    expected = [] if inclusive == "neither" else [tick("2024-04-01")]
+    assert ticks(Pldt.date_range(**args)) == expected
+    assert Pddt.date_range(**args).asi8.tolist() == expected
+
+
+@pytest.mark.parametrize("operation,freq,expected", [
+    ("round", "1h30min", "2024-01-01T01:30:00"),
+    ("ceil", "15min", "2024-01-01T01:15:00"),
+    ("floor", "1h", "2024-01-01T01:00:00"),
+])
+def test_rounding_shares_strict_ascii_frequency_syntax(operation, freq, expected):
+    pytest.importorskip("pandas")
+    from rstimes import Pddt
+
+    start = ["2024-01-01T01:01:01"]
+    pddt = getattr(Pddt(start, unit="us"), operation)
+    pldt = getattr(Pldt(start, unit="us").pldt, operation)
+    assert pddt(freq).asi8.tolist() == [tick(expected)]
+    assert ticks(pldt(freq)) == [tick(expected)]
+    for invalid in ("1h 30min", "15 min", "١h"):
+        for round_dates in (pddt, pldt):
+            with pytest.raises(ValueError, match="ASCII"):
+                round_dates(invalid)
+
+
+@pytest.mark.parametrize("places", [28, 4096])
+@pytest.mark.parametrize("coefficient,offset_class,multiplier,step", [
+    ("0.25", "Minute", 15, 900_000_000),
+    ("1", "Hour", 1, 3_600_000_000),
+])
+def test_exact_decimal_frequency_matches_short_spelling(places, coefficient, offset_class,
+                                                         multiplier, step):
+    from decimal import Decimal
+
+    pd = pytest.importorskip("pandas")
+    from rstimes import Pddt
+
+    freq = f"{Decimal(coefficient):.{places}f}h"
+    stamp = "2024-01-01T01:01:01"
+    args = dict(start=stamp, periods=3, unit="us")
+    expected = [tick(stamp) + i * step for i in range(3)]
+    pddt = Pddt.date_range(**args, freq=freq)
+    short = Pddt.date_range(**args, freq=f"{coefficient}h")
+    assert pddt.asi8.tolist() == short.asi8.tolist() == expected
+    assert type(pddt.freq) is type(short.freq) is getattr(pd.offsets, offset_class)
+    assert pddt.freq == short.freq == getattr(pd.offsets, offset_class)(multiplier)
+    assert ticks(Pldt.date_range(**args, freq=freq)) == ticks(
+        Pldt.date_range(**args, freq=f"{coefficient}h")
+    ) == expected
+
+
+def test_both_range_parsers_reject_real_decimal_precision_or_capacity_errors():
+    pytest.importorskip("pandas")
+    from rstimes import Pddt
+
+    for backend in (Pddt, Pldt):
+        with pytest.raises(ValueError, match="finer than one nanosecond"):
+            backend.date_range("2024-01-01", periods=0, freq="0." + "0" * 99 + "1h")
+        with pytest.raises(OverflowError, match="exceeds native precision"):
+            backend.date_range("2024-01-01", periods=0, freq=f"{1 << 127}.000ns")
+
+
+def test_pldt_range_retains_literal_unit_for_wide_fixed_frequency():
+    args = dict(start=np.datetime64("2500-01-01", "s"), periods=2, freq="9223372036854776000ns")
+    with pytest.raises(OverflowError, match="endpoint"):
+        Pldt.date_range(**args)
+    explicit = Pldt.date_range(**args, unit="us")
+    assert explicit.dtype == pl.Datetime("us")
+    assert ticks(explicit) == [16725225600000000, 25948597636854776]

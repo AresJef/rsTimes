@@ -4,21 +4,11 @@ from functools import cache
 from zoneinfo import ZoneInfo
 from typing import TYPE_CHECKING, Literal, cast
 import sys
-import re
 import numpy as np
 from .compat import pd, _ARRAY_HAS_FREQ, _PREPARED_RANGE_ARRAY
-from .._native import _pddt_frequency
+from .._native import _pddt_frequency, _pldt_frequency
 from ..errors import _own_error, _external_error
 
-_MONTHS = {name: i for i, name in enumerate(
-    ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), 1)}
-_Weekday = Literal[0, 1, 2, 3, 4, 5, 6]
-_WEEKDAYS: dict[str, _Weekday] = {"MON": 0, "TUE": 1, "WED": 2, "THU": 3, "FRI": 4, "SAT": 5, "SUN": 6}
-_SIMPLE = re.compile(r"^([+-]?\d*)\s*([A-Za-z]+)(?:-([A-Za-z0-9-]+))?$")
-_FIXED_PART = re.compile(r"(\d+(?:\.\d*)?|\.\d+)\s*(min|ms|us|ns|D|h|s)")
-_SCALES = {"D": 86400_000_000_000, "h": 3600_000_000_000,
-           "min": 60_000_000_000, "s": 1_000_000_000,
-           "ms": 1_000_000, "us": 1000, "ns": 1}
 
 if TYPE_CHECKING:
     from typing import Protocol
@@ -64,18 +54,6 @@ if pd is not None:
         _o.WeekOfMonth: ("wom", False), _o.LastWeekOfMonth: ("wom", True),
     }
     _METADATA = {*_NATIVE, _o.DateOffset, _o.BusinessHour, _o.CustomBusinessHour, _o.FY5253, _o.FY5253Quarter}
-    _CODES = {
-        "D": _o.Day, "B": _o.BusinessDay, "C": _o.CustomBusinessDay,
-        "MS": _o.MonthBegin, "ME": _o.MonthEnd,
-        "QS": _o.QuarterBegin, "QE": _o.QuarterEnd,
-        "YS": _o.YearBegin, "YE": _o.YearEnd,
-        "BMS": _o.BusinessMonthBegin, "BME": _o.BusinessMonthEnd,
-        "BQS": _o.BQuarterBegin, "BQE": _o.BQuarterEnd,
-        "BYS": _o.BYearBegin, "BYE": _o.BYearEnd,
-        "CBMS": _o.CustomBusinessMonthBegin, "CBME": _o.CustomBusinessMonthEnd,
-        "SMS": _o.SemiMonthBegin, "SME": _o.SemiMonthEnd,
-        "bh": _o.BusinessHour, "cbh": _o.CustomBusinessHour,
-    }
 
 
 def _metadata_fixed(step, minimum=None):
@@ -83,7 +61,7 @@ def _metadata_fixed(step, minimum=None):
     for scale, cls in ((3600_000_000_000, _o.Hour), (60_000_000_000, _o.Minute),
                        (1_000_000_000, _o.Second), (1_000_000, _o.Milli),
                        (1000, _o.Micro), (1, _o.Nano)):
-        if minimum is not None and scale > _SCALES[minimum]:
+        if minimum is not None and scale > minimum:
             continue
         if step % scale == 0:
             try:
@@ -92,78 +70,30 @@ def _metadata_fixed(step, minimum=None):
                 return None
 
 
-def _from_string(value):
-    """Use one 3.x vocabulary on pandas2 as well; removed aliases stay removed."""
-    text = value.strip()
-    sign = -1 if text.startswith("-") else 1
-    unsigned = text[1:] if text.startswith(("-", "+")) else text
-    parts = list(_FIXED_PART.finditer(unsigned))
-    if parts and "".join(m.group(0).replace(" ", "") for m in parts) == unsigned.replace(" ", ""):
-        if len(parts) == 1 and parts[0].group(2) == "D":
-            whole, _, fraction = parts[0].group(1).partition(".")
-            numerator = int((whole or "0") + fraction)
-            denominator = 10 ** len(fraction)
-            if numerator % denominator == 0:
-                return _o.Day(sign * (numerator // denominator)), None
-        # Explicit decimal coefficients use exact integer scaling.
-        total = 0
-        for part in parts:
-            coefficient, unit = part.groups()
-            whole, _, fraction = coefficient.partition(".")
-            numerator = int((whole or "0") + fraction)
-            denominator = 10 ** len(fraction)
-            scaled, remainder = divmod(numerator * _SCALES[unit], denominator)
-            if remainder:
-                raise _own_error(ValueError("frequency is finer than one nanosecond"), "freq", value)
-            total += scaled
-        minimum = min((m.group(2) for m in parts), key=_SCALES.__getitem__)
-        return _metadata_fixed(sign * total, minimum), sign * total
-    match = _SIMPLE.fullmatch(text)
-    if match:
-        number, code, anchor = match.groups()
-        n = -1 if number == "-" else 1 if number in ("", "+") else int(number)
-        if code in ("h", "min", "s", "ms", "us", "ns") and anchor is None:
-            step = n * _SCALES[code]
-            return _metadata_fixed(step, code), step
-        if code == "W":
-            weekday = 6 if anchor is None else _WEEKDAYS.get(anchor)
-            if weekday is None:
-                raise _own_error(ValueError("weekly frequency requires MON through SUN"), "freq", value)
-            return _o.Week(n, weekday=weekday), None
-        if code in ("WOM", "LWOM") and anchor is not None:
-            if code == "WOM" and len(anchor) == 4 and anchor[0] in "1234" and anchor[1:] in _WEEKDAYS:
-                return _o.WeekOfMonth(n, week=int(anchor[0])-1, weekday=_WEEKDAYS[anchor[1:]]), None
-            if code == "LWOM" and anchor in _WEEKDAYS:
-                return _o.LastWeekOfMonth(n, weekday=_WEEKDAYS[anchor]), None
-        if code in _CODES:
-            kwargs = {}
-            if code in ("QS", "QE", "BQS", "BQE"):
-                month = _MONTHS.get(anchor, None) if anchor is not None else (1 if code.endswith("S") else 12)
-                if month is None:
-                    raise _own_error(ValueError("quarter frequency needs a JAN through DEC anchor"), "freq", value)
-                kwargs["startingMonth"] = month
-            elif code in ("YS", "YE", "BYS", "BYE"):
-                month = _MONTHS.get(anchor, None) if anchor is not None else (1 if code.endswith("S") else 12)
-                if month is None:
-                    raise _own_error(ValueError("annual frequency needs a JAN through DEC anchor"), "freq", value)
-                kwargs["month"] = month
-            elif code in ("SMS", "SME") and anchor is not None:
-                if not anchor.isascii() or not anchor.isdecimal():
-                    raise _own_error(ValueError("semi-month frequency needs a numeric day anchor"), "freq", value)
-                kwargs["day_of_month"] = int(anchor)
-            elif anchor is not None:
-                raise _own_error(ValueError("this frequency does not accept an anchor"), "freq", value)
-            return _CODES[code](n, **kwargs), None
-        if code in ("RE", "REQ"):
-            # Explicitly approved special fiscal Offset; pandas executes it.
-            try:
-                return pd.tseries.frequencies.to_offset(text), None
-            except Exception as error:
-                raise _external_error(error)
-    raise _own_error(ValueError(
-        "unsupported frequency; use current names such as '15min', 'ME', 'QS-JAN', "
-        "or a pandas DateOffset object for a custom rule"
-    ), "freq", value)
+def _string_frequency(value):
+    try:
+        plan = _pldt_frequency(value)
+    except (ValueError, OverflowError) as error:
+        raise _own_error(error, "freq", value)
+    if plan is None:
+        # A signed implicit multiplier is valid in the shared grammar.
+        if value[0] in "+-" and value[1].isalpha():
+            value = value[0] + "1" + value[1:]
+        try:
+            return None, pd.tseries.frequencies.to_offset(value), True
+        except Exception as error:
+            raise _external_error(error)
+    if plan.tick is not None:
+        minimum = cast(int, getattr(plan, "fixed_metadata_scale"))
+        metadata = _metadata_fixed(plan.tick, minimum)
+        if metadata is None:
+            # Without a pandas offset, infer the unit from the exact step.
+            plan = getattr(plan, "with_inferred_precision")()
+        return plan, metadata, False
+    class_name, n, fields = cast(
+        tuple[str, int, list[tuple[str, int]]], getattr(plan, "calendar_metadata")
+    )
+    return plan, getattr(_o, class_name)(n, **dict(fields)), False
 
 
 def frequency(value):
@@ -174,16 +104,7 @@ def frequency(value):
     if issubclass(source_type, str):
         if source_type is not str:
             value = str.__str__(value)
-        offset, step = _from_string(value)
-        if step is not None:
-            precision = "s"
-            if type(offset) is _o.Nano:
-                precision = "ns"
-            elif type(offset) is _o.Micro:
-                precision = "us"
-            elif type(offset) is _o.Milli:
-                precision = "ms"
-            return _pddt_frequency("fixed", 1 if step > 0 else -1, {"tick": step, "precision": precision}), offset, False
+        return _string_frequency(value)
     elif issubclass(source_type, timedelta):
         plan = _pddt_frequency("duration", 1, {"duration": value})
         return plan, _metadata_fixed(plan.tick), False
@@ -322,10 +243,10 @@ def prepared_range_array(values, metadata):
 def rounding_step(value):
     """Read a positive fixed rounding grid, retaining the current vocabulary."""
     if type(value) is str and value == "h":
-        return _SCALES["h"]
+        return 3_600_000_000_000
     plan, metadata, delegated = frequency(value)
     if type(metadata) is _o.Day:
-        step=metadata.n*_SCALES["D"]
+        step=metadata.n * 86_400_000_000_000
     else:
         step=None if plan is None else plan.tick
     if delegated or step is None or step<=0:
