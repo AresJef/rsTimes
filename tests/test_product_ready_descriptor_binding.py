@@ -49,13 +49,32 @@ def test_selected_descriptor_is_owned_until_after_its_returned_callable(host):
 def test_real_getset_descriptor_preserves_actual_result_or_error(operation):
     class Foreign:
         pass
+
     class Business(Delta):
         __dict__ = Foreign.__dict__['__dict__']
+
+    class Plain:
+        __dict__ = Foreign.__dict__['__dict__']
+
+    empty = Business(nanoseconds=1)
+    plain_empty = Plain()
+    assert object.__getstate__(empty) is None
+    assert object.__getstate__(plain_empty) is None
+    operation(plain_empty)
+    copied = operation(empty)
+    assert type(copied) is Business and copied is not empty and copied.nanoseconds == 1
+
     source = Business(nanoseconds=1)
+    source.tag = 'a'
+    plain = Plain()
+    plain.tag = 'a'
+    assert object.__getstate__(source) == {'tag': 'a'}
     descriptor = type.__getattribute__(Business, '__dict__')['__dict__']
     try:
         storage = descriptor.__get__(source, type(source))
     except TypeError as expected:
+        with pytest.raises(TypeError):
+            operation(plain)
         with pytest.raises(TypeError) as observed:
             operation(source)
         assert observed.value.args == expected.args
@@ -67,3 +86,4 @@ def test_real_getset_descriptor_preserves_actual_result_or_error(operation):
         assert type(result) is Business and result is not source
         assert result.nanoseconds == 1
         assert result.__dict__ == storage and result.__dict__ is not storage
+        assert result.tag == 'a'
