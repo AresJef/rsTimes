@@ -26,6 +26,6 @@ Polars 插件参数由 [`rstimes-polars::wire`](../crates/rstimes-polars/src/wir
 
 改一个日历规则时，先确认它适用的接收者，再查[共享日历](../crates/rstimes-core/src/calendar.rs)、[字段查询](../crates/rstimes-core/src/calendar_query.rs)或[单位精度](../crates/rstimes-core/src/precision.rs)。eager 调用交付结果列，惰性表达式需要在 `select` 或 `collect` 中物化。公开返回类型、有效位、时区和错误阶段见[批准契约](decisions/README.md)。测试在 [tests](../tests/)，正式性能所用的公开调用在 [benchmarks/release](../benchmarks/release/)。
 
-Pydt、Pddt 和 errors 在 Python 实现中内联 PEP 561 注解。Delta、Parser 及 Pldt 的扩展或动态表面通过存根交付。维护 Pldt 时，在运行时定义维护 docstring，在 [`pldt.pyi.in`](../tools/stubs/pldt.pyi.in) 维护存根声明，并在 [`pldt_docs.toml`](../tools/stubs/pldt_docs.toml) 维护接收者专用差量。运行 [`generate_pldt_stubs.py`](../tools/generate_pldt_stubs.py) 生成三处接口，`--check` 核验内容与运行时签名投影。
+Pydt、Pddt 和 errors 在 Python 实现中内联 PEP 561 注解。Delta、Parser 及 Pldt 的扩展或动态表面通过存根交付。维护 Pldt 时，在运行时定义维护 docstring，在 [`pldt.pyi.in`](../tools/stubs/pldt.pyi.in) 维护存根声明，并在 [`pldt_docs.toml`](../tools/stubs/pldt_docs.toml) 维护接收者专用差量。运行 [`generate_pldt_stubs.py`](../tools/generate_pldt_stubs.py) 生成存根。`--check` 核验生成结果与已提交的 `src/rstimes/pldt.pyi` 逐字节一致（含文档版本链接），并核验 `Pldt`、`Series.pldt`、`Expr.pldt` 三个接口的运行时签名投影。
 
-私有 [`_native.pyi`](../src/rstimes/_native.pyi) 保留手工类型签名。[`check_typing.py`](../tools/check_typing.py) 从已安装的扩展自省顶层函数和导出类，与存根双向校验，并绑定 Python 源码中的直接 FFI 调用。Wave B 的 1.1.2 基线有 184 个顶层函数和 10 个导出类。公开文档门禁按模块优先读取安装包中的 `.pyi`，缺少时读取带内联注解的 `.py`。
+私有 [`_native.pyi`](../src/rstimes/_native.pyi) 保留手工类型签名。[`check_typing.py`](../tools/check_typing.py) 动态自省已安装扩展的全部顶层函数和导出类，与存根及其公开再导出声明双向核验签名，并检查 Python 直接 FFI 调用点的参数绑定。公开文档门禁按模块优先读取安装包中的 `.pyi`，缺少时读取带内联注解的 `.py`。

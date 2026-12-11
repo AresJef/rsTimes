@@ -205,3 +205,26 @@ def test_generator_reads_runtime_docstrings():
     assert isinstance(doc, ast.Expr) and isinstance(doc.value, ast.Constant)
     doc.value.value = doc.value.value.replace("Use an IANA name", "Synthetic Expr target rule", 1)
     assert generator["render_stub"](modules).count("Synthetic Expr target rule") == 1
+
+
+def test_generator_check_rejects_version_link_drift(tmp_path, monkeypatch, capsys):
+    script = TOOLS / "generate_pldt_stubs.py"
+    generator = runpy.run_path(str(script))
+    main = generator["main"]
+    monkeypatch.setattr(sys, "argv", [str(script), "--check"])
+    assert main() == 0
+    capsys.readouterr()
+
+    original = (PACKAGE / "pldt.pyi").read_bytes()
+    docs_root = generator["DOCS_ROOT"]
+    current_link = f"{docs_root}{generator['DOCS_VERSION']}/".encode("utf-8")
+    stale_link = f"{docs_root}1.0.0/".encode("utf-8")
+    assert current_link in original and current_link != stale_link
+    shutil.copyfile(PACKAGE / "pldt.py", tmp_path / "pldt.py")
+    shutil.copytree(PACKAGE / "_pldt", tmp_path / "_pldt", ignore=shutil.ignore_patterns("__pycache__"))
+    stub = tmp_path / "pldt.pyi"
+    stub.write_bytes(original.replace(current_link, stale_link, 1))
+    monkeypatch.setitem(main.__globals__, "STUB", stub)
+
+    assert main() != 0
+    assert "src/rstimes/pldt.pyi drifted" in capsys.readouterr().err
