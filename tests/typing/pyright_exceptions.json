@@ -54,7 +54,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 1893,
+      "line_at_review": 1645,
       "symbol": "date_range",
       "statement": "external = pd.date_range(start=start_value, end=end_value,",
       "rules": [
@@ -71,9 +71,9 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2776,
+      "line_at_review": 2650,
       "symbol": "round",
-      "statement": "def round(self, freq=\"s\"):",
+      "statement": "def round(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -89,9 +89,9 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2797,
+      "line_at_review": 2676,
       "symbol": "ceil",
-      "statement": "def ceil(self, freq=\"s\"):",
+      "statement": "def ceil(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -107,9 +107,9 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2818,
+      "line_at_review": 2702,
       "symbol": "floor",
-      "statement": "def floor(self, freq=\"s\"):",
+      "statement": "def floor(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -125,9 +125,9 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2840,
+      "line_at_review": 2729,
       "symbol": "snap",
-      "statement": "def snap(self, unit=\"s\"):",
+      "statement": "def snap(self, unit: str='s') -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -143,9 +143,9 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 3260,
+      "line_at_review": 3088,
       "symbol": "diff",
-      "statement": "def diff(self,dtobj,unit,absolute=False,inclusive=\"one\"):",
+      "statement": "def diff(self, dtobj: _DateValue | _DateCollection, unit: str, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -161,9 +161,9 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 3457,
+      "line_at_review": 3278,
       "symbol": "strftime",
-      "statement": "def strftime(self,format: str) -> pd.Index:",
+      "statement": "def strftime(self, format: str) -> pd.Index:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -178,8 +178,8 @@
       "id": "TY010"
     },
     {
-      "file": "src/rstimes/pddt.pyi",
-      "line_at_review": 289,
+      "file": "src/rstimes/pddt.py",
+      "line_at_review": 571,
       "symbol": "tz_convert",
       "statement": "def tz_convert(self, tz: _dt.tzinfo | str | None) -> Self:",
       "rules": [
@@ -196,10 +196,10 @@
       "id": "TY011"
     },
     {
-      "file": "src/rstimes/pddt.pyi",
-      "line_at_review": 316,
+      "file": "src/rstimes/pddt.py",
+      "line_at_review": 610,
       "symbol": "tz_localize",
-      "statement": "def tz_localize(self, tz: _dt.tzinfo | str | None, ambiguous: _Ambiguous = \"raise\", nonexistent: _Nonexistent = \"raise\") -> Self:",
+      "statement": "def tz_localize(",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -214,10 +214,10 @@
       "id": "TY012"
     },
     {
-      "file": "src/rstimes/pddt.pyi",
-      "line_at_review": 1560,
+      "file": "src/rstimes/pddt.py",
+      "line_at_review": 2413,
       "symbol": "__sub__",
-      "statement": "def __sub__(self, other: object) -> Self | pd.DatetimeIndex | pd.TimedeltaIndex | NotImplementedType:",
+      "statement": "def __sub__(self, other: object) -> Self | pd.TimedeltaIndex | pd.DatetimeIndex | NotImplementedType:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -230,114 +230,6 @@
       ],
       "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
       "id": "TY013"
-    },
-    {
-      "file": "src/rstimes/pddt.pyi",
-      "line_at_review": 1751,
-      "symbol": "round",
-      "statement": "def round(self, freq: str | _dt.timedelta | pd.DateOffset = 's') -> Self:",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pddt/test_rewrite_timezones.py",
-        "tests/pddt/test_rewrite_diff.py",
-        "tests/pddt/test_rewrite_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY014"
-    },
-    {
-      "file": "src/rstimes/pddt.pyi",
-      "line_at_review": 1770,
-      "symbol": "ceil",
-      "statement": "def ceil(self, freq: str | _dt.timedelta | pd.DateOffset = 's') -> Self:",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pddt/test_rewrite_timezones.py",
-        "tests/pddt/test_rewrite_diff.py",
-        "tests/pddt/test_rewrite_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY015"
-    },
-    {
-      "file": "src/rstimes/pddt.pyi",
-      "line_at_review": 1789,
-      "symbol": "floor",
-      "statement": "def floor(self, freq: str | _dt.timedelta | pd.DateOffset = 's') -> Self:",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pddt/test_rewrite_timezones.py",
-        "tests/pddt/test_rewrite_diff.py",
-        "tests/pddt/test_rewrite_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY016"
-    },
-    {
-      "file": "src/rstimes/pddt.pyi",
-      "line_at_review": 1808,
-      "symbol": "snap",
-      "statement": "def snap(self, unit: str = 's') -> Self:",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pddt/test_rewrite_timezones.py",
-        "tests/pddt/test_rewrite_diff.py",
-        "tests/pddt/test_rewrite_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY017"
-    },
-    {
-      "file": "src/rstimes/pddt.pyi",
-      "line_at_review": 2146,
-      "symbol": "diff",
-      "statement": "def diff(self, dtobj: _DateValue | _DateCollection, unit: str, absolute: _Boolean = False, inclusive: Literal[\"one\", \"both\", \"neither\"] = \"one\") -> pd.Index:",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pddt/test_rewrite_timezones.py",
-        "tests/pddt/test_rewrite_diff.py",
-        "tests/pddt/test_rewrite_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY018"
-    },
-    {
-      "file": "src/rstimes/pddt.pyi",
-      "line_at_review": 2310,
-      "symbol": "strftime",
-      "statement": "def strftime(self, format: str) -> pd.Index:",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pddt/test_rewrite_timezones.py",
-        "tests/pddt/test_rewrite_diff.py",
-        "tests/pddt/test_rewrite_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY019"
     },
     {
       "file": "src/rstimes/_pldt/tz.py",
@@ -580,9 +472,9 @@
     },
     {
       "file": "src/rstimes/pydt.py",
-      "line_at_review": 349,
+      "line_at_review": 451,
       "symbol": "combine",
-      "statement": "def combine(cls, date=None, time=None, tz=None):",
+      "statement": "def combine(cls, date: DatetimeLike | None=None, time: DatetimeLike | _dt.time | None=None, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -597,9 +489,9 @@
     },
     {
       "file": "src/rstimes/pydt.py",
-      "line_at_review": 566,
+      "line_at_review": 681,
       "symbol": "fromtimestamp",
-      "statement": "def fromtimestamp(cls, ts, tz=None):",
+      "statement": "def fromtimestamp(cls, ts: int | float, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -614,9 +506,9 @@
     },
     {
       "file": "src/rstimes/pydt.py",
-      "line_at_review": 681,
+      "line_at_review": 807,
       "symbol": "fromisocalendar",
-      "statement": "def fromisocalendar(cls, year, week, weekday, tz=None):",
+      "statement": "def fromisocalendar(cls, year: SupportsIndex, week: SupportsIndex, weekday: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -628,108 +520,6 @@
       ],
       "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
       "id": "TY042"
-    },
-    {
-      "file": "src/rstimes/pydt.py",
-      "line_at_review": 3226,
-      "symbol": "__add__",
-      "statement": "def __add__(self, other):",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pydt factory keywords / extended real arithmetic protocol intentionally differ from datetime; keep that API and original callbacks.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pydt/test_approved_refactor.py",
-        "tests/pydt/test_arithmetic_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY044"
-    },
-    {
-      "file": "src/rstimes/pydt.py",
-      "line_at_review": 3251,
-      "symbol": "__radd__",
-      "statement": "def __radd__(self, other):",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pydt factory keywords / extended real arithmetic protocol intentionally differ from datetime; keep that API and original callbacks.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pydt/test_approved_refactor.py",
-        "tests/pydt/test_arithmetic_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY045"
-    },
-    {
-      "file": "src/rstimes/pydt.py",
-      "line_at_review": 3269,
-      "symbol": "__sub__",
-      "statement": "def __sub__(self, other):",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pydt factory keywords / extended real arithmetic protocol intentionally differ from datetime; keep that API and original callbacks.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pydt/test_approved_refactor.py",
-        "tests/pydt/test_arithmetic_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY046"
-    },
-    {
-      "file": "src/rstimes/pydt.pyi",
-      "line_at_review": 237,
-      "symbol": "combine",
-      "statement": "def combine(cls, date: DatetimeLike | None=None, time: DatetimeLike | datetime.time | None=None, tz: datetime.tzinfo | str | None=None) -> Self:",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pydt factory keywords / extended real arithmetic protocol intentionally differ from datetime; keep that API and original callbacks.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pydt/test_approved_refactor.py",
-        "tests/pydt/test_arithmetic_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY047"
-    },
-    {
-      "file": "src/rstimes/pydt.pyi",
-      "line_at_review": 381,
-      "symbol": "fromtimestamp",
-      "statement": "def fromtimestamp(cls, ts: int | float, tz: datetime.tzinfo | str | None=None) -> Self:",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pydt factory keywords / extended real arithmetic protocol intentionally differ from datetime; keep that API and original callbacks.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pydt/test_approved_refactor.py",
-        "tests/pydt/test_arithmetic_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY048"
-    },
-    {
-      "file": "src/rstimes/pydt.pyi",
-      "line_at_review": 458,
-      "symbol": "fromisocalendar",
-      "statement": "def fromisocalendar(cls, year: SupportsIndex, week: SupportsIndex, weekday: SupportsIndex, tz: datetime.tzinfo | str | None=None) -> Self:",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pydt factory keywords / extended real arithmetic protocol intentionally differ from datetime; keep that API and original callbacks.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pydt/test_approved_refactor.py",
-        "tests/pydt/test_arithmetic_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY049"
     },
     {
       "id": "TY052",

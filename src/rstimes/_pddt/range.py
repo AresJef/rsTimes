@@ -88,7 +88,7 @@ def _string_frequency(value):
         metadata = _metadata_fixed(plan.tick, minimum)
         if metadata is None:
             # Without a pandas offset, infer the unit from the exact step.
-            plan = getattr(plan, "with_inferred_precision")()
+            plan = plan.with_inferred_precision()
         return plan, metadata, False
     class_name, n, fields = cast(
         tuple[str, int, list[tuple[str, int]]], getattr(plan, "calendar_metadata")

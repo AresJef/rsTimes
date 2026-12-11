@@ -1,0 +1,75 @@
+"""Check the installed inline types and shared public error boundaries."""
+
+from datetime import datetime
+import inspect
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import polars as pl
+import pytest
+
+from rstimes import Pddt, Pydt, errors
+import rstimes.pldt
+
+
+@pytest.mark.parametrize(
+    ("unit", "round_ok", "error_type", "parameter"),
+    [
+        (1000, True, TypeError, "unit"),
+        ("s", True, ValueError, "unit"),
+        ("us", 1, TypeError, "round_ok"),
+    ],
+)
+def test_expr_as_unit_reports_the_public_option(unit, round_ok, error_type, parameter):
+    with pytest.raises(error_type, match=rf"Expr\.pldt\.as_unit.*{parameter}"):
+        pl.col("event").pldt.as_unit(unit, round_ok=round_ok)
+
+
+def test_expr_as_unit_validates_schema_and_preserves_values_and_nulls():
+    values = pl.Series("event", [-1500, None], dtype=pl.Datetime("ns", "UTC"))
+    frame = values.to_frame()
+    expr = pl.col("event").pldt.as_unit("us", round_ok=np.bool_(True))
+    query = frame.lazy().select(expr)
+    assert query.collect_schema()["event"] == pl.Datetime("us", "UTC")
+    assert frame.select(expr)["event"].to_physical().to_list() == [-2, None]
+    assert query.collect()["event"].to_physical().to_list() == [-2, None]
+
+
+def test_pddt_wrappers_preserve_the_business_error_and_public_boundaries():
+    source = Pddt(["2024-01-31"], unit="us")
+    with pytest.raises(TypeError, match=r"Pddt\.to_month.*offset"):
+        source.to_month(True)
+    with pytest.raises(TypeError, match=r"Pddt\.is_weekday.*weekday"):
+        source.is_weekday(object())
+    with pytest.raises(TypeError, match=r"Pddt\.toseconds.*utc"):
+        source.toseconds(1)
+
+    class BrokenIndex:
+        def __index__(self):
+            raise business_error
+
+    business_error = RuntimeError("custom offset")
+    with pytest.raises(RuntimeError) as caught:
+        source.to_month(BrokenIndex())
+    assert caught.value is business_error
+    assert any("Pddt.to_month" in note for note in caught.value.__notes__)
+
+
+def test_inline_modules_keep_runtime_signatures_docs_and_inherited_descriptors():
+    package = Path(errors.__file__).parent
+    assert all(not (package / name).exists() for name in ("pydt.pyi", "pddt.pyi", "errors.pyi"))
+    assert Pddt.asi8 is pd.DatetimeIndex.asi8
+    assert Pydt.weekday is datetime.weekday
+    assert errors.ParseError("bad date").args == ("bad date",)
+    assert "interpret text" in errors.ParseError.__doc__
+    assert "offset" in Pddt.to_month.__doc__
+    assert "Examples" in Pydt.combine.__doc__
+    parameters = inspect.signature(Pddt.to_month).parameters
+    assert list(parameters) == ["self", "offset", "day"]
+    assert parameters["offset"].default is inspect.Parameter.empty
+    assert parameters["day"].default is None
+    assert parameters["offset"].annotation is not inspect.Parameter.empty
+    assert inspect.signature(Pddt.to_month).return_annotation is not inspect.Signature.empty
+    assert Pddt(["2024-01-31"]).to_month(1).day.tolist() == [29]
+    assert Pydt(2024, 1, 31).to_month(1).day == 29

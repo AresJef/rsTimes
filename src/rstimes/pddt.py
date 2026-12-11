@@ -4,9 +4,19 @@ Date text inputs and string defaults accept real str subclasses and read
 their native stored content, without calling __str__ or overridden sequence
 methods. Call str(value) explicitly when conversion is intended.
 """
+
+from __future__ import annotations
+
+from collections.abc import Hashable, Iterable
+import datetime as _dt
 from datetime import date, timezone
+from types import NotImplementedType
+from typing import (
+    TYPE_CHECKING, Generic, Literal, Self, SupportsFloat, SupportsIndex, TypeVar,
+    cast, overload,
+)
+
 from zoneinfo import ZoneInfo, available_timezones
-from typing import TYPE_CHECKING
 
 import numpy as np
 from ._core.optional import require_pandas, loaded_polars, configure_pandas, _warn_dependency_version
@@ -82,6 +92,42 @@ from ._pddt.ops import (
     _period,
     _rounded,
 )
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+    from pandas._libs.missing import NAType as _NAType
+    from pandas._libs.tslibs.nattype import NaTType as _NaTType
+    from .delta import Delta
+
+type _DateValue = (
+    str | _dt.date | _dt.datetime | np.datetime64 | SupportsIndex | float
+    | np.float16 | np.float32 | np.float64 | None
+)
+type _DateCollection = Iterable[_DateValue] | np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _Boolean = bool | np.bool_
+type _BoolCollection = Iterable[_Boolean] | np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _Ambiguous = Literal["raise", "NaT", "infer"] | _Boolean | _BoolCollection
+type _Nonexistent = Literal["raise", "NaT", "shift_forward", "shift_backward"] | _dt.timedelta
+type _Missing = None | _NAType | _NaTType
+type _Column = np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _IntegerInput = SupportsIndex | _Missing | Iterable[SupportsIndex | _Missing] | _Column
+type _NumericInput = SupportsIndex | SupportsFloat | _Missing | Iterable[SupportsIndex | SupportsFloat | _Missing] | _Column
+type _ActualDateInput = _dt.date | _Missing | Iterable[_dt.date | _Missing] | _Column
+type _DatetimeInput = _dt.datetime | _Missing | Iterable[_dt.datetime | _Missing] | _Column
+type _NumpyInput = np.datetime64 | _Missing | Iterable[np.datetime64 | _Missing] | _Column
+type _IsoInput = str | _Missing | Iterable[str | _Missing] | _Column
+type _CombineDate = (
+    str | _dt.date | np.datetime64 | int | float | _Missing
+    | Iterable[str | _dt.date | np.datetime64 | int | float | _Missing] | _Column
+)
+type _CombineTime = (
+    str | _dt.time | _dt.datetime | np.datetime64 | int | float | _Missing
+    | Iterable[str | _dt.time | _dt.datetime | np.datetime64 | int | float | _Missing] | _Column
+)
+type _IntegerArgument = SupportsIndex | Iterable[SupportsIndex] | _Column
+type _OptionalField = SupportsIndex | None | Iterable[SupportsIndex | None] | _Column
+type _StoredSelection = SupportsIndex | str | None | Iterable[SupportsIndex | str | None] | _Column
+
 
 _STORAGE_FRACTION_DIGITS = {"s": 0, "ms": 3, "us": 6, "ns": 9}
 
@@ -198,12 +244,39 @@ class Pddt(pd.DatetimeIndex):
         _data: _PandasDateTicks
 
         @property
-        def asi8(self) -> np.ndarray: ...
+        def asi8(self) -> NDArray[np.int64]:
+            """Read integer ticks in the index's current unit.
 
-    def __new__(cls, data, *, unit=None, name=None, copy=False, freq=None,
-                tz=None, default=None, yearfirst=None, dayfirst=None,
-                isoformat=True, strict=False, cfg=None,
-                ambiguous="raise", nonexistent="raise"):
+            Timezone-aware dates use UTC coordinates. Missing dates are the pandas
+            NaT sentinel, -(2**63). The property comes from pandas and keeps its
+            native storage and ownership rules.
+
+            Examples
+            --------
+            >>> from rstimes import Pddt
+            >>> Pddt([1, None], unit="ms").asi8.tolist()
+            [1, -9223372036854775808]
+            """
+            ...
+
+    def __new__(
+        cls,
+        data: _DateCollection,
+        *,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        copy: _Boolean=False,
+        freq: object=None,
+        tz: _dt.tzinfo | str | None=None,
+        default: str | _dt.date | _dt.datetime | int | float | np.datetime64 | None=None,
+        yearfirst: _Boolean | None=None,
+        dayfirst: _Boolean | None=None,
+        isoformat: _Boolean=True,
+        strict: _Boolean=False,
+        cfg: Configs | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """A date index with explicit resolution and shared Rust calendar rules.
 
         Parameters
@@ -239,6 +312,8 @@ class Pddt(pd.DatetimeIndex):
         freq : frequency, optional
             Frequency metadata validated by the final pandas index constructor.
         ambiguous, nonexistent : policy, default 'raise'
+            In Europe/Dublin's repeated hour, ambiguous=True selects summer
+            standard time and False selects winter time with negative DST.
             Policies for interpreting regional local dates. Already-known instants
             do not need another ambiguity decision.
 
@@ -274,23 +349,24 @@ class Pddt(pd.DatetimeIndex):
             target = None if tz is None else _timezone(tz, "tz")
             input_type = type(data)
             if (input_type is np.ndarray and _PREPARED_RANGE_ARRAY is not None
-                    and cls is Pddt and target is None and freq is None
-                    and data.ndim == 1):
-                dtype = data.dtype
-                source_unit = _NAIVE_DATETIME_UNITS.get(dtype)
+                    and cls is Pddt and target is None and freq is None):
+                native = cast(np.ndarray, data)
+                dtype = native.dtype
+                source_unit = _NAIVE_DATETIME_UNITS.get(dtype) if native.ndim == 1 else None
                 if (source_unit is not None and dtype.metadata is None
                         and (unit is None or unit == source_unit)):
-                    _pddt_check_policies(policy, len(data))
+                    _pddt_check_policies(policy, len(native))
                     # The source is already in its final unit. Keep a separate
                     # ndarray header, with private ticks only for copy=True.
-                    values = data.copy() if copy else data.view()
+                    values = native.copy() if copy else native.view()
                     try:
                         array = _PREPARED_RANGE_ARRAY(values, dtype=dtype)
-                        return pd.DatetimeIndex.__new__(cls, array, name=name, copy=False)
+                        return cast("Self", pd.DatetimeIndex.__new__(cls, array, name=name, copy=False))
                     except Exception as error:
                         raise _external_error(error)
             if input_type is pd.DatetimeIndex and cls is Pddt and target is None and freq is None and not copy:
-                array = _index_array(data)
+                index = cast(pd.DatetimeIndex, data)
+                array = _index_array(index)
                 if (
                     type(array) is pd.arrays.DatetimeArray
                     and (
@@ -298,10 +374,10 @@ class Pddt(pd.DatetimeIndex):
                         or (array_zone is None and type(_array_storage(array)) is np.ndarray
                             and array.dtype in _NAIVE_DATETIME_UNITS)
                     )
-                    and data.freq is None
+                    and index.freq is None
                     and (unit is None or unit == array.unit)
                 ):
-                    source_name = data.name
+                    source_name = index.name
                     selected_name = source_name if name is None else name
                     if ((source_name is None or type(source_name) is str)
                             and (selected_name is None or type(selected_name) is str)):
@@ -309,7 +385,7 @@ class Pddt(pd.DatetimeIndex):
                         # Match the no-frequency ndarray exit's omitted freq.
                         # Passing None explicitly mutates the fresh array metadata.
                         try:
-                            return pd.DatetimeIndex.__new__(cls, array.view(), name=selected_name, copy=False)
+                            return cast("Self", pd.DatetimeIndex.__new__(cls, array.view(), name=selected_name, copy=False))
                         except Exception as error:
                             raise _external_error(error)
             values, zone, source_name = _prepare(data, unit, target, copy, default,
@@ -321,10 +397,24 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt", "arguments", None)
 
     @classmethod
-    def parse(cls, data, *, unit=None, name=None, copy=False, freq=None,
-              tz=None, default=None, yearfirst=None, dayfirst=None,
-              isoformat=True, strict=False, cfg=None,
-              ambiguous="raise", nonexistent="raise"):
+    def parse(
+        cls,
+        data: _DateCollection,
+        *,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        copy: _Boolean=False,
+        freq: object=None,
+        tz: _dt.tzinfo | str | None=None,
+        default: str | _dt.date | _dt.datetime | int | float | np.datetime64 | None=None,
+        yearfirst: _Boolean | None=None,
+        dayfirst: _Boolean | None=None,
+        isoformat: _Boolean=True,
+        strict: _Boolean=False,
+        cfg: Configs | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Parse a collection using the same date, unit and timezone rules as Pddt.
 
         Parameters
@@ -360,6 +450,8 @@ class Pddt(pd.DatetimeIndex):
         freq : frequency, optional
             Frequency metadata validated by the final pandas index constructor.
         ambiguous, nonexistent : policy, default 'raise'
+            In Europe/Dublin's repeated hour, ambiguous=True selects summer
+            standard time and False selects winter time with negative DST.
             Policies for interpreting regional local dates. Already-known instants
             do not need another ambiguity decision.
 
@@ -397,7 +489,7 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.parse", "arguments", None)
 
 
-    def as_unit(self, unit, round_ok=True):
+    def as_unit(self, unit: str, round_ok: _Boolean=True) -> Self:
         """Return dates at another storage resolution.
 
         Parameters
@@ -438,7 +530,7 @@ class Pddt(pd.DatetimeIndex):
 
 
     @property
-    def tzinfo(self):
+    def tzinfo(self) -> _dt.tzinfo | None:
         """The timezone shared by this column, or None for naive dates.
 
         Returns
@@ -449,7 +541,7 @@ class Pddt(pd.DatetimeIndex):
         return _index_array(self).tz
 
     @property
-    def tz_available(self):
+    def tz_available(self) -> set[str]:
         """The region names available to ZoneInfo on this system.
 
         Returns
@@ -462,7 +554,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(_external_error(error), "Pddt.tz_available", "arguments", None)
 
-    def is_utc(self):
+    def is_utc(self) -> bool:
         """Return whether this column uses datetime.timezone.utc.
 
         Returns
@@ -472,7 +564,7 @@ class Pddt(pd.DatetimeIndex):
         """
         return _index_array(self).tz is timezone.utc
 
-    def is_local(self):
+    def is_local(self) -> bool:
         """Return whether the column uses the cached process-local timezone.
 
         Returns
@@ -489,7 +581,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(_external_error(error), "Pddt.is_local", "arguments", None)
 
-    def tz_convert(self, tz):
+    def tz_convert(self, tz: _dt.tzinfo | str | None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY011; see tests/typing/pyright_exceptions.json.
         """Convert aware dates to another timezone, preserving actual instants.
 
         Parameters
@@ -523,12 +615,17 @@ class Pddt(pd.DatetimeIndex):
                 return self
             converted = _convert_aware_index(self, array, target)
             if converted is not None:
-                return converted
+                return cast("Self", converted)
             return _finish(type(self), _utc_values(array), zone=target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.tz_convert", "arguments", None)
 
-    def tz_localize(self, tz, ambiguous="raise", nonexistent="raise"):
+    def tz_localize(  # pyright: ignore[reportIncompatibleMethodOverride] -- TY012; see tests/typing/pyright_exceptions.json.
+        self,
+        tz: _dt.tzinfo | str | None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Interpret naive clocks in a region, or remove a zone without moving them.
 
         Parameters
@@ -539,6 +636,8 @@ class Pddt(pd.DatetimeIndex):
         ambiguous : bool, numpy.bool_, str or one-dimensional boolean collection
             'raise', 'NaT' or 'infer', or actual candidate choices. A collection
             matches every input position, including ordinary and missing rows.
+            In Europe/Dublin, True selects summer standard time and False
+            selects winter time with negative DST.
         nonexistent : str or timedelta, default 'raise'
             'raise', 'NaT', 'shift_forward', 'shift_backward', or one clock shift.
             Boundary shifts select the nearest existing boundary at this unit.
@@ -579,7 +678,13 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error, "Pddt.tz_localize", "arguments", None)
 
-    def astimezone(self, tz=None, *, ambiguous="raise", nonexistent="raise"):
+    def astimezone(
+        self,
+        tz: _dt.tzinfo | str | None=None,
+        *,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Convert to a zone; a naive source is first interpreted in local time.
 
         Parameters
@@ -617,7 +722,7 @@ class Pddt(pd.DatetimeIndex):
                 return self
             converted = _convert_aware_index(self, array, target)
             if converted is not None:
-                return converted
+                return cast("Self", converted)
             values = _utc_values(array)
             if array.tz is None:
                 values = _localize_values(values, _local_timezone(), policy, "Pddt.astimezone")
@@ -625,7 +730,15 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error, "Pddt.astimezone", "arguments", None)
 
-    def tz_switch(self, targ_tz, base_tz=None, naive=False, *, ambiguous="raise", nonexistent="raise"):
+    def tz_switch(
+        self,
+        targ_tz: _dt.tzinfo | str | None,
+        base_tz: _dt.tzinfo | str | None=None,
+        naive: _Boolean=False,
+        *,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Convert between zones, optionally keeping the final clock without a zone.
 
         Parameters
@@ -673,7 +786,7 @@ class Pddt(pd.DatetimeIndex):
             if not naive:
                 converted = _convert_aware_index(self, array, target)
                 if converted is not None:
-                    return converted
+                    return cast("Self", converted)
             values = _utc_values(array)
             if array.tz is None:
                 if base_tz is None:
@@ -690,7 +803,14 @@ class Pddt(pd.DatetimeIndex):
 
 
     @classmethod
-    def now(cls, size, *, tz=None, unit=None, name=None):
+    def now(
+        cls,
+        size: SupportsIndex,
+        *,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+    ) -> Self:
         """Repeat one current system time in this column's chosen resolution.
 
         Parameters
@@ -723,7 +843,7 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.now", "arguments", None)
 
     @classmethod
-    def today(cls, size, *, unit=None, name=None):
+    def today(cls, size: SupportsIndex, *, unit: str | None=None, name: Hashable | None=None) -> Self:
         """Repeat the complete current local time, as datetime.today does.
 
         Parameters
@@ -747,7 +867,7 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.today", "arguments", None)
 
     @classmethod
-    def utcnow(cls, size, *, unit=None, name=None):
+    def utcnow(cls, size: SupportsIndex, *, unit: str | None=None, name: Hashable | None=None) -> Self:
         """Repeat one current actual time with datetime.timezone.utc.
 
         Parameters
@@ -771,8 +891,17 @@ class Pddt(pd.DatetimeIndex):
 
 
     @classmethod
-    def fromseconds(cls, seconds, *, size=None, tz=None, unit=None, name=None,
-                    ambiguous="raise", nonexistent="raise"):
+    def fromseconds(
+        cls,
+        seconds: _NumericInput,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Build dates from seconds on the naive epoch clock, optionally attaching tz.
 
         Parameters
@@ -816,8 +945,17 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.fromseconds", "arguments", None)
 
     @classmethod
-    def frommicroseconds(cls, us, *, size=None, tz=None, unit=None, name=None,
-                         ambiguous="raise", nonexistent="raise"):
+    def frommicroseconds(
+        cls,
+        us: _IntegerInput,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Build dates from integer microseconds on the naive epoch clock.
 
         Parameters
@@ -856,7 +994,15 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.frommicroseconds", "arguments", None)
 
     @classmethod
-    def fromtimestamp(cls, ts, *, size=None, tz=None, unit=None, name=None):
+    def fromtimestamp(
+        cls,
+        ts: _NumericInput,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+    ) -> Self:
         """Build from real UTC epoch seconds, converting to a zone or local naive time.
 
         Parameters
@@ -891,7 +1037,14 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.fromtimestamp", "arguments", None)
 
     @classmethod
-    def utcfromtimestamp(cls, ts, *, size=None, unit=None, name=None):
+    def utcfromtimestamp(
+        cls,
+        ts: _NumericInput,
+        *,
+        size: SupportsIndex | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+    ) -> Self:
         """Build aware UTC dates from real POSIX seconds.
 
         Parameters
@@ -917,8 +1070,17 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.utcfromtimestamp", "arguments", None)
 
     @classmethod
-    def fromdate(cls, dt, *, size=None, tz=None, unit=None, name=None,
-                 ambiguous="raise", nonexistent="raise"):
+    def fromdate(
+        cls,
+        dt: _ActualDateInput,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Take the year, month and day from real date values.
 
         Parameters
@@ -951,8 +1113,17 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.fromdate", "arguments", None)
 
     @classmethod
-    def fromdatetime(cls, dt, *, size=None, tz=None, unit=None, name=None,
-                 ambiguous="raise", nonexistent="raise"):
+    def fromdatetime(
+        cls,
+        dt: _DatetimeInput,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Keep local fields from real datetime values.
 
         Parameters
@@ -990,8 +1161,17 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.fromdatetime", "arguments", None)
 
     @classmethod
-    def fromdatetime64(cls, dt64, *, size=None, tz=None, unit=None, name=None,
-                 ambiguous="raise", nonexistent="raise"):
+    def fromdatetime64(
+        cls,
+        dt64: _NumpyInput,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Decode real NumPy datetime64 values and their native units.
 
         Parameters
@@ -1029,8 +1209,17 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.fromdatetime64", "arguments", None)
 
     @classmethod
-    def fromordinal(cls, ordinal, *, size=None, tz=None, unit=None, name=None,
-                 ambiguous="raise", nonexistent="raise"):
+    def fromordinal(
+        cls,
+        ordinal: _IntegerInput,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Build midnights from continuous Gregorian day numbers.
 
         Day 1 is 0001-01-01; zero and negative days are real earlier dates.
@@ -1065,8 +1254,19 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.fromordinal", "arguments", None)
 
     @classmethod
-    def fromisocalendar(cls, year, week, weekday, *, size=None, tz=None, unit=None, name=None,
-                 ambiguous="raise", nonexistent="raise"):
+    def fromisocalendar(
+        cls,
+        year: _IntegerInput,
+        week: _IntegerInput,
+        weekday: _IntegerInput,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Build midnights from ISO year, week and weekday.
 
         Week and weekday must be positive. High week values select the year's last actual ISO week; high weekdays select Sunday.
@@ -1105,8 +1305,18 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.fromisocalendar", "arguments", None)
 
     @classmethod
-    def fromdayofyear(cls, year, doy, *, size=None, tz=None, unit=None, name=None,
-                 ambiguous="raise", nonexistent="raise"):
+    def fromdayofyear(
+        cls,
+        year: _IntegerInput,
+        doy: _IntegerInput,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Build midnights from year and day of year.
 
         Day of year must be positive; high values select that year's final day.
@@ -1143,8 +1353,17 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.fromdayofyear", "arguments", None)
 
     @classmethod
-    def fromisoformat(cls, dtstr, *, size=None, tz=None, unit=None, name=None,
-                      ambiguous="raise", nonexistent="raise"):
+    def fromisoformat(
+        cls,
+        dtstr: _IsoInput,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Build from complete ISO text, without ordinary-text fallback.
 
         Parameters
@@ -1193,8 +1412,18 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.fromisoformat", "arguments", None)
 
     @classmethod
-    def combine(cls, date=None, time=None, *, size=None, tz=None, unit=None,
-                name=None, ambiguous="raise", nonexistent="raise"):
+    def combine(
+        cls,
+        date: _CombineDate=None,
+        time: _CombineTime=None,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Combine date fields with clocks, preserving real clock precision.
 
         Parameters
@@ -1249,8 +1478,19 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.combine", "arguments", None)
 
     @classmethod
-    def strptime(cls, dtstr, fmt, *, size=None, tz=None, unit=None, name=None, cfg=None,
-                 ambiguous="raise", nonexistent="raise"):
+    def strptime(
+        cls,
+        dtstr: _IsoInput,
+        fmt: str,
+        *,
+        size: SupportsIndex | None=None,
+        tz: _dt.tzinfo | str | None=None,
+        unit: str | None=None,
+        name: Hashable | None=None,
+        cfg: Configs | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Read dates from a format using current Configs words and native fields.
 
         Parameters
@@ -1323,10 +1563,27 @@ class Pddt(pd.DatetimeIndex):
 
 
     @classmethod
-    def date_range(cls, start=None, *, end=None, periods=None, freq=None, tz=None,
-                   normalize=False, inclusive="both", unit=None, name=None,
-                   default=None, yearfirst=None, dayfirst=None, isoformat=True,
-                   strict=False, cfg=None, ambiguous="raise", nonexistent="raise"):
+    def date_range(
+        cls,
+        start: _DateValue=None,
+        *,
+        end: _DateValue=None,
+        periods: SupportsIndex | None=None,
+        freq: object=None,
+        tz: _dt.tzinfo | str | None=None,
+        normalize: _Boolean=False,
+        inclusive: Literal['both', 'left', 'right', 'neither']='both',
+        unit: str | None=None,
+        name: Hashable | None=None,
+        default: _DateValue=None,
+        yearfirst: _Boolean | None=None,
+        dayfirst: _Boolean | None=None,
+        isoformat: _Boolean=True,
+        strict: _Boolean=False,
+        cfg: Configs | None=None,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> Self:
         """Generate dates at a fixed duration or calendar frequency.
 
         Parameters
@@ -1414,12 +1671,12 @@ class Pddt(pd.DatetimeIndex):
                 values = values[left:len(values)-right]
             if cls is Pddt and zone is None:
                 if metadata is None:
-                    return _wrap(Pddt, values, name=name)
+                    return _wrap(cls, values, name=name)
                 if not delegate and start is not None and end is None and periods is not None and selected == "us":
                     prepared = _range_prepared_array(values, metadata)
                     if prepared is not None:
                         try:
-                            return pd.DatetimeIndex.__new__(Pddt, prepared, name=name, copy=False)
+                            return cast("Self", pd.DatetimeIndex.__new__(cls, prepared, name=name, copy=False))
                         except Exception as error:
                             raise _external_error(error)
             array = _date_array(values, zone)
@@ -1427,16 +1684,16 @@ class Pddt(pd.DatetimeIndex):
             if cls is Pddt and _ARRAY_HAS_FREQ and validated_freq is not None:
                 # The same DatetimeArray holds the frequency validated above.
                 try:
-                    return pd.DatetimeIndex.__new__(Pddt, array, name=name, copy=False)
+                    return cast("Self", pd.DatetimeIndex.__new__(cls, array, name=name, copy=False))
                 except Exception as error:
                     raise _external_error(error)
-            return _finish(cls, array, name=name, freq=validated_freq)
+            return cast("Self", _finish(cls, array, name=name, freq=validated_freq))
         except Exception as error:
             _raise_argument_context(error, "Pddt.date_range", "arguments", None)
 
 
     @property
-    def pddt(self):
+    def pddt(self) -> _PddtNamespace[Self]:
         """Access date-field operations on this Pddt.
 
         Use index.pddt.replace to set date and clock fields. Direct
@@ -1452,8 +1709,17 @@ class Pddt(pd.DatetimeIndex):
         """
         return _PddtNamespace(self)
 
-    def to_datetime(self, year=None, month=None, day=None, hour=None, minute=None,
-                    second=None, microsecond=None, nanosecond=None):
+    def to_datetime(
+        self,
+        year: _OptionalField=None,
+        month: _OptionalField=None,
+        day: _OptionalField=None,
+        hour: _OptionalField=None,
+        minute: _OptionalField=None,
+        second: _OptionalField=None,
+        microsecond: _OptionalField=None,
+        nanosecond: _OptionalField=None,
+    ) -> Self:
         """Select date and clock fields, fitting a legal day intent to month end.
 
         Parameters
@@ -1480,7 +1746,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error, "Pddt.to_datetime", "arguments", None)
 
-    def to_date(self, year=None, month=None, day=None):
+    def to_date(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None) -> Self:
         """Select calendar fields while retaining the clock and subsecond tail.
 
         Parameters
@@ -1505,7 +1771,14 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error, "Pddt.to_date", "arguments", None)
 
-    def to_time(self, hour=None, minute=None, second=None, microsecond=None, nanosecond=None):
+    def to_time(
+        self,
+        hour: _OptionalField=None,
+        minute: _OptionalField=None,
+        second: _OptionalField=None,
+        microsecond: _OptionalField=None,
+        nanosecond: _OptionalField=None,
+    ) -> Self:
         """Select clock fields while retaining each calendar date.
 
         Parameters
@@ -1530,7 +1803,20 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error, "Pddt.to_time", "arguments", None)
 
-    def add(self, years=0, quarters=0, months=0, weeks=0, days=0, hours=0, minutes=0, seconds=0, milliseconds=0, microseconds=0, nanoseconds=0):
+    def add(
+        self,
+        years: _IntegerArgument=0,
+        quarters: _IntegerArgument=0,
+        months: _IntegerArgument=0,
+        weeks: _IntegerArgument=0,
+        days: _IntegerArgument=0,
+        hours: _IntegerArgument=0,
+        minutes: _IntegerArgument=0,
+        seconds: _IntegerArgument=0,
+        milliseconds: _IntegerArgument=0,
+        microseconds: _IntegerArgument=0,
+        nanoseconds: _IntegerArgument=0,
+    ) -> Self:
         """Add calendar and clock increments in one operation.
 
         Parameters
@@ -1558,7 +1844,20 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error, "Pddt.add", "arguments", None)
 
-    def sub(self, years=0, quarters=0, months=0, weeks=0, days=0, hours=0, minutes=0, seconds=0, milliseconds=0, microseconds=0, nanoseconds=0):
+    def sub(
+        self,
+        years: _IntegerArgument=0,
+        quarters: _IntegerArgument=0,
+        months: _IntegerArgument=0,
+        weeks: _IntegerArgument=0,
+        days: _IntegerArgument=0,
+        hours: _IntegerArgument=0,
+        minutes: _IntegerArgument=0,
+        seconds: _IntegerArgument=0,
+        milliseconds: _IntegerArgument=0,
+        microseconds: _IntegerArgument=0,
+        nanoseconds: _IntegerArgument=0,
+    ) -> Self:
         """Subtract calendar and clock increments in one operation.
 
         Parameters
@@ -1586,7 +1885,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error, "Pddt.sub", "arguments", None)
 
-    def to_year(self, offset, month=None, day=None):
+    def to_year(self, offset: _IntegerArgument, month: _StoredSelection=None, day: _OptionalField=None) -> Self:
         """Move by calendar year periods and apply the optional field choice.
 
         Parameters
@@ -1603,12 +1902,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Dates with the original clock, unit, name and missing positions.
         """
-        try:
-            return _moved(self, "year", offset, month, day, "Pddt.to_year")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_year", "arguments", None)
+        return _moved(self, 'year', offset, month, day, 'Pddt.to_year')
 
-    def to_quarter(self, offset, month=None, day=None):
+    def to_quarter(self, offset: _IntegerArgument, month: _OptionalField=None, day: _OptionalField=None) -> Self:
         """Move by calendar quarter periods and apply the optional field choice.
 
         Parameters
@@ -1625,12 +1921,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Dates with the original clock, unit, name and missing positions.
         """
-        try:
-            return _moved(self, "quarter", offset, month, day, "Pddt.to_quarter")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_quarter", "arguments", None)
+        return _moved(self, 'quarter', offset, month, day, 'Pddt.to_quarter')
 
-    def to_month(self, offset, day=None):
+    def to_month(self, offset: _IntegerArgument, day: _OptionalField=None) -> Self:
         """Move by calendar month periods and apply the optional field choice.
 
         Parameters
@@ -1645,12 +1938,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Dates with the original clock, unit, name and missing positions.
         """
-        try:
-            return _moved(self, "month", offset, None, day, "Pddt.to_month")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_month", "arguments", None)
+        return _moved(self, 'month', offset, None, day, 'Pddt.to_month')
 
-    def to_weekday(self, offset, weekday=None):
+    def to_weekday(self, offset: _IntegerArgument, weekday: _StoredSelection=None) -> Self:
         """Move by whole calendar weeks, then choose a weekday and retain the time of day.
 
         Parameters
@@ -1665,12 +1955,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Dates with the original clock, unit, name and missing positions.
         """
-        try:
-            return _moved(self, "weekday", offset, weekday, None, "Pddt.to_weekday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_weekday", "arguments", None)
+        return _moved(self, 'weekday', offset, weekday, None, 'Pddt.to_weekday')
 
-    def to_day(self, offset):
+    def to_day(self, offset: _IntegerArgument) -> Self:
         """Move by calendar day periods and apply the optional field choice.
 
         Parameters
@@ -1683,12 +1970,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Dates with the original clock, unit, name and missing positions.
         """
-        try:
-            return _moved(self, "day", offset, None, None, "Pddt.to_day")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_day", "arguments", None)
+        return _moved(self, 'day', offset, None, None, 'Pddt.to_day')
 
-    def to_curr_year(self, month=None, day=None):
+    def to_curr_year(self, month: _StoredSelection=None, day: _OptionalField=None) -> Self:
         """Select fields in the current calendar year.
 
         Parameters
@@ -1703,12 +1987,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates preserving clock, resolution, name and NaT positions.
         """
-        try:
-            return _moved(self, "year", 0, month, day, "Pddt.to_curr_year")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_curr_year", "arguments", None)
+        return _moved(self, 'year', 0, month, day, 'Pddt.to_curr_year')
 
-    def to_prev_year(self, month=None, day=None):
+    def to_prev_year(self, month: _StoredSelection=None, day: _OptionalField=None) -> Self:
         """Select fields in the previous calendar year.
 
         Parameters
@@ -1723,12 +2004,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates preserving clock, resolution, name and NaT positions.
         """
-        try:
-            return _moved(self, "year", -1, month, day, "Pddt.to_prev_year")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_prev_year", "arguments", None)
+        return _moved(self, 'year', -1, month, day, 'Pddt.to_prev_year')
 
-    def to_next_year(self, month=None, day=None):
+    def to_next_year(self, month: _StoredSelection=None, day: _OptionalField=None) -> Self:
         """Select fields in the next calendar year.
 
         Parameters
@@ -1743,12 +2021,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates preserving clock, resolution, name and NaT positions.
         """
-        try:
-            return _moved(self, "year", 1, month, day, "Pddt.to_next_year")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_next_year", "arguments", None)
+        return _moved(self, 'year', 1, month, day, 'Pddt.to_next_year')
 
-    def to_curr_quarter(self, month=None, day=None):
+    def to_curr_quarter(self, month: _OptionalField=None, day: _OptionalField=None) -> Self:
         """Select fields in the current calendar quarter.
 
         Parameters
@@ -1763,12 +2038,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates preserving clock, resolution, name and NaT positions.
         """
-        try:
-            return _moved(self, "quarter", 0, month, day, "Pddt.to_curr_quarter")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_curr_quarter", "arguments", None)
+        return _moved(self, 'quarter', 0, month, day, 'Pddt.to_curr_quarter')
 
-    def to_prev_quarter(self, month=None, day=None):
+    def to_prev_quarter(self, month: _OptionalField=None, day: _OptionalField=None) -> Self:
         """Select fields in the previous calendar quarter.
 
         Parameters
@@ -1783,12 +2055,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates preserving clock, resolution, name and NaT positions.
         """
-        try:
-            return _moved(self, "quarter", -1, month, day, "Pddt.to_prev_quarter")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_prev_quarter", "arguments", None)
+        return _moved(self, 'quarter', -1, month, day, 'Pddt.to_prev_quarter')
 
-    def to_next_quarter(self, month=None, day=None):
+    def to_next_quarter(self, month: _OptionalField=None, day: _OptionalField=None) -> Self:
         """Select fields in the next calendar quarter.
 
         Parameters
@@ -1803,12 +2072,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates preserving clock, resolution, name and NaT positions.
         """
-        try:
-            return _moved(self, "quarter", 1, month, day, "Pddt.to_next_quarter")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_next_quarter", "arguments", None)
+        return _moved(self, 'quarter', 1, month, day, 'Pddt.to_next_quarter')
 
-    def to_curr_month(self, day=None):
+    def to_curr_month(self, day: _OptionalField=None) -> Self:
         """Select fields in the current calendar month.
 
         Parameters
@@ -1821,12 +2087,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates preserving clock, resolution, name and NaT positions.
         """
-        try:
-            return _moved(self, "month", 0, None, day, "Pddt.to_curr_month")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_curr_month", "arguments", None)
+        return _moved(self, 'month', 0, None, day, 'Pddt.to_curr_month')
 
-    def to_prev_month(self, day=None):
+    def to_prev_month(self, day: _OptionalField=None) -> Self:
         """Select fields in the previous calendar month.
 
         Parameters
@@ -1839,12 +2102,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates preserving clock, resolution, name and NaT positions.
         """
-        try:
-            return _moved(self, "month", -1, None, day, "Pddt.to_prev_month")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_prev_month", "arguments", None)
+        return _moved(self, 'month', -1, None, day, 'Pddt.to_prev_month')
 
-    def to_next_month(self, day=None):
+    def to_next_month(self, day: _OptionalField=None) -> Self:
         """Select fields in the next calendar month.
 
         Parameters
@@ -1862,12 +2122,9 @@ class Pddt(pd.DatetimeIndex):
         See the complete example at
         https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-calendar.html#reader-pddt-month-and-fields
         """
-        try:
-            return _moved(self, "month", 1, None, day, "Pddt.to_next_month")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_next_month", "arguments", None)
+        return _moved(self, 'month', 1, None, day, 'Pddt.to_next_month')
 
-    def to_curr_weekday(self, weekday=None):
+    def to_curr_weekday(self, weekday: _StoredSelection=None) -> Self:
         """Select a weekday in the current calendar week and keep the time of day.
 
         Parameters
@@ -1880,12 +2137,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates preserving clock, resolution, name and NaT positions.
         """
-        try:
-            return _moved(self, "weekday", 0, weekday, None, "Pddt.to_curr_weekday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_curr_weekday", "arguments", None)
+        return _moved(self, 'weekday', 0, weekday, None, 'Pddt.to_curr_weekday')
 
-    def to_prev_weekday(self, weekday=None):
+    def to_prev_weekday(self, weekday: _StoredSelection=None) -> Self:
         """Select a weekday in the previous calendar week and keep the time of day.
 
         Parameters
@@ -1898,12 +2152,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates preserving clock, resolution, name and NaT positions.
         """
-        try:
-            return _moved(self, "weekday", -1, weekday, None, "Pddt.to_prev_weekday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_prev_weekday", "arguments", None)
+        return _moved(self, 'weekday', -1, weekday, None, 'Pddt.to_prev_weekday')
 
-    def to_next_weekday(self, weekday=None):
+    def to_next_weekday(self, weekday: _StoredSelection=None) -> Self:
         """Select a weekday in the next calendar week and keep the time of day.
 
         Parameters
@@ -1916,12 +2167,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates preserving clock, resolution, name and NaT positions.
         """
-        try:
-            return _moved(self, "weekday", 1, weekday, None, "Pddt.to_next_weekday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_next_weekday", "arguments", None)
+        return _moved(self, 'weekday', 1, weekday, None, 'Pddt.to_next_weekday')
 
-    def to_monday(self):
+    def to_monday(self) -> Self:
         """Move to Monday of the current calendar week, keeping the time of day.
 
         Returns
@@ -1929,12 +2177,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected weekday dates with original resolution and missing values.
         """
-        try:
-            return _moved(self, "weekday", 0, 0, None, "Pddt.to_monday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_monday", "arguments", None)
+        return _moved(self, 'weekday', 0, 0, None, 'Pddt.to_monday')
 
-    def to_tuesday(self):
+    def to_tuesday(self) -> Self:
         """Move to Tuesday of the current calendar week, keeping the time of day.
 
         Returns
@@ -1942,12 +2187,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected weekday dates with original resolution and missing values.
         """
-        try:
-            return _moved(self, "weekday", 0, 1, None, "Pddt.to_tuesday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_tuesday", "arguments", None)
+        return _moved(self, 'weekday', 0, 1, None, 'Pddt.to_tuesday')
 
-    def to_wednesday(self):
+    def to_wednesday(self) -> Self:
         """Move to Wednesday of the current calendar week, keeping the time of day.
 
         Returns
@@ -1955,12 +2197,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected weekday dates with original resolution and missing values.
         """
-        try:
-            return _moved(self, "weekday", 0, 2, None, "Pddt.to_wednesday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_wednesday", "arguments", None)
+        return _moved(self, 'weekday', 0, 2, None, 'Pddt.to_wednesday')
 
-    def to_thursday(self):
+    def to_thursday(self) -> Self:
         """Move to Thursday of the current calendar week, keeping the time of day.
 
         Returns
@@ -1968,12 +2207,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected weekday dates with original resolution and missing values.
         """
-        try:
-            return _moved(self, "weekday", 0, 3, None, "Pddt.to_thursday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_thursday", "arguments", None)
+        return _moved(self, 'weekday', 0, 3, None, 'Pddt.to_thursday')
 
-    def to_friday(self):
+    def to_friday(self) -> Self:
         """Move to Friday of the current calendar week, keeping the time of day.
 
         Returns
@@ -1981,12 +2217,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected weekday dates with original resolution and missing values.
         """
-        try:
-            return _moved(self, "weekday", 0, 4, None, "Pddt.to_friday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_friday", "arguments", None)
+        return _moved(self, 'weekday', 0, 4, None, 'Pddt.to_friday')
 
-    def to_saturday(self):
+    def to_saturday(self) -> Self:
         """Move to Saturday of the current calendar week, keeping the time of day.
 
         Returns
@@ -1994,12 +2227,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected weekday dates with original resolution and missing values.
         """
-        try:
-            return _moved(self, "weekday", 0, 5, None, "Pddt.to_saturday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_saturday", "arguments", None)
+        return _moved(self, 'weekday', 0, 5, None, 'Pddt.to_saturday')
 
-    def to_sunday(self):
+    def to_sunday(self) -> Self:
         """Move to Sunday of the current calendar week, keeping the time of day.
 
         Returns
@@ -2007,12 +2237,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected weekday dates with original resolution and missing values.
         """
-        try:
-            return _moved(self, "weekday", 0, 6, None, "Pddt.to_sunday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_sunday", "arguments", None)
+        return _moved(self, 'weekday', 0, 6, None, 'Pddt.to_sunday')
 
-    def to_yesterday(self):
+    def to_yesterday(self) -> Self:
         """Move one calendar day backward, keeping the clock.
 
         Returns
@@ -2020,12 +2247,9 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             New dates with original resolution, name and missing positions.
         """
-        try:
-            return _moved(self, "day", -1, None, None, "Pddt.to_yesterday")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_yesterday", "arguments", None)
+        return _moved(self, 'day', -1, None, None, 'Pddt.to_yesterday')
 
-    def to_tomorrow(self):
+    def to_tomorrow(self) -> Self:
         """Move one calendar day forward, keeping the clock.
 
         Returns
@@ -2033,13 +2257,46 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             New dates with original resolution, name and missing positions.
         """
-        try:
-            return _moved(self, "day", 1, None, None, "Pddt.to_tomorrow")
-        except Exception as error:
-            _raise_argument_context(error, "Pddt.to_tomorrow", "arguments", None)
+        return _moved(self, 'day', 1, None, None, 'Pddt.to_tomorrow')
 
 
-    def __add__(self, other):
+    @overload
+    def __add__(self, other: _dt.timedelta | np.timedelta64 | Delta) -> Self:
+        """Add a fixed elapsed duration or a calendar Delta.
+
+        Parameters
+        ----------
+        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta or equal-length temporal collection
+            Fixed durations move actual instants. Delta applies calendar fields;
+            Delta collections contain one real Delta per date, without missing
+            increments. Existing pandas DateOffset protocols remain delegated.
+
+        Returns
+        -------
+        Pddt or NotImplemented
+            Dates at this index's resolution, preserving name and NaT positions.
+        """
+        ...
+
+    @overload
+    def __add__(self, other: object) -> Self | pd.DatetimeIndex | NotImplementedType:
+        """Add a fixed elapsed duration or a calendar Delta.
+
+        Parameters
+        ----------
+        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta or equal-length temporal collection
+            Fixed durations move actual instants. Delta applies calendar fields;
+            Delta collections contain one real Delta per date, without missing
+            increments. Existing pandas DateOffset protocols remain delegated.
+
+        Returns
+        -------
+        Pddt or NotImplemented
+            Dates at this index's resolution, preserving name and NaT positions.
+        """
+        ...
+
+    def __add__(self, other: object) -> Self | pd.DatetimeIndex | NotImplementedType:
         """Add a fixed elapsed duration or a calendar Delta.
 
         Parameters
@@ -2059,7 +2316,39 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error, "Pddt.__add__", "other", other)
 
-    def __radd__(self, other):
+    @overload
+    def __radd__(self, other: _dt.timedelta | np.timedelta64 | Delta) -> Self:
+        """Add a duration or Delta on the left with the same date semantics.
+
+        Parameters
+        ----------
+        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta or equal-length temporal collection
+            The elapsed duration or calendar increment to apply.
+
+        Returns
+        -------
+        Pddt or NotImplemented
+            Adjusted dates at the original storage resolution.
+        """
+        ...
+
+    @overload
+    def __radd__(self, other: object) -> Self | pd.DatetimeIndex | NotImplementedType:
+        """Add a duration or Delta on the left with the same date semantics.
+
+        Parameters
+        ----------
+        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta or equal-length temporal collection
+            The elapsed duration or calendar increment to apply.
+
+        Returns
+        -------
+        Pddt or NotImplemented
+            Adjusted dates at the original storage resolution.
+        """
+        ...
+
+    def __radd__(self, other: object) -> Self | pd.DatetimeIndex | NotImplementedType:
         """Add a duration or Delta on the left with the same date semantics.
 
         Parameters
@@ -2077,7 +2366,64 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error, "Pddt.__radd__", "other", other)
 
-    def __sub__(self, other):
+    @overload
+    def __sub__(self, other: _dt.timedelta | np.timedelta64 | Delta) -> Self:
+        """Subtract a duration, calendar Delta or matching date values.
+
+        Parameters
+        ----------
+        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, date-like scalar or equal-length temporal collection
+            Durations move actual instants; Delta reverses calendar increments.
+            Date values produce elapsed differences. Aware and naive valid
+            dates cannot be mixed. Date strings are not guessed here.
+
+        Returns
+        -------
+        Pddt or pandas.TimedeltaIndex or NotImplemented
+            Adjusted dates retain this index's unit. Date differences use the
+            finer source date resolution without discarding a nonzero tail.
+        """
+        ...
+
+    @overload
+    def __sub__(self, other: _dt.date | np.datetime64 | pd.DatetimeIndex) -> pd.TimedeltaIndex:
+        """Subtract a duration, calendar Delta or matching date values.
+
+        Parameters
+        ----------
+        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, date-like scalar or equal-length temporal collection
+            Durations move actual instants; Delta reverses calendar increments.
+            Date values produce elapsed differences. Aware and naive valid
+            dates cannot be mixed. Date strings are not guessed here.
+
+        Returns
+        -------
+        Pddt or pandas.TimedeltaIndex or NotImplemented
+            Adjusted dates retain this index's unit. Date differences use the
+            finer source date resolution without discarding a nonzero tail.
+        """
+        ...
+
+    @overload
+    def __sub__(self, other: object) -> Self | pd.DatetimeIndex | pd.TimedeltaIndex | NotImplementedType:
+        """Subtract a duration, calendar Delta or matching date values.
+
+        Parameters
+        ----------
+        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, date-like scalar or equal-length temporal collection
+            Durations move actual instants; Delta reverses calendar increments.
+            Date values produce elapsed differences. Aware and naive valid
+            dates cannot be mixed. Date strings are not guessed here.
+
+        Returns
+        -------
+        Pddt or pandas.TimedeltaIndex or NotImplemented
+            Adjusted dates retain this index's unit. Date differences use the
+            finer source date resolution without discarding a nonzero tail.
+        """
+        ...
+
+    def __sub__(self, other: object) -> Self | pd.TimedeltaIndex | pd.DatetimeIndex | NotImplementedType:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY013; see tests/typing/pyright_exceptions.json.
         """Subtract a duration, calendar Delta or matching date values.
 
         Parameters
@@ -2098,7 +2444,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error, "Pddt.__sub__", "other", other)
 
-    def to_first_of(self, unit):
+    def to_first_of(self, unit: str) -> Self:
         """Select a period's first day.
 
         Parameters
@@ -2118,12 +2464,9 @@ class Pddt(pd.DatetimeIndex):
         See the complete example at
         https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
-        try:
-            return _period(self,unit,0,False,"Pddt.to_first_of")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.to_first_of","unit",unit)
+        return _period(self, unit, 0, False, 'Pddt.to_first_of')
 
-    def is_first_of(self, unit):
+    def is_first_of(self, unit: str) -> pd.Index:
         """Test for a period's first day.
 
         Parameters
@@ -2143,12 +2486,9 @@ class Pddt(pd.DatetimeIndex):
         See the complete example at
         https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
-        try:
-            return _period(self,unit,0,True,"Pddt.is_first_of")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_first_of","unit",unit)
+        return _period(self, unit, 0, True, 'Pddt.is_first_of')
 
-    def to_last_of(self, unit):
+    def to_last_of(self, unit: str) -> Self:
         """Select a period's last day.
 
         Parameters
@@ -2168,12 +2508,9 @@ class Pddt(pd.DatetimeIndex):
         See the complete example at
         https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
-        try:
-            return _period(self,unit,1,False,"Pddt.to_last_of")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.to_last_of","unit",unit)
+        return _period(self, unit, 1, False, 'Pddt.to_last_of')
 
-    def is_last_of(self, unit):
+    def is_last_of(self, unit: str) -> pd.Index:
         """Test for a period's last day.
 
         Parameters
@@ -2188,12 +2525,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean results; original NaT positions are False.
         """
-        try:
-            return _period(self,unit,1,True,"Pddt.is_last_of")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_last_of","unit",unit)
+        return _period(self, unit, 1, True, 'Pddt.is_last_of')
 
-    def to_start_of(self, unit):
+    def to_start_of(self, unit: str) -> Self:
         """Select a period's start representable instant.
 
         Parameters
@@ -2213,12 +2547,9 @@ class Pddt(pd.DatetimeIndex):
         See the complete example at
         https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
-        try:
-            return _period(self,unit,2,False,"Pddt.to_start_of")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.to_start_of","unit",unit)
+        return _period(self, unit, 2, False, 'Pddt.to_start_of')
 
-    def is_start_of(self, unit):
+    def is_start_of(self, unit: str) -> pd.Index:
         """Test for a period's start representable instant.
 
         Parameters
@@ -2238,12 +2569,9 @@ class Pddt(pd.DatetimeIndex):
         See the complete example at
         https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
-        try:
-            return _period(self,unit,2,True,"Pddt.is_start_of")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_start_of","unit",unit)
+        return _period(self, unit, 2, True, 'Pddt.is_start_of')
 
-    def to_end_of(self, unit):
+    def to_end_of(self, unit: str) -> Self:
         """Select a period's end representable instant.
 
         Parameters
@@ -2263,12 +2591,9 @@ class Pddt(pd.DatetimeIndex):
         See the complete example at
         https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
-        try:
-            return _period(self,unit,3,False,"Pddt.to_end_of")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.to_end_of","unit",unit)
+        return _period(self, unit, 3, False, 'Pddt.to_end_of')
 
-    def is_end_of(self, unit):
+    def is_end_of(self, unit: str) -> pd.Index:
         """Test for a period's end representable instant.
 
         Parameters
@@ -2283,13 +2608,10 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean results; original NaT positions are False.
         """
-        try:
-            return _period(self,unit,3,True,"Pddt.is_end_of")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_end_of","unit",unit)
+        return _period(self, unit, 3, True, 'Pddt.is_end_of')
 
 
-    def normalize(self):
+    def normalize(self) -> Self:
         """Select the first valid representable local instant of each day.
 
         Returns
@@ -2303,12 +2625,9 @@ class Pddt(pd.DatetimeIndex):
         >>> Pddt(["2024-01-02 12:30"]).normalize().hour.tolist()
         [0]
         """
-        try:
-            return _period(self,"D",2,False,"Pddt.normalize")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.normalize","arguments",None)
+        return _period(self, 'D', 2, False, 'Pddt.normalize', error_parameter="arguments")
 
-    def fsp(self, precision):
+    def fsp(self, precision: SupportsIndex) -> Self:
         """Truncate fractional second digits without rounding or changing unit.
 
         Parameters
@@ -2341,7 +2660,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error,"Pddt.fsp","precision",precision)
 
-    def round(self, freq="s"):  # pyright: ignore[reportIncompatibleMethodOverride] -- TY005; see tests/typing/pyright_exceptions.json.
+    def round(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY005; see tests/typing/pyright_exceptions.json.
         """Round to the nearest grid, with ties to even.
 
         Parameters
@@ -2367,7 +2686,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error,"Pddt.round","freq",freq)
 
-    def ceil(self, freq="s"):  # pyright: ignore[reportIncompatibleMethodOverride] -- TY006; see tests/typing/pyright_exceptions.json.
+    def ceil(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY006; see tests/typing/pyright_exceptions.json.
         """Round upward without moving earlier.
 
         Parameters
@@ -2393,7 +2712,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error,"Pddt.ceil","freq",freq)
 
-    def floor(self, freq="s"):  # pyright: ignore[reportIncompatibleMethodOverride] -- TY007; see tests/typing/pyright_exceptions.json.
+    def floor(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY007; see tests/typing/pyright_exceptions.json.
         """Round downward without moving later.
 
         Parameters
@@ -2420,7 +2739,7 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error,"Pddt.floor","freq",freq)
 
 
-    def snap(self, unit="s"):  # pyright: ignore[reportIncompatibleMethodOverride] -- TY008; see tests/typing/pyright_exceptions.json.
+    def snap(self, unit: str='s') -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY008; see tests/typing/pyright_exceptions.json.
         """Select the nearest valid period start; an equal distance goes later.
 
         Parameters
@@ -2438,6 +2757,9 @@ class Pddt(pd.DatetimeIndex):
             Nearest starts measured in actual elapsed time for aware dates,
             or wall-clock distance for naive dates. Missing periods are skipped;
             a partly missing period uses its first valid representable start.
+            Repeated calendar starts (D, W, M, Q, Y) use their first
+            occurrence (fold=0), including midnight in America/Havana.
+            Clock periods (h, min, s and finer) preserve both occurrences.
             Original unit, name, timezone and NaT positions are preserved.
 
         Examples
@@ -2458,7 +2780,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error,"Pddt.snap","unit",unit)
 
-    def isoyear(self):
+    def isoyear(self) -> pd.Index:
         """Return the signed ISO week year.
 
         Returns
@@ -2467,12 +2789,9 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,0,"Pddt.isoyear")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.isoyear","arguments",None)
+        return _calendar_query(self, 0, 'Pddt.isoyear')
 
-    def isoweek(self):
+    def isoweek(self) -> pd.Index:
         """Return the ISO week number, starting at one.
 
         Returns
@@ -2481,12 +2800,9 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,1,"Pddt.isoweek")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.isoweek","arguments",None)
+        return _calendar_query(self, 1, 'Pddt.isoweek')
 
-    def isoweekday(self):
+    def isoweekday(self) -> pd.Index:
         """Return the ISO weekday, Monday one through Sunday seven.
 
         Returns
@@ -2495,12 +2811,9 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,2,"Pddt.isoweekday")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.isoweekday","arguments",None)
+        return _calendar_query(self, 2, 'Pddt.isoweekday')
 
-    def days_in_year(self):
+    def days_in_year(self) -> pd.Index:
         """Return the number of days in the calendar year.
 
         Returns
@@ -2509,12 +2822,9 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,3,"Pddt.days_in_year")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.days_in_year","arguments",None)
+        return _calendar_query(self, 3, 'Pddt.days_in_year')
 
-    def days_bf_year(self):
+    def days_bf_year(self) -> pd.Index:
         """Count days before this year, relative to 0001-01-01.
 
         Returns
@@ -2523,12 +2833,9 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,4,"Pddt.days_bf_year")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.days_bf_year","arguments",None)
+        return _calendar_query(self, 4, 'Pddt.days_bf_year')
 
-    def days_in_quarter(self):
+    def days_in_quarter(self) -> pd.Index:
         """Return the number of days in the calendar quarter.
 
         Returns
@@ -2537,12 +2844,9 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,5,"Pddt.days_in_quarter")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.days_in_quarter","arguments",None)
+        return _calendar_query(self, 5, 'Pddt.days_in_quarter')
 
-    def days_bf_quarter(self):
+    def days_bf_quarter(self) -> pd.Index:
         """Count calendar-year days preceding this quarter.
 
         Returns
@@ -2551,12 +2855,9 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,6,"Pddt.days_bf_quarter")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.days_bf_quarter","arguments",None)
+        return _calendar_query(self, 6, 'Pddt.days_bf_quarter')
 
-    def day_of_quarter(self):
+    def day_of_quarter(self) -> pd.Index:
         """Return the one-based day position within the quarter.
 
         Returns
@@ -2565,12 +2866,9 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,7,"Pddt.day_of_quarter")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.day_of_quarter","arguments",None)
+        return _calendar_query(self, 7, 'Pddt.day_of_quarter')
 
-    def days_bf_month(self):
+    def days_bf_month(self) -> pd.Index:
         """Count calendar-year days preceding this month.
 
         Returns
@@ -2579,12 +2877,9 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,8,"Pddt.days_bf_month")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.days_bf_month","arguments",None)
+        return _calendar_query(self, 8, 'Pddt.days_bf_month')
 
-    def day_of_month(self):
+    def day_of_month(self) -> pd.Index:
         """Return the one-based day position within the month.
 
         Returns
@@ -2593,13 +2888,10 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,9,"Pddt.day_of_month")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.day_of_month","arguments",None)
+        return _calendar_query(self, 9, 'Pddt.day_of_month')
 
     @property
-    def millisecond(self):
+    def millisecond(self) -> pd.Index:
         """Return the 0–999 millisecond part within each second.
 
         Returns
@@ -2608,12 +2900,9 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,10,"Pddt.millisecond")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.millisecond","arguments",None)
+        return _calendar_query(self, 10, 'Pddt.millisecond')
 
-    def is_long_year(self):
+    def is_long_year(self) -> pd.Index:
         """Test whether the calendar year has 53 ISO weeks.
 
         Returns
@@ -2622,12 +2911,9 @@ class Pddt(pd.DatetimeIndex):
             Boolean values, with False at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        try:
-            return _calendar_query(self,105,"Pddt.is_long_year")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_long_year","arguments",None)
+        return _calendar_query(self, 105, 'Pddt.is_long_year')
 
-    def is_year(self, year):
+    def is_year(self, year: _IntegerArgument) -> pd.Index:
         """Test whether each local year equals the supplied year.
 
         Parameters
@@ -2643,12 +2929,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean matches, with False for original NaT dates.
         """
-        try:
-            return _calendar_query(self,100,"Pddt.is_year",year,"year",0)
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_year","year",year)
+        return _calendar_query(self, 100, 'Pddt.is_year', year, 'year', 0)
 
-    def is_quarter(self, quarter):
+    def is_quarter(self, quarter: _IntegerArgument) -> pd.Index:
         """Test whether each date lies in the supplied quarter of its year.
 
         Parameters
@@ -2664,12 +2947,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean matches, with False for original NaT dates.
         """
-        try:
-            return _calendar_query(self,101,"Pddt.is_quarter",quarter,"quarter",0)
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_quarter","quarter",quarter)
+        return _calendar_query(self, 101, 'Pddt.is_quarter', quarter, 'quarter', 0)
 
-    def is_month(self, month):
+    def is_month(self, month: SupportsIndex | str | Iterable[SupportsIndex | str] | _Column) -> pd.Index:
         """Test whether each local month equals the supplied number or registered month name.
 
         Parameters
@@ -2685,12 +2965,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean matches, with False for original NaT dates.
         """
-        try:
-            return _calendar_query(self,102,"Pddt.is_month",month,"month",1)
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_month","month",month)
+        return _calendar_query(self, 102, 'Pddt.is_month', month, 'month', 1)
 
-    def is_weekday(self, weekday):
+    def is_weekday(self, weekday: SupportsIndex | str | Iterable[SupportsIndex | str] | _Column) -> pd.Index:
         """Test for a local weekday by name or by number, with Monday as 0.
 
         Parameters
@@ -2706,12 +2983,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean matches, with False for original NaT dates.
         """
-        try:
-            return _calendar_query(self,103,"Pddt.is_weekday",weekday,"weekday",2)
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_weekday","weekday",weekday)
+        return _calendar_query(self, 103, 'Pddt.is_weekday', weekday, 'weekday', 2)
 
-    def is_day(self, day):
+    def is_day(self, day: _IntegerArgument) -> pd.Index:
         """Test whether each local day of the month equals the supplied day.
 
         Parameters
@@ -2727,12 +3001,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean matches, with False for original NaT dates.
         """
-        try:
-            return _calendar_query(self,104,"Pddt.is_day",day,"day",0)
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_day","day",day)
+        return _calendar_query(self, 104, 'Pddt.is_day', day, 'day', 0)
 
-    def leap_bt_year(self, year):
+    def leap_bt_year(self, year: _IntegerArgument) -> pd.Index:
         """Count leap years between two years, including the smaller only.
 
         Parameters
@@ -2748,14 +3019,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 leap counts, with pd.NA for original NaT dates.
         """
-        try:
-            return _calendar_query(self,11,"Pddt.leap_bt_year",year,"year",0)
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.leap_bt_year","year",year)
+        return _calendar_query(self, 11, 'Pddt.leap_bt_year', year, 'year', 0)
 
 
     @property
-    def year(self):
+    def year(self) -> pd.Index:
         """Calendar years, preserving signed wide years and pandas missing values.
 
         Returns
@@ -2764,12 +3032,9 @@ class Pddt(pd.DatetimeIndex):
             Standard int32 years when representable, int64 for wider years,
             or float64 with NaN at missing positions. The source name is retained.
         """
-        try:
-            return _calendar_query(self,200,"Pddt.year")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.year","arguments",None)
+        return _calendar_query(self, 200, 'Pddt.year')
 
-    def isocalendar(self):
+    def isocalendar(self) -> pd.DataFrame:
         """Get the ISO week year, week number, and weekday for each date.
 
         Returns
@@ -2791,12 +3056,9 @@ class Pddt(pd.DatetimeIndex):
         >>> print(dates.isocalendar()["year"].tolist())
         [-1, <NA>]
         """
-        try:
-            return _calendar_query(self,201,"Pddt.isocalendar")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.isocalendar","data",self)
+        return _calendar_query(self, 201, 'Pddt.isocalendar', error_parameter="data")
 
-    def is_dst(self):
+    def is_dst(self) -> pd.Index:
         """Test whether each local date has a nonzero daylight-saving offset.
 
         Returns
@@ -2804,12 +3066,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             A bool index of the same length. Naive and missing dates return False; negative DST also counts as DST.
         """
-        try:
-            return _calendar_query(self,106,"Pddt.is_dst")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_dst","data",self)
+        return _calendar_query(self, 106, 'Pddt.is_dst', error_parameter="data")
 
-    def utcoffset_seconds(self):
+    def utcoffset_seconds(self) -> pd.Index:
         """Return each actual UTC offset, rounded down to whole seconds.
 
         Returns
@@ -2817,12 +3076,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             An Int64 index of the same length. Naive and missing dates return pd.NA. Fractional negative offsets round toward the earlier second.
         """
-        try:
-            return _calendar_query(self,12,"Pddt.utcoffset_seconds")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.utcoffset_seconds","data",self)
+        return _calendar_query(self, 12, 'Pddt.utcoffset_seconds', error_parameter="data")
 
-    def is_past(self):
+    def is_past(self) -> pd.Index:
         """Test whether dates precede one current clock reading.
 
         Returns
@@ -2830,12 +3086,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             A bool index of the same length. Aware dates compare actual instants; naive dates compare local wall clocks. Equal and missing dates return False.
         """
-        try:
-            return _calendar_query(self,107,"Pddt.is_past")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_past","data",self)
+        return _calendar_query(self, 107, 'Pddt.is_past', error_parameter="data")
 
-    def is_future(self):
+    def is_future(self) -> pd.Index:
         """Test whether dates follow one current clock reading.
 
         Returns
@@ -2843,12 +3096,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             A bool index of the same length. Aware dates compare actual instants; naive dates compare local wall clocks. Equal and missing dates return False.
         """
-        try:
-            return _calendar_query(self,108,"Pddt.is_future")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.is_future","data",self)
+        return _calendar_query(self, 108, 'Pddt.is_future', error_parameter="data")
 
-    def diff(self,dtobj,unit,absolute=False,inclusive="one"):  # pyright: ignore[reportIncompatibleMethodOverride] -- TY009; see tests/typing/pyright_exceptions.json.
+    def diff(self, dtobj: _DateValue | _DateCollection, unit: str, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY009; see tests/typing/pyright_exceptions.json.
         """Count unit boundaries between dates and scalar or positional targets.
 
         Parameters
@@ -2889,7 +3139,7 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error,"Pddt.diff","arguments",None)
 
     @property
-    def values_naive(self):
+    def values_naive(self) -> np.ndarray:
         """Return a datetime64 array containing local wall-clock values.
 
         Returns
@@ -2913,7 +3163,7 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error,"Pddt.values_naive","data",self)
 
 
-    def toseconds(self,utc=False):
+    def toseconds(self, utc: _Boolean=False) -> pd.Index:
         """Return floating seconds from the epoch in wall-clock or UTC coordinates.
 
         Parameters
@@ -2934,12 +3184,9 @@ class Pddt(pd.DatetimeIndex):
         >>> x.toseconds().tolist(), x.toseconds(utc=True).tolist()
         ([28800.0], [0.0])
         """
-        try:
-            return _numeric_export(self,0,"Pddt.toseconds",_boolean(utc,"Pddt.toseconds","utc"))
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.toseconds","utc",utc)
+        return _numeric_export(self, 0, 'Pddt.toseconds', utc)
 
-    def tomicroseconds(self,utc=False):
+    def tomicroseconds(self, utc: _Boolean=False) -> pd.Index:
         """Return integer epoch microseconds from local or UTC coordinates.
 
         Parameters
@@ -2961,12 +3208,9 @@ class Pddt(pd.DatetimeIndex):
         >>> x.tomicroseconds().tolist(), x.tomicroseconds(utc=True).tolist()
         ([28800000000], [0])
         """
-        try:
-            return _numeric_export(self,1,"Pddt.tomicroseconds",_boolean(utc,"Pddt.tomicroseconds","utc"))
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.tomicroseconds","utc",utc)
+        return _numeric_export(self, 1, 'Pddt.tomicroseconds', utc)
 
-    def toordinal(self):
+    def toordinal(self) -> pd.Index:
         """Return local Gregorian day numbers, with 0001-01-01 as day one.
 
         Returns
@@ -2974,12 +3218,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 ordinals, retaining missing dates and wide years.
         """
-        try:
-            return _numeric_export(self,2,"Pddt.toordinal")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.toordinal","data",self)
+        return _numeric_export(self, 2, 'Pddt.toordinal')
 
-    def timestamp(self):
+    def timestamp(self) -> pd.Index:
         """Return actual UTC epoch seconds, interpreting naive dates locally.
 
         Returns
@@ -2989,12 +3230,9 @@ class Pddt(pd.DatetimeIndex):
             nonexistent local times require tz_localize() with explicit policies
             before this conversion. Already-aware dates keep their instants.
         """
-        try:
-            return _numeric_export(self,3,"Pddt.timestamp")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.timestamp","data",self)
+        return _numeric_export(self, 3, 'Pddt.timestamp')
 
-    def timedf(self):
+    def timedf(self) -> pd.DataFrame:
         """Return nine local calendar/clock fields in struct_time order.
 
         Returns
@@ -3004,12 +3242,9 @@ class Pddt(pd.DatetimeIndex):
             seven Int8 columns. tm_isdst is -1 when DST is unspecified, otherwise
             zero or one. A missing date fills all nine cells with pd.NA.
         """
-        try:
-            return _numeric_export(self,4,"Pddt.timedf")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.timedf","data",self)
+        return _numeric_export(self, 4, 'Pddt.timedf')
 
-    def utctimedf(self):
+    def utctimedf(self) -> pd.DataFrame:
         """Return nine UTC calendar/clock fields, with tm_isdst equal to zero.
 
         Returns
@@ -3019,12 +3254,9 @@ class Pddt(pd.DatetimeIndex):
             dates use UTC; naive dates retain their clock without guessing local
             timezone. Missing dates fill all nine cells with pd.NA.
         """
-        try:
-            return _numeric_export(self,5,"Pddt.utctimedf")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.utctimedf","data",self)
+        return _numeric_export(self, 5, 'Pddt.utctimedf')
 
-    def isoformat(self,sep="T",timespec="auto"):
+    def isoformat(self, sep: str='T', timespec: str='auto') -> pd.Index:
         """Return ISO date strings with chosen display precision.
 
         Parameters
@@ -3056,7 +3288,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error,"Pddt.isoformat","options",(sep,timespec))
 
-    def strftime(self,format: str) -> pd.Index:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY010; see tests/typing/pyright_exceptions.json.
+    def strftime(self, format: str) -> pd.Index:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY010; see tests/typing/pyright_exceptions.json.
         """Format with complete system rules and exact fractional directives.
 
         Parameters
@@ -3078,6 +3310,12 @@ class Pddt(pd.DatetimeIndex):
         >>> from rstimes import Pddt
         >>> Pddt(["2024-01-01T12:34:56.123456789"]).strftime("%f %.3f").tolist()
         ['123456789 .123']
+
+        Additional examples
+        -------------------
+        >>> from rstimes import Pddt
+        >>> Pddt([123456789], unit="ns").strftime("%f|%.3f|%.0f").tolist()
+        ['123456789|.123|']
         """
         try:
             kind = type(format)
@@ -3096,7 +3334,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error,"Pddt.strftime","format",format)
 
-    def datetime(self):
+    def datetime(self) -> np.ndarray:
         """Return an object array of Pydt dates.
 
         Returns
@@ -3104,14 +3342,11 @@ class Pddt(pd.DatetimeIndex):
         numpy.ndarray
             Each valid date becomes a Pydt with actual timezone and fold; missing dates are pd.NaT. Nanoseconds are floored to microseconds only at this output. Dates outside years 1 through 9999 raise the target error.
         """
-        try:
-            return _object_export(self,0,"Pddt.datetime")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.datetime","data",self)
+        return _object_export(self, 0, 'Pddt.datetime')
 
     @property
 
-    def date(self):
+    def date(self) -> np.ndarray:
         """Return an object array of Python dates.
 
         Returns
@@ -3119,14 +3354,11 @@ class Pddt(pd.DatetimeIndex):
         numpy.ndarray
             Local calendar dates are exported; missing dates are pd.NaT. Python date capacity is checked at this output.
         """
-        try:
-            return _object_export(self,1,"Pddt.date")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.date","data",self)
+        return _object_export(self, 1, 'Pddt.date')
 
     @property
 
-    def time(self):
+    def time(self) -> np.ndarray:
         """Return local Python times without attached timezone.
 
         Returns
@@ -3134,14 +3366,11 @@ class Pddt(pd.DatetimeIndex):
         numpy.ndarray
             Clock fields and fold are retained, with microsecond precision. Missing dates are pd.NaT.
         """
-        try:
-            return _object_export(self,2,"Pddt.time")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.time","data",self)
+        return _object_export(self, 2, 'Pddt.time')
 
     @property
 
-    def timetz(self):
+    def timetz(self) -> np.ndarray:
         """Return local Python times retaining timezone and fold.
 
         Returns
@@ -3149,12 +3378,9 @@ class Pddt(pd.DatetimeIndex):
         numpy.ndarray
             The actual clock, timezone and fold are retained at microsecond precision. Missing dates are pd.NaT.
         """
-        try:
-            return _object_export(self,3,"Pddt.timetz")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.timetz","data",self)
+        return _object_export(self, 3, 'Pddt.timetz')
 
-    def tzname(self):
+    def tzname(self) -> pd.Index:
         """Return actual timezone names for each represented date.
 
         Returns
@@ -3162,12 +3388,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Winter and summer names may differ. Naive or missing dates return None.
         """
-        try:
-            return _object_export(self,4,"Pddt.tzname")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.tzname","data",self)
+        return _object_export(self, 4, 'Pddt.tzname')
 
-    def ctime(self):
+    def ctime(self) -> pd.Index:
         """Return standard English ctime strings.
 
         Returns
@@ -3175,12 +3398,9 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Day numbers are space-padded, for example Tue Oct  1 08:19:05 2024. Fractions and timezone text are omitted; dates are unchanged.
         """
-        try:
-            return _object_export(self,6,"Pddt.ctime")
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.ctime","data",self)
+        return _object_export(self, 6, 'Pddt.ctime')
 
-    def month_name(self,locale=None):
+    def month_name(self, locale: str | None=None) -> pd.Index:
         """Return localized full month names from the shared CLDR rules.
 
         Parameters
@@ -3194,12 +3414,9 @@ class Pddt(pd.DatetimeIndex):
             Local calendar names, retaining missing dates and the index name.
             Parsing Configs do not change these language names.
         """
-        try:
-            return _object_export(self,7,"Pddt.month_name",locale)
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.month_name","locale",locale)
+        return _object_export(self, 7, 'Pddt.month_name', locale)
 
-    def weekday_name(self,locale=None):
+    def weekday_name(self, locale: str | None=None) -> pd.Index:
         """Return localized full weekday names from the shared CLDR rules.
 
         Parameters
@@ -3213,12 +3430,9 @@ class Pddt(pd.DatetimeIndex):
             Local calendar names, retaining missing dates and the index name.
             Parsing Configs do not change these language names.
         """
-        try:
-            return _object_export(self,8,"Pddt.weekday_name",locale)
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.weekday_name","locale",locale)
+        return _object_export(self, 8, 'Pddt.weekday_name', locale)
 
-    def copy(self,name=None,deep=False):
+    def copy(self, name: Hashable | None=None, deep: _Boolean=False) -> Self:
         """Copy dates and business state without rerunning business initialization.
 
         Parameters
@@ -3250,7 +3464,7 @@ class Pddt(pd.DatetimeIndex):
         except Exception as error:
             _raise_argument_context(error,"Pddt.copy","deep",deep)
 
-    def __copy__(self):
+    def __copy__(self) -> Self:
         """Make a shallow copy using the actual Python state/reduction hooks.
 
         Returns
@@ -3261,7 +3475,7 @@ class Pddt(pd.DatetimeIndex):
         """
         return _copy_value(self,_restore_pddt_copy,False)
 
-    def __deepcopy__(self,memo):
+    def __deepcopy__(self, memo: dict[int, object]) -> Self:
         """Deep-copy dates and business state with Python's existing memo.
 
         Parameters
@@ -3277,7 +3491,7 @@ class Pddt(pd.DatetimeIndex):
         """
         return _copy_value(self,_restore_pddt_copy,True,memo)
 
-    def __getstate__(self):
+    def __getstate__(self) -> object:
         """Return an independent snapshot of business dictionary and slots.
 
         Returns
@@ -3288,7 +3502,7 @@ class Pddt(pd.DatetimeIndex):
         """
         return _capture_state(self)
 
-    def __setstate__(self,state):
+    def __setstate__(self, state: object) -> None:
         """Restore ordinary business state without replacing date internals.
 
         Parameters
@@ -3305,7 +3519,7 @@ class Pddt(pd.DatetimeIndex):
         """
         _apply_state(self,state)
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[object, ...]:
         """Return the new versioned Pddt pickle recipe and business state.
 
         Returns
@@ -3316,7 +3530,7 @@ class Pddt(pd.DatetimeIndex):
         """
         return _pickle_recipe(self,_restore_pddt)
 
-    def __reduce_ex__(self,protocol):
+    def __reduce_ex__(self, protocol: SupportsIndex) -> str | tuple[object, ...]:
         """Return the pickle recipe, respecting a live custom reduce hook.
 
         Parameters
@@ -3332,11 +3546,16 @@ class Pddt(pd.DatetimeIndex):
         return _state_reduce(self, protocol)
 
 
+
+
 _register_index(Pddt)
 _register_state(Pddt)
 
 
-class _PddtNamespace:
+_PddtT = TypeVar("_PddtT", bound=Pddt)
+
+
+class _PddtNamespace(Generic[_PddtT]):
     """Pddt-only date-field operations, separate from pandas value replacement.
 
     Parameters
@@ -3347,12 +3566,36 @@ class _PddtNamespace:
     """
     __slots__ = ("_index",)
 
-    def __init__(self, index):
+    def __init__(self, index: _PddtT) -> None:
+        """Retain the owning Pddt without constructing another date index.
+
+        Parameters
+        ----------
+        index : Pddt
+            Immutable source date index.
+
+        Returns
+        -------
+        None
+            The namespace is ready for field operations.
+        """
         self._index = index
 
-    def replace(self, year=None, month=None, day=None, hour=None, minute=None,
-                second=None, microsecond=None, nanosecond=None, tzinfo=_UNSET, *,
-                ambiguous="raise", nonexistent="raise"):
+    def replace(
+        self,
+        year: _OptionalField=None,
+        month: _OptionalField=None,
+        day: _OptionalField=None,
+        hour: _OptionalField=None,
+        minute: _OptionalField=None,
+        second: _OptionalField=None,
+        microsecond: _OptionalField=None,
+        nanosecond: _OptionalField=None,
+        tzinfo: _dt.tzinfo | str | None = cast("_dt.tzinfo | str | None", _UNSET),
+        *,
+        ambiguous: _Ambiguous='raise',
+        nonexistent: _Nonexistent='raise',
+    ) -> _PddtT:
         """Replace selected fields exactly; every resulting date must be valid.
 
         Parameters

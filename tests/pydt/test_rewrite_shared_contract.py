@@ -185,11 +185,12 @@ def test_fromseconds_base_and_subclass_share_parse_microsecond_projection(second
         assert result == expected
 
 
-def test_fromseconds_runtime_and_stub_describe_the_earlier_microsecond():
-    stub_path = Path(pydt.__file__).with_suffix(".pyi")
-    stub = ast.parse(stub_path.read_text(encoding="utf-8"))
-    cls = next(node for node in stub.body if isinstance(node, ast.ClassDef) and node.name == "Pydt")
+def test_fromseconds_runtime_and_source_describe_the_earlier_microsecond():
+    source = ast.parse(Path(pydt.__file__).read_text(encoding="utf-8"))
+    cls = next(node for node in source.body if isinstance(node, ast.ClassDef) and node.name == "Pydt")
     method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "fromseconds")
+    assert method.returns is not None
+    assert all(arg.annotation is not None for arg in method.args.args[1:])
     phrase = "Floating inputs follow parse and round down to the earlier microsecond."
     for doc in (Pydt.fromseconds.__doc__, ast.get_docstring(method)):
         assert doc is not None and phrase in doc

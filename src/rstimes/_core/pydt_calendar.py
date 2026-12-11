@@ -1,6 +1,8 @@
 """Scalar calendar queries shared by the Pydt public class."""
 
-from typing import TYPE_CHECKING
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, SupportsIndex
 
 from .._native import (
     _pydt_calendar, _pydt_flag, _pydt_iso, _pydt_leaps, _pydt_matches,
@@ -17,16 +19,18 @@ else:
 
 
 class _CalendarMethods(_CalendarBase):
+    """Calendar queries over the scalar datetime storage inherited by Pydt."""
+
     __slots__ = ()
 
-    def isoyear(self):
+    def isoyear(self) -> int:
         """ISO week-numbering year. It can differ from the calendar year near New Year."""
         try:
             return _pydt_iso(self, True)
         except Exception as error:
             _raise_argument_context(error, "Pydt.isoyear", "arguments", None)
 
-    def isoweek(self):
+    def isoweek(self) -> int:
         """Return the ISO week number, from 1 through 53.
 
         Returns
@@ -40,7 +44,7 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.isoweek", "arguments", None)
 
 
-    def is_year(self, year):
+    def is_year(self, year: SupportsIndex) -> bool:
         """Return whether the year equals year.
 
         Parameters
@@ -69,7 +73,7 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_year", "arguments", None)
 
-    def leap_bt_year(self, year):
+    def leap_bt_year(self, year: SupportsIndex) -> int:
         """Count leap years in the half-open interval between the two years.
 
         Parameters
@@ -97,7 +101,7 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.leap_bt_year", "arguments", None)
 
     @property
-    def quarter(self):
+    def quarter(self) -> int:
         """Calendar quarter, 1 through 4.
 
         Returns
@@ -110,7 +114,7 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.quarter", "arguments", None)
 
-    def is_quarter(self, quarter):
+    def is_quarter(self, quarter: SupportsIndex) -> bool:
         """Return whether this value belongs to the requested quarter.
 
         Parameters
@@ -138,7 +142,7 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_quarter", "arguments", None)
 
-    def is_month(self, month):
+    def is_month(self, month: SupportsIndex | str) -> bool:
         """Test a month number or a name in the library's default vocabulary.
 
         Parameters
@@ -168,7 +172,7 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_month", "month", month)
 
-    def is_weekday(self, weekday):
+    def is_weekday(self, weekday: SupportsIndex | str) -> bool:
         """Test a weekday number (Monday=0) or a default weekday name.
 
         Parameters
@@ -198,7 +202,7 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_weekday", "weekday", weekday)
 
-    def is_day(self, day):
+    def is_day(self, day: SupportsIndex) -> bool:
         """Return whether the day of month equals day.
 
         Parameters
@@ -227,18 +231,19 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_day", "arguments", None)
 
-    def month_name(self, locale=None):
-        """Return the full month name, in the requested language.
+    def month_name(self, locale: str | None=None) -> str:
+        """Return the full month name in the requested language.
 
         Parameters
         ----------
         locale : str | None, default None
-            CLDR locale identifier, such as 'en_US' or 'zh_CN'. None uses English.
+            CLDR locale identifier, for example 'en_US' or 'zh_CN'. None uses English.
+            An unknown identifier raises ValueError; other input types raise TypeError.
 
         Returns
         -------
         str
-            the full month name, in the requested language.
+            the full month name in the requested language.
 
         Raises
         ------
@@ -254,18 +259,19 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.month_name", "locale", locale)
 
-    def weekday_name(self, locale=None):
-        """Return the full weekday name, in the requested language.
+    def weekday_name(self, locale: str | None=None) -> str:
+        """Return the full weekday name in the requested language.
 
         Parameters
         ----------
         locale : str | None, default None
-            CLDR locale identifier, such as 'en_US' or 'zh_CN'. None uses English.
+            CLDR locale identifier, for example 'en_US' or 'zh_CN'. None uses English.
+            An unknown identifier raises ValueError; other input types raise TypeError.
 
         Returns
         -------
         str
-            the full weekday name, in the requested language.
+            the full weekday name in the requested language.
 
         Raises
         ------
@@ -282,7 +288,7 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.weekday_name", "locale", locale)
 
     @property
-    def millisecond(self):
+    def millisecond(self) -> int:
         """Millisecond part of the current second, from 0 through 999.
 
         Returns
@@ -296,11 +302,11 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.millisecond", "arguments", None)
 
 
-    def is_long_year(self):
+    def is_long_year(self) -> bool:
         """Return whether the local calendar year contains 53 ISO weeks.
 
-        Use the datetime's local Gregorian year even when the date's ISO week
-        belongs to the preceding or following year.
+        Use the datetime's local Gregorian year even when the date's ISO week belongs
+        to the preceding or following year.
 
         Returns
         -------
@@ -320,7 +326,7 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_long_year", "arguments", None)
 
-    def days_in_year(self):
+    def days_in_year(self) -> int:
         """Return the number of days in this year.
 
         Returns
@@ -333,7 +339,7 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.days_in_year", "arguments", None)
 
-    def days_bf_year(self):
+    def days_bf_year(self) -> int:
         """Return the number of days before this year, starting at year 1.
 
         Returns
@@ -347,7 +353,7 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.days_bf_year", "arguments", None)
 
 
-    def days_in_quarter(self):
+    def days_in_quarter(self) -> int:
         """Return the number of days in this quarter.
 
         Returns
@@ -360,7 +366,7 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.days_in_quarter", "arguments", None)
 
-    def days_bf_quarter(self):
+    def days_bf_quarter(self) -> int:
         """Return the number of days in the year before this quarter.
 
         Returns
@@ -373,7 +379,7 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.days_bf_quarter", "arguments", None)
 
-    def day_of_quarter(self):
+    def day_of_quarter(self) -> int:
         """Return the day number within this quarter, starting at 1.
 
         Returns
@@ -387,7 +393,7 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.day_of_quarter", "arguments", None)
 
 
-    def days_bf_month(self):
+    def days_bf_month(self) -> int:
         """Return the number of days in the year before this month.
 
         Returns
@@ -400,7 +406,7 @@ class _CalendarMethods(_CalendarBase):
         except Exception as error:
             _raise_argument_context(error, "Pydt.days_bf_month", "arguments", None)
 
-    def day_of_month(self):
+    def day_of_month(self) -> int:
         """Return the day number within this month.
 
         Returns
