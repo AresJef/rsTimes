@@ -29,7 +29,9 @@ rsTimes 是 Python（`src/rstimes/`）与 Rust（`crates/`、宿主入口 `rust/
 
 ## 4. 契约、代码与证据索引
 
-改动具体模块前，按需查阅对应现行契约；行为、签名改动同步源码、`.pyi`、docstring、文档与 demo。改 Polars 签名时，更新 [`tools/stubs/`](tools/stubs/) 中的模板与签名来源，运行 `tools/generate_pldt_stubs.py` 生成 `src/rstimes/pldt.pyi` 的 Pldt、Series、Expr 三处存根块。手工维护 `src/rstimes/_native.pyi` 的类型注解，脚本通过 AST 核验受审 FFI 参数形状及调用点的参数绑定。CI 运行 `tools/generate_pldt_stubs.py --check`，核验生成结果的字节一致性、三个接口及 FFI 边界。
+改动具体模块前，按需查阅对应现行契约。行为、签名改动同步源码、`.pyi`、docstring、文档与 demo。改 Polars 签名时，更新 [`tools/stubs/`](tools/stubs/) 中的模板与签名来源，运行 `tools/generate_pldt_stubs.py` 生成 `src/rstimes/pldt.pyi`。CI 运行 `tools/generate_pldt_stubs.py --check`，核验生成结果与已提交的存根逐字节一致（含文档版本链接），并核验 `Pldt`、`Series.pldt`、`Expr.pldt` 三个接口的运行时签名投影。
+
+手工维护 `src/rstimes/_native.pyi` 的类型注解。`tools/check_typing.py` 动态自省已安装扩展的全部顶层函数和导出类，与该存根及其公开再导出声明双向核验签名，并检查 Python 直接 FFI 调用点的参数绑定。
 
 | 需要什么 | 去哪里查 |
 | --- | --- |

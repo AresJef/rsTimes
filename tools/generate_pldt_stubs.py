@@ -570,13 +570,8 @@ def main() -> int:
     try:
         modules = runtime_modules()
         generated = render_stub(modules)
-        if args.check:
-            # The committed stub can retain the published guide version until
-            # it is regenerated. Every other byte, including anchors, must match.
-            installed = STUB.read_bytes().decode("utf-8")
-            installed = VERSIONED_LINK.sub(lambda match: f"{match[1]}{DOCS_VERSION}/", installed)
-            if installed != generated:
-                raise ValueError("src/rstimes/pldt.pyi drifted; run python -I -B tools/generate_pldt_stubs.py")
+        if args.check and STUB.read_bytes() != generated.encode("utf-8"):
+            raise ValueError("src/rstimes/pldt.pyi drifted; run python -I -B tools/generate_pldt_stubs.py")
         stub = ast.parse(generated, filename=str(STUB))
         check_surfaces(stub, modules)
         if not args.check:

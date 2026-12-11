@@ -17,22 +17,23 @@ Pydt, Pddt and errors ship inline PEP 561 annotations. Delta, Parser and the
 dynamic Pldt namespace surfaces ship explicit stubs. Generate `pldt.pyi` from
 the declarations in `tools/stubs/pldt.pyi.in`, runtime docstrings and the
 receiver-specific changes in `tools/stubs/pldt_docs.toml`. The guide version
-comes from `pyproject.toml`. `generate_pldt_stubs.py --check` verifies the three
-Polars surfaces and the generated file, allowing published guide-version
-differences when the destination paths and anchors match.
+comes from `pyproject.toml`. `generate_pldt_stubs.py --check` requires the
+generated output to match the committed `src/rstimes/pldt.pyi` byte for byte,
+including guide-version links. It also checks the runtime signature projections
+for `Pldt`, `Series.pldt`, and `Expr.pldt`.
 
 The installed check runs all 18 Pyright fixtures with exact rejection locations.
 `verifytypes --ignoreexternal` must resolve the package inside the selected
 Python environment and report zero unknown and ambiguous exported types.
 Source-directory resolution is disabled for these checks.
 
-The native signature check compares the installed extension to the source
-`_native.pyi` and its public re-exports. It checks every top-level native
-function, constructors with explicit declarations, and the methods and
-properties owned by exported classes. It also binds direct Python calls
-to their declared shapes. The Wave B 1.1.2 wheel exports 184 top-level
-functions across this boundary. The gate records callable coverage and
-the exact installed native extension's SHA-256 in `native-signatures.json`.
+`check_typing.py` dynamically inspects every top-level native function and
+exported class in the installed extension and checks signatures in both
+directions against `src/rstimes/_native.pyi` and its public re-exports.
+It checks constructors with explicit declarations and the methods and
+properties owned by exported classes. It also binds direct Python FFI calls
+to their declared shapes. The gate records callable coverage and the exact
+installed native extension's SHA-256 in `native-signatures.json`.
 Opaque types returned by native factories are marked type-only in the stub.
 
 To check all active implementation files, tools, and four demos, use the same
