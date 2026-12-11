@@ -213,8 +213,22 @@ pub fn rounded<Z: RegionalZone>(
     mode: u8,
     zone: &Z,
 ) -> Result<Resolved, Z::Error> {
+    rounded_with(wall, source, step, mode, zone, || zone.candidates(wall))
+}
+
+/// Resolve a rounded coordinate with a caller-supplied probe for its initial wall.
+/// Each row still selects an occurrence relative to its own source instant.
+#[inline]
+pub fn rounded_with<Z: RegionalZone>(
+    wall: i128,
+    source: i128,
+    step: i128,
+    mode: u8,
+    zone: &Z,
+    probe: impl FnOnce() -> Result<Candidates, Z::Error>,
+) -> Result<Resolved, Z::Error> {
     let select = |candidate: Candidates| dst::occurrence(candidate.occurrences(), source, mode);
-    let candidate = zone.candidates(wall)?;
+    let candidate = probe()?;
     let Candidates::Gap { before, after } = candidate else {
         return select(candidate)
             .map(|instant| Resolved { instant, wall })

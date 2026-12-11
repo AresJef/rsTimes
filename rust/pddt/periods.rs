@@ -5,7 +5,7 @@ use crate::error_context::period_error;
 use crate::host_zone::HostRegion;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use rstimes_core::zone::regional::{self, SnapCache};
+use rstimes_core::zone::regional::{self, RegionalZone, SnapCache};
 
 pub(super) use crate::period::Period;
 use crate::period::Snap;
@@ -378,6 +378,25 @@ fn naive_round_ticks<'py>(
     Ok((output, true))
 }
 
+#[inline]
+fn repeated_wall(
+    source: i128,
+    zone: &HostRegion<'_, '_>,
+    reusable: bool,
+    previous: &mut Option<(i128, i128)>,
+) -> PyResult<i128> {
+    if let Some((instant, wall)) = *previous
+        && instant == source
+    {
+        return Ok(wall);
+    }
+    let wall = zone.wall(source)?;
+    if reusable {
+        *previous = Some((source, wall));
+    }
+    Ok(wall)
+}
+
 #[pyfunction]
 fn _pddt_round<'py>(
     py: Python<'py>,
@@ -406,6 +425,10 @@ fn _pddt_round<'py>(
         py,
         &zone.map_or(Zone::Naive, |z| Zone::Object(z.clone().unbind())),
     )?;
+    let reusable = fixed.is_none() && zone.is_some_and(crate::host_zone::reusable_region);
+    let region = zone.map(HostRegion::column);
+    let mut previous_wall = None;
+    let mut previous_candidates = None;
     let mut values = Vec::with_capacity(data.len() / 8);
     let mut changed = false;
     for (i, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
@@ -420,10 +443,13 @@ fn _pddt_round<'py>(
             let wall = if let Some(offset) = fixed {
                 source + i128::from(offset) * 1000
             } else {
-                super::zones::utc_wall(
+                repeated_wall(
                     source,
-                    zone.ok_or_else(|| crate::error_context::runtime("missing rounding region"))?,
-                    None,
+                    region
+                        .as_ref()
+                        .ok_or_else(|| crate::error_context::runtime("missing rounding region"))?,
+                    reusable,
+                    &mut previous_wall,
                 )?
             };
             let target = crate::period::rounded(wall, step, mode).map_err(period_error)?;
@@ -431,21 +457,26 @@ fn _pddt_round<'py>(
                 values.push(Some(source));
                 return Ok(());
             }
-            let value =
-                if let Some(offset) = fixed {
-                    target - i128::from(offset) * 1000
-                } else {
-                    regional::rounded(
-                        target,
-                        source,
-                        step,
-                        mode,
-                        &HostRegion::column(zone.ok_or_else(|| {
-                            crate::error_context::runtime("missing rounding region")
-                        })?),
-                    )?
-                    .instant
-                };
+            let value = if let Some(offset) = fixed {
+                target - i128::from(offset) * 1000
+            } else {
+                let zone = region
+                    .as_ref()
+                    .ok_or_else(|| crate::error_context::runtime("missing rounding region"))?;
+                regional::rounded_with(target, source, step, mode, zone, || {
+                    if let Some((wall, candidates)) = previous_candidates
+                        && target == wall
+                    {
+                        return Ok(candidates);
+                    }
+                    let candidates = zone.candidates(target)?;
+                    if reusable {
+                        previous_candidates = Some((target, candidates));
+                    }
+                    Ok(candidates)
+                })?
+                .instant
+            };
             changed |= source != value;
             values.push(Some(value));
             Ok(())
@@ -527,8 +558,10 @@ fn _pddt_snap<'py>(
         })?;
         return Ok((output, changed));
     }
-    let mut cache =
-        SnapCache::new(fixed.is_none() && zone.is_some_and(crate::pydt::is_exact_zoneinfo));
+    let reusable = fixed.is_none() && zone.is_some_and(crate::host_zone::reusable_region);
+    let mut cache = SnapCache::new(reusable);
+    let region = zone.map(HostRegion::column);
+    let mut previous_wall = None;
     let mut values = Vec::with_capacity(data.len() / 8);
     let mut changed = false;
     for (i, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
@@ -543,27 +576,23 @@ fn _pddt_snap<'py>(
             let wall = if let Some(offset) = fixed {
                 source + i128::from(offset) * 1000
             } else {
-                super::zones::utc_wall(
+                repeated_wall(
                     source,
-                    zone.ok_or_else(|| crate::error_context::runtime("missing Snap region"))?,
-                    None,
+                    region
+                        .as_ref()
+                        .ok_or_else(|| crate::error_context::runtime("missing Snap region"))?,
+                    reusable,
+                    &mut previous_wall,
                 )?
             };
             let value = if let Some(offset) = fixed {
                 regional::fixed_snap(spec, wall, source, i128::from(offset) * 1000, unit.nanos())
                     .map_err(period_error)?
             } else {
-                let zone =
-                    zone.ok_or_else(|| crate::error_context::runtime("missing Snap region"))?;
-                regional::snap(
-                    spec,
-                    wall,
-                    source,
-                    &HostRegion::column(zone),
-                    unit.nanos(),
-                    &mut cache,
-                )?
-                .instant
+                let zone = region
+                    .as_ref()
+                    .ok_or_else(|| crate::error_context::runtime("missing Snap region"))?;
+                regional::snap(spec, wall, source, zone, unit.nanos(), &mut cache)?.instant
             };
             changed |= value != source;
             values.push(Some(value));

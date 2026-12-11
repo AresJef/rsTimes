@@ -161,6 +161,83 @@ def test_timezone_methods_preserve_instants_or_local_clocks_as_named():
     with pytest.raises(ValueError,match="base_tz"):base.tz_switch("UTC")
 
 
+@pytest.mark.parametrize("policies,wall,expected", [
+    ({}, "2024-01-01 12:00", "2024-01-01 17:00Z"),
+    ({"ambiguous": True}, "2024-11-03 01:30", "2024-11-03 05:30Z"),
+    ({"ambiguous": False}, "2024-11-03 01:30", "2024-11-03 06:30Z"),
+    ({"nonexistent": "shift_forward"}, "2024-03-10 02:30", "2024-03-10 07:00Z"),
+    ({"nonexistent": "shift_backward"}, "2024-03-10 02:30", "2024-03-10 06:59:59.999999Z"),
+    ({"nonexistent": timedelta(hours=1)}, "2024-03-10 02:30", "2024-03-10 07:30Z"),
+    ({"nonexistent": "NaT"}, "2024-03-10 02:30", None),
+])
+def test_repeated_wall_localization_respects_each_fixed_policy(policies, wall, expected):
+    source = Pddt([wall, None, wall, wall], unit="us", name="event")
+    result = source.tz_localize("America/New_York", **policies)
+    expected_tick = pd.Timestamp(expected).as_unit("us").asm8.view("i8") if expected else -2**63
+    assert result.asi8.tolist() == [expected_tick, -2**63, expected_tick, expected_tick]
+    assert result.unit == "us" and result.name == "event"
+
+
+@pytest.mark.parametrize("policy", ["infer", [True, False]])
+def test_equal_walls_can_select_different_occurrences_in_tz_localize(policy):
+    result = Pddt(["2024-11-03 01:30"] * 2, unit="us").tz_localize(
+        "America/New_York", ambiguous=policy,
+    )
+    assert [value.fold for value in result] == [0, 1]
+    assert result.asi8[1] - result.asi8[0] == 3_600_000_000
+
+
+def test_equal_walls_in_mixed_sources_keep_their_own_offsets():
+    config = Configs()
+    config.add_tzone("America/New_York")
+    wall = "2024-01-01 12:00"
+    result = Pddt([wall, f"{wall} America/New_York", wall] * 2,
+                  tz="America/Los_Angeles", cfg=config, unit="us")
+    expected = pd.to_datetime(["2024-01-01 20:00Z", "2024-01-01 17:00Z", "2024-01-01 20:00Z"])
+    assert result.asi8.tolist() == expected.as_unit("us").asi8.tolist() * 2
+
+
+def test_repeated_localization_keeps_zoneinfo_subclass_callbacks_and_exception():
+    events = []
+    failure = RuntimeError("second row offset")
+
+    class DynamicZone(ZoneInfo):
+        def utcoffset(self, value):
+            if value is not None:
+                events.append(value.fold)
+                if len(events) == 3:
+                    raise failure
+            return super().utcoffset(value)
+
+    source = Pddt(["2024-01-01 12:00"] * 2, unit="us")
+    with pytest.raises(RuntimeError) as raised:
+        source.tz_localize(DynamicZone("America/New_York"))
+    assert raised.value is failure
+    assert events == [0, 1, 0]
+
+
+def test_equal_keys_on_different_zoneinfo_instances_keep_file_rules():
+    from importlib.resources import files
+    from zoneinfo import TZPATH
+
+    key = "America/New_York"
+    named = ZoneInfo(key)
+    uncached = ZoneInfo.no_cache(key)
+    havana = next((path for root in TZPATH if (path := Path(root) / "America/Havana").is_file()), None)
+    if havana is None:
+        havana = files("tzdata.zoneinfo").joinpath("America", "Havana")
+    with havana.open("rb") as zone_file:
+        file_zone = ZoneInfo.from_file(zone_file, key=key)
+    wall = Pddt(["2024-11-03 00:30"] * 2, unit="us")
+    assert named is not uncached and named.key == uncached.key == file_zone.key
+    expected = pd.Timestamp("2024-11-03 04:30Z").as_unit("us").asm8.view("i8")
+    assert wall.tz_localize(named).asi8.tolist() == [expected] * 2
+    assert wall.tz_localize(uncached).asi8.tolist() == [expected] * 2
+    with pytest.raises(ValueError, match="occurs twice"):
+        wall.tz_localize(file_zone)
+    assert wall.tz_localize(file_zone, ambiguous=False).asi8.tolist() == [expected + 3_600_000_000] * 2
+
+
 def test_astimezone_naive_source_uses_local_and_keeps_target_clock_on_strip(monkeypatch):
     import rstimes.pddt as module
     local=ZoneInfo("Asia/Shanghai")

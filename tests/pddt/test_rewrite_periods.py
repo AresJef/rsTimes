@@ -203,6 +203,75 @@ def test_snap_losing_far_boundary_does_not_cause_false_ns_overflow():
     assert got.year.tolist()==[1678,2262]
 
 
+@pytest.mark.parametrize("method", ["round", "floor", "ceil", "snap"])
+def test_repeated_sources_and_shared_wall_targets_keep_each_fold(method):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo("America/New_York")
+    first = datetime(2024, 11, 3, 1, 13, tzinfo=zone)
+    second = first.replace(minute=14, fold=1)
+    dates = Pddt([first, first, None, second, second], unit="us", name="event")
+    result = getattr(dates, method)("h" if method == "snap" else "30min")
+    assert [None if pd.isna(value) else value.fold for value in result] == [0, 0, None, 1, 1]
+    assert result.name == "event" and result.unit == "us"
+    minute = 30 if method == "ceil" else 0
+    assert [value.minute for value in result if not pd.isna(value)] == [minute] * 4
+
+
+@pytest.mark.parametrize("method", ["round", "snap"])
+def test_repeated_instants_keep_custom_timezone_callback_order(method):
+    from datetime import datetime, tzinfo
+    from zoneinfo import ZoneInfo
+
+    events = []
+    base = ZoneInfo("America/New_York")
+
+    class DynamicZone(tzinfo):
+        def fromutc(self, value):
+            events.append(("fromutc", value.hour, value.minute))
+            return base.fromutc(value.replace(tzinfo=base)).replace(tzinfo=self)
+
+        def utcoffset(self, value):
+            if value is not None:
+                events.append(("offset", value.hour, value.minute, value.fold))
+                return base.utcoffset(value.replace(tzinfo=base))
+            return None
+
+        def dst(self, value):
+            return base.dst(value.replace(tzinfo=base)) if value is not None else None
+
+    zone = DynamicZone()
+    value = datetime(2024, 1, 1, 12, 13, tzinfo=zone)
+    single, repeated = Pddt([value]), Pddt([value] * 3)
+    events.clear()
+    expected = getattr(single, method)("h").asi8.tolist()
+    row_events = events.copy()
+    assert row_events[0] == ("fromutc", 17, 13)
+    events.clear()
+    assert getattr(repeated, method)("h").asi8.tolist() == expected * 3
+    assert events == row_events * 3
+
+
+@pytest.mark.parametrize("method", ["round", "snap"])
+def test_repeated_instants_keep_same_key_file_zone_periods(method):
+    from importlib.resources import files
+    from pathlib import Path
+    from zoneinfo import TZPATH, ZoneInfo
+
+    key = "America/New_York"
+    path = next((file for root in TZPATH if (file := Path(root) / "Australia/Lord_Howe").is_file()), None)
+    if path is None:
+        path = files("tzdata.zoneinfo").joinpath("Australia", "Lord_Howe")
+    with path.open("rb") as zone_file:
+        file_zone = ZoneInfo.from_file(zone_file, key=key)
+    source = Pddt(["2024-06-01 00:20Z"] * 2, unit="us")
+    for zone, target in [(ZoneInfo(key), "00:00"), (file_zone, "00:30")]:
+        result = getattr(source.tz_convert(zone), method)("h")
+        expected = pd.Timestamp(f"2024-06-01 {target}Z").as_unit("us").asm8.view("i8")
+        assert result.tzinfo is zone and result.asi8.tolist() == [expected] * 2
+
+
 def test_snap_all_554_approved_names_have_independent_calendar_expectations():
     from pathlib import Path
     from datetime import datetime,timedelta

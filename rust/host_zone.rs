@@ -346,6 +346,33 @@ struct ZoneOrigins {
     entries: Mutex<VecDeque<OriginEntry>>,
 }
 
+fn zone_origins(py: Python<'_>, base: &Bound<'_, PyType>) -> PyResult<&'static ZoneOrigins> {
+    crate::python_cache::get_or_prepare(&ZONE_ORIGIN, py, || {
+        Ok(ZoneOrigins {
+            reduce: base.getattr("__reduce__")?.unbind(),
+            file_error: py
+                .import("pickle")?
+                .getattr("PicklingError")?
+                .cast_into::<PyType>()?
+                .unbind(),
+            entries: Mutex::new(VecDeque::new()),
+        })
+    })
+}
+
+/// Admit only exact named ZoneInfo instances to a column's local result cache.
+pub(crate) fn reusable_region(zone: &Bound<'_, PyAny>) -> bool {
+    let py = zone.py();
+    pydt::zoneinfo_class(py)
+        .filter(|base| zone.get_type().is(*base))
+        .is_some_and(|base| {
+            // A failed optional provenance check leaves the original protocol in use.
+            zone_origins(py, base)
+                .and_then(|origin| origin.named(zone))
+                .unwrap_or(false)
+        })
+}
+
 impl ZoneOrigins {
     /// Cache only the immutable C origin flag. Live capabilities are checked
     /// before every call. Weak owners prevent lifetime changes and pointer
@@ -444,21 +471,10 @@ fn pddt_named_zone_rules(
             }
         }
     }
-    let origin = crate::python_cache::get_or_prepare(&ZONE_ORIGIN, py, || {
-        Ok(ZoneOrigins {
-            reduce: base.getattr("__reduce__")?.unbind(),
-            file_error: py
-                .import("pickle")?
-                .getattr("PicklingError")?
-                .cast_into::<PyType>()?
-                .unbind(),
-            entries: Mutex::new(VecDeque::new()),
-        })
-    })?;
     // The original standard descriptor reports file provenance before doing
     // any _unpickle lookup. The live check above makes that lookup safe too.
     // No object pickle override, private C layout or key-based guess is used.
-    origin.named(value)
+    zone_origins(py, base)?.named(value)
 }
 
 /// A stored key proves rule equality only for reliable live named rules.

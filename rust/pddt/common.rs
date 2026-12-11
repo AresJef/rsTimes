@@ -329,8 +329,13 @@ fn finalize<'py, const LOSSLESS: bool>(
     let length = rows.values.len();
     let mut offsets = vec![None; rows.zones.len()];
     let mut pending = Vec::new();
-    let reuse_forward = policy.reuses_forward_localization();
-    let mut previous_forward = None;
+    // All valid rows must come from the same naive role and share one target.
+    // Rows with parsed source zones may already have been grouped by named rules.
+    let scalar_target = policy.is_scalar()
+        && rows.zones.len() == 2
+        && target.is_some_and(|target| !target.is_none());
+    let mut reusable = None;
+    let mut previous_localized = None;
     for (i, (value, source)) in rows.values.iter_mut().zip(&rows.sources).enumerate() {
         let Some(ns) = value else {
             continue;
@@ -365,8 +370,8 @@ fn finalize<'py, const LOSSLESS: bool>(
             };
             let wall = *ns;
             let tz = object.bind(py);
-            if let Some((previous_zone, previous_wall, localized)) = previous_forward
-                && (previous_zone, previous_wall) == (zone, wall)
+            if let Some((previous_wall, localized)) = previous_localized
+                && previous_wall == wall
             {
                 *value = localized;
                 continue;
@@ -375,10 +380,10 @@ fn finalize<'py, const LOSSLESS: bool>(
                 .map_err(|error| {
                 crate::error_context::location(py, error, entry, &format!("result[{i}]"))
             })?;
-            // The exact ZoneInfo instance has immutable rules. A policy with a
-            // mask or inference depends on the row, so its results stay local.
-            if reuse_forward && crate::pydt::is_exact_zoneinfo(tz) {
-                previous_forward = Some((zone, wall, localized));
+            if scalar_target
+                && *reusable.get_or_insert_with(|| crate::host_zone::reusable_region(tz))
+            {
+                previous_localized = Some((wall, localized));
             }
             *value = localized;
         }

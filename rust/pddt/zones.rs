@@ -3,7 +3,7 @@ use crate::epoch::Unit;
 use crate::host_zone::{HostRegion, decode_policies, zone_error};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use rstimes_core::zone::policies::{Ambiguous, Nonexistent, Policies as CorePolicies};
+use rstimes_core::zone::policies::{Ambiguous, Policies as CorePolicies};
 use rstimes_core::zone::regional::RegionalZone;
 
 pub(super) use crate::local_infer::Pending;
@@ -21,9 +21,6 @@ impl Policies {
     }
     pub fn is_scalar(&self) -> bool {
         self.0.is_scalar()
-    }
-    pub fn reuses_forward_localization(&self) -> bool {
-        matches!(self.0.nonexistent, Nonexistent::Forward) && self.is_scalar()
     }
     pub fn check_len(&self, length: usize) -> PyResult<()> {
         if matches!(self.0.ambiguous, Ambiguous::Mask) && self.0.mask.len() != length {
