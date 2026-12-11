@@ -105,8 +105,7 @@ else:
 def test_absent_dateutil_is_prepared_once():
     installed_process(BOOTSTRAP + """
 from rstimes import Configs, Delta
-initial = len([name for name in attempts if name == "dateutil"])
-assert initial == 1
+assert "dateutil" not in attempts
 for _ in range(10):
     assert Delta().__add__(object()) is NotImplemented
     for call in (lambda: Configs.from_parserinfo(object()),
@@ -117,7 +116,7 @@ for _ in range(10):
             pass
         else:
             raise AssertionError("missing adapter was accepted")
-assert len([name for name in attempts if name == "dateutil"]) == initial
+assert attempts.count("dateutil") == 1
 """)
 
 
@@ -135,12 +134,14 @@ assert "dateutil" not in sys.modules and "pandas" not in sys.modules
 """)
 
 
+@pytest.mark.parametrize("entry", ["Configs.from_parserinfo", "Delta.from_relativedelta"])
 @pytest.mark.parametrize("kind", ["runtime", "import", "nested_missing"])
-def test_broken_dateutil_is_not_treated_as_absent(kind):
+def test_broken_dateutil_is_not_treated_as_absent(kind, entry):
     installed_process("""
 import importlib.abc
 import sys
 kind = """ + repr(kind) + """
+entry = """ + repr(entry) + """
 marker = (RuntimeError("dateutil initialization failed") if kind == "runtime"
           else ImportError("dateutil provider failed") if kind == "import"
           else ModuleNotFoundError("dateutil internal dependency failed",
@@ -152,10 +153,43 @@ class Broken(importlib.abc.MetaPathFinder):
         if fullname in {"pandas", "polars"}:
             raise ModuleNotFoundError("not installed", name=fullname)
 sys.meta_path.insert(0, Broken())
+from rstimes import Configs, Delta
+assert "dateutil" not in sys.modules
+owner, method = entry.split(".")
 try:
-    import rstimes
+    getattr({"Configs": Configs, "Delta": Delta}[owner], method)(object())
 except BaseException as error:
     assert error is marker, (type(error), str(error))
 else:
     raise AssertionError("a broken provider was hidden")
+""")
+
+
+def test_installed_dateutil_loads_only_for_the_explicit_adapter():
+    pytest.importorskip("dateutil")
+    installed_process("""
+from datetime import datetime
+from importlib.metadata import version
+import sys
+
+assert version("python-dateutil")
+from rstimes import Configs, Pydt, parse_str, parse_to_epoch
+optional = {"dateutil", "pandas", "polars"}
+assert not optional.intersection(sys.modules)
+assert Configs().yearfirst is True
+assert Pydt(2024, 1, 2).day == 2
+assert parse_str("2024-01-02") == datetime(2024, 1, 2)
+assert parse_to_epoch(1e-9, unit="ns") == 1
+assert not optional.intersection(sys.modules)
+
+# A type mismatch still resolves the real provider on first use.
+try:
+    Configs.from_parserinfo(object())
+except TypeError:
+    pass
+else:
+    raise AssertionError("an unrelated source object was accepted")
+assert "dateutil" in sys.modules
+from dateutil.parser import parserinfo
+assert Configs.from_parserinfo(info=parserinfo(dayfirst=True)).dayfirst is True
 """)

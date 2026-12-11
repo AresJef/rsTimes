@@ -926,20 +926,6 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     numbers::configure(module)?;
     formatted::configure(module)?;
     prepared::configure(module)?;
-    let configuration_type = py.get_type::<Configs>();
-    // Boundary methods are installed before sealing the type. CPython 3.14's
-    // public API also handles the atomic flags of free-threaded builds.
-    #[cfg(Py_3_14)]
-    if unsafe { ffi::PyType_Freeze(configuration_type.as_type_ptr()) } < 0 {
-        return Err(PyErr::fetch(py));
-    }
-    // SAFETY: older supported interpreters have a GIL and registration has
-    // completed. The sealed type's layout and descriptors stay fixed.
-    #[cfg(not(Py_3_14))]
-    unsafe {
-        (*configuration_type.as_type_ptr()).tp_flags |= ffi::Py_TPFLAGS_IMMUTABLETYPE;
-    }
-
     module.add_function(wrap_pyfunction!(parse_str, module)?)?;
     module
         .getattr("parse_str")

@@ -3,7 +3,7 @@
 use super::edit::{
     NAMES, NamespaceEntries, build_display, dict_entries, replace_entries, set_entries,
 };
-use super::{Configs, ZoneMap, edit, new_display_cache, read, write, zones};
+use super::{Configs, edit, new_display_cache, read, write, zones};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PySet, PyString, PyTuple};
 use std::sync::Arc;
@@ -57,7 +57,7 @@ impl Configs {
             let state = state.cast_exact::<PyTuple>().map_err(|_| {
                 crate::error_context::expected_type(state, "", "state", "an exact tuple")
             })?;
-            if !matches!(state.len(), 5 | 6) {
+            if state.len() != 6 {
                 return Err(crate::error_context::value_error(
                     "Configs restore: unsupported state format",
                 ));
@@ -89,7 +89,7 @@ impl Configs {
                     &tag,
                 ));
             }
-            if !((state.len() == 5 && version.eq(1)?) || (state.len() == 6 && version.eq(2)?)) {
+            if !version.eq(2)? {
                 return Err(crate::error_context::argument(slf.py(), crate::error_context::value_error(
                     "unsupported version for this state layout; use a snapshot produced by this package"), "", "state.version", &version));
             }
@@ -165,17 +165,13 @@ impl Configs {
                 }
                 replace_entries(temporary, i, entries)?;
             }
-            let regions = if state.len() == 6 {
-                let keys = state.get_item(5)?;
-                // Snapshot containers must have the advertised shape even when
-                // the local machine cannot load any named timezone.
-                keys.cast_exact::<PySet>().map_err(|_| {
-                    crate::error_context::expected_type(&keys, "", "state.tzone", "an exact set")
-                })?;
-                zones::from_set(Some(&keys), true)?
-            } else {
-                ZoneMap::new()
-            };
+            let keys = state.get_item(5)?;
+            // Snapshot containers must have the advertised shape even when
+            // the local machine cannot load any named timezone.
+            keys.cast_exact::<PySet>().map_err(|_| {
+                crate::error_context::expected_type(&keys, "", "state.tzone", "an exact set")
+            })?;
+            let regions = zones::from_set(Some(&keys), true)?;
             let mut unavailable: Vec<_> = regions
                 .values()
                 .filter(|zone| zone.object.is_none())

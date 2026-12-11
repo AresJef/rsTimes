@@ -58,3 +58,14 @@ def test_invalid_flag_does_not_call_a_user_truth_hook():
 
     with pytest.raises(TypeError):
         Configs(yearfirst=Trap())
+
+
+def test_configuration_codes_reject_an_indexable_string():
+    class Text(str):
+        def __index__(self):
+            raise AssertionError("configuration codes must reject text before callbacks")
+
+    with pytest.raises(TypeError):
+        Configs().add_month("zzcustom", Text("2"))
+    with pytest.raises(TypeError):
+        Configs().set_month({"zzcustom": Text("2")})

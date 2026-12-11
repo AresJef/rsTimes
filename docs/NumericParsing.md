@@ -93,3 +93,25 @@ For example, non-grouped loose float `1.234,56` extracts 1.234.
 These functions add no required or optional Python dependency beyond the package's
 existing dependency contract. Currency symbols are only surrounding text in loose
 mode; no exchange-rate, locale or currency-rounding operations are performed.
+
+## Float epoch seconds
+
+`parse`, `Pydt.fromseconds`, and floating-point `default` values use the
+same conversion for epoch seconds. The shared `float_epoch_nanos` rule scales
+the fractional seconds to nanoseconds, rounds down, and combines them with the
+whole seconds. The result is then rounded down to the earlier microsecond.
+A float `default` uses the date of that projected value to fill missing
+calendar fields.
+
+```python
+from datetime import datetime
+from rstimes import Pydt, parse, parse_str
+
+assert parse(0.99999996) == datetime(1970, 1, 1, 0, 0, 0, 999999)
+assert Pydt.fromseconds(-1e-9) == datetime(1969, 12, 31, 23, 59, 59, 999999)
+assert parse_str("12:30", default=-9.9e-7) == datetime(1969, 12, 31, 12, 30)
+assert parse_str("12:30", default=86399.99999996) == datetime(1970, 1, 1, 12, 30)
+```
+
+NaN raises `ValueError`. Infinity, arithmetic overflow, and epochs outside
+the supported output calendar raise `OverflowError`.

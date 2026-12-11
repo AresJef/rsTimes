@@ -78,10 +78,14 @@ def test_region_snapshot_roundtrips_independent(protocol):
     snap=clone.__reduce__()[2];snap[5].clear();assert clone.tzone=={'Asia/Shanghai'}
 
 
-def test_current_v1_snapshot_is_read_without_regions():
+def test_legacy_v1_snapshot_is_rejected_atomically():
     cfg=Configs();cfg.add_month('harvest',10);state=cfg.__reduce__()[2]
-    target=Configs();target.add_tzone('Asia/Shanghai');target.__setstate__((state[0],1,*state[2:5]))
-    assert target.month['harvest']==10 and not target.tzone
+    target = Configs()
+    target.add_tzone('Asia/Shanghai')
+    original = target.__reduce__()[2]
+    with pytest.raises(ValueError, match='unsupported state format'):
+        target.__setstate__((state[0], 1, *state[2:5]))
+    assert target.__reduce__()[2] == original
 
 
 def test_restore_unavailable_zone_warns_and_warning_error_is_atomic(monkeypatch):

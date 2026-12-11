@@ -30,13 +30,14 @@ class ObjectParse(unittest.TestCase):
 
     def test_date_and_numeric(self):
         self.assertEqual(parse(dt.date(2024, 2, 29)), dt.datetime(2024, 2, 29))
-        for value in (0, -1, 1, -62135596800, 253402300799, 1.23456789, -1.23456789,
-                      0.0000005, -0.0000005, 0.99999996, -0.99999996):
-            fixed = '%.7f' % value
-            whole, fraction = fixed.lstrip('-').split('.')
-            micros = int(whole) * 1_000_000 + int(fraction[:6])
-            if fixed.startswith('-'):
-                micros = -micros
+        for value, micros in (
+            (0, 0), (-1, -1_000_000), (1, 1_000_000),
+            (-62135596800, -62_135_596_800_000_000),
+            (253402300799, 253_402_300_799_000_000),
+            (1.23456789, 1_234_567), (-1.23456789, -1_234_568),
+            (0.0000005, 0), (-0.0000005, -1),
+            (0.99999996, 999_999), (-0.99999996, -1_000_000),
+        ):
             self.assertEqual(parse(value), dt.datetime(1970, 1, 1) + dt.timedelta(microseconds=micros))
         for value in (False, True):
             self.failed(value, TypeError)
@@ -61,11 +62,8 @@ class ObjectParse(unittest.TestCase):
         values += [-value for value in values if value > 0 and value < 1]
         for value in values:
             with self.subTest(value=value):
-                fixed = '%.7f' % value
-                whole, fraction = fixed.lstrip('-').split('.')
-                micros = int(whole) * 1_000_000 + int(fraction[:6])
-                if fixed.startswith('-'):
-                    micros = -micros
+                fraction, whole = math.modf(value)
+                micros = int(whole) * 1_000_000 + math.floor(fraction * 1_000_000_000) // 1000
                 expected = dt.datetime(1970, 1, 1) + dt.timedelta(microseconds=micros)
                 self.assertEqual(parse(value), expected)
         limit = math.nextafter(9_223_372_036_854.775, math.inf)
@@ -80,6 +78,9 @@ class ObjectParse(unittest.TestCase):
         for value in (None, b'2024', [], dt.time(), dt.timedelta()):
             self.failed(value)
         self.failed(-62135596801, OverflowError)
+        self.failed(math.nextafter(-62135596800.0, -math.inf), OverflowError)
+        self.assertEqual(parse(math.nextafter(253402300800.0, -math.inf)), dt.datetime(9999, 12, 31, 23, 59, 59, 999969))
+        self.failed(253402300800.0, OverflowError)
         self.failed(253402300800, OverflowError)
         value = dt.datetime(2024, 1, 1)
         self.assertIs(parse(value, default=object(), yearfirst=None, dayfirst=False), value)

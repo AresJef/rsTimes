@@ -1,6 +1,5 @@
 //! Native parser rules with independent Python configuration snapshots.
 mod api;
-mod boundary;
 mod edit;
 mod state;
 
@@ -13,7 +12,7 @@ use edit::edit_error;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::PyString;
 use rstimes_core::parser::rules::{
     FormattedRules, Namespace, Owner, default_lookup, defaults, longest_region, longest_word,
     namespace_value, rule_namespace,
@@ -182,7 +181,7 @@ impl RuleLookup for NativeView<'_> {
 /// Ordering properties cannot be assigned directly. Create a new Configs for
 /// different flags, or override them on a parsing call. Token rules remain
 /// editable through add/del/set; reset_settings preserves the ordering flags.
-#[pyclass(module = "rstimes.parser")]
+#[pyclass(module = "rstimes.parser", immutable_type)]
 pub(crate) struct Configs {
     owners: [Owner; 8],
     cache: DisplayCache,
@@ -360,14 +359,6 @@ impl Configs {
 /// Register Configs and the lifecycle boundary methods.
 pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<Configs>()?;
-    let globals = PyDict::new(module.py());
-    globals.set_item("Configs", module.py().get_type::<Configs>())?;
-    globals.set_item("_bool_option", module.getattr("_bool_option")?)?;
-    globals.set_item("parserinfo", crate::interop::parserinfo_type(module.py())?)?;
-    globals.set_item("__name__", "rstimes.parser")?;
-    let code = std::ffi::CString::new(boundary::SOURCE)
-        .map_err(|e| crate::error_context::runtime(e.to_string()))?;
-    module.py().run(&code, Some(&globals), None)?;
     module.add_function(wrap_pyfunction!(state::_restore_configs, module)?)?;
     Ok(())
 }
