@@ -115,7 +115,7 @@ assert regional.unit == "ns"
 
 构造、parse、严格 replace、tz_localize 及需要解释当地字段的命名工厂接受：
 
-- `ambiguous="raise"`（默认）、`"NaT"`、`"infer"`，或 Python／NumPy 真布尔标量及一维等长真布尔列。True／False 按 pandas 的真实候选规则选择，不可简单等同“总是较早／较晚”或“是否夏令时”。布尔列对应全部输入位置，包含原 NaT。
+- `ambiguous="raise"`（默认）、`"NaT"`、`"infer"`，或 Python／NumPy 真布尔标量及一维等长真布尔列。True 选择较早的真实时刻，False 选择较晚的时刻。都柏林回拨时，True 选夏季标准时间，False 选实行负夏令时的冬季时间。布尔列对应全部输入位置，包含原 NaT。
 - `nonexistent="raise"`（默认）、`"NaT"`、`"shift_forward"`、`"shift_backward"`，或统一 timedelta／pandas Timedelta。前后移动选缺口最近有效边界；纽约 02:30 的 shift_forward 是 03:00，显式 timedelta(hours=1) 才是 03:30。
 
 `infer` 使用输入原顺序推断；证据不足会报错，不排序、不猜。策略 NaT 只处理对应 DST 问题，普通坏文本仍报错。不增加 Pddt.fold，也不让 time.fold／default.fold 覆盖数组策略。
@@ -161,7 +161,7 @@ Delta／timedelta 的真实子类如果覆盖相应算术协议，整列调用�
 
 `to_first_of/to_last_of` 选周期首末日并保时钟；`to_start_of/to_end_of` 选可表示首末时刻。四个 is_* 查询使用相同边界定义，合法但不匹配为 False；未知／空名称报 ValueError。
 
-`round(freq)` 中点取偶，ceil 不更早，floor 不更晚，支持 `"15min"`、`"500ns"` 等正固定频率。Snap 使用 `snap(unit="s")`，取最近有效周期起点、等距取较晚；支持单倍年／季度／月／周／日、原生时钟精度及已保存月份／星期名，不支持任意多倍频率或业务日历。`fsp(precision)` 明确截去更细小数秒。
+`round(freq)` 中点取偶，ceil 不更早，floor 不更晚，支持 `"15min"`、`"500ns"` 等正固定频率。Snap 使用 `snap(unit="s")`，取最近有效周期起点、等距取较晚。日历起点重复时取第一次（`fold=0`），例如 Havana 午夜的 `snap("D")`。时钟周期保留两次候选。支持单倍年／季度／月／周／日、原生时钟精度及已保存月份／星期名，不支持任意多倍频率或业务日历。`fsp(precision)` 明确截去更细小数秒。
 
 日历整数查询和 isoyear／isoweek／isoweekday 返回可空整数 Index，NaT 变为 pd.NA。自有布尔查询在来源 NaT 处为 False。标准 pandas 日期属性保标准结果形式，year 对宽年份避免 32 位回绕。
 

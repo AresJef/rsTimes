@@ -22,7 +22,7 @@
 ### C01 依据、目标版本与修改边界
 
 - **C01.1** 以最新明确决定及现行主讨论决定为准；Delta、Parser/Configs、Pydt、Pddt、Pldt 一律按全部已批准契约与覆盖决定核查。区分现状事实、已批待实施设计与剩余缺口，不把设计草案写成已采用。
-- **C01.2** 不引入未批准的兼容参数、废弃别名、转译层或旧状态格式自动迁移。既有回归测试代表已签收契约，仅在契约正式覆盖决定批准后更新旧预期。
+- **C01.2** 不引入未批准的兼容参数、废弃别名、转译层或旧状态格式自动迁移。既有回归测试代表已签收契约，仅在契约正式覆盖决定批准后更新旧预期。Configs 恢复仅接受 v2 六元组，dateutil 在实际使用其集成入口时按需加载。
 - **C01.3** 共同日期含义与 Pydt 一致，保留已明确的标量/整列、us/ns、NaT/独立有效位、单位和年份容量差异，不为表面统一削弱 Pddt 或 Pldt 能力。
 - **C01.4** 跨模块共享修改须符合已批准契约边界。区分调查、讨论批准、实现和验收／采用。涉及产品契约的实质未决取舍须先获明确决定。同工件、同输入和同条件的有效证据可复用；受改动影响的入口按 C25 验证。
 
@@ -123,7 +123,7 @@
 
 ### C18 时区服务及附加/转换/去除
 
-- **C18.1** 标准 UTC/`timezone`/`ZoneInfo`/IANA 字符串及受支持自定义 `tzinfo` 按既定规则；真实 pytz 只取有效地区名到 `ZoneInfo`，无效名报错，不强依赖 pytz、不猜固定偏移。自定义 `tzinfo` 无法形成 pandas 列时明确错误。
+- **C18.1** 标准 UTC/`timezone`/`ZoneInfo`/IANA 字符串及受支持自定义 `tzinfo` 按既定规则；真实 pytz 只取有效地区名到 `ZoneInfo`，无效名报错，不强依赖 pytz、不猜固定偏移。自定义 `tzinfo` 无法形成 pandas 列时明确错误。Pldt、Series.pldt 和 Expr.pldt 的输出目标只接受 IANA `str`、偏移可编码的内建 `datetime.timezone` 或精确类型的具名 `ZoneInfo`。拒绝 `ZoneInfo` 子类和 `ZoneInfo.from_file` 目标。已有 aware 来源仍按真实来源协议处理。
 - **C18.2** `local` 首次实际需要时发现并缓存成功 `ZoneInfo`，失败不回退 UTC；不导入即探测系统。
 - **C18.3** aware 有效时间点按真实时刻转换，naive 按明确来源/目标本地化；混合来源需要 tz 就明确给，不猜第一行/退 object；带区数组 UTC 刻度不能当本地 YMD。
 - **C18.4** `tz_localize(None)` 去区保钟表；`tz_convert(None)` 先 UTC 去区且须 aware；`astimezone(None)` 为 local；`tz_switch(None)` 按既定保钟表去区，naive 来源转非空目标须 `base_tz`，`naive=True` 在完成转换后保目标钟表。`None` 逐入口解释。
@@ -131,7 +131,7 @@
 ### C19 集中 DST 及普通时区快路
 
 - **C19.1** Pddt/Pldt 构造/parse/严格 replace/`tz_localize` 及解释 naive 来源的必要入口保留 `ambiguous`/`nonexistent` 默认 `raise`，不加 `fold`；aware 转换不重新本地化。Parser 不检查存在性，Pydt 严格创建/replace 缺失时间错误，`fold` 只选重复。
-- **C19.2** `ambiguous` 支持 `raise`/`NaT`/`infer`、真 Python/NumPy bool 标量/一维布尔列，按原完整位置；bool 为 pandas DST/非 DST 而非普适早晚/fold。`infer` 由 Rust 按原序推断、证据不足报错，不排序/猜测/调 pandas infer。
+- **C19.2** `ambiguous` 支持 `raise`/`NaT`/`infer`、真 Python/NumPy bool 标量/一维布尔列，按原完整位置；True 选较早的真实时刻，False 选较晚的时刻。都柏林回拨时 True 选夏季标准时间，False 选有负 DST 的冬季时间。`infer` 由 Rust 按原序推断、证据不足报错，不排序/猜测/调 pandas infer。
 - **C19.3** `nonexistent` 支持 `raise`/`NaT`/`shift_forward`/`shift_backward`/合法统一 `timedelta` 或 `Timedelta`，不扩逐行列；shift 为最近有效边界，不是恒按缺口长度移。数字 0/1、`None`/任意真假对象不作策略；显式 `NaT` 只处理对应 DST 问题，不吞普通解析失败。
 - **C19.4** naive、标准 UTC/固定偏移不做地区候选、双 fold 和往返验证；必要类型/范围检查保持。统一策略外层准备一次，布尔列/推断仅相应分支，必要动态适配独立保 ns。
 
@@ -139,7 +139,7 @@
 
 - **C20.1** `round` 中点取偶，`ceil` 不早于/`floor` 不晚于真实输入；`first`/`last` 保时钟，`start`/`end` 在目标周期取有效边界，`normalize` 留本日；不越周期冒充成功。
 - **C20.2** 便利操作按既定自动规则，不给所有入口加公开 DST 参数；先方向/周期/有效性再参考原偏移，不机械复制 fold/假设 1 小时缺口/生新 NaT。整个周期不存在或不能可靠满足时错误。
-- **C20.3** Snap 取最近有效周期起点、真实时刻等距取晚，重复起点按不同真实时刻；完全缺失周期按已定搜索。边界查询直接共用定义，合法不匹配 `False`、未知/空名 `ValueError`、非字符串 `TypeError`。`round`/`ceil`/`floor` 用 `freq`，Snap 用 `unit`；`fsp` 单标量 `precision` 按各类上限截位，不扩逐行精度。
+- **C20.3** Snap 取最近有效周期起点、真实时刻等距取晚，重复的日历起点统一取首次（`fold=0`），例如 Havana 午夜的 `snap("D")`。时钟周期保留重复的两个真实时刻，完全缺失周期沿既定规则搜索。边界查询直接共用定义，合法不匹配 `False`、未知/空名 `ValueError`、非字符串 `TypeError`。`round`/`ceil`/`floor` 用 `freq`，Snap 用 `unit`。Pddt/Pldt 的原生频率字符串共用严格无空白的 ASCII 语法。`fsp` 单标量 `precision` 按各类上限截位，不扩逐行精度。
 
 ### C21 子类自有新日期结果
 
@@ -150,8 +150,8 @@
 ### C22 复制/恢复独立于新日期构造
 
 - **C22.1** 默认保存合法业务 dict/已设 slots，核心日期/unit/tz/name/有效 freq 与业务分开；不重复导出缓存/引用管理，不删所有下划线业务字段。Pddt／Pldt 默认业务状态应用对合法 dict 及真实子类按内置存储条目捕获稳定浅快照，验证与应用同一批条目；不把容器虚拟 keys／getitem 结果当默认状态数据。浅复制新外壳按规则共享日期及业务引用，`Pddt.copy` 默认 `deep=False`。
-- **C22.2** 深复制同一 memo 保别名/循环，日期缓冲按规则独立；pickle 版本化验证核心后按协议恢复业务。默认不重跑业务初始化。仅支持现行版本化载荷格式（含 Delta v2 四元组与 17 字段 LE 载荷，按 GN10 验证），不做旧格式自动迁移；自定义真实状态协议仍按 C22.3。
-- **C22.3** 尊重真实 `__copy__`/`__deepcopy__`/`__reduce*__`/`__getstate__`/`__setstate__` 及原异常，自定义状态不套默认格式，不丢字段/额外补用户没选的字段；用户协议自己选择构造则保留。C22.1 的默认容器存储与这些真实自定义协议分工，正常 setter、同一 memo、别名／循环及独立核心 codec 仍保留；浅快照不冻结整个业务对象图，不承诺任意回调副作用回滚。
+- **C22.2** 深复制同一 memo 保别名/循环，日期缓冲按规则独立；pickle 版本化验证核心后按协议恢复业务。默认不重跑业务初始化。仅支持现行版本化载荷，包括 Configs v2 六元组和 Delta v2 状态四元组 `("rstimes.delta", 2, tuple_of_17_ints, metadata)`（按 GN10 验证）。基础 Delta 的 `metadata` 为 `None`，四元组第三项要求 17 个精确 Python 整数的元组。第三项为 `bytes(144)` 时拒绝。Polars Binary 伴随列及标量 Delta Expr 使用 136 字节小端记录。pickle 归约的私有重建实参另加 8 字节标记，这些出口共享 17 个规范字段的顺序和范围校验。自定义真实状态协议仍按 C22.3。Pydt、Pddt 和 Pldt 共用 `__setstate__` 验证与 `__reduce_ex__(protocol)` 分派，无 `error_order` 开关。
+- **C22.3** 尊重真实 `__copy__`/`__deepcopy__`/`__reduce*__`/`__getstate__`/`__setstate__` 及原异常，自定义状态不套默认格式，不丢字段/额外补用户没选的字段；用户协议自己选择构造则保留。C22.1 的默认容器存储与这些真实自定义协议分工，正常 setter、同一 memo、别名／循环及独立核心 codec 仍保留；浅快照不冻结整个业务对象图，不承诺任意回调副作用回滚。Delta 采用标准库 `copy` 分派。其哈希按规范字段在 Rust 中确定性计算，跨 Python 版本复用同一算法，零 Python 对象分配。
 
 ### C23 E01–E32 错误架构
 

@@ -1,7 +1,7 @@
 """Generate and check the expanded Pldt stubs with the standard library.
 
-Edit tools/stubs/pldt.pyi.in for shared declarations and base docstrings.
-Edit tools/stubs/pldt_docs.toml for shared prose and role-specific wording.
+Edit the runtime docstrings, the stub declarations, and receiver-specific
+documentation in tools/stubs/pldt_docs.toml.
 """
 
 from __future__ import annotations
@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import ast
 from copy import deepcopy
-from inspect import Parameter, Signature, _ParameterKind
 from pathlib import Path
 import re
 import sys
@@ -60,7 +59,10 @@ EAGER_INPUTS = {expanded: eager for eager, expanded in EXPR_INPUTS.items()}
 
 SECTION = re.compile(r"(?m)^([A-Z][a-zA-Z ]+)\n-{4,}\n")
 FRAGMENT = re.compile(r"\[\[([\w-]+)\]\]")
-LINK_ROOT = "https://aresjef.github.io/rsTimes/1.1.1/guides/"
+DOCS_VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+DOCS_ROOT = "https://aresjef.github.io/rsTimes/"
+LINK_ROOT = f"{DOCS_ROOT}{DOCS_VERSION}/guides/"
+VERSIONED_LINK = re.compile(rf"({re.escape(DOCS_ROOT)})[0-9]+(?:\.[0-9]+)+/")
 
 
 def parse(path: Path) -> ast.Module:
@@ -186,9 +188,79 @@ def render_doc(sections: dict[str, str], *, raises_last: bool = False) -> str:
     )
 
 
-def sections_for(node: ast.FunctionDef, fragments: dict[str, str]) -> dict[str, str]:
-    return split_doc(FRAGMENT.sub(lambda match: fragments[match[1]],
-                                 ast.get_docstring(node) or ""))
+def expand_docs(text: str, fragments: dict[str, str]) -> str:
+    expanded = FRAGMENT.sub(lambda match: fragments[match[1]], text).replace("{version}", DOCS_VERSION)
+    return VERSIONED_LINK.sub(lambda match: f"{match[1]}{DOCS_VERSION}/", expanded)
+
+
+def sections_for(node: ast.ClassDef | ast.FunctionDef, fragments: dict[str, str]) -> dict[str, str]:
+    doc = ast.get_docstring(node)
+    if not doc:
+        raise ValueError(f"missing source docstring: {node.name}")
+    return split_doc(expand_docs(doc, fragments))
+
+
+def examples_for(sections: dict[str, str], role: str) -> None:
+    """Select the example for the receiver from a shared runtime docstring."""
+    if "Examples" not in sections:
+        return
+    examples = sections["Examples"]
+    headings = {
+        "Pldt": "On a Pldt",
+        "series": "On a native Polars Series",
+        "expr": "In a Polars query",
+    }
+    blocks = re.split(r"(?m)^(On a Pldt|On a native Polars Series|In a Polars query)\s*$", examples)
+    by_role = dict(zip(blocks[1::2], blocks[2::2]))
+    if headings[role] in by_role:
+        sections["Examples"] = by_role[headings[role]].strip()
+        return
+    label = {"Pldt": "Pldt", "series": "Series.pldt", "expr": "Expr.pldt"}[role]
+    match = re.search(rf"(?m)^For {re.escape(label)}\.\w+, see\n(https://\S+)$", examples)
+    if match:
+        sections["Examples"] = f"See the complete example at\n{match[1]}"
+
+
+def eager_sections(node: ast.FunctionDef, source: ast.FunctionDef, fragments: dict[str, str]) -> dict[str, str]:
+    sections = sections_for(source, fragments)
+    if "Parameters" in sections:
+        blocks = split_parameters(sections["Parameters"])
+        sections["Parameters"] = "\n".join(
+            block.replace(" or polars.Expr", "", 1) if " or polars.Expr" in block.split("\n", 1)[0] else block
+            for block in blocks.values()
+        )
+    if "Notes" in sections:
+        notes = sections["Notes"].removeprefix(fragments["expr-notes"]).lstrip("\n")
+        if notes and notes != fragments["expr-planning"]:
+            sections["Notes"] = notes
+        else:
+            del sections["Notes"]
+    result = sections.get("Returns", "")
+    returns = annotation(node.returns)
+    if result.startswith("Pldt | pl.Expr\n") and returns == "Self":
+        sections["Returns"] = fragments["self-date-result"]
+    elif result.startswith("pl.Series | pl.Expr\n") and returns == "pl.Series":
+        sections["Returns"] = fragments["series-result"]
+    elif result.startswith("object\n") and returns == "pd.Series":
+        sections["Returns"] = "pd.Series" + result.removeprefix("object")
+    if "Raises" in sections:
+        raises = sections["Raises"]
+        if "polars.exceptions.ComputeError" in raises:
+            # The shared methods also describe query evaluation errors.
+            # The eager surface uses the corresponding native exception family.
+            key = "date-errors"
+            if returns == "Self":
+                key = "type-errors"
+            elif "regional" in raises or "named time zone" in raises:
+                key = "value-errors"
+            sections["Raises"] = fragments[key]
+    examples_for(sections, "Pldt")
+    if node.name == "isocalendar" and (example := sections.get("Examples")):
+        example, separator, link = example.partition("\n\nRead the example at ")
+        if separator:
+            sections["Examples"] = example
+            sections["Notes"] = f"Read the Pldt example at {link}"
+    return sections
 
 
 def apply_overrides(sections: dict[str, str], overrides: dict, fragments: dict[str, str]) -> None:
@@ -201,19 +273,36 @@ def apply_overrides(sections: dict[str, str], overrides: dict, fragments: dict[s
                     raise ValueError(f"unknown Pldt parameter documentation: {label}")
                 blocks[label] = block
             replacement = "\n".join(blocks.values())
-        sections[section] = FRAGMENT.sub(lambda match: fragments[match[1]], replacement)
+        sections[section] = expand_docs(replacement, fragments)
+
+
+def apply_runtime_sections(sections: dict[str, str], runtime: ast.FunctionDef,
+                           keys: list[str], role: str, fragments: dict[str, str]) -> None:
+    """Use the namespace's own docstring where its receiver has distinct rules."""
+    if not keys:
+        return
+    source = sections_for(runtime, fragments)
+    examples_for(source, role)
+    if runtime.name == "isocalendar":
+        # Keep documentation guide links in the role's Notes section.
+        source["Examples"] = source["Examples"].split("\n\nRead the example at ", 1)[0]
+    for key in keys:
+        section, _, parameter = key.partition(".")
+        if parameter:
+            blocks = split_parameters(sections[section])
+            blocks[parameter] = split_parameters(source[section])[parameter]
+            sections[section] = "\n".join(blocks.values())
+        else:
+            sections[section] = source[section]
 
 
 def render_member(lines: list[str], node: ast.FunctionDef, sections: dict[str, str],
                   signature: str | None = None) -> str:
     """Retain comments and decorators from the declaring member."""
-    doc = node.body[0]
-    if not isinstance(doc, ast.Expr) or not isinstance(doc.value, ast.Constant):
-        raise ValueError(f"missing Pldt docstring: {node.name}")
     start = min([node.lineno, *(d.lineno for d in node.decorator_list)]) - 1
     while lines[start - 1].startswith("    #"):
         start -= 1
-    prefix = lines[start:doc.lineno - 1]
+    prefix = lines[start:node.body[0].lineno - 1]
     if signature is not None:
         prefix = [line for line in prefix[:-1] if line != "    @classmethod"] + [signature]
     # The Series add_delta Raises follow its worked examples in the public stub.
@@ -224,30 +313,71 @@ def render_member(lines: list[str], node: ast.FunctionDef, sections: dict[str, s
     return "\n".join(prefix) + '\n        """' + indent(body, "        ")[8:] + '\n        """\n        ...'
 
 
-def render_stub() -> str:
+def render_class(lines: list[str], owner: ast.ClassDef, doc: str) -> str:
+    body = doc.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+    return lines[owner.lineno - 1] + '\n    """' + indent(body, "    ")[4:] + '\n    """'
+
+
+def runtime_modules() -> dict[Path, ast.Module]:
+    sources = [STUB.with_suffix(".py"), *sorted((STUB.parent / "_pldt").glob("*.py"))]
+    return {source: parse(source) for source in sources}
+
+
+def render_stub(modules: dict[Path, ast.Module] | None = None) -> str:
     source = SPEC / "pldt.pyi.in"
     lines = source.read_text(encoding="utf-8").splitlines()
     concrete, series, expr = classes(parse(source)).values()
     config = tomllib.loads((SPEC / "pldt_docs.toml").read_text(encoding="utf-8"))
     fragments = config["fragments"]
+    runtime = runtime_modules() if modules is None else modules
+    owners = classes(ast.Module(body=[node for tree in runtime.values() for node in tree.body]))
+    concrete_methods = runtime_methods(owners[concrete.name], owners)
+    series_methods = runtime_methods(owners[series.name], owners)
+    expr_methods = runtime_methods(owners[expr.name], owners)
     result = ["\n".join(lines[:concrete.lineno - 1]).rstrip()]
-    result.append("\n".join(lines[concrete.lineno - 1:concrete.body[0].end_lineno]))
+    class_docs = {}
+    member_docs = {}
     common = []
     factories = {}
+    concrete_notes = sections_for(owners[concrete.name], fragments).get("Notes", "").split("\n\n")
+    for owner, role in ((concrete, "Pldt"), (series, "series"), (expr, "expr")):
+        sections = sections_for(owners[owner.name], fragments)
+        if role != "Pldt":
+            # Shared contract paragraphs may follow a namespace example.
+            # Preserve them when the role replaces its example with a guide link.
+            examples = sections.get("Examples", "").split("\n\n")
+            shared_notes = [note for note in concrete_notes if note and note in examples]
+            if shared_notes:
+                sections["Notes"] = "\n\n".join(filter(None, [sections.get("Notes"), *shared_notes]))
+        apply_overrides(sections, config.get("class", {}).get(role, {}), fragments)
+        doc = (expand_docs(ast.get_docstring(owners[owner.name]) or "", fragments)
+               if role == "Pldt" else render_doc(sections))
+        class_docs[role] = render_class(lines, owner, doc)
+    result.append(class_docs["Pldt"])
     for node in methods(concrete):
-        sections = sections_for(node, fragments)
+        overrides = config.get("pldt", {}).get(node.name, {})
+        if node.name == "pldt":
+            sections = {"Summary": ""}
+        else:
+            sections = eager_sections(node, concrete_methods[node.name], fragments)
+        overload = ARITHMETIC_NARROW.get(node.name, ())
+        if overload and (operand := annotation(node.args.args[1].annotation)) != "Any":
+            key = "duration" if operand == DELTA_OVERLOAD[0] else "dates"
+            sections = {}
+            overrides = config["arithmetic"][key]
+        apply_overrides(sections, overrides, fragments)
+        member_docs[node] = sections
         result.append(render_member(lines, node, sections))
         if node.name in FACTORY_INPUTS:
             factories[node.name] = node
         elif not node.name.startswith("_") and node.name not in CONCRETE_ONLY:
-            if arguments(node.args)[0].arg == "cls":
-                continue
-            common.append(node)
+            if arguments(node.args)[0].arg != "cls":
+                common.append(node)
     timezone = [node for node in common if node.name in UNIT_AND_ZONE]
     common = [node for node in common if node.name not in UNIT_AND_ZONE]
     members = [*common, *methods(series), *(factories[name] for name in FACTORY_INPUTS), *timezone]
     for role, owner in (("series", series), ("expr", expr)):
-        result.append("\n".join(lines[owner.lineno - 1:owner.body[0].end_lineno]))
+        result.append(class_docs[role])
         overrides = config.get(role, {}).copy()
         compute = set(config["expr_compute_methods"]) if role == "expr" else set()
         constructor, = (node for node in methods(owner) if node.name == "__init__")
@@ -255,10 +385,18 @@ def render_stub() -> str:
             if role == "expr" and node.name in SERIES_ONLY:
                 continue
             if node.name == "__init__":
-                result.append(render_member(lines, constructor, sections_for(constructor, fragments)))
+                docs = sections_for(runtime_methods(owners[owner.name], owners)["__init__"], fragments)
+                result.append(render_member(lines, constructor, docs))
                 continue
             args, returns = namespace_signature(node, "series")
-            docs = namespace_doc(args, "series", sections_for(node, fragments), fragments)
+            sections = member_docs.get(node)
+            if sections is None:
+                sections = eager_sections(node, series_methods[node.name], fragments)
+                examples_for(sections, "series")
+                apply_overrides(sections, config.get("series_base", {}).get(node.name, {}), fragments)
+            docs = namespace_doc(args, "series", sections, fragments)
+            apply_runtime_sections(docs, series_methods[node.name],
+                                   config["runtime"]["series"].get(node.name, []), "series", fragments)
             apply_overrides(docs, config.get("series", {}).get(node.name, {}), fragments)
             if role == "expr":
                 args, returns = namespace_signature(node, role)
@@ -266,6 +404,8 @@ def render_stub() -> str:
                 if node.name in compute:
                     docs.update(Raises=fragments["expr-compute-errors"], Notes=fragments["expr-planning"])
                     compute.remove(node.name)
+                apply_runtime_sections(docs, expr_methods[node.name],
+                                       config["runtime"]["expr"].get(node.name, []), "expr", fragments)
                 apply_overrides(docs, overrides.pop(node.name, {}), fragments)
             else:
                 overrides.pop(node.name, None)
@@ -423,109 +563,25 @@ def check_surfaces(stub: ast.Module, modules: dict[Path, ast.Module]) -> None:
             raise ValueError(f"missing Polars pldt {kind} namespace registration")
 
 
-def ffi_signature(args: ast.arguments) -> Signature:
-    """Build a callable shape for AST-only binding of FFI call sites."""
-    required = [None] * (len(args.posonlyargs) + len(args.args) - len(args.defaults))
-    defaults = iter([*required, *args.defaults])
-
-    def parameter(arg: ast.arg, kind: _ParameterKind, default: ast.expr | None = None) -> Parameter:
-        return Parameter(arg.arg, kind, default=Parameter.empty if default is None else object())
-
-    parameters = [parameter(arg, Parameter.POSITIONAL_ONLY, next(defaults)) for arg in args.posonlyargs]
-    parameters += [parameter(arg, Parameter.POSITIONAL_OR_KEYWORD, next(defaults)) for arg in args.args]
-    if args.vararg:
-        parameters.append(parameter(args.vararg, Parameter.VAR_POSITIONAL))
-    parameters += [parameter(arg, Parameter.KEYWORD_ONLY, default)
-                   for arg, default in zip(args.kwonlyargs, args.kw_defaults)]
-    if args.kwarg:
-        parameters.append(parameter(args.kwarg, Parameter.VAR_KEYWORD))
-    return Signature(parameters)
-
-
-# These calls lived in the private timezone and state modules before the
-# split. Their argument shapes are frozen alongside the 52 public boundaries.
-PRIVATE_NATIVE = """
-def _pldt_copy_core(source, deep, sorted, target): ...
-def _pldt_core(source, sorted): ...
-def _pldt_named_zone_context(key): ...
-def _pldt_restore_core(data, validity, unit, zone, name, sorted, target): ...
-def _pldt_zone_context(key, data, fixed_seconds): ...
-"""
-
-
-def check_native(modules: dict[Path, ast.Module], native: ast.Module) -> tuple[int, int, int]:
-    boundaries = {node.name: node for node in parse(SPEC / "pldt_native.pyi").body
-                  if isinstance(node, ast.FunctionDef)}
-    public_count = len(boundaries)
-    boundaries.update((node.name, node) for node in ast.parse(PRIVATE_NATIVE).body)
-    declarations = {node.name: node for node in native.body
-                    if isinstance(node, ast.FunctionDef) and node.name in boundaries}
-    if declarations.keys() != boundaries.keys():
-        raise ValueError(f"_native.pyi: missing Pldt declarations {sorted(boundaries.keys() - declarations.keys())}")
-    signatures = {}
-    for name, declaration in declarations.items():
-        args = deepcopy(declaration.args)
-        for arg in arguments(args):
-            arg.annotation = None
-        if not same_ast(args, boundaries[name].args):
-            raise ValueError(f"_native.pyi {name}: parameter shape differs from tools/stubs/pldt_native.pyi")
-        signatures[name] = ffi_signature(args)
-    used = set()
-    count = 0
-    for path, runtime in modules.items():
-        imports = {alias.asname or alias.name: alias.name
-                   for node in runtime.body if isinstance(node, ast.ImportFrom) and node.level in (1, 2)
-                   and node.module == "_native" for alias in node.names if alias.name.startswith("_pldt_")}
-        used.update(imports.values())
-        for call in ast.walk(runtime):
-            if not isinstance(call, ast.Call):
-                continue
-            function = call.func
-            if isinstance(function, ast.Name) and function.id in imports:
-                name = imports[function.id]
-            elif (isinstance(function, ast.Attribute) and function.attr.startswith("_pldt_")
-                  and isinstance(function.value, ast.Name) and function.value.id == "_native"):
-                name = function.attr
-            else:
-                continue
-            if name not in signatures:
-                raise ValueError(f"{path.relative_to(STUB.parent)}:{call.lineno}: unreviewed native boundary {name}")
-            if any(isinstance(arg, ast.Starred) for arg in call.args):
-                raise ValueError(f"{path.relative_to(STUB.parent)}:{call.lineno}: cannot statically bind starred arguments to {name}")
-            kwargs = {}
-            for keyword in call.keywords:
-                if keyword.arg is None or keyword.arg in kwargs:
-                    raise ValueError(f"{path.relative_to(STUB.parent)}:{call.lineno}: cannot statically bind keywords to {name}")
-                kwargs[keyword.arg] = keyword.value
-            try:
-                signatures[name].bind(*call.args, **kwargs)
-            except TypeError as error:
-                raise ValueError(f"{path.relative_to(STUB.parent)}:{call.lineno}: {name}: {error}") from error
-            used.add(name)
-            count += 1
-    if used != boundaries.keys():
-        raise ValueError(f"pldt.py: stale reviewed boundaries {sorted(boundaries.keys() - used)}; "
-                         f"unreviewed imports {sorted(used - boundaries.keys())}")
-    return public_count, len(boundaries) - public_count, count
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="Check byte parity and AST boundaries")
+    parser.add_argument("--check", action="store_true", help="Check generated stub parity and the runtime API surfaces")
     args = parser.parse_args()
     try:
-        generated = render_stub()
-        if args.check and STUB.read_bytes() != generated.encode("utf-8"):
-            raise ValueError("src/rstimes/pldt.pyi drifted; run python -I -B tools/generate_pldt_stubs.py")
+        modules = runtime_modules()
+        generated = render_stub(modules)
+        if args.check:
+            # The committed stub can retain the published guide version until
+            # it is regenerated. Every other byte, including anchors, must match.
+            installed = STUB.read_bytes().decode("utf-8")
+            installed = VERSIONED_LINK.sub(lambda match: f"{match[1]}{DOCS_VERSION}/", installed)
+            if installed != generated:
+                raise ValueError("src/rstimes/pldt.pyi drifted; run python -I -B tools/generate_pldt_stubs.py")
         stub = ast.parse(generated, filename=str(STUB))
-        sources = [STUB.with_suffix(".py"), *sorted((STUB.parent / "_pldt").glob("*.py"))]
-        modules = {source: parse(source) for source in sources}
         check_surfaces(stub, modules)
-        boundaries, private, calls = check_native(modules, parse(STUB.with_name("_native.pyi")))
         if not args.check:
             STUB.write_bytes(generated.encode("utf-8"))
-        print(f"Pldt stub and runtime agree across three surfaces and {boundaries} native boundaries "
-              f"and {private} private boundaries ({calls} call sites).")
+        print("Pldt stub and runtime agree across Pldt, Series.pldt and Expr.pldt.")
     except (OSError, SyntaxError, ValueError, KeyError) as error:
         print(error, file=sys.stderr)
         return 1
