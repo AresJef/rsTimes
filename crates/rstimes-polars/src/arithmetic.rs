@@ -2,11 +2,11 @@
 use super::finish::{Failure, Kind};
 
 use crate::epoch::Unit;
-use rstimes_core::delta::value::DeltaValue;
+use rstimes_core::delta::{CanonicalRecord, RecordError, value::DeltaValue};
 
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 /// Exact temporal operand after host protocol extraction.
 #[derive(Clone, Copy)]
 pub enum Value {
@@ -21,18 +21,14 @@ pub enum Value {
 }
 
 const DAY: i128 = 86_400_000_000_000;
-#[derive(Serialize, Deserialize)]
-/// Serializable temporal operand with exact integer coordinates.
+/// Prepared eager temporal operand with exact integer coordinates.
 pub enum Wire {
     /// Select delta processing.
     Delta([i64; 17]),
     /// Exact fixed duration in nanoseconds.
-    Span(#[serde(with = "crate::serde_values::signed_128")] i128),
+    Span(i128),
     /// Select date processing.
-    Date(
-        #[serde(with = "crate::serde_values::signed_128")] i128,
-        bool,
-    ),
+    Date(i128, bool),
     /// Represent this case as a missing value.
     Missing(u8),
 }
@@ -61,11 +57,9 @@ fn canonical_delta(fields: [i64; 17]) -> Result<DeltaValue, Failure> {
         .map_err(|_| Failure::new(Kind::Value, "invalid prepared Delta canonical fields"))
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 /// Prepared temporal operand and scalar or positional shape metadata.
 pub struct Data {
-    /// Accepted version of this plugin payload.
+    /// Version of this native preparation.
     pub version: u8,
     /// Native error or operand discriminator.
     pub kind: u8,
@@ -437,11 +431,61 @@ fn calculate_rows(
 /// Plugin options deserialized from the SDK kwargs.
 pub struct Options {
     version: u8,
-    prepared: crate::wire::Payload<Data>,
+    prepared: Option<ScalarRecord>,
     subtract: bool,
     entry: String,
     scalar: bool,
 }
+/// The SDK receives a Python bytes object for the one scalar record.
+struct ScalarRecord(CanonicalRecord);
+
+impl<'de> Deserialize<'de> for ScalarRecord {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        struct RecordVisitor;
+        impl serde::de::Visitor<'_> for RecordVisitor {
+            type Value = ScalarRecord;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("136 bytes of canonical Delta fields")
+            }
+
+            fn visit_bytes<E: serde::de::Error>(self, bytes: &[u8]) -> Result<Self::Value, E> {
+                CanonicalRecord::unpack(bytes)
+                    .map(ScalarRecord)
+                    .map_err(|error| E::custom(record_failure(error).message))
+            }
+        }
+        decoder.deserialize_bytes(RecordVisitor)
+    }
+}
+
+fn record_failure(error: RecordError) -> Failure {
+    match error {
+        RecordError::Length => Failure::new(Kind::Value, "invalid canonical Delta record length"),
+        RecordError::Field { index, .. } => Failure::new(
+            Kind::Value,
+            format!(
+                "invalid prepared Delta canonical fields: {}",
+                rstimes_core::delta::value::FIELD_NAMES[index]
+            ),
+        ),
+    }
+}
+
+impl Options {
+    fn scalar_value(&self) -> Result<Option<DeltaValue>, Failure> {
+        check_version(self.version)?;
+        match (&self.prepared, self.scalar) {
+            (Some(record), true) => Ok(Some(record.0.value())),
+            (None, false) => Ok(None),
+            _ => Err(Failure::new(
+                Kind::Value,
+                "invalid Delta plugin scalar preparation",
+            )),
+        }
+    }
+}
+
 fn check_version(version: u8) -> Result<(), Failure> {
     if version != crate::wire::VERSION {
         return Err(Failure::new(
@@ -450,23 +494,6 @@ fn check_version(version: u8) -> Result<(), Failure> {
         ));
     }
     Ok(())
-}
-
-fn prepared_scalar(prepared: crate::wire::Payload<Data>) -> Result<Data, Failure> {
-    let data: Data = prepared
-        .into_value()
-        .map_err(|e| Failure::new(Kind::Value, e.to_string()))?;
-    if data.version != crate::wire::VERSION
-        || data.kind != 1
-        || !data.scalar
-        || data.values.len() != 1
-    {
-        return Err(Failure::new(
-            Kind::Value,
-            "requires one ordinary Delta snapshot",
-        ));
-    }
-    Ok(data)
 }
 
 fn delta_meta(source: &DataType) -> Result<(Unit, DataType), Failure> {
@@ -491,50 +518,31 @@ fn delta_shape(source: &Series, len: usize) -> Result<(), Failure> {
     Ok(())
 }
 
-fn delta_fields(bytes: Option<&[u8]>, row: usize) -> Result<[i64; 17], Failure> {
-    let bytes = bytes
-        .ok_or_else(|| Failure::new(Kind::Type, "Delta increments cannot be missing").at(row))?;
-    crate::wire::unpack_delta(bytes).map_err(|e| e.at(row))
-}
-
 fn delta_column(source: &Series, target: &Series, subtract: bool) -> Result<Series, Failure> {
     let bytes = target
         .binary()
         .map_err(|_| Failure::new(Kind::Type, "prepared Delta companion requires Binary dtype"))?;
-    let result = (|| {
-        let (unit, dtype) = delta_meta(source.dtype())?;
-        delta_shape(source, bytes.len())?;
-        let zone = arithmetic_zone(source)?;
-        let mut values = bytes.iter();
-        calculate_rows(source, unit, dtype, |row, tick| {
-            let bytes = values.next().ok_or_else(|| {
-                Failure::new(Kind::Runtime, "validated Delta companion length was lost")
-            })?;
-            let delta = Value::Delta(canonical_delta(delta_fields(bytes, row)?)?);
-            arithmetic_at(row, tick, &delta, zone.as_ref(), subtract)
-        })
-    })();
-    result.or_else(|error| delta_column_error(source, bytes, error))
-}
-
-#[cold]
-fn delta_column_error(
-    source: &Series,
-    bytes: &BinaryChunked,
-    error: Failure,
-) -> Result<Series, Failure> {
-    // The original batch validated all record layouts before shape, then all
-    // canonical values before timezone or arithmetic. Replay validation only
-    // on failure to preserve which error wins without storing decoded records.
-    for (row, value) in bytes.iter().enumerate() {
-        delta_fields(value, row)?;
-    }
-    delta_meta(source.dtype())?;
+    let (unit, dtype) = delta_meta(source.dtype())?;
     delta_shape(source, bytes.len())?;
-    for (row, value) in bytes.iter().enumerate() {
-        canonical_delta(delta_fields(value, row)?)?;
-    }
-    Err(error)
+    let zone = arithmetic_zone(source)?;
+    let mut values = bytes.iter();
+    calculate_rows(source, unit, dtype, |row, tick| {
+        let bytes = values.next().ok_or_else(|| {
+            Failure::new(Kind::Runtime, "validated Delta companion length was lost")
+        })?;
+        let bytes = bytes.ok_or_else(|| {
+            Failure::new(Kind::Type, "Delta increments cannot be missing").at(row)
+        })?;
+        let record =
+            CanonicalRecord::unpack(bytes).map_err(|error| record_failure(error).at(row))?;
+        arithmetic_at(
+            row,
+            tick,
+            &Value::Delta(record.value()),
+            zone.as_ref(),
+            subtract,
+        )
+    })
 }
 
 /// Infer the output field from input fields and validated plugin arguments.
@@ -544,14 +552,8 @@ pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
         polars_ensure!(fields[1].dtype()==&DataType::Binary,InvalidOperation:"Delta companion requires native Binary dtype")
     }
     let dtype = (|| {
-        check_version(kwargs.version)?;
-        let (_, dtype) = if kwargs.scalar {
-            let data = prepared_scalar(kwargs.prepared)?;
-            result_meta(fields[0].dtype(), &data, kwargs.subtract, false)?
-        } else {
-            delta_meta(fields[0].dtype())?
-        };
-        Ok::<_, Failure>(dtype)
+        kwargs.scalar_value()?;
+        delta_meta(fields[0].dtype()).map(|(_, dtype)| dtype)
     })()
     .map_err(|e| e.polars(&kwargs.entry))?;
     Ok(Field::new(fields[0].name().clone(), dtype))
@@ -561,10 +563,14 @@ pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
 pub fn pldt_delta(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
     polars_ensure!(inputs.len()==if kwargs.scalar{1}else{2},InvalidOperation:"invalid Delta plugin input count");
     (|| {
-        check_version(kwargs.version)?;
-        if kwargs.scalar {
-            let data = prepared_scalar(kwargs.prepared)?;
-            calculate(&inputs[0], &data, kwargs.subtract, false)
+        if let Some(delta) = kwargs.scalar_value()? {
+            let source = &inputs[0];
+            let (unit, dtype) = delta_meta(source.dtype())?;
+            let zone = arithmetic_zone(source)?;
+            let delta = Value::Delta(delta);
+            calculate_rows(source, unit, dtype, |row, tick| {
+                arithmetic_at(row, tick, &delta, zone.as_ref(), kwargs.subtract)
+            })
         } else {
             delta_column(&inputs[0], &inputs[1], kwargs.subtract)
         }
@@ -574,48 +580,43 @@ pub fn pldt_delta(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn malformed_delta_record_precedes_an_earlier_result_overflow() {
-        use super::*;
-        let source = Int64Chunked::from_slice_options("time".into(), &[Some(i64::MAX), None])
+    fn first_malformed_delta_record_wins_even_for_a_null_source() {
+        let source = Int64Chunked::from_slice_options("time".into(), &[Some(0), None, Some(0)])
             .into_datetime(TimeUnit::Nanoseconds, None)
             .into_series();
-        let delta =
-            DeltaValue::from_totals(0, 1, rstimes_core::delta::value::AbsoluteFields::EMPTY)
-                .unwrap();
-        let mut target = BinaryChunkedBuilder::new("delta".into(), 2);
-        target.append_value(crate::wire::pack_delta(&delta.core17()));
+        let mut target = BinaryChunkedBuilder::new("delta".into(), 3);
+        target.append_value(CanonicalRecord::from(DeltaValue::ZERO).pack());
+        let mut invalid = DeltaValue::ZERO.core17();
+        invalid[1] = 12;
+        target.append_value(CanonicalRecord::pack_fields(invalid));
         target.append_value([0]);
         let error = delta_column(&source, &target.finish().into_series(), false)
             .err()
             .unwrap();
         assert_eq!(error.row, Some(1));
-        assert_eq!(&*error.message, "invalid canonical Delta record length");
+        assert_eq!(
+            &*error.message,
+            "invalid prepared Delta canonical fields: months"
+        );
     }
 
     #[test]
-    fn delta_companion_rejects_unknown_outer_and_snapshot_versions() {
-        use super::*;
-        for (version, nested) in [(2, 1), (1, 2)] {
-            let data = Data {
-                version: nested,
-                kind: 1,
-                unit: "s".into(),
-                scalar: true,
-                domain: None,
-                values: vec![Wire::Delta([0; 17])],
-            };
+    fn delta_companion_rejects_unknown_version_and_inconsistent_scalar_shape() {
+        let fields = [Field::new(
+            "date".into(),
+            DataType::Datetime(TimeUnit::Nanoseconds, None),
+        )];
+        for (version, prepared) in [(2, Some(ScalarRecord(DeltaValue::ZERO.into()))), (1, None)] {
             let options = Options {
                 version,
-                prepared: crate::wire::Payload::Typed(data),
+                prepared,
                 subtract: false,
                 entry: "Pldt.add_delta".into(),
                 scalar: true,
             };
-            let fields = [Field::new(
-                "date".into(),
-                DataType::Datetime(TimeUnit::Nanoseconds, None),
-            )];
             assert!(output_field(&fields, options).is_err());
         }
     }
@@ -623,29 +624,26 @@ mod tests {
     #[test]
     fn exact_delta_snapshot_executes_on_an_unattached_native_thread() {
         std::thread::spawn(|| {
-            use polars::prelude::*;
-            let delta = rstimes_core::delta::value::DeltaValue::from_totals(
-                0,
-                1,
-                rstimes_core::delta::value::AbsoluteFields::EMPTY,
-            )
-            .unwrap();
-            let data = super::Data {
-                version: 1,
-                kind: 1,
-                unit: "s".into(),
-                scalar: true,
-                domain: None,
-                values: vec![super::Wire::Delta(delta.core17())],
-            };
-            let encoded = crate::wire::encode(&data).unwrap();
-            let decoded: super::Data = crate::wire::decode(&encoded).unwrap();
+            let delta =
+                DeltaValue::from_totals(0, 1, rstimes_core::delta::value::AbsoluteFields::EMPTY)
+                    .unwrap();
+            let record = CanonicalRecord::unpack(&CanonicalRecord::from(delta).pack())
+                .ok()
+                .unwrap();
             let source = Series::new("time".into(), [Some(123456789i64), Some(i64::MIN), None])
                 .cast(&DataType::Datetime(TimeUnit::Nanoseconds, None))
                 .unwrap();
-            let result = super::calculate(&source, &decoded, false, false)
-                .map_err(|error| error.message)
-                .unwrap();
+            let result = pldt_delta(
+                &[source],
+                Options {
+                    version: 1,
+                    prepared: Some(ScalarRecord(record)),
+                    subtract: false,
+                    entry: "Pldt.add_delta".into(),
+                    scalar: true,
+                },
+            )
+            .unwrap();
             assert_eq!(
                 result
                     .datetime()

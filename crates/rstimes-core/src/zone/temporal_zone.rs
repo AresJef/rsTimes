@@ -28,11 +28,21 @@ const NS_DAY: i128 = 86_400_000_000_000;
 pub struct ZoneData {
     /// IANA key or fixed-offset label.
     pub key: String,
-    #[serde(deserialize_with = "crate::serde_values::byte_vector")]
+    #[serde(
+        serialize_with = "serialize_zone_bytes",
+        deserialize_with = "crate::serde_values::byte_vector"
+    )]
     /// Immutable TZif payload for a named timezone.
     pub data: Vec<u8>,
     /// Known fixed offset in seconds, when no TZif payload is needed.
     pub fixed_seconds: Option<i32>,
+}
+
+fn serialize_zone_bytes<S: serde::Serializer>(
+    data: &[u8],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_bytes(data)
 }
 
 /// Real target-capacity and local-data failures remain distinct at exits.

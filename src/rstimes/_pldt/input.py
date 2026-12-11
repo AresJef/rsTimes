@@ -228,7 +228,7 @@ def _text_expression(source, *, unit=None, tz=None, default=None, yearfirst: _Bo
             context = _pldt_prepare_text(cfg=cfg, default=default, yearfirst=yearfirst,
                                          dayfirst=dayfirst, isoformat=isoformat,
                                          strict=strict, expression=True)
-            options = {"prepared": context.plugin_kwargs(), "format": b""}
+            options = {"prepared": context.plugin_kwargs(), "format": None}
         else:
             context = _pldt_prepare_format(_prepare_format(fmt), cfg)
             if unit is None and context.has_fraction:

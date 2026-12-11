@@ -6,13 +6,14 @@ use crate::epoch::Unit;
 use crate::parser::config::{Configs, NativeRules};
 use crate::parser::formatted::{self, Format as PythonFormat};
 use crate::parser::native;
-use crate::parser::prepared::{TextContext, TextData};
+use crate::parser::prepared::TextContext;
 use crate::parser::text::UNICODE;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 use pyo3_polars::PySeries;
 use rstimes_core::parser::formatted::Format;
 use rstimes_polars::text::*;
+use rstimes_polars::wire::TextData;
 
 /// A compiled structure and immutable recognition data; no Python callbacks.
 #[pyclass(frozen, skip_from_py_object, name = "_PldtFormatContext")]
@@ -32,22 +33,27 @@ impl FormatContext {
         self.format.has_timezone()
     }
     fn plugin_kwargs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let data = PyDict::new(py);
-        data.set_item(
-            "prepared",
-            TextData {
-                options: native::Options {
-                    default: None,
-                    yearfirst: None,
-                    dayfirst: None,
-                    isoformat: false,
+        #[derive(serde::Serialize)]
+        struct Prepared<'a> {
+            prepared: TextData,
+            format: &'a Format,
+        }
+        crate::py_serde::to_dict(
+            py,
+            &Prepared {
+                prepared: TextData {
+                    options: native::Options {
+                        default: None,
+                        yearfirst: None,
+                        dayfirst: None,
+                        isoformat: false,
+                    },
+                    strict: false,
+                    rules: self.custom.then(|| self.rules.data()),
                 },
-                strict: false,
-                rules: self.custom.then(|| self.rules.data()),
+                format: &self.format,
             },
-        )?;
-        data.set_item("format", super::wire_kwargs(py, &self.format)?)?;
-        Ok(data)
+        )
     }
 }
 #[pyfunction]

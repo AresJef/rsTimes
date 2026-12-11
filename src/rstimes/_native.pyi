@@ -96,8 +96,8 @@ class _StrftimeContext:
         """Return whether all requested fields have a native numeric path."""
     def modified(self) -> bool:
         """Return whether the fractional directives require prepared output."""
-    def plugin_data(self) -> bytes:
-        """Return owned serialized plan bytes for an official Expr plugin."""
+    def plugin_data(self) -> dict[str, object]:
+        """Return owned serialized plan arguments for an official Expr plugin."""
 
 class _PldtTextContext:
     """Immutable Rust vocabulary/default snapshot; eager callers may share its Arc."""
@@ -172,13 +172,13 @@ class _PldtRangeEndpoints:
 @type_check_only
 class _PldtPeriodContext:
     """Prepared native period definition shared by eager and Expr paths."""
-    def plugin_data(self) -> bytes:
+    def plugin_data(self) -> dict[str, object]:
         """Return owned serialized plugin arguments for the prepared period."""
 
 @type_check_only
 class _PldtOutputContext:
     """Prepared output role and precision, independent of date row count."""
-    def plugin_data(self) -> bytes:
+    def plugin_data(self) -> dict[str, object]:
         """Return owned serialized output-role and precision arguments."""
 
 _allocation_cache: object

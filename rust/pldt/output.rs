@@ -15,8 +15,8 @@ struct Context {
 }
 #[pymethods]
 impl Context {
-    fn plugin_data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        super::wire_kwargs(py, &self.options)
+    fn plugin_data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+        crate::py_serde::to_dict(py, &self.options)
     }
 }
 #[pyfunction]

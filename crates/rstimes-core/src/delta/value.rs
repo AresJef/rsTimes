@@ -486,12 +486,69 @@ impl DeltaValue {
     /// Expand only at the explicit version-two state/representation boundary.
     #[inline]
     pub fn core17(&self) -> [i64; 17] {
-        let clock = self.clock_ns();
-        let absolute = self.absolute();
+        CanonicalRecord::from(*self).fields()
+    }
+
+    /// Restore a strictly canonical state; never normalize malformed state.
+    pub fn from_core17(fields: [i64; 17]) -> Result<Self, ValueError> {
+        CanonicalRecord::from_fields(fields)
+            .map(CanonicalRecord::value)
+            .map_err(|error| match error {
+                RecordError::Field { index, .. } if index >= 8 => {
+                    ValueError::AbsoluteRange(AbsoluteField::ALL[index - 8])
+                }
+                _ => ValueError::NonCanonical,
+            })
+    }
+}
+
+/// An invalid canonical record layout or an out-of-range field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordError {
+    /// A packed record must contain exactly 136 bytes.
+    Length,
+    /// A normalized field does not satisfy its bounds.
+    Field {
+        /// Index in [FIELD_NAMES].
+        index: usize,
+        /// The invalid value.
+        value: i64,
+        /// Smallest ordinary value.
+        minimum: i64,
+        /// Largest ordinary value.
+        maximum: i64,
+        /// Whether -1 also represents an unset value.
+        unset: bool,
+    },
+}
+
+/// Version-two Delta record shared by pickle and native Polars plugins.
+#[derive(Clone, Copy)]
+pub struct CanonicalRecord(DeltaValue);
+
+impl From<DeltaValue> for CanonicalRecord {
+    fn from(value: DeltaValue) -> Self {
+        Self(value)
+    }
+}
+
+impl CanonicalRecord {
+    /// Length of the packed little-endian body.
+    pub const SIZE: usize = 17 * size_of::<i64>();
+
+    /// Return the already-validated native value.
+    pub const fn value(self) -> DeltaValue {
+        self.0
+    }
+
+    /// Return the normalized fields in serialized order.
+    pub fn fields(self) -> [i64; 17] {
+        let clock = self.0.clock_ns();
+        let absolute = self.0.absolute();
         let mut fields = [
-            self.years,
-            i64::from(self.months()),
-            self.days,
+            self.0.years,
+            i64::from(self.0.months()),
+            self.0.days,
             (clock / 3_600_000_000_000) as i64,
             (clock / 60_000_000_000 % 60) as i64,
             (clock / 1_000_000_000 % 60) as i64,
@@ -515,21 +572,38 @@ impl DeltaValue {
         fields
     }
 
-    /// Restore a strictly canonical state; never normalize malformed state.
-    pub fn from_core17(fields: [i64; 17]) -> Result<Self, ValueError> {
-        let limits = [(1, 11), (3, 23), (4, 59), (5, 59), (6, 999_999), (7, 999)];
-        if limits
-            .iter()
-            .any(|&(index, maximum)| !(0..=maximum).contains(&fields[index]))
-        {
-            return Err(ValueError::NonCanonical);
+    /// Validate an external field array and store its native value.
+    pub fn from_fields(fields: [i64; 17]) -> Result<Self, RecordError> {
+        for (index, maximum) in [(1, 11), (3, 23), (4, 59), (5, 59), (6, 999_999), (7, 999)] {
+            let value = fields[index];
+            if !(0..=maximum).contains(&value) {
+                return Err(RecordError::Field {
+                    index,
+                    value,
+                    minimum: 0,
+                    maximum,
+                    unset: false,
+                });
+            }
         }
         let mut absolute = AbsoluteFields::EMPTY;
-        for (index, field) in AbsoluteField::ALL.into_iter().enumerate() {
-            let value = fields[index + 8];
-            absolute.set(field, if value == -1 { None } else { Some(value) })?;
+        for (offset, field) in AbsoluteField::ALL.into_iter().enumerate() {
+            let index = offset + 8;
+            let value = fields[index];
+            if value != -1 {
+                absolute.insert(field, value).map_err(|_| {
+                    let (minimum, maximum) = field.bounds();
+                    RecordError::Field {
+                        index,
+                        value,
+                        minimum,
+                        maximum,
+                        unset: true,
+                    }
+                })?;
+            }
         }
-        Ok(Self::from_canonical(
+        Ok(Self(DeltaValue::from_canonical(
             fields[0],
             fields[1] as u8,
             fields[2],
@@ -539,7 +613,30 @@ impl DeltaValue {
                 + fields[6] * 1000
                 + fields[7]) as u64,
             absolute,
-        ))
+        )))
+    }
+
+    /// Pack the validated record in fixed little-endian order.
+    pub fn pack(self) -> [u8; Self::SIZE] {
+        Self::pack_fields(self.fields())
+    }
+
+    /// Read and validate exactly one packed record.
+    pub fn unpack(bytes: &[u8]) -> Result<Self, RecordError> {
+        let bytes: &[u8; Self::SIZE] = bytes.try_into().map_err(|_| RecordError::Length)?;
+        let chunks = bytes.as_chunks::<8>().0;
+        Self::from_fields(std::array::from_fn(|index| {
+            i64::from_le_bytes(chunks[index])
+        }))
+    }
+
+    /// Pack fields already expanded from a canonical native value.
+    pub fn pack_fields(fields: [i64; 17]) -> [u8; Self::SIZE] {
+        let mut bytes = [0; CanonicalRecord::SIZE];
+        for (chunk, value) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(fields) {
+            *chunk = value.to_le_bytes();
+        }
+        bytes
     }
 }
 

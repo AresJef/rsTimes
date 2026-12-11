@@ -9,4 +9,4 @@ from rstimes._native import (
 assert_type(_integer_arg(1, "typing", "value"), int)
 assert_type(_pldt_snapshot(pl.Series([0]), Pldt), Pldt)
 assert_type(_pydt_from_us(Pydt, 0, None), Pydt)
-assert_type(_strftime_prepare("%f").plugin_data(), bytes)
+assert_type(_strftime_prepare("%f").plugin_data(), dict[str, object])

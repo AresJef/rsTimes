@@ -282,7 +282,7 @@ def _delta_expression(source, delta, subtract):
             raise _own_error(TypeError("dynamic Python arithmetic is not supported by native Expr"), "delta", delta)
         args = [source] if operand.scalar else [source, pl.lit(operand.plugin_column())]
         return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_delta", args=args,
-                                        kwargs={"version": 1, "prepared": operand.plugin_data() if operand.scalar else b"",
+                                        kwargs={"version": 1, "prepared": operand.plugin_data() if operand.scalar else None,
                                                 "subtract": subtract, "entry": entry, "scalar": operand.scalar},
                                         is_elementwise=operand.scalar and cast(pl.Expr, source).meta.is_column())
     except Exception as error:

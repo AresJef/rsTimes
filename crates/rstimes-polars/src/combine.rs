@@ -454,7 +454,7 @@ pub fn calculate(
     rows.finish(name, requested, target, policy, false)
 }
 /// Static clock precision is distinct from the public ms/us/ns output unit.
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 enum ClockPrecision {
     #[serde(rename = "us")]
     Microsecond,
@@ -462,13 +462,30 @@ enum ClockPrecision {
     Nanosecond,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Prepared {
-    zones: crate::wire::Payload<Vec<WireZone>>,
+/// Owned clock companion metadata shared by the host and plugin.
+pub struct Prepared {
+    zones: Vec<WireZone>,
     unit: ClockPrecision,
     scalar: bool,
     declared: Option<usize>,
+}
+impl Prepared {
+    /// Snapshot the static precision and the shape of owned clock operands.
+    pub fn new(zones: Vec<WireZone>, nano: bool, scalar: bool, declared: Option<usize>) -> Self {
+        let unit = if nano {
+            ClockPrecision::Nanosecond
+        } else {
+            ClockPrecision::Microsecond
+        };
+        Self {
+            zones,
+            unit,
+            scalar,
+            declared,
+        }
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -514,10 +531,7 @@ fn chosen(
     }
 }
 fn declared_key(prepared: Prepared) -> Result<Option<String>, Failure> {
-    let zones: Vec<WireZone> = prepared
-        .zones
-        .into_value()
-        .map_err(|error| Failure::new(Kind::Runtime, error.to_string()))?;
+    let zones = prepared.zones;
     let Some(index) = prepared.declared else {
         return Ok(None);
     };
@@ -585,10 +599,7 @@ fn prepared_parts(source: &Series, indices: &Series, prepared: Prepared) -> Resu
             "prepared clock and zone lengths differ",
         ));
     }
-    let zones: Vec<WireZone> = prepared
-        .zones
-        .into_value()
-        .map_err(|error| Failure::new(Kind::Runtime, error.to_string()))?;
+    let zones = prepared.zones;
     let zones = zones
         .into_iter()
         .map(|zone| match zone {
@@ -705,7 +716,7 @@ mod tests {
             "policy": Policies::strict(),
             "date_scalar": false, "clock_scalar": true, "mask_scalar": false,
             "prepared": {
-                "zones": crate::wire::encode(&vec![WireZone::Naive]).unwrap(),
+                "zones": [WireZone::Naive],
                 "unit": unit, "scalar": true, "declared": null
             }
         })

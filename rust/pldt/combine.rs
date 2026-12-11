@@ -77,11 +77,8 @@ impl HostParts {
             }
             selected
         };
-        let kwargs = PyDict::new(py);
-        kwargs.set_item("zones", super::wire_kwargs(py, &snapshots)?)?;
-        kwargs.set_item("unit", if self.0.nano { "ns" } else { "us" })?;
-        kwargs.set_item("scalar", scalar)?;
-        kwargs.set_item("declared", declared)?;
+        let prepared = Prepared::new(snapshots, self.0.nano, scalar, declared);
+        let kwargs = crate::py_serde::to_dict(py, &prepared)?;
         Ok((
             PySeries(
                 Int64Chunked::from_iter_options("clock".into(), clocks.into_iter()).into_series(),
