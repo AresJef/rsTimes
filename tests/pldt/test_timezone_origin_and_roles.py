@@ -62,12 +62,11 @@ def test_file_target_rules_are_rejected_before_alias_or_empty_shortcuts(kind, ke
         actions[entry]()
 
 
-@pytest.mark.parametrize("mode", ["exact", "no_cache", "passive", "passive_no_cache"])
+@pytest.mark.parametrize("mode", ["exact", "no_cache"])
 @pytest.mark.parametrize("key,tick", [("UTC", 1704110400000000007), ("Europe/Paris", 1704106800000000007),
                                       ("America/New_York", 1704128400000000007)])
 def test_standard_named_rules_keep_ns_and_null(mode, key, tick):
-    kind = PassiveZone if mode.startswith("passive") else ZoneInfo
-    zone = kind.no_cache(key) if mode.endswith("no_cache") else kind(key)
+    zone = ZoneInfo.no_cache(key) if mode == "no_cache" else ZoneInfo(key)
     out = Pldt(["2024-01-01 12:00:00.000000007", None], tz=zone, unit="ns")
     assert out.to_physical().to_list() == [tick, None]
 
@@ -259,8 +258,8 @@ def test_target_qualification_does_not_call_business_pickle_hooks():
             calls.append("reduce_ex")
             raise RuntimeError("business reduce_ex")
 
-    out = Pldt([0], unit="us", tz=OwnPickle("UTC"))
-    assert out.to_physical().to_list() == [0]
+    with pytest.raises(ValueError, match="encoded"):
+        Pldt([0], unit="us", tz=OwnPickle("UTC"))
     assert calls == []
 
 
@@ -297,12 +296,13 @@ def test_cached_file_refusal_has_fresh_actual_roles_and_errors():
     assert len({id(error) for error in errors}) == 4
 
 
-def test_unpickle_lookup_is_rechecked_after_a_success(monkeypatch):
+def test_subclass_refusal_does_not_call_live_unpickle(monkeypatch):
     class Zone(ZoneInfo):
         pass
 
     zone = Zone("UTC")
-    assert Pldt([0], unit="us", tz=zone).to_physical().to_list() == [0]
+    with pytest.raises(ValueError, match="encoded"):
+        Pldt([0], unit="us", tz=zone)
     calls = []
     monkeypatch.setattr(Zone, "_unpickle", property(lambda self: calls.append("business lookup")))
     with pytest.raises(ValueError, match="encoded"):
@@ -314,7 +314,8 @@ def test_origin_cache_does_not_retain_a_business_owner():
     value = PassiveZone.no_cache("UTC")
     owner = weakref.ref(value)
     for _ in range(3):
-        assert Pldt([0], unit="us", tz=value).to_physical().to_list() == [0]
+        with pytest.raises(ValueError, match="encoded"):
+            Pldt([0], unit="us", tz=value)
     del value
     gc.collect()
     assert owner() is None
@@ -334,16 +335,17 @@ def test_origin_cache_uses_identity_without_business_hash_or_equality():
 
     value = IdentityOnly.no_cache("UTC")
     for _ in range(3):
-        assert Pldt([0], unit="us", tz=value).to_physical().to_list() == [0]
+        with pytest.raises(ValueError, match="encoded"):
+            Pldt([0], unit="us", tz=value)
     assert calls == []
 
 
 def test_expired_origin_entries_never_substitute_a_reused_address():
     for _ in range(140):
-        named = PassiveZone.no_cache("UTC")
+        named = ZoneInfo.no_cache("UTC")
         assert Pldt([0], unit="us", tz=named).to_physical().to_list() == [0]
         del named
-        source = file_zone(PassiveZone)
+        source = file_zone()
         with pytest.raises(ValueError, match="file|origin"):
             Pldt([0], unit="us", tz=source)
         del source

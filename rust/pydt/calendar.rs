@@ -7,8 +7,6 @@ use pyo3::types::PyDateAccess;
 use pyo3::types::PyDateTime;
 
 /// Query immutable default month/weekday vocabulary, without Python Configs.
-#[pyfunction]
-#[pyo3(name = "_pydt_lookup")]
 #[inline]
 pub(crate) fn lookup_selector(py: Python<'_>, token: &str, weekday: bool) -> PyResult<i32> {
     let value = lookup_default_name(token, weekday);
@@ -158,10 +156,10 @@ pub(super) fn _pydt_calendar(value: &Bound<'_, PyDateTime>, query: u8) -> PyResu
         8 => crate::calendar::ordinal(y, m, 1) - start(),
         9 => d,
         10 => i64::from(crate::calendar::leap(y)),
-        11 => {
-            let jan1 = (start() - 1) % 7;
-            i64::from(jan1 == 3 || (jan1 == 2 && crate::calendar::leap(y)))
-        }
+        11 => i64::from(
+            crate::calendar_query::long_year(y)
+                .map_err(crate::error_context::calendar_query_error)?,
+        ),
         12 => (ordinal() - 1) % 7,
         _ => {
             return Err(crate::error_context::runtime("unknown Pydt calendar query"));
@@ -175,11 +173,9 @@ pub(super) fn _pydt_leaps(value: &Bound<'_, PyDateTime>, year: Integer) -> PyRes
     if !(1..=9999).contains(&year.0) {
         return Err(crate::error_context::value_error("year must be in 1..9999"));
     }
-    let before = |y: i64| {
-        let n = y - 1;
-        n.div_euclid(4) - n.div_euclid(100) + n.div_euclid(400)
-    };
-    Ok((before(i64::from(value.get_year())) - before(year.0)).abs())
+    use crate::calendar_query::leap_count;
+    // Both years are within datetime's checked 1..=9999 range.
+    Ok((leap_count(i64::from(value.get_year())) - leap_count(year.0)).abs() as i64)
 }
 
 /// Return calendar predicates directly without an intermediate Python integer.
@@ -188,10 +184,8 @@ pub(super) fn _pydt_flag(value: &Bound<'_, PyDateTime>, query: u8) -> PyResult<b
     let year = i64::from(value.get_year());
     match query {
         2 => Ok(crate::calendar::leap(year)),
-        3 => {
-            let jan1 = (crate::calendar::ordinal(year, 1, 1) - 1) % 7;
-            Ok(jan1 == 3 || (jan1 == 2 && crate::calendar::leap(year)))
-        }
+        3 => crate::calendar_query::long_year(year)
+            .map_err(crate::error_context::calendar_query_error),
         _ => Err(crate::error_context::runtime("unknown Pydt boolean query")),
     }
 }

@@ -11,13 +11,13 @@ from .._core.types import is_text
 
 from datetime import timezone, tzinfo
 from functools import lru_cache
-from types import GetSetDescriptorType
+from pickle import PicklingError
 from typing import TYPE_CHECKING, overload
 import zoneinfo
 
 from . import pl
-from .._core.localization import resolve_timezone, _UTC_ALIASES
-from .._native import _pldt_zone_context, _pldt_named_zone_context, _pldt_native_zone_rules
+from .._core.localization import fixed_offset_to_iana, resolve_timezone, _UTC_ALIASES
+from .._native import _pldt_zone_context, _pldt_named_zone_context
 from ..errors import _own_error, _raise_argument_context
 
 if TYPE_CHECKING:
@@ -31,34 +31,28 @@ def _read_key(key: str) -> _PldtZoneContext:
         key = str.__str__(key)
     if not is_text(key) or not key:
         raise _own_error(ValueError("timezone requires a valid named IANA key"))
-    if type(key) is str and key == "UTC":
-        return _UTC
     if key.lower() in _UTC_ALIASES:
         return _UTC
-    # Validate the real host encoding once, without any date rows.
+    # Resolve the exact name before asking Polars to validate its dtype.
+    context = _pldt_named_zone_context(key)
     pl.Series("", [], dtype=pl.Datetime("us", key))
-    return _pldt_named_zone_context(key)
+    return context
 
 
 @lru_cache(maxsize=128)
 def _cached(zone: zoneinfo.ZoneInfo) -> _PldtZoneContext | None:
-    return _named_context(zone)
-
-
-def _named_context(zone: zoneinfo.ZoneInfo) -> _PldtZoneContext | None:
-    """Use standard provenance only after live lookup safety is established."""
-    if not _pldt_native_zone_rules(zone, zoneinfo.ZoneInfo, GetSetDescriptorType):
+    # Called only for the exact standard type. Its original descriptor rejects
+    # from_file even when the caller gave that file an existing IANA key.
+    try:
+        zoneinfo.ZoneInfo.__reduce__(zone)
+    except PicklingError:
         return None
     return _read_key(zone.key)
 
 
 def prepare_source_timezone(value: zoneinfo.ZoneInfo) -> _PldtZoneContext | None:
-    """Return native rules or None for the real-aware source reader.
-
-    The caller supplies a ZoneInfo source. None requests actual fields/offsets,
-    and never authorizes replacing an unverified source with its display key.
-    """
-    return _cached(value) if type(value) is zoneinfo.ZoneInfo else _named_context(value)
+    """Read standard rules or defer to the source's actual timezone callbacks."""
+    return _cached(value) if type(value) is zoneinfo.ZoneInfo else None
 
 
 @overload
@@ -68,52 +62,37 @@ def prepare_timezone(value: str | tzinfo, parameter: str | None = "tz") -> _Pldt
 @overload
 def prepare_timezone(value: object, parameter: str | None = "tz") -> _PldtZoneContext | None: ...
 def prepare_timezone(value, parameter: str | None="tz"):
-    """Prepare immutable native rules with the caller's actual error role.
-
-    None leaves the role to an implicit-source reader. File-origin rules and
-    business overrides are rejected before aliases; aware sources have a
-    separate actual-value adapter. Naive/UTC/fixed paths never probe DST.
-    """
+    """Prepare an encodable target, leaving implicit source context to its caller."""
     if value is None:
         return None
-    kind = type(value)
-    # These real stdlib values are already resolved. In particular, do not
-    # traverse the generic name/pytz boundary again for a ZoneInfo subclass;
-    # its complete live capability check below remains mandatory.
-    if kind is not timezone and kind is not zoneinfo.ZoneInfo and not issubclass(kind, zoneinfo.ZoneInfo):
-        value = resolve_timezone(value, parameter or "tz")
-        if value is None:
-            return None
-        kind = type(value)
-    if kind is timezone:
-        offset = value.utcoffset(None)
-        seconds = offset.days * 86400 + offset.seconds
-        if offset.microseconds or seconds % 3600:
-            raise _own_error(ValueError("this fixed offset cannot be represented by a Polars timezone; choose an IANA zone or target UTC"), parameter, value)
-        if seconds == 0:
-            return _UTC
-        key = f"Etc/GMT{'-' if seconds > 0 else '+'}{abs(seconds) // 3600}"
-        try:
-            value = zoneinfo.ZoneInfo(key)
-        except zoneinfo.ZoneInfoNotFoundError as error:
-            raise _own_error(ValueError("this whole-hour fixed offset has no equivalent supported IANA timezone"), parameter, value) from error
-        kind = type(value)
-    if not isinstance(value, zoneinfo.ZoneInfo):
-        raise _own_error(ValueError("custom tzinfo cannot be encoded in a Polars datetime dtype; choose a named target timezone"), parameter, value)
     try:
+        kind = type(value)
+        if issubclass(kind, str):
+            value = resolve_timezone(value, parameter or "tz")
+            kind = type(value)
+        if kind is timezone:
+            offset = value.utcoffset(None)
+            offset_us = (offset.days * 86_400 + offset.seconds) * 1_000_000 + offset.microseconds
+            key = fixed_offset_to_iana(offset_us)
+            if key is None:
+                raise _own_error(ValueError(
+                    "this fixed offset cannot be represented by a Polars timezone; choose an IANA zone or target UTC"
+                ), parameter, value)
+            return _read_key(key)
         if kind is zoneinfo.ZoneInfo:
             context = _cached(value)
-        elif _pldt_native_zone_rules(value, zoneinfo.ZoneInfo, GetSetDescriptorType):
-            context = _read_key(value.key)
-        else:
-            context = None
+            if context is not None:
+                return context
+        elif not issubclass(kind, tzinfo):
+            raise _own_error(TypeError("must be an IANA name, tzinfo, or None"), parameter, value)
+        raise _own_error(ValueError(
+            "file-origin or custom target timezone rules cannot be encoded in a Polars datetime dtype; choose a standard named IANA target"
+        ), parameter, value)
     except Exception as error:
         if parameter is None:
             raise
         _raise_argument_context(error, "", parameter, value)
-    if context is None:
-        raise _own_error(ValueError("file-origin or custom target timezone rules cannot be reliably encoded in a Polars datetime dtype; choose a standard named IANA target or convert the aware source to UTC first"), parameter, value)
-    return context
+
 
 import datetime as _dt
 import numpy as np
@@ -121,7 +100,7 @@ from polars.plugins import register_plugin_function
 from typing import cast, overload
 from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, _SeriesT, pl
 from .. import pldt as _public
-from .._core.localization import _UTC_ALIASES, local_timezone as _local_zone, named_timezone as _named_zone
+from .._core.localization import local_timezone as _local_zone, named_timezone as _named_zone
 from .._core.polars_interop import plain_series as _plain_series
 from .._native import _bool_option, _pldt_available_zones, _pldt_native, _pldt_policies, _pldt_timezone
 from ..errors import _own_error, _raise_argument_context

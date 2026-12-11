@@ -58,12 +58,17 @@ fn calendar_ordinal(value: i128) -> i128 {
 
 fn calendar_index(kind: u8, ordinal: i128) -> Result<i128, Error> {
     let (year, month, _) = crate::civil::from_ordinal(ordinal).map_err(Error::Capacity)?;
+    Ok(month_index(kind, year, month))
+}
+
+/// Index a checked Gregorian year and month without constructing an epoch coordinate.
+pub fn month_index(kind: u8, year: i128, month: u8) -> i128 {
     let year = year - 1970;
-    Ok(match kind {
+    match kind {
         0 => year,
         1 => year * 4 + i128::from((month - 1) / 3),
         _ => year * 12 + i128::from(month - 1),
-    })
+    }
 }
 
 /// One operation owns its calendar kind and last completed day result.

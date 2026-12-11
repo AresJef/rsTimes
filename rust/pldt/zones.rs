@@ -1,39 +1,13 @@
 //! Once-prepared host policies and their Python-free native execution values.
+pub(super) use crate::host_zone::zone_error as error;
 use crate::parser::Truth;
-use crate::temporal_zone::{Zone, ZoneData, ZoneError};
+use crate::temporal_zone::{Zone, ZoneData};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDelta, PyDeltaAccess, PyDict, PyString, PyType};
+use pyo3::types::PyDict;
 pub(super) use rstimes_polars::zones::Policies;
-use rstimes_polars::zones::{Ambiguous, Nonexistent};
 
 static HOST_RESOLVER: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-/// Check native named provenance and live behavior without business hooks.
-///
-/// Parameters
-/// ----------
-/// value : object
-///     A ZoneInfo subclass instance being prepared as a native target.
-/// base : type
-///     The original standard ZoneInfo type.
-/// storage_type : type
-///     The builtin get-set descriptor type for real instance storage.
-///
-/// Returns
-/// -------
-/// bool
-///     Whether provenance, methods and storage retain native named IANA rules.
-///     File-origin rules return false; lookup/metadata failures propagate.
-///     No mutable class capability or business owner is cached.
-#[pyfunction]
-fn _pldt_native_zone_rules(
-    value: &Bound<'_, PyAny>,
-    base: &Bound<'_, PyType>,
-    storage_type: &Bound<'_, PyType>,
-) -> PyResult<bool> {
-    crate::host_zone::native_named_zone_rules(value, base, storage_type)
-}
-
 /// Real Python source protocols stay at the host boundary, outside workers.
 pub(super) fn prepare_host_zone(value: &Bound<'_, PyAny>) -> PyResult<Zone> {
     let py = value.py();
@@ -80,14 +54,6 @@ impl PolicyContext {
     #[getter]
     fn infers(&self) -> bool {
         self.value.infer()
-    }
-}
-
-pub(super) fn error(error: ZoneError) -> PyErr {
-    match error {
-        ZoneError::Type(message) => crate::error_context::type_error(message),
-        ZoneError::Capacity(message) => crate::error_context::overflow(message),
-        ZoneError::Value(message) => crate::error_context::value_error(message),
     }
 }
 
@@ -143,125 +109,14 @@ fn _pldt_policies(
     nonexistent: &Bound<'_, PyAny>,
     expression_mask: Truth,
 ) -> PyResult<PolicyContext> {
-    let py = ambiguous.py();
-    let mut mask = Vec::new();
-    let choice = (|| -> PyResult<Ambiguous> {
-        Ok(if expression_mask.0 {
-        Ambiguous::Mask
-    } else if crate::numeric::is_bool(ambiguous) {
-        if crate::numeric::boolean(ambiguous)? {
-            Ambiguous::First
-        } else {
-            Ambiguous::Second
-        }
-    } else if let Ok(text) = ambiguous.cast::<PyString>() {
-        match text.to_str()? {
-            "raise" => Ambiguous::Raise,
-            "NaT" => Ambiguous::Missing,
-            "infer" => Ambiguous::Infer,
-            _ => {
-                return Err(crate::error_context::value_error(
-                    "ambiguous must be 'raise', 'NaT', 'infer', a true boolean or an equal-length boolean collection",
-                ));
-            }
-        }
-    } else {
-        for (row, item) in ambiguous
-            .try_iter()
-            .map_err(crate::error_context::external)?
-            .enumerate()
-        {
-            let item = item.map_err(crate::error_context::external)?;
-            mask.push(u8::from(crate::numeric::boolean(&item).map_err(
-                |error| {
-                    crate::error_context::item(
-                        py,
-                        error,
-                        "Pldt",
-                        "ambiguous",
-                        row,
-                        Some(&item),
-                        false,
-                    )
-                },
-            )?));
-        }
-        Ambiguous::Mask
-        })
-    })().map_err(|error| crate::error_context::argument(py, error, "Pldt", "ambiguous", ambiguous))?;
-    let mut shift_ns = 0;
-    let missing = (|| -> PyResult<Nonexistent> {
-        Ok(if let Ok(text) = nonexistent.cast::<PyString>() {
-        match text.to_str()? {
-            "raise" => Nonexistent::Raise,
-            "NaT" => Nonexistent::Missing,
-            "shift_forward" => Nonexistent::Forward,
-            "shift_backward" => Nonexistent::Backward,
-            _ => {
-                return Err(crate::error_context::value_error(
-                    "nonexistent must be 'raise', 'NaT', 'shift_forward', 'shift_backward' or one timedelta",
-                ));
-            }
-        }
-    } else {
-        let delta = nonexistent.cast::<PyDelta>().map_err(|_| {
-            crate::error_context::type_error(
-                "nonexistent requires a supported policy string or one timedelta",
-            )
-        })?;
-        shift_ns = if let Some(value) = crate::interop::duration_nanoseconds(nonexistent)? {
-            value
-        } else {
-            (i128::from(delta.get_days()) * 86400 + i128::from(delta.get_seconds())) * 1_000_000_000
-                + i128::from(delta.get_microseconds()) * 1000
-        };
-        Nonexistent::Shift
-        })
-    })().map_err(|error| crate::error_context::argument(py, error, "Pldt", "nonexistent", nonexistent))?;
     Ok(PolicyContext {
-        value: Policies {
-            ambiguous: choice,
-            nonexistent: missing,
-            mask,
-            shift_ns,
-        },
+        value: Policies(crate::host_zone::decode_policies(
+            ambiguous,
+            nonexistent,
+            expression_mask.0,
+            "Pldt",
+        )?),
     })
-}
-
-/// Minimal private candidate proof path; public column wiring shares this data.
-#[pyfunction]
-fn _pldt_zone_probe(
-    walls: Vec<Option<i128>>,
-    zone: PyRef<'_, Context>,
-    policy: PyRef<'_, PolicyContext>,
-    unit: &str,
-) -> PyResult<Vec<Option<i128>>> {
-    let unit = crate::epoch::parse_unit(unit)?;
-    policy.value.check_len(walls.len()).map_err(error)?;
-    let mut pending = if policy.value.infer() && zone.value.fixed_seconds().is_none() {
-        vec![None; walls.len()]
-    } else {
-        Vec::new()
-    };
-    let mut values = Vec::with_capacity(walls.len());
-    for (row, value) in walls.into_iter().enumerate() {
-        values.push(
-            value
-                .map(|wall| {
-                    policy
-                        .value
-                        .localize(wall, &zone.value, unit, row, 0, &mut pending)
-                })
-                .transpose()
-                .map_err(error)?
-                .flatten(),
-        );
-    }
-    policy
-        .value
-        .complete(&mut values, &pending)
-        .map_err(error)?;
-    Ok(values)
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -269,9 +124,7 @@ pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PolicyContext>()?;
     module.add_function(wrap_pyfunction!(_pldt_zone_context, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_named_zone_context, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_native_zone_rules, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_tzdb_info, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_available_zones, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_policies, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_zone_probe, module)?)
+    module.add_function(wrap_pyfunction!(_pldt_policies, module)?)
 }

@@ -1,0 +1,478 @@
+//! Shared transition decisions over native rules or a host timezone protocol.
+use super::temporal_zone::{self, Zone, ZoneError};
+use crate::calendar::{calendar_gap_forward, calendar_gap_targets, calendar_repeat, dst};
+use crate::period::{self, Snap};
+
+const DAY: i128 = 86_400_000_000_000;
+
+/// Local resolution in actual UTC order. Gap offsets are in microseconds.
+#[derive(Clone, Copy)]
+pub enum Candidates {
+    /// One valid occurrence.
+    One(i128),
+    /// Two valid occurrences, earlier first.
+    Repeated(i128, i128),
+    /// Wall time falls between two offset regimes.
+    Gap {
+        /// Offset before the jump.
+        before: i64,
+        /// Offset after the jump.
+        after: i64,
+    },
+}
+
+impl Candidates {
+    fn occurrences(self) -> [Option<i128>; 2] {
+        match self {
+            Self::One(value) => [Some(value), None],
+            Self::Repeated(first, second) => [Some(first), Some(second)],
+            Self::Gap { .. } => [None, None],
+        }
+    }
+}
+
+/// Timezone rules resolved by the engine owning their representation.
+/// Epoch, wall and gap coordinates are nanoseconds throughout.
+pub trait RegionalZone {
+    /// Backend error, preserving an original host callback failure.
+    type Error;
+
+    /// Translate a shared timezone error.
+    fn zone_error(error: ZoneError) -> Self::Error;
+    /// Translate a shared period error.
+    fn period_error(error: period::Error) -> Self::Error;
+
+    /// Probe a local wall coordinate.
+    fn candidates(&self, wall: i128) -> Result<Candidates, Self::Error>;
+    /// Describe boundary choices. A host may defer validation to the winner.
+    fn boundary_candidates(&self, wall: i128) -> Result<Candidates, Self::Error> {
+        self.candidates(wall)
+    }
+    /// Confirm the chosen boundary through any required host protocol.
+    fn validate_boundary(&self, _selected: Resolved) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    /// Return the inclusive beginning and exclusive end of the missing interval.
+    fn gap_edges(&self, wall: i128, before: i64, after: i64) -> Result<(i128, i128), Self::Error>;
+    /// Project a real instant onto the wall clock.
+    fn wall(&self, instant: i128) -> Result<i128, Self::Error>;
+    /// Project an aligned period boundary through the zone's wall protocol.
+    fn boundary_wall(
+        &self,
+        aligned: i128,
+        _candidate: i128,
+        _wall: i128,
+    ) -> Result<i128, Self::Error> {
+        self.wall(aligned)
+    }
+    /// Limits of the backend's local coordinate representation, when required.
+    fn wall_limits(&self) -> Option<(i128, i128)> {
+        None
+    }
+}
+
+/// Error from an operation on an immutable native regional timezone.
+#[derive(Debug)]
+pub enum NativeError {
+    /// Timezone resolution failed.
+    Zone(ZoneError),
+    /// The period geometry failed.
+    Period(period::Error),
+}
+
+impl RegionalZone for Zone {
+    type Error = NativeError;
+
+    fn zone_error(error: ZoneError) -> Self::Error {
+        NativeError::Zone(error)
+    }
+
+    fn period_error(error: period::Error) -> Self::Error {
+        NativeError::Period(error)
+    }
+
+    fn candidates(&self, wall: i128) -> Result<Candidates, Self::Error> {
+        Ok(
+            match Zone::candidates(self, wall).map_err(Self::zone_error)? {
+                temporal_zone::Candidates::One(value) => Candidates::One(value),
+                temporal_zone::Candidates::Repeated(a, b) => Candidates::Repeated(a, b),
+                temporal_zone::Candidates::Gap { before, after } => Candidates::Gap {
+                    before: i64::from(before) * 1_000_000,
+                    after: i64::from(after) * 1_000_000,
+                },
+            },
+        )
+    }
+
+    fn gap_edges(&self, wall: i128, before: i64, after: i64) -> Result<(i128, i128), Self::Error> {
+        Zone::gap_edges(
+            self,
+            wall,
+            (before / 1_000_000) as i32,
+            (after / 1_000_000) as i32,
+        )
+        .map_err(Self::zone_error)
+    }
+
+    fn wall(&self, instant: i128) -> Result<i128, Self::Error> {
+        Zone::wall(self, instant).map_err(Self::zone_error)
+    }
+}
+
+/// A selected real occurrence and its corresponding local clock.
+#[derive(Clone, Copy)]
+pub struct Resolved {
+    /// Actual UTC coordinate in nanoseconds.
+    pub instant: i128,
+    /// Local coordinate in nanoseconds.
+    pub wall: i128,
+}
+
+fn edges<Z: RegionalZone>(
+    (lower, upper): (i128, i128),
+    end: bool,
+    zone: &Z,
+    quantum: i128,
+    probe: impl Fn(&Z, i128) -> Result<Candidates, Z::Error>,
+) -> Result<[Option<Resolved>; 2], Z::Error> {
+    let mut wall = if end { upper - 1 } else { lower };
+    let mut candidate = probe(zone, wall)?;
+    if let Candidates::Gap { before, after } = candidate {
+        let (begin, finish) = zone.gap_edges(wall, before, after)?;
+        let shifted = if end { begin - 1 } else { finish };
+        if !(lower..upper).contains(&shifted) {
+            return Ok([None, None]);
+        }
+        wall = shifted;
+        candidate = probe(zone, wall)?;
+        if matches!(candidate, Candidates::Gap { .. }) {
+            return Err(Z::zone_error(ZoneError::Value(
+                "timezone cannot confirm a valid period boundary",
+            )));
+        }
+    }
+    let mut choices = [None; 2];
+    for (choice, value) in choices.iter_mut().zip(candidate.occurrences()) {
+        if let Some(value) = value {
+            let aligned = period::align(value, quantum, end).map_err(Z::period_error)?;
+            let local = zone.boundary_wall(aligned, value, wall)?;
+            *choice = (lower..upper).contains(&local).then_some(Resolved {
+                instant: aligned,
+                wall: local,
+            });
+        }
+    }
+    Ok(choices)
+}
+
+/// Select a boundary, reading the source offset only to resolve a repeated clock boundary.
+pub fn boundary<Z: RegionalZone>(
+    bounds: (i128, i128),
+    end: bool,
+    clock: bool,
+    source_offset: impl FnOnce() -> Result<Option<i128>, Z::Error>,
+    zone: &Z,
+    quantum: i128,
+) -> Result<Option<Resolved>, Z::Error> {
+    let choices = edges(bounds, end, zone, quantum, Z::boundary_candidates)?;
+    let mut selected = if end {
+        choices
+            .into_iter()
+            .flatten()
+            .max_by_key(|value| value.instant)
+    } else {
+        choices
+            .into_iter()
+            .flatten()
+            .min_by_key(|value| value.instant)
+    };
+    if clock {
+        let source_offset = match choices {
+            [Some(_), Some(_)] => source_offset()?,
+            _ => None,
+        };
+        for value in choices.into_iter().flatten() {
+            let local = zone.boundary_wall(value.instant, value.instant, value.wall)?;
+            if source_offset == Some(local - value.instant) {
+                selected = Some(value);
+                break;
+            }
+        }
+    }
+    if let Some(value) = selected {
+        zone.validate_boundary(value)?;
+    }
+    Ok(selected)
+}
+
+/// Resolve a rounded wall coordinate, enforcing direction on real instants.
+pub fn rounded<Z: RegionalZone>(
+    wall: i128,
+    source: i128,
+    step: i128,
+    mode: u8,
+    zone: &Z,
+) -> Result<Resolved, Z::Error> {
+    let select = |candidate: Candidates| dst::occurrence(candidate.occurrences(), source, mode);
+    let candidate = zone.candidates(wall)?;
+    let Candidates::Gap { before, after } = candidate else {
+        return select(candidate)
+            .map(|instant| Resolved { instant, wall })
+            .ok_or_else(|| {
+                Z::zone_error(ZoneError::Value(
+                    "no rounded local occurrence preserves the requested direction",
+                ))
+            });
+    };
+    let (begin, end) = zone.gap_edges(wall, before, after)?;
+    let mut best = None;
+    for wall in dst::gap_grid(begin - 1, end, step) {
+        if let Some(instant) = select(zone.candidates(wall)?) {
+            dst::consider(&mut best, (instant, wall), source, mode, dst::Tie::Later);
+        }
+    }
+    best.map(|(instant, wall)| Resolved { instant, wall })
+        .ok_or_else(|| {
+            Z::zone_error(ZoneError::Value(
+                "no valid rounded boundary preserves the requested direction",
+            ))
+        })
+}
+
+/// Choose the nearest start on a fixed-offset or naive wall clock.
+pub fn fixed_snap(
+    spec: Snap,
+    wall: i128,
+    source: i128,
+    offset: i128,
+    quantum: i128,
+) -> Result<i128, period::Error> {
+    let lower = spec.lower(wall)?;
+    let first = period::align(lower - offset, quantum, false)?;
+    if first == source {
+        return Ok(source);
+    }
+    let second = period::align(spec.shift(lower, 1)? - offset, quantum, false)?;
+    Ok(if period::preferred_start(source, second, first) {
+        second
+    } else {
+        first
+    })
+}
+
+#[derive(Clone, Copy)]
+struct Start {
+    wall: i128,
+    later: bool,
+    choices: [Option<Resolved>; 2],
+}
+
+/// Two recently resolved starts for one Snap operation and immutable timezone.
+pub struct SnapCache {
+    enabled: bool,
+    entries: [Option<Start>; 2],
+    next: usize,
+}
+
+impl SnapCache {
+    /// Enable reuse only for immutable rules for the operation's exact zone.
+    pub const fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            entries: [None; 2],
+            next: 0,
+        }
+    }
+
+    fn choices<Z: RegionalZone>(
+        &mut self,
+        spec: Snap,
+        wall: i128,
+        later: bool,
+        zone: &Z,
+        quantum: i128,
+    ) -> Result<[Option<Resolved>; 2], Z::Error> {
+        for entry in self.entries.iter().flatten() {
+            if entry.wall == wall && entry.later == later {
+                return Ok(entry.choices);
+            }
+        }
+        let choices = adjacent(spec, wall, later, zone, quantum)?;
+        if self.enabled {
+            self.entries[self.next] = Some(Start {
+                wall,
+                later,
+                choices,
+            });
+            self.next ^= 1;
+        }
+        Ok(choices)
+    }
+}
+
+fn adjacent<Z: RegionalZone>(
+    spec: Snap,
+    mut start: i128,
+    later: bool,
+    zone: &Z,
+    quantum: i128,
+) -> Result<[Option<Resolved>; 2], Z::Error> {
+    let direction = if later { 1 } else { -1 };
+    for _ in 0..4 {
+        let end = spec.end(start).map_err(Z::period_error)?;
+        let choices = edges((start, end), false, zone, quantum, Z::candidates)?;
+        if choices.iter().any(Option::is_some) {
+            return Ok(if spec.period.clock() {
+                choices
+            } else {
+                [
+                    choices
+                        .into_iter()
+                        .flatten()
+                        .min_by_key(|value| value.instant),
+                    None,
+                ]
+            });
+        }
+        if spec.months != 0 {
+            start = spec.shift(start, direction).map_err(Z::period_error)?;
+            continue;
+        }
+        let Candidates::Gap { before, after } = zone.candidates(start)? else {
+            return Err(Z::zone_error(ZoneError::Value(
+                "no representable adjacent Snap period at this unit",
+            )));
+        };
+        let (begin, end) = zone.gap_edges(start, before, after)?;
+        let edge = if later { end } else { begin - 1 };
+        let next = start + (edge - start).div_euclid(spec.step) * spec.step;
+        start = if next == start {
+            spec.shift(start, direction).map_err(Z::period_error)?
+        } else {
+            next
+        };
+    }
+    Err(Z::zone_error(ZoneError::Value(
+        "timezone cannot confirm adjacent existing Snap periods",
+    )))
+}
+
+/// Compare adjacent existing starts in UTC; only clock periods unfold both starts.
+pub fn snap<Z: RegionalZone>(
+    spec: Snap,
+    wall: i128,
+    source: i128,
+    zone: &Z,
+    quantum: i128,
+    cache: &mut SnapCache,
+) -> Result<Resolved, Z::Error> {
+    let lower = spec.lower(wall).map_err(Z::period_error)?;
+    let upper = spec.shift(lower, 1).map_err(Z::period_error)?;
+    let limits = zone.wall_limits();
+    // At a backend endpoint an out-of-range start can be omitted only if it
+    // cannot win even with the greatest possible difference in UTC offsets.
+    let lower_inside = limits.is_none_or(|(min, _)| lower >= min);
+    let upper_inside = limits.is_none_or(|(_, max)| upper <= max);
+    let mut starts = Vec::with_capacity(8);
+    if lower_inside || upper - wall + 2 * DAY >= wall - lower {
+        starts.push(lower);
+    }
+    if upper_inside || wall - lower + 2 * DAY >= upper - wall {
+        starts.push(upper);
+    }
+    let mut best: Option<Resolved> = None;
+    let mut expanded = false;
+    let mut next = 0;
+    while let Some(&start) = starts.get(next) {
+        next += 1;
+        for value in cache
+            .choices(spec, start, start >= wall, zone, quantum)?
+            .into_iter()
+            .flatten()
+        {
+            if value.instant == source {
+                return Ok(value);
+            }
+            if best.is_none_or(|previous| {
+                period::preferred_start(source, value.instant, previous.instant)
+            }) {
+                best = Some(value);
+            }
+        }
+        if !expanded
+            && spec.period.clock()
+            && let Candidates::Repeated(first, second) = zone.candidates(start)?
+        {
+            expanded = true;
+            for offset in [start - first, start - second] {
+                let aligned = spec
+                    .period
+                    .bounds(source + offset)
+                    .map_err(Z::period_error)?
+                    .0;
+                for direction in [-1, 0, 1] {
+                    let candidate = spec.shift(aligned, direction).map_err(Z::period_error)?;
+                    if !starts.contains(&candidate)
+                        && limits.is_none_or(|(min, max)| (min..=max).contains(&candidate))
+                    {
+                        starts.push(candidate);
+                    }
+                }
+            }
+        }
+    }
+    best.ok_or_else(|| Z::zone_error(ZoneError::Value("no valid adjacent Snap start")))
+}
+
+/// Calendar movement to a selected date must stay on that date across a gap.
+pub fn automatic<Z: RegionalZone>(
+    wall: i128,
+    source: i128,
+    source_wall: i128,
+    zone: &Z,
+) -> Result<i128, Z::Error> {
+    automatic_local::<true, Z>(wall, source_wall, zone, || Ok(Some(source_wall - source)))
+        .map(|(_, instant)| instant)
+}
+
+/// Move a wall coordinate, preserving the original offset when it still applies.
+/// An unrestricted calendar duration may cross into the adjacent day.
+pub fn automatic_local<const RETAIN_DAY: bool, Z: RegionalZone>(
+    wall: i128,
+    source_wall: i128,
+    zone: &Z,
+    source_offset: impl FnOnce() -> Result<Option<i128>, Z::Error>,
+) -> Result<(i128, i128), Z::Error> {
+    let candidates = zone.candidates(wall)?;
+    let select = |wall, offset: Option<i128>, first, second| {
+        offset.map_or(first, |offset| calendar_repeat(wall, offset, first, second))
+    };
+    let (before_ns, after_ns) = match candidates {
+        Candidates::One(instant) => return Ok((wall, instant)),
+        Candidates::Repeated(first, second) => {
+            return Ok((wall, select(wall, source_offset()?, first, second)));
+        }
+        Candidates::Gap { before, after } => (i128::from(before) * 1000, i128::from(after) * 1000),
+    };
+    let source_offset = source_offset()?;
+    let gap = after_ns - before_ns;
+    let forward = source_offset.map_or(wall >= source_wall, |offset| {
+        calendar_gap_forward(wall, source_wall, offset, before_ns, after_ns)
+    });
+    let targets = if RETAIN_DAY {
+        calendar_gap_targets(wall, gap, forward)
+    } else {
+        [wall.checked_add(if forward { gap } else { -gap }), None]
+    };
+    for shifted in targets.into_iter().flatten() {
+        let instant = match zone.candidates(shifted)? {
+            Candidates::One(instant) => instant,
+            Candidates::Repeated(a, b) => select(shifted, source_offset, a, b),
+            Candidates::Gap { .. } => continue,
+        };
+        return Ok((shifted, instant));
+    }
+    Err(Z::zone_error(ZoneError::Value(
+        "the selected calendar day has no valid local result; choose another date",
+    )))
+}

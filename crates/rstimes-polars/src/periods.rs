@@ -2,9 +2,9 @@
 use super::finish::{Failure, Kind};
 use crate::epoch::Unit;
 use crate::period::{Period, Snap};
-use crate::temporal_zone::{Candidates, Zone};
+use crate::temporal_zone::Zone;
 use polars::prelude::*;
-use rstimes_core::calendar::dst;
+use rstimes_core::zone::regional::{self, SnapCache};
 use serde::{Deserialize, Serialize};
 const DAY: i128 = 86_400_000_000_000;
 impl From<crate::period::Error> for Failure {
@@ -113,44 +113,6 @@ fn meta(source: &Field, spec: &Spec) -> Result<Field, Failure> {
 fn aligned(value: i128, unit: Unit, end: bool) -> Result<i128, Failure> {
     crate::period::align(value, unit.nanos(), end).map_err(Failure::from)
 }
-fn edges(
-    lower: i128,
-    upper: i128,
-    end: bool,
-    zone: &Zone,
-    unit: Unit,
-) -> Result<[Option<i128>; 2], Failure> {
-    let wall = if end { upper - 1 } else { lower };
-    let mut candidate = zone.candidates(wall)?;
-    if let Candidates::Gap { before, after } = candidate {
-        let (begin, finish) = zone.gap_edges(wall, before, after)?;
-        let shifted = if end { begin - 1 } else { finish };
-        if !(lower..upper).contains(&shifted) {
-            return Ok([None, None]);
-        }
-        candidate = zone.candidates(shifted)?;
-    }
-    let choices = match candidate {
-        Candidates::One(value) => [Some(value), None],
-        Candidates::Repeated(first, second) => [Some(first), Some(second)],
-        Candidates::Gap { .. } => {
-            return Err(Failure::new(
-                Kind::Value,
-                "timezone cannot confirm a valid period boundary",
-            ));
-        }
-    };
-    let mut output = [None, None];
-    for (index, value) in choices.into_iter().enumerate() {
-        if let Some(value) = value {
-            let value = aligned(value, unit, end)?;
-            if (lower..upper).contains(&zone.wall(value)?) {
-                output[index] = Some(value)
-            }
-        }
-    }
-    Ok(output)
-}
 fn edge(
     bounds: (i128, i128),
     end: bool,
@@ -168,186 +130,15 @@ fn edge(
         return Ok((lower..upper).contains(&(value + offset)).then_some(value));
     }
     let zone = zone.ok_or_else(|| Failure::new(Kind::Runtime, "missing period region"))?;
-    let choices = edges(lower, upper, end, zone, unit)?;
-    if clock {
-        for value in choices.into_iter().flatten() {
-            if zone.wall(value)? - value == source.1 - source.0 {
-                return Ok(Some(value));
-            }
-        }
-    }
-    Ok(if end {
-        choices.into_iter().flatten().max()
-    } else {
-        choices.into_iter().flatten().min()
-    })
-}
-fn rounded(wall: i128, source: i128, step: i128, mode: u8, zone: &Zone) -> Result<i128, Failure> {
-    let select = |candidate| {
-        let choices = match candidate {
-            Candidates::One(value) => [Some(value), None],
-            Candidates::Repeated(a, b) => [Some(a), Some(b)],
-            Candidates::Gap { .. } => [None, None],
-        };
-        dst::occurrence(choices, source, mode)
-    };
-    let candidate = zone.candidates(wall)?;
-    let Candidates::Gap { before, after } = candidate else {
-        return select(candidate).ok_or_else(|| {
-            Failure::new(
-                Kind::Value,
-                "no rounded local occurrence preserves the requested direction",
-            )
-        });
-    };
-    let (begin, end) = zone.gap_edges(wall, before, after)?;
-    let mut best = None;
-    for wall in dst::gap_grid(begin - 1, end, step) {
-        if let Some(instant) = select(zone.candidates(wall)?) {
-            dst::consider(&mut best, (instant, ()), source, mode, dst::Tie::Later);
-        }
-    }
-    best.map(|(instant, ())| instant).ok_or_else(|| {
-        Failure::new(
-            Kind::Value,
-            "no valid rounded boundary preserves the requested direction",
-        )
-    })
-}
-#[derive(Clone, Copy)]
-struct Choice {
-    start: i128,
-    later: bool,
-    values: [Option<i128>; 2],
-}
-struct SnapCache {
-    prepared: Option<Snap>,
-    choices: [Option<Choice>; 2],
-    next: usize,
-}
-impl SnapCache {
-    fn get(
-        &mut self,
-        spec: Snap,
-        start: i128,
-        later: bool,
-        zone: &Zone,
-        unit: Unit,
-    ) -> Result<[Option<i128>; 2], Failure> {
-        for choice in self.choices.iter().flatten() {
-            if choice.start == start && choice.later == later {
-                return Ok(choice.values);
-            }
-        }
-        let values = snap_candidates(spec, start, later, zone, unit)?;
-        self.choices[self.next] = Some(Choice {
-            start,
-            later,
-            values,
-        });
-        self.next ^= 1;
-        Ok(values)
-    }
-}
-fn snap_candidates(
-    spec: Snap,
-    mut start: i128,
-    later: bool,
-    zone: &Zone,
-    unit: Unit,
-) -> Result<[Option<i128>; 2], Failure> {
-    for _ in 0..4 {
-        let choices = edges(start, spec.end(start)?, false, zone, unit)?;
-        if choices.iter().any(Option::is_some) {
-            return Ok(choices);
-        }
-        if spec.months != 0 {
-            start = spec.shift(start, if later { 1 } else { -1 })?;
-            continue;
-        }
-        let Candidates::Gap { before, after } = zone.candidates(start)? else {
-            return Err(Failure::new(
-                Kind::Value,
-                "no representable adjacent Snap period at this unit",
-            ));
-        };
-        let (begin, end) = zone.gap_edges(start, before, after)?;
-        let edge = if later { end } else { begin - 1 };
-        let next = start + (edge - start).div_euclid(spec.step) * spec.step;
-        start = if next == start {
-            spec.shift(start, if later { 1 } else { -1 })?
-        } else {
-            next
-        };
-    }
-    Err(Failure::new(
-        Kind::Value,
-        "timezone cannot confirm adjacent existing Snap periods",
-    ))
-}
-fn snapped(
-    wall: i128,
-    source: i128,
-    zone: Option<&Zone>,
-    unit: Unit,
-    cache: &mut SnapCache,
-) -> Result<i128, Failure> {
-    let spec = cache
-        .prepared
-        .ok_or_else(|| Failure::new(Kind::Runtime, "Snap preparation was lost"))?;
-    let lower = spec.lower(wall)?;
-    let upper = spec.shift(lower, 1)?;
-    if let Some(offset) = zone.map_or(Some(0), Zone::fixed_seconds) {
-        let offset = i128::from(offset) * 1_000_000_000;
-        let first = aligned(lower - offset, unit, false)?;
-        if first == source {
-            return Ok(source);
-        }
-        let second = aligned(upper - offset, unit, false)?;
-        return Ok(if (source - first).abs() < (second - source).abs() {
-            first
-        } else {
-            second
-        });
-    }
-    let zone = zone.ok_or_else(|| Failure::new(Kind::Runtime, "missing Snap region"))?;
-    let mut starts = vec![lower, upper];
-    let mut best = None;
-    let mut expanded = false;
-    let mut next = 0;
-    while next < starts.len() {
-        let start = starts[next];
-        next += 1;
-        for value in cache
-            .get(spec, start, start >= wall, zone, unit)?
-            .into_iter()
-            .flatten()
-        {
-            if value == source {
-                return Ok(source);
-            }
-            if best.is_none_or(|previous| crate::period::preferred_start(source, value, previous)) {
-                best = Some(value)
-            }
-        }
-        if !expanded
-            && spec.months == 0
-            && spec.step < DAY
-            && let Candidates::Repeated(a, b) = zone.candidates(start)?
-        {
-            expanded = true;
-            for offset in [start - a, start - b] {
-                let projected = source + offset;
-                let aligned = spec.period.bounds(projected)?.0;
-                for value in [spec.shift(aligned, -1)?, aligned, spec.shift(aligned, 1)?] {
-                    if !starts.contains(&value) {
-                        starts.push(value)
-                    }
-                }
-            }
-        }
-    }
-    best.ok_or_else(|| Failure::new(Kind::Value, "no valid adjacent Snap start"))
+    Ok(regional::boundary(
+        bounds,
+        end,
+        clock,
+        || Ok(Some(source.1 - source.0)),
+        zone,
+        unit.nanos(),
+    )?
+    .map(|value| value.instant))
 }
 fn point(
     operation: Operation,
@@ -355,7 +146,7 @@ fn point(
     source: i128,
     zone: Option<&Zone>,
     unit: Unit,
-    cache: &mut SnapCache,
+    snap: &mut Option<(Snap, SnapCache)>,
 ) -> Result<Option<i128>, Failure> {
     Ok(match operation {
         Operation::Boundary {
@@ -377,7 +168,7 @@ fn point(
                             if let Some(offset) = zone.fixed_seconds() {
                                 target - i128::from(offset) * 1_000_000_000
                             } else {
-                                super::operations::automatic(target, source, wall, zone)?
+                                regional::automatic(target, source, wall, zone)?
                             }
                         }
                     }
@@ -417,13 +208,37 @@ fn point(
                         if let Some(offset) = zone.fixed_seconds() {
                             target - i128::from(offset) * 1_000_000_000
                         } else {
-                            rounded(target, source, step, mode, zone)?
+                            regional::rounded(target, source, step, mode, zone)?.instant
                         }
                     }
                 }
             })
         }
-        Operation::Snap(_) => Some(snapped(wall, source, zone, unit, cache)?),
+        Operation::Snap(_) => {
+            let (spec, cache) = snap
+                .as_mut()
+                .ok_or_else(|| Failure::new(Kind::Runtime, "Snap preparation was lost"))?;
+            Some(match zone.map_or(Some(0), Zone::fixed_seconds) {
+                Some(seconds) => regional::fixed_snap(
+                    *spec,
+                    wall,
+                    source,
+                    i128::from(seconds) * 1_000_000_000,
+                    unit.nanos(),
+                )?,
+                None => {
+                    regional::snap(
+                        *spec,
+                        wall,
+                        source,
+                        zone.ok_or_else(|| Failure::new(Kind::Runtime, "missing Snap region"))?,
+                        unit.nanos(),
+                        cache,
+                    )?
+                    .instant
+                }
+            })
+        }
         // Every supported IANA/fixed offset is an integer number of seconds.
         // Truncating within this real second needs no civil/DST conversion.
         Operation::Fsp(precision) => {
@@ -538,13 +353,9 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
     );
     let mut flags =
         BooleanChunkedBuilder::new(source.name().clone(), if query { source.len() } else { 0 });
-    let mut cache = SnapCache {
-        prepared: match spec.operation {
-            Operation::Snap(period) => Some(Snap::new(period)),
-            _ => None,
-        },
-        choices: [None, None],
-        next: 0,
+    let mut snap = match spec.operation {
+        Operation::Snap(period) => Some((Snap::new(period), SnapCache::new(true))),
+        _ => None,
     };
     let mut push = |row: usize, source: Option<i128>| -> Result<(), Failure> {
         let Some(source) = source else {
@@ -582,15 +393,8 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
             flags.append_value(day == wall.div_euclid(DAY));
             return Ok(());
         }
-        let target = point(
-            spec.operation,
-            wall,
-            source,
-            zone.as_ref(),
-            unit,
-            &mut cache,
-        )
-        .map_err(|e| e.at(row))?;
+        let target = point(spec.operation, wall, source, zone.as_ref(), unit, &mut snap)
+            .map_err(|e| e.at(row))?;
         if query {
             flags.append_value(target == Some(source));
         } else {

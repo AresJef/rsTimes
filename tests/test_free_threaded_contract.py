@@ -368,7 +368,7 @@ def test_shared_region_conversion_keeps_both_dst_instants_and_nanoseconds(worker
 @pytest.mark.parametrize("workers", [2, 4])
 @bounded_case(optional_modules=("polars",))
 def test_shared_cold_zone_provenance_keeps_real_rules_and_gil_state(workers):
-    """Publish standard descriptors once without caching mutable capabilities."""
+    """Concurrent target validation preserves provenance and the GIL state."""
     pytest.importorskip("polars", reason="native timezone qualification requires optional Polars")
     from io import BytesIO
     import struct
@@ -380,8 +380,9 @@ def test_shared_cold_zone_provenance_keeps_real_rules_and_gil_state(workers):
 
     blob = (b"TZif\0" + bytes(15) + struct.pack(">6l", 0, 0, 0, 0, 1, 4)
             + struct.pack(">lbb", 7200, 0, 0) + b"X+2\0")
-    named = Passive.no_cache("UTC")
-    file = Passive.from_file(BytesIO(blob), key="UTC")
+    named = ZoneInfo.no_cache("UTC")
+    file = ZoneInfo.from_file(BytesIO(blob), key="UTC")
+    passive = Passive.no_cache("UTC")
     barrier = threading.Barrier(workers)
     before = getattr(sys, "_is_gil_enabled", lambda: True)()
 
@@ -392,6 +393,8 @@ def test_shared_cold_zone_provenance_keeps_real_rules_and_gil_state(workers):
             assert Pldt([0], unit="us", tz=named).to_physical().to_list() == [0]
             with pytest.raises(ValueError, match="file|origin"):
                 Pldt([0], unit="us", tz=file)
+            with pytest.raises(ValueError, match="target|encoded"):
+                Pldt([0], unit="us", tz=passive)
         return True
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
