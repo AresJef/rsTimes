@@ -350,14 +350,15 @@ pub fn calculate(
     if data.scalar && !return_only {
         let value = data.values[0].native()?;
         let zone = arithmetic_zone(source)?;
-        return calculate_rows(source, unit, dtype, |row, tick| {
-            arithmetic_at(row, tick, &value, zone.as_ref(), subtract)
+        return calculate_rows(source, unit, dtype, |_, tick| {
+            arithmetic_at(tick, &value, zone.as_ref(), subtract)
         });
     }
     let values = data
         .values
         .iter()
-        .map(Wire::native)
+        .enumerate()
+        .map(|(row, value)| value.native().map_err(|error| error_at_row(error, row)))
         .collect::<Result<Vec<_>, _>>()?;
     let zone = arithmetic_zone(source)?;
     if return_only {
@@ -367,7 +368,7 @@ pub fn calculate(
         for (row, value) in values.iter().enumerate() {
             output.push(
                 one(0, value, zone.as_ref(), false, true)
-                    .map_err(|error| error.at(row))?
+                    .map_err(|error| error_at_row(error, row))?
                     .map(|value| project(value, unit, row))
                     .transpose()?,
             );
@@ -375,7 +376,7 @@ pub fn calculate(
         return finish(source, output, dtype);
     }
     calculate_rows(source, unit, dtype, |row, tick| {
-        arithmetic_at(row, tick, &values[row], zone.as_ref(), subtract)
+        arithmetic_at(tick, &values[row], zone.as_ref(), subtract)
     })
 }
 
@@ -388,7 +389,6 @@ fn arithmetic_zone(source: &Series) -> Result<Option<Zone>, Failure> {
 }
 
 fn arithmetic_at(
-    row: usize,
     tick: Option<i128>,
     other: &Value,
     zone: Option<&Zone>,
@@ -400,13 +400,20 @@ fn arithmetic_at(
         return Err(Failure::new(
             Kind::Type,
             "date domains must have matching timezone awareness",
-        )
-        .at(row));
+        ));
     }
     Ok(tick
         .map(|source| one(source, other, zone, subtract, false))
         .transpose()?
         .flatten())
+}
+
+fn error_at_row(error: Failure, row: usize) -> Failure {
+    if error.row.is_none() {
+        error.at(row)
+    } else {
+        error
+    }
 }
 
 fn calculate_rows(
@@ -417,11 +424,10 @@ fn calculate_rows(
 ) -> Result<Series, Failure> {
     let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
     super::input::visit_nanos(source, |row, value| {
-        output.append_option(
-            calculate(row, value)?
-                .map(|v| project(v, unit, row))
-                .transpose()?,
-        );
+        let tick = calculate(row, value)
+            .and_then(|nanos| nanos.map(|v| project(v, unit, row)).transpose())
+            .map_err(|error| error_at_row(error, row))?;
+        output.append_option(tick);
         Ok(())
     })?;
     typed_result(output.finish(), dtype)
@@ -526,22 +532,14 @@ fn delta_column(source: &Series, target: &Series, subtract: bool) -> Result<Seri
     delta_shape(source, bytes.len())?;
     let zone = arithmetic_zone(source)?;
     let mut values = bytes.iter();
-    calculate_rows(source, unit, dtype, |row, tick| {
+    calculate_rows(source, unit, dtype, |_, tick| {
         let bytes = values.next().ok_or_else(|| {
             Failure::new(Kind::Runtime, "validated Delta companion length was lost")
         })?;
-        let bytes = bytes.ok_or_else(|| {
-            Failure::new(Kind::Type, "Delta increments cannot be missing").at(row)
-        })?;
-        let record =
-            CanonicalRecord::unpack(bytes).map_err(|error| record_failure(error).at(row))?;
-        arithmetic_at(
-            row,
-            tick,
-            &Value::Delta(record.value()),
-            zone.as_ref(),
-            subtract,
-        )
+        let bytes =
+            bytes.ok_or_else(|| Failure::new(Kind::Type, "Delta increments cannot be missing"))?;
+        let record = CanonicalRecord::unpack(bytes).map_err(record_failure)?;
+        arithmetic_at(tick, &Value::Delta(record.value()), zone.as_ref(), subtract)
     })
 }
 
@@ -568,8 +566,8 @@ pub fn pldt_delta(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
             let (unit, dtype) = delta_meta(source.dtype())?;
             let zone = arithmetic_zone(source)?;
             let delta = Value::Delta(delta);
-            calculate_rows(source, unit, dtype, |row, tick| {
-                arithmetic_at(row, tick, &delta, zone.as_ref(), kwargs.subtract)
+            calculate_rows(source, unit, dtype, |_, tick| {
+                arithmetic_at(tick, &delta, zone.as_ref(), kwargs.subtract)
             })
         } else {
             delta_column(&inputs[0], &inputs[1], kwargs.subtract)
