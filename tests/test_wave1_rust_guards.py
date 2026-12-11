@@ -13,6 +13,7 @@ import subprocess
 import sys
 from threading import Barrier, Event
 import tomllib
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -162,11 +163,40 @@ def _workspace_packages_from_manifests(root):
     return members
 
 
+def _points_into_shared_cache(home, shared_cache):
+    home_paths = (Path(os.path.abspath(home)), home.resolve())
+    shared_paths = (Path(os.path.abspath(shared_cache)), shared_cache.resolve())
+    if any(path.is_relative_to(shared) for path in home_paths for shared in shared_paths):
+        return True
+
+    try:
+        shared_stat = shared_cache.stat()  # Follow the shared entry to its target.
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+    # Case aliases can name the same directory without matching path components.
+    # Walk up through missing components because Cargo can create a new home.
+    for path in set(home_paths):
+        for ancestor in (path, *path.parents):
+            try:
+                if os.path.samestat(ancestor.stat(), shared_stat):
+                    return True
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+    return False
+
+
 def _cargo_output(root, cargo, *args):
     env = os.environ.copy()
-    cache = root / ".local/cache/cargo"
-    if "CARGO_HOME" not in env and cache.is_dir():
-        env["CARGO_HOME"] = str(cache)
+    shared_cache = root / ".local/cache/cargo"
+    if shared_cache.exists() or shared_cache.is_symlink():
+        guidance = "Prepare a private CARGO_HOME with cp -RH as described in docs/development.md."
+        cargo_home = env.get("CARGO_HOME")
+        if not cargo_home or not cargo_home.strip():
+            pytest.fail(f"Strict Cargo verification requires CARGO_HOME in this worktree. {guidance}")
+        # Cargo interprets relative paths from the subprocess cwd.
+        if _points_into_shared_cache(root / cargo_home, shared_cache):
+            pytest.fail(f"CARGO_HOME {cargo_home!r} points into the shared Cargo cache. {guidance}")
     result = subprocess.run(
         [cargo, *args, "--manifest-path", str(root / "Cargo.toml")],
         cwd=root,
@@ -178,6 +208,117 @@ def _cargo_output(root, cargo, *args):
     if result.returncode:
         pytest.fail(f"cargo {' '.join(args)} failed ({result.returncode}): {result.stderr.strip()}")
     return result.stdout
+
+
+@pytest.mark.parametrize(("linked", "home"), [
+    (False, None),
+    (False, ""),
+    (False, "   "),
+    (False, "\t\n"),
+    (False, ".local/cache/./cargo"),
+    (False, ".local/cache/cargo/"),
+    (False, ".local/cache/cargo/registry"),
+    (True, ".local/cache/cargo"),
+    (True, "../shared-cargo"),
+    (True, "../shared-cargo/registry"),
+    (True, "../cargo-alias"),
+    (True, "../cargo-alias-2/registry/new/nested/"),
+])
+def test_cargo_rejects_shared_cache_before_launch(tmp_path, monkeypatch, linked, home):
+    root = tmp_path / "project"
+    shared_cache = root / ".local/cache/cargo"
+    shared_cache.parent.mkdir(parents=True)
+    if linked:
+        target = tmp_path / "shared-cargo"
+        target.mkdir()
+        (target / "registry").mkdir()
+        shared_cache.symlink_to(target, target_is_directory=True)
+        alias = tmp_path / "cargo-alias"
+        alias.symlink_to(target, target_is_directory=True)
+        (tmp_path / "cargo-alias-2").symlink_to(alias, target_is_directory=True)
+    else:
+        shared_cache.mkdir()
+
+    if home is None:
+        monkeypatch.delenv("CARGO_HOME", raising=False)
+    else:
+        monkeypatch.setenv("CARGO_HOME", home)
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, stdout="metadata"))
+    monkeypatch.setattr(subprocess, "run", run)
+
+    with pytest.raises(pytest.fail.Exception, match=r"private CARGO_HOME.*cp -RH.*docs/development\.md"):
+        _cargo_output(root, "cargo", "metadata")
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize(("linked", "home"), [
+    (True, "../SHARED-CARGO"),
+    (True, "{base}/SHARED-CARGO/"),
+    (True, "../SHARED-CARGO/registry"),
+    (True, "../SHARED-CARGO/registry/new/nested/"),
+    (True, "../cased-target-link"),
+    (False, ".LOCAL/CACHE/CARGO/"),
+    (False, ".LOCAL/CACHE/CARGO/new/nested/"),
+])
+def test_cargo_home_case_aliases_follow_filesystem_identity(tmp_path, monkeypatch, linked, home):
+    root = tmp_path / "project"
+    shared_cache = root / ".local/cache/cargo"
+    shared_cache.parent.mkdir(parents=True)
+    if linked:
+        target = tmp_path / "shared-cargo"
+        cased_target = tmp_path / "SHARED-CARGO"
+        shared_cache.symlink_to(target, target_is_directory=True)
+        (tmp_path / "cased-target-link").symlink_to(cased_target, target_is_directory=True)
+    else:
+        target = shared_cache
+        cased_target = root / ".LOCAL/CACHE/CARGO"
+    (target / "registry").mkdir(parents=True)
+    # On case-sensitive filesystems the second spelling is an independent home.
+    (cased_target / "registry").mkdir(parents=True, exist_ok=True)
+    cargo_home = home.format(base=tmp_path)
+    monkeypatch.setenv("CARGO_HOME", cargo_home)
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, stdout="metadata"))
+    monkeypatch.setattr(subprocess, "run", run)
+
+    if cased_target.samefile(target):
+        with pytest.raises(pytest.fail.Exception, match=r"shared Cargo cache.*cp -RH.*docs/development\.md"):
+            _cargo_output(root, "cargo", "metadata")
+        run.assert_not_called()
+    else:
+        assert _cargo_output(root, "cargo", "metadata") == "metadata"
+        run.assert_called_once()
+        assert run.call_args.kwargs["env"]["CARGO_HOME"] == cargo_home
+
+
+@pytest.mark.parametrize("home", [None, "{base}/private-cargo", "../my cargo", " private cargo "])
+def test_cargo_allows_private_or_standard_home(tmp_path, monkeypatch, home):
+    root = tmp_path / "project"
+    root.mkdir()
+    if home is None:
+        cargo_home = None
+        monkeypatch.delenv("CARGO_HOME", raising=False)
+    else:
+        cargo_home = home.format(base=tmp_path)
+        shared_cache = root / ".local/cache/cargo"
+        shared_cache.mkdir(parents=True)
+        shutil.copytree(shared_cache, root / cargo_home)
+        monkeypatch.setenv("CARGO_HOME", cargo_home)
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, stdout="metadata"))
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert _cargo_output(root, "cargo", "metadata") == "metadata"
+    run.assert_called_once()
+    assert run.call_args.kwargs["cwd"] == root
+    assert run.call_args.kwargs["env"].get("CARGO_HOME") == cargo_home
+
+
+def test_default_workspace_guard_runs_no_subprocess(tmp_path, monkeypatch):
+    monkeypatch.delenv("RSTIMES_VERIFY_CARGO_WORKSPACE", raising=False)
+    run = Mock()
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert _verify_cargo_workspace(tmp_path, {}) == []
+    run.assert_not_called()
 
 
 def _workspace_packages_via_cargo(root, cargo):

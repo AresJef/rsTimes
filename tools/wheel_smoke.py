@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     # The identical --with-pandas branch performs the actual optional import.
     from rstimes import Pddt
 
+LICENSES = ("LICENSE", "NOTICE", "NOTICE-RUST-STDLIB.html", "NOTICE-CPYTHON.txt",
+            "NOTICE-UNICODE.txt", "NOTICE-IANA-TIME-ZONE.txt", "NOTICE-PLDT-DEPENDENCIES.txt")
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--require-macos-arm64-313", action="store_true")
 parser.add_argument("--expect-version")
@@ -62,7 +65,7 @@ for filename in ("__init__.pyi", "delta.pyi", "errors.pyi", "parser.pyi", "pydt.
 distribution_files = distribution("rsTimes").files
 assert distribution_files is not None, "Installed wheel is missing its file manifest"
 installed_files = [str(path) for path in distribution_files]
-for filename in ("LICENSE", "NOTICE", "NOTICE-CPYTHON.txt", "NOTICE-UNICODE.txt", "NOTICE-IANA-TIME-ZONE.txt", "NOTICE-RUST-STDLIB.html"):
+for filename in LICENSES:
     assert any(path.endswith("/" + filename) for path in installed_files), filename
 assert date(2024, 1, 31) + Delta(months=1) == date(2024, 2, 29)
 negative = Delta(microseconds=-1)
