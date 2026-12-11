@@ -146,7 +146,7 @@ def production_files():
 def archive_paths(names):
     """Reject unsafe paths and directories forbidden in a public distribution."""
     forbidden = {".git", ".local", ".venv", "target", "__pycache__", "experimental", "experiental",
-                 "tests", "docs", "tools", "tasks", "reference", "benchmarks"}
+                 "tests", "docs", "tools", "tasks", "evidence", "reference", "benchmarks"}
     for name in names:
         parts = PurePosixPath(name).parts
         assert not name.startswith("/") and ".." not in parts, name
@@ -253,6 +253,22 @@ def validate_matrix(wheel_rows, complete=False, *, matrix=None):
         assert len(actual) == 48 and set(actual) == expected, (actual, expected)
 
 
+def validate_cargo_versions(root, version):
+    """Check the root and member crate versions against the Python release."""
+    assert version.local is None, f"pyproject.toml: local release version {version}"
+    manifests = {"rstimes": Path("Cargo.toml")}
+    for crate in ("rstimes-core", "rstimes-polars"):
+        manifests[crate] = Path("crates") / crate / "Cargo.toml"
+    versions = {}
+    for crate, path in manifests.items():
+        cargo_version = tomllib.loads((root / path).read_text(encoding="utf-8"))["package"]["version"]
+        assert Version(cargo_version) == version, (
+            f"{path}: version {cargo_version} does not match pyproject.toml version {version}"
+        )
+        versions[crate] = cargo_version
+    return versions
+
+
 def main():
     """Validate a job's files, the complete48-wheel bundle, or emit its CI matrix."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -270,8 +286,8 @@ def main():
         parser.error("--directory, --wheels, --sdists and --output are required for archive verification")
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding='utf-8'))["project"]
     version = Version(project["version"])
-    cargo = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding='utf-8'))["package"]
-    assert version.local is None and Version(cargo["version"]) == version
+    cargo_versions = validate_cargo_versions(ROOT, version)
+    cargo_version = cargo_versions.pop("rstimes")
     wheels = sorted(args.directory.glob("*.whl"))
     sdists = sorted(args.directory.glob("*.tar.gz"))
     assert len(wheels) == args.wheels and len(sdists) == args.sdists, (wheels, sdists)
@@ -282,7 +298,8 @@ def main():
     matrix = _release_matrix("full", matrix_source)
     wheel_rows = [check_wheel(path, version, matrix=matrix) for path in wheels]
     validate_matrix(wheel_rows, args.complete, matrix=matrix)
-    result = {"version": str(version), "cargo_version": cargo["version"],
+    result = {"version": str(version), "cargo_version": cargo_version,
+              "workspace_crate_versions": cargo_versions,
               "is_prerelease": version.is_prerelease,
               "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
               "rust_toolchain": tomllib.loads((ROOT / "rust-toolchain.toml").read_text(encoding='utf-8'))["toolchain"],

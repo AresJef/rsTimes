@@ -13,6 +13,7 @@ import subprocess
 import sys
 from threading import Barrier, Event
 import tomllib
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -164,9 +165,18 @@ def _workspace_packages_from_manifests(root):
 
 def _cargo_output(root, cargo, *args):
     env = os.environ.copy()
-    cache = root / ".local/cache/cargo"
-    if "CARGO_HOME" not in env and cache.is_dir():
-        env["CARGO_HOME"] = str(cache)
+    shared_cache = root / ".local/cache/cargo"
+    if shared_cache.exists() or shared_cache.is_symlink():
+        guidance = "Prepare a private CARGO_HOME with cp -RH as described in docs/development.md."
+        if not (cargo_home := env.get("CARGO_HOME")):
+            pytest.fail(f"Strict Cargo verification requires CARGO_HOME in this worktree. {guidance}")
+        # Cargo interprets relative paths from the subprocess cwd. Check both
+        # the supplied path and its symlink target before starting Cargo.
+        home = root / cargo_home
+        shared_paths = (Path(os.path.abspath(shared_cache)), shared_cache.resolve())
+        if any(path.is_relative_to(shared) for path in (Path(os.path.abspath(home)), home.resolve())
+               for shared in shared_paths):
+            pytest.fail(f"CARGO_HOME {cargo_home!r} points into the shared Cargo cache. {guidance}")
     result = subprocess.run(
         [cargo, *args, "--manifest-path", str(root / "Cargo.toml")],
         cwd=root,
@@ -178,6 +188,69 @@ def _cargo_output(root, cargo, *args):
     if result.returncode:
         pytest.fail(f"cargo {' '.join(args)} failed ({result.returncode}): {result.stderr.strip()}")
     return result.stdout
+
+
+@pytest.mark.parametrize(("linked", "home"), [
+    (False, None),
+    (False, ""),
+    (False, ".local/cache/./cargo"),
+    (False, ".local/cache/cargo/registry"),
+    (True, ".local/cache/cargo"),
+    (True, "../shared-cargo"),
+    (True, "../shared-cargo/registry"),
+    (True, "../cargo-alias"),
+])
+def test_cargo_rejects_shared_cache_before_launch(tmp_path, monkeypatch, linked, home):
+    root = tmp_path / "project"
+    shared_cache = root / ".local/cache/cargo"
+    shared_cache.parent.mkdir(parents=True)
+    if linked:
+        target = tmp_path / "shared-cargo"
+        target.mkdir()
+        shared_cache.symlink_to(target, target_is_directory=True)
+        (tmp_path / "cargo-alias").symlink_to(target, target_is_directory=True)
+    else:
+        shared_cache.mkdir()
+
+    if home is None:
+        monkeypatch.delenv("CARGO_HOME", raising=False)
+    else:
+        monkeypatch.setenv("CARGO_HOME", home)
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, stdout="metadata"))
+    monkeypatch.setattr(subprocess, "run", run)
+
+    with pytest.raises(pytest.fail.Exception, match=r"private CARGO_HOME.*cp -RH.*docs/development\.md"):
+        _cargo_output(root, "cargo", "metadata")
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize("orca_workspace", [True, False])
+def test_cargo_allows_private_or_standard_home(tmp_path, monkeypatch, orca_workspace):
+    root = tmp_path / "project"
+    root.mkdir()
+    private_home = tmp_path / "private-cargo"
+    monkeypatch.delenv("CARGO_HOME", raising=False)
+    if orca_workspace:
+        shared_cache = root / ".local/cache/cargo"
+        shared_cache.mkdir(parents=True)
+        shutil.copytree(shared_cache, private_home)
+        monkeypatch.setenv("CARGO_HOME", str(private_home))
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, stdout="metadata"))
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert _cargo_output(root, "cargo", "metadata") == "metadata"
+    run.assert_called_once()
+    assert run.call_args.kwargs["cwd"] == root
+    assert run.call_args.kwargs["env"].get("CARGO_HOME") == (str(private_home) if orca_workspace else None)
+
+
+def test_default_workspace_guard_runs_no_subprocess(tmp_path, monkeypatch):
+    monkeypatch.delenv("RSTIMES_VERIFY_CARGO_WORKSPACE", raising=False)
+    run = Mock()
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert _verify_cargo_workspace(tmp_path, {}) == []
+    run.assert_not_called()
 
 
 def _workspace_packages_via_cargo(root, cargo):

@@ -1,4 +1,5 @@
 """Packaging and contributor documentation checks that only need Python."""
+import ast
 from email.message import Message
 import hashlib
 import importlib.util
@@ -26,6 +27,57 @@ def load_tool(name):
 
 
 manifest = load_tool("distribution_manifest")
+
+
+def test_evidence_is_excluded_by_the_packager_and_archive_path_guard():
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    with pytest.raises(AssertionError, match=r"evidence/dummy\.txt"):
+        manifest.archive_paths(["evidence/dummy.txt"])
+    assert "evidence/**" in config["tool"]["maturin"]["exclude"]
+
+
+def test_wheel_rejects_evidence(tmp_path):
+    wheel = tmp_path / "rstimes-1.1.2-cp315-cp315-macosx_11_0_arm64.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("evidence/dummy.txt", b"fixture")
+
+    with pytest.raises(AssertionError, match=r"evidence/dummy\.txt"):
+        manifest.check_wheel(wheel, Version("1.1.2"))
+
+
+def test_sdist_rejects_evidence(tmp_path):
+    sdist = tmp_path / "rstimes.tar.gz"
+    with tarfile.open(sdist, "w:gz") as archive:
+        archive.addfile(tarfile.TarInfo("rstimes/evidence/dummy.txt"))
+
+    with pytest.raises(AssertionError, match=r"evidence/dummy\.txt"):
+        manifest.check_sdist(sdist, [])
+
+
+@pytest.mark.parametrize("drifted", ["rstimes-core", "rstimes-polars"])
+def test_release_rejects_workspace_crate_version_drift(tmp_path, drifted):
+    manifests = {"rstimes": tmp_path / "Cargo.toml"}
+    for crate in ("rstimes-core", "rstimes-polars"):
+        manifests[crate] = tmp_path / "crates" / crate / "Cargo.toml"
+    for crate, path in manifests.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        version = "9.9.9" if crate == drifted else "1.1.2"
+        path.write_text(f'[package]\nversion = "{version}"\n', encoding="utf-8")
+
+    expected = re.escape(f"crates/{drifted}/Cargo.toml: version 9.9.9 does not match pyproject.toml version 1.1.2")
+    with pytest.raises(AssertionError, match=expected):
+        manifest.validate_cargo_versions(tmp_path, Version("1.1.2"))
+
+
+def test_wheel_smoke_checks_all_manifest_licenses():
+    source = (ROOT / "tools/wheel_smoke.py").read_text(encoding="utf-8")
+    assignment, = [
+        node for node in ast.parse(source).body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "LICENSES" for target in node.targets)
+    ]
+    assert ast.literal_eval(assignment.value) == manifest.LICENSES
+    assert "NOTICE-PLDT-DEPENDENCIES.txt" in manifest.LICENSES
 
 
 def test_production_files_include_workspace_and_python_subpackages():

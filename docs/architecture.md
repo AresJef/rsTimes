@@ -22,4 +22,4 @@ Python 用户继续从 `rstimes` 及公开子模块导入类和函数。`import 
 
 改一个日历规则时，先确认它适用的接收者，再查[共享日历](../crates/rstimes-core/src/calendar.rs)、[字段查询](../crates/rstimes-core/src/calendar_query.rs)或[单位精度](../crates/rstimes-core/src/precision.rs)。eager 调用交付结果列，惰性表达式需要在 `select` 或 `collect` 中物化。公开返回类型、有效位、时区和错误阶段见[批准契约](decisions/README.md)。测试在 [tests](../tests/)，正式性能所用的公开调用在 [benchmarks/release](../benchmarks/release/)。
 
-改 Polars 存根时，更新 [`tools/stubs/`](../tools/stubs/) 中的模板与签名来源，再运行 [生成脚本](../tools/generate_pldt_stubs.py)。生成器同步 [`pldt.pyi`](../src/rstimes/pldt.pyi) 的 Pldt、Series、Expr 三块和 [`_native.pyi`](../src/rstimes/_native.pyi) 的标记区段。CI 运行 `tools/generate_pldt_stubs.py --check` 核对生成结果。
+改 Polars 签名时，更新 [`tools/stubs/`](../tools/stubs/) 中的模板与签名来源，再运行 [`tools/generate_pldt_stubs.py`](../tools/generate_pldt_stubs.py) 生成 [`src/rstimes/pldt.pyi`](../src/rstimes/pldt.pyi) 的 Pldt、Series、Expr 三处存根块。[`src/rstimes/_native.pyi`](../src/rstimes/_native.pyi) 的类型注解由开发者手工维护，脚本通过 AST 核验受审 FFI 参数形状及调用点的参数绑定。CI 运行 `tools/generate_pldt_stubs.py --check`，核验生成结果的字节一致性、三个接口及 FFI 边界。

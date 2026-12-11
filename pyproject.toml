@@ -47,7 +47,7 @@ module-name = "rstimes._native"
 bindings = "pyo3"
 features = ["extension-module"]
 # Source metadata files must not pull same-named files from local/reference trees.
-exclude = ["AGENTS.md", "orca.yaml", ".worktreeinclude", "demo/README.md", ".local/**", "reference/**", "target/**", "benchmarks/**", "tasks/**", "docs/**", "tests/**", "tools/**", "**/__pycache__/**", ".pytest_cache/**", ".git/**", "build/**", "dist/**", ".delta-oracle/**", ".wheel-test*/**", ".venv/**", "htmlcov/**"]
+exclude = ["AGENTS.md", "orca.yaml", ".worktreeinclude", "demo/README.md", ".local/**", "reference/**", "target/**", "benchmarks/**", "tasks/**", "evidence/**", "docs/**", "tests/**", "tools/**", "**/__pycache__/**", ".pytest_cache/**", ".git/**", "build/**", "dist/**", ".delta-oracle/**", ".wheel-test*/**", ".venv/**", "htmlcov/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
