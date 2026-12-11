@@ -247,12 +247,12 @@ pub(super) fn _pydt_diff(
             "cannot mix naive and aware datetimes",
         ));
     }
-    if unit == "ns" {
-        return Err(crate::error_context::value_error(
-            "unit must be Y, Q, M, W, D, h, m, min, s, ms or us",
-        ));
-    }
-    let bucket = Bucket::parse(unit).map_err(count_error)?;
+    let bucket = Bucket::parse(unit)
+        .ok()
+        .filter(|_| unit != "ns")
+        .ok_or_else(|| {
+            crate::error_context::value_error("unit must be Y, Q, M, W, D, h, m, min, s, ms or us")
+        })?;
     let plan = TickBucket::new(bucket, Unit::Microsecond);
     let count = |date: &Bound<'_, PyDateTime>, offset: Option<i64>| {
         if let (Bucket::Calendar(kind), None) = (bucket, offset) {

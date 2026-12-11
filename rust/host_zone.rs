@@ -7,7 +7,7 @@ use pyo3::types::{
     PyWeakrefReference,
 };
 use rstimes_core::zone::policies::{Ambiguous, Nonexistent, Policies};
-use rstimes_core::zone::regional::{Candidates, RegionalZone};
+use rstimes_core::zone::regional::{Candidates, RegionalZone, Resolved};
 use rstimes_core::zone::temporal_zone::ZoneError;
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -46,11 +46,23 @@ pub(crate) fn utc_local<'py>(
     Ok((local, offset, wall + ns.rem_euclid(1000)))
 }
 
+struct WallProbe<'py> {
+    fields: [i64; 7],
+    carrier: Bound<'py, PyDateTime>,
+    offsets: Option<(i64, i64)>,
+}
+
+#[derive(Clone, Copy)]
+struct ScalarOffsets {
+    wall_us: i128,
+    offsets: Option<(i64, i64)>,
+}
+
 /// A host-owned timezone. The generic core never receives the Python object itself.
 pub(crate) struct HostRegion<'a, 'py> {
     zone: &'a Bound<'py, PyAny>,
     scalar: bool,
-    latest: Cell<Option<(i128, i128, i128)>>,
+    latest: Cell<Option<ScalarOffsets>>,
 }
 
 impl<'a, 'py> HostRegion<'a, 'py> {
@@ -70,23 +82,56 @@ impl<'a, 'py> HostRegion<'a, 'py> {
         }
     }
 
-    /// Read the fold of a scalar occurrence, reusing a probe when available.
-    pub(crate) fn selected_fold(&self, wall: i128, instant: i128) -> PyResult<i32> {
-        let wall_us = wall.div_euclid(1000);
-        if !self
-            .latest
-            .get()
-            .is_some_and(|(previous, _, _)| previous.div_euclid(1000) == wall_us)
-        {
-            self.candidates(wall)?;
+    fn carrier(&self, wall: i128) -> PyResult<([i64; 7], Bound<'py, PyDateTime>)> {
+        let fields = crate::parser::objects::wide_microsecond_fields(wall.div_euclid(1000))?;
+        if !(1..=9999).contains(&fields[0]) {
+            return Err(crate::error_context::overflow(
+                "this regional tzinfo protocol requires years 1 through 9999; naive and fixed-offset dates retain the full unit range",
+            ));
         }
-        Ok(i32::from(self.latest.get().is_some_and(
-            |(previous, first, second)| {
-                previous.div_euclid(1000) == wall_us
-                    && first != second
-                    && instant.div_euclid(1000) == second.div_euclid(1000)
-            },
-        )))
+        Ok((
+            fields,
+            pydt::wall_carrier(self.zone.py(), fields, self.zone)?,
+        ))
+    }
+
+    fn probe(&self, wall: i128) -> PyResult<WallProbe<'py>> {
+        let (fields, carrier) = self.carrier(wall)?;
+        let offsets = pydt::regional_offsets(&carrier, self.zone)?;
+        if self.scalar {
+            self.latest.set(Some(ScalarOffsets {
+                wall_us: wall.div_euclid(1000),
+                offsets,
+            }));
+        }
+        Ok(WallProbe {
+            fields,
+            carrier,
+            offsets,
+        })
+    }
+
+    /// Read the fold of a selected scalar occurrence. An offset-free target
+    /// leaves the original fold to the caller.
+    pub(crate) fn selected_fold(&self, wall: i128, instant: i128) -> PyResult<Option<i32>> {
+        let offsets = match self.latest.get() {
+            Some(probe) if probe.wall_us == wall.div_euclid(1000) => probe.offsets,
+            _ => self.probe(wall)?.offsets,
+        };
+        Ok(offsets.map(|(first, second)| {
+            i32::from(first != second && wall - instant == i128::from(second) * 1000)
+        }))
+    }
+}
+
+fn ordered_candidates(wall: i128, before: i64, after: i64) -> Candidates {
+    let first = wall - i128::from(before) * 1000;
+    if after > before {
+        Candidates::Gap { before, after }
+    } else if after == before {
+        Candidates::One(first)
+    } else {
+        Candidates::Repeated(first, wall - i128::from(after) * 1000)
     }
 }
 
@@ -112,15 +157,12 @@ impl RegionalZone for HostRegion<'_, '_> {
 
     fn candidates(&self, wall: i128) -> PyResult<Candidates> {
         let zone = self.zone;
-        let fields = crate::parser::objects::wide_microsecond_fields(wall.div_euclid(1000))?;
-        if !(1..=9999).contains(&fields[0]) {
-            return Err(crate::error_context::overflow(
-                "this regional tzinfo protocol requires years 1 through 9999; naive and fixed-offset dates retain the full unit range",
-            ));
-        }
-        let carrier = pydt::wall_carrier(zone.py(), fields, zone)?;
-        let Some((before, after)) = pydt::regional_offsets(&carrier, zone)? else {
-            self.latest.set(Some((wall, wall, wall)));
+        let WallProbe {
+            fields,
+            carrier,
+            offsets,
+        } = self.probe(wall)?;
+        let Some((before, after)) = offsets else {
             return if self.scalar {
                 Ok(Candidates::One(wall))
             } else {
@@ -129,20 +171,11 @@ impl RegionalZone for HostRegion<'_, '_> {
                 ))
             };
         };
+        if pydt::standard_region(zone)? {
+            return Ok(ordered_candidates(wall, before, after));
+        }
         let left = wall - i128::from(before) * 1000;
         let right = wall - i128::from(after) * 1000;
-        if self.scalar {
-            self.latest.set(Some((wall, left, right)));
-        }
-        if pydt::standard_region(zone)? {
-            return if after > before {
-                Ok(Candidates::Gap { before, after })
-            } else if before == after {
-                Ok(Candidates::One(left))
-            } else {
-                Ok(Candidates::Repeated(left, right))
-            };
-        }
         // A real custom protocol may not follow ZoneInfo's offset ordering.
         // Validate candidates through the already-consumed offsets, without asking
         // utcoffset a second time for the same probe.
@@ -151,7 +184,7 @@ impl RegionalZone for HostRegion<'_, '_> {
             Ok(pydt::parts(back.cast::<pyo3::types::PyDateTime>()?) == fields)
         };
         let a = valid(before)?;
-        let b = if self.scalar && a && pydt::uses_builtin_fromutc(zone)? {
+        let b = if self.scalar && (before == after || a && pydt::uses_builtin_fromutc(zone)?) {
             false
         } else {
             valid(after)?
@@ -170,6 +203,37 @@ impl RegionalZone for HostRegion<'_, '_> {
                 "timezone cannot confirm any existing local date",
             )),
         }
+    }
+
+    fn boundary_candidates(&self, wall: i128) -> PyResult<Candidates> {
+        if !self.scalar {
+            return self.candidates(wall);
+        }
+        Ok(match self.probe(wall)?.offsets {
+            Some((before, after)) => ordered_candidates(wall, before, after),
+            None => Candidates::One(wall),
+        })
+    }
+
+    fn validate_boundary(&self, selected: Resolved) -> PyResult<()> {
+        if self.scalar
+            && self
+                .latest
+                .get()
+                .is_some_and(|probe| probe.offsets.is_some())
+            && !pydt::standard_region(self.zone)?
+        {
+            let (fields, carrier) = self.carrier(selected.wall)?;
+            let offset = i64::try_from((selected.wall - selected.instant) / 1000)
+                .map_err(|_| crate::error_context::overflow("regional boundary offset overflow"))?;
+            let back = pydt::roundtrip_offset(&carrier, self.zone, offset)?;
+            if pydt::parts(back.cast::<PyDateTime>()?) != fields {
+                return Err(crate::error_context::value_error(
+                    "custom timezone cannot confirm the requested period boundary",
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn gap_edges(&self, wall: i128, before: i64, after: i64) -> PyResult<(i128, i128)> {

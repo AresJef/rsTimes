@@ -97,7 +97,7 @@ pub(super) fn calendar_target<const RETAIN_DAY: bool>(
                 .map_err(|_| crate::error_context::overflow("Pydt local adjustment overflow"))?,
         )?
     };
-    Ok((selected, region.selected_fold(local, instant)?))
+    Ok((selected, region.selected_fold(local, instant)?.unwrap_or(0)))
 }
 
 /// Keep short date movements on fields without adding work to ordinal-validated shifts.

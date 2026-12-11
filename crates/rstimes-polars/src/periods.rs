@@ -130,10 +130,15 @@ fn edge(
         return Ok((lower..upper).contains(&(value + offset)).then_some(value));
     }
     let zone = zone.ok_or_else(|| Failure::new(Kind::Runtime, "missing period region"))?;
-    Ok(
-        regional::boundary(bounds, end, clock, source, zone, unit.nanos())?
-            .map(|value| value.instant),
-    )
+    Ok(regional::boundary(
+        bounds,
+        end,
+        clock,
+        || Ok(Some(source.1 - source.0)),
+        zone,
+        unit.nanos(),
+    )?
+    .map(|value| value.instant))
 }
 fn point(
     operation: Operation,

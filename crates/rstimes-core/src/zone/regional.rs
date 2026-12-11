@@ -44,6 +44,14 @@ pub trait RegionalZone {
 
     /// Probe a local wall coordinate.
     fn candidates(&self, wall: i128) -> Result<Candidates, Self::Error>;
+    /// Describe boundary choices. A host may defer validation to the winner.
+    fn boundary_candidates(&self, wall: i128) -> Result<Candidates, Self::Error> {
+        self.candidates(wall)
+    }
+    /// Confirm the chosen boundary through any required host protocol.
+    fn validate_boundary(&self, _selected: Resolved) -> Result<(), Self::Error> {
+        Ok(())
+    }
     /// Return the inclusive beginning and exclusive end of the missing interval.
     fn gap_edges(&self, wall: i128, before: i64, after: i64) -> Result<(i128, i128), Self::Error>;
     /// Project a real instant onto the wall clock.
@@ -125,9 +133,10 @@ fn edges<Z: RegionalZone>(
     end: bool,
     zone: &Z,
     quantum: i128,
+    probe: impl Fn(&Z, i128) -> Result<Candidates, Z::Error>,
 ) -> Result<[Option<Resolved>; 2], Z::Error> {
     let mut wall = if end { upper - 1 } else { lower };
-    let mut candidate = zone.candidates(wall)?;
+    let mut candidate = probe(zone, wall)?;
     if let Candidates::Gap { before, after } = candidate {
         let (begin, finish) = zone.gap_edges(wall, before, after)?;
         let shifted = if end { begin - 1 } else { finish };
@@ -135,7 +144,7 @@ fn edges<Z: RegionalZone>(
             return Ok([None, None]);
         }
         wall = shifted;
-        candidate = zone.candidates(wall)?;
+        candidate = probe(zone, wall)?;
         if matches!(candidate, Candidates::Gap { .. }) {
             return Err(Z::zone_error(ZoneError::Value(
                 "timezone cannot confirm a valid period boundary",
@@ -156,26 +165,17 @@ fn edges<Z: RegionalZone>(
     Ok(choices)
 }
 
-/// Select a boundary, preserving the source occurrence for a clock period.
+/// Select a boundary, reading the source offset only to resolve a repeated clock boundary.
 pub fn boundary<Z: RegionalZone>(
     bounds: (i128, i128),
     end: bool,
     clock: bool,
-    source: (i128, i128),
+    source_offset: impl FnOnce() -> Result<Option<i128>, Z::Error>,
     zone: &Z,
     quantum: i128,
 ) -> Result<Option<Resolved>, Z::Error> {
-    let choices = edges(bounds, end, zone, quantum)?;
-    if clock {
-        for value in choices.into_iter().flatten() {
-            if zone.boundary_wall(value.instant, value.instant, value.wall)? - value.instant
-                == source.1 - source.0
-            {
-                return Ok(Some(value));
-            }
-        }
-    }
-    Ok(if end {
+    let choices = edges(bounds, end, zone, quantum, Z::boundary_candidates)?;
+    let mut selected = if end {
         choices
             .into_iter()
             .flatten()
@@ -185,7 +185,24 @@ pub fn boundary<Z: RegionalZone>(
             .into_iter()
             .flatten()
             .min_by_key(|value| value.instant)
-    })
+    };
+    if clock {
+        let source_offset = match choices {
+            [Some(_), Some(_)] => source_offset()?,
+            _ => None,
+        };
+        for value in choices.into_iter().flatten() {
+            let local = zone.boundary_wall(value.instant, value.instant, value.wall)?;
+            if source_offset == Some(local - value.instant) {
+                selected = Some(value);
+                break;
+            }
+        }
+    }
+    if let Some(value) = selected {
+        zone.validate_boundary(value)?;
+    }
+    Ok(selected)
 }
 
 /// Resolve a rounded wall coordinate, enforcing direction on real instants.
@@ -303,7 +320,7 @@ fn adjacent<Z: RegionalZone>(
     let direction = if later { 1 } else { -1 };
     for _ in 0..4 {
         let end = spec.end(start).map_err(Z::period_error)?;
-        let choices = edges((start, end), false, zone, quantum)?;
+        let choices = edges((start, end), false, zone, quantum, Z::candidates)?;
         if choices.iter().any(Option::is_some) {
             return Ok(if spec.period.clock() {
                 choices

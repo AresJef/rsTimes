@@ -34,7 +34,9 @@ fn local_fields(
     let fold = if is_naive {
         i32::from(value.get_fold())
     } else {
-        region.selected_fold(result.wall, result.instant)?
+        region
+            .selected_fold(result.wall, result.instant)?
+            .unwrap_or_else(|| i32::from(value.get_fold()))
     };
     Ok((scalar_fields(result.wall)?, fold))
 }
@@ -48,13 +50,12 @@ fn optional_period_target(
     clock_cycle: bool,
 ) -> PyResult<Option<([i64; 7], i32)>> {
     let zone = _pydt_stored_timezone(value);
-    let wall = i128::from(wall_us(parts(value))) * 1000;
-    let offset = offset_us(&utc_offset(value)?)?;
-    let source = wall - i128::from(offset.unwrap_or(0)) * 1000;
     let region = HostRegion::scalar(&zone);
     let bounds = (i128::from(lower) * 1000, (i128::from(upper) + 1) * 1000);
-    regional::boundary(bounds, end, clock_cycle, (source, wall), &region, 1000)?
-        .map(|result| local_fields(result, &region, value, offset.is_none()))
+    let source_offset =
+        || Ok(offset_us(&utc_offset(value)?)?.map(|offset| i128::from(offset) * 1000));
+    regional::boundary(bounds, end, clock_cycle, source_offset, &region, 1000)?
+        .map(|result| local_fields(result, &region, value, false))
         .transpose()
 }
 

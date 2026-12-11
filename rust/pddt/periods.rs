@@ -35,7 +35,7 @@ fn edge(
         bounds,
         end,
         clock,
-        original,
+        || Ok(Some(original.1 - original.0)),
         &HostRegion::column(zone),
         unit.nanos(),
     )
