@@ -5,7 +5,7 @@ from __future__ import annotations
 from polars.plugins import register_plugin_function
 from typing import Literal, SupportsIndex, overload
 from . import _PLUGIN_PATH, _PldtT, pl
-from .. import pldt as _public
+from . import _bindings
 from typing import TYPE_CHECKING
 from .._core.polars_interop import plain_series as _plain_series
 from .._core.types import is_text
@@ -14,13 +14,16 @@ from ..errors import _own_error, _raise_argument_context
 from .pandas_interop import pandas_types as _pandas_types
 
 if TYPE_CHECKING:
-    from . import namespaces as _namespaces
-else:
-    _namespaces = _public
-
-if TYPE_CHECKING:
     from ..pldt import Pldt
     from .namespaces import _ExprNamespace, _SeriesNamespace
+
+
+def _bind_annotations() -> None:
+    """Resolve postponed annotations in this module's own namespace."""
+    global Pldt, _SeriesNamespace, _ExprNamespace
+    Pldt = _bindings.public
+    _SeriesNamespace = _bindings.series
+    _ExprNamespace = _bindings.expr
 
 
 @overload
@@ -65,14 +68,14 @@ def _period_operation(owner, kind, token, value, mode, query, method):
                 raise _own_error(ValueError("requires a positive fixed frequency such as '15min', 'h' or 'D'"), "freq", value)
             value = step
         context = _pldt_period_prepare(kind, token, value, mode, query, entry)
-        if isinstance(owner, _namespaces._ExprNamespace):
+        if isinstance(owner, _bindings.expr):
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_period", args=[owner._expr],
                                             kwargs={"prepared": context.plugin_data()}, is_elementwise=True)
-        actual = owner._series if isinstance(owner, _namespaces._SeriesNamespace) else owner
-        cls = type(actual) if isinstance(actual, _public.Pldt) else _public.Pldt
-        target = pl.Series if query or cls is not _public.Pldt else _public.Pldt
+        actual = owner._series if isinstance(owner, _bindings.series) else owner
+        cls = type(actual) if isinstance(actual, _bindings.public) else _bindings.public
+        target = pl.Series if query or cls is not _bindings.public else _bindings.public
         result = _pldt_period(_plain_series(actual), context, target)
-        return result if query or cls is _public.Pldt else cls(result)
+        return result if query or cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -113,13 +116,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
 
         For Series.pldt.to_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
 
         For Pldt.to_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 0, False, "to_first_of")
 
@@ -156,13 +159,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.is_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
 
         For Series.pldt.is_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
 
         For Pldt.is_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 0, True, "is_first_of")
 
@@ -201,13 +204,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_last_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
 
         For Series.pldt.to_last_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
 
         For Pldt.to_last_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 1, False, "to_last_of")
 
@@ -277,13 +280,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
 
         For Series.pldt.to_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
 
         For Pldt.to_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 2, False, "to_start_of")
 
@@ -320,13 +323,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.is_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
 
         For Series.pldt.is_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
 
         For Pldt.is_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 2, True, "is_start_of")
 
@@ -365,13 +368,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_end_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
 
         For Series.pldt.to_end_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
 
         For Pldt.to_end_of, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 3, False, "to_end_of")
 
@@ -534,12 +537,12 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.fsp, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-second-grid
 
         For Series.pldt.fsp, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-second-grid
 
         For Pldt.fsp, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-pldt-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-second-grid
         """
         return _period_operation(self, "fsp", None, precision, 0, False, "fsp")

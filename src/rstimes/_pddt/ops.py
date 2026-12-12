@@ -110,8 +110,10 @@ def _from_numeric(cls: type[_PddtT], value, size, tz, unit, name, ambiguous, non
     else:
         target = None if tz is None else _timezone(tz, "tz")
     if native is not None:
-        packed, selected, zone = _pddt_number_buffer(*native, policy, kind,
-            unit, target, local, entry)
+        data, storage, mask = native
+        packed, selected, zone = _pddt_number_buffer(
+            data, storage, mask, policy, kind, unit, target, local, entry
+        )
     else:
         packed, selected, zone = _pddt_numbers(source, policy, kind, count,
             column, unit, target, local, entry, parameter)
@@ -276,7 +278,11 @@ def _binary(self, other, subtract=False, reflected=False):
     if native is None:
         operand = _pddt_operand(source, column, len(self), entry, subtract, reflected)
     else:
-        operand = _pddt_operand(source, column, len(self), entry, subtract, reflected, *native)
+        buffer, storage, unit, multiplier, source_zone, validity = native
+        operand = _pddt_operand(
+            source, column, len(self), entry, subtract, reflected,
+            buffer, storage, unit, multiplier, source_zone, validity
+        )
     if operand is None:
         if issubclass(type(other), (Delta, timedelta)):
             return NotImplemented

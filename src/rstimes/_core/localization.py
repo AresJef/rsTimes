@@ -12,7 +12,7 @@ from .._native import (
     _fixed_offset_to_iana, _local_timezone_identity, _local_timezone_name,
     _localized_name, _publish_local_timezone_identity, _resolve_optional_timezone, _utc_aliases,
 )
-from ..errors import _own_error, _external_error, _preview, _raise_argument_context
+from ..errors import _own_error, _preview, _raise_argument_context
 
 
 def _local_from_name(name: str) -> ZoneInfo:

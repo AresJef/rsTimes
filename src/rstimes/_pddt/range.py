@@ -22,12 +22,6 @@ if TYPE_CHECKING:
 
     _CalendarMetadata = tuple[str, int, list[tuple[str, int]]]
 
-    class _NativeRangeMetadata(Protocol):
-        @property
-        def fixed_metadata_scale(self) -> int: ...
-        @property
-        def calendar_metadata(self) -> _CalendarMetadata | None: ...
-
 _INVALID_METADATA=(ValueError,)
 _UNIT_QUANTUM = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}
 _UNIT_LIMIT = {unit: 8_000_000_000_000_000_000 // quantum
@@ -98,15 +92,14 @@ def _string_frequency(value):
             return None, pd.tseries.frequencies.to_offset(value), True
         except Exception as error:
             raise _external_error(error)
-    details = cast("_NativeRangeMetadata", plan)
     tick = plan.tick
     if tick is not None:
-        metadata = _metadata_fixed(tick, details.fixed_metadata_scale)
+        metadata = _metadata_fixed(tick, plan.fixed_metadata_scale)
         if metadata is None:
             # Without a pandas offset, infer the unit from the exact step.
             plan = plan.with_inferred_precision()
         return plan, metadata, False
-    class_name, n, fields = cast("_CalendarMetadata", details.calendar_metadata)
+    class_name, n, fields = cast("_CalendarMetadata", plan.calendar_metadata)
     return plan, getattr(_o, class_name)(n, **dict(fields)), False
 
 

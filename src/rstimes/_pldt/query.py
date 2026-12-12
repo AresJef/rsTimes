@@ -7,8 +7,7 @@ from collections.abc import Mapping
 from polars.plugins import register_plugin_function
 from typing import cast
 from . import _ExprIntegerInput, _ExprQuerySelection, _PLUGIN_PATH, pl
-from .. import pldt as _public
-from typing import TYPE_CHECKING
+from . import _bindings, _WIRE_VERSION
 from .._core.polars_interop import plain_series as _plain_series
 from .._core.types import is_text
 from .._native import (
@@ -19,11 +18,6 @@ from ..errors import _own_error, _raise_argument_context
 from .input import _NUMPY_DATE_CODES, _NUMPY_FLOAT_TYPES, _base_array, _pandas_timestamp_column
 from .pandas_interop import pandas_types as _pandas_types
 from .transform import _component
-
-if TYPE_CHECKING:
-    from . import namespaces as _namespaces
-else:
-    _namespaces = _public
 
 
 _NO_QUERY_TARGET = object()
@@ -85,8 +79,8 @@ def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
             raise _own_error(ValueError("unit must be Y/Q/M/W/D/h/m/min/s/ms/us/ns"), "unit", unit)
         if inclusive not in ("one", "both", "neither"):
             raise _own_error(ValueError("must be 'one', 'both' or 'neither'"), "inclusive", inclusive)
-        expression = isinstance(owner, _namespaces._ExprNamespace)
-        source = owner._expr if expression else _plain_series(owner._series if isinstance(owner, _namespaces._SeriesNamespace) else owner)
+        expression = isinstance(owner, _bindings.expr)
+        source = owner._expr if expression else _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
         if expression and issubclass(type(dtobj), pl.Expr):
             target, scalar, storage, numpy, aware = dtobj, dtobj.meta.is_scalar(), 0, None, False
         else:
@@ -102,7 +96,7 @@ def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
                 return _pldt_diff_numpy(cast(pl.Series, source), cast(bytes, target), unit, absolute, inclusive, numpy, aware)
         if expression:
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_diff",
-                                            args=[owner._expr, target], kwargs={"version": 1, "unit": unit,
+                                            args=[owner._expr, target], kwargs={"version": _WIRE_VERSION, "unit": unit,
                                                 "absolute": absolute, "inclusive": inclusive, "scalar": scalar,
                                                 "storage": storage, "numpy": numpy, "aware": aware},
                                             is_elementwise=False)
@@ -114,8 +108,8 @@ def _query_operation(owner, code, method, value=_NO_QUERY_TARGET, names=0, param
     """Prepare a scalar/strict positional query, emitting only its result."""
     entry = "Pldt." + method
     try:
-        expression = isinstance(owner, _namespaces._ExprNamespace)
-        source = owner._expr if expression else _plain_series(owner._series if isinstance(owner, _namespaces._SeriesNamespace) else owner)
+        expression = isinstance(owner, _bindings.expr)
+        source = owner._expr if expression else _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
         target = None
         scalar = False
         if value is not _NO_QUERY_TARGET:
@@ -131,7 +125,7 @@ def _query_operation(owner, code, method, value=_NO_QUERY_TARGET, names=0, param
         if expression:
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_query",
                                             args=[source] if target is None else [source, target],
-                                            kwargs={"version": 1, "code": code, "entry": entry,
+                                            kwargs={"version": _WIRE_VERSION, "code": code, "entry": entry,
                                                     "scalar": scalar, "reference": reference},
                                             is_elementwise=target is None)
         result = _pldt_query(cast(pl.Series, source), code, entry, cast("pl.Series | None", target), scalar, reference)
@@ -1114,7 +1108,7 @@ class _QueryMethods:
         >>> print(dates.isocalendar().to_list())
         [{'year': -1, 'week': 52, 'day': 6}, None]
 
-        Read the example at https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-queries.html#pldt-extract-iso-week-struct
+        Read the example at https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-queries.html#pldt-extract-iso-week-struct
 
         On a native Polars Series
 
@@ -1124,7 +1118,7 @@ class _QueryMethods:
         >>> print(source.pldt.isocalendar().to_list())
         [{'year': 2020, 'week': 53, 'day': 5}, None]
 
-        Read the example at https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-output.html#pldt-series-isocalendar
+        Read the example at https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-output.html#pldt-series-isocalendar
 
         In a Polars query
 
@@ -1136,7 +1130,7 @@ class _QueryMethods:
         >>> print(frame.lazy().select(expr).collect()["event"].to_list())
         [{'year': 2020, 'week': 53, 'day': 5}, None]
 
-        Read the example at https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-queries.html#expr-iso-field-structure
+        Read the example at https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-queries.html#expr-iso-field-structure
         """
         return _query_operation(self, 201, "isocalendar")
 

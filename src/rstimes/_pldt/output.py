@@ -6,8 +6,7 @@ import numpy as np
 from polars.plugins import register_plugin_function
 from typing import cast
 from . import _Boolean, _PLUGIN_PATH, pl
-from .. import pldt as _public
-from typing import TYPE_CHECKING
+from . import _bindings
 from .._core.localization import resolve_timezone as _resolve_zone
 from .._core.polars_interop import plain_series as _plain_series
 from .._native import (
@@ -20,11 +19,6 @@ from .._native import (
 )
 from ..errors import _own_error, _raise_argument_context
 from ..pydt import Pydt
-
-if TYPE_CHECKING:
-    from . import namespaces as _namespaces
-else:
-    _namespaces = _public
 
 
 _NUMPY_EXPORT_SUBNS = {"ps": -1, "fs": -2, "as": -3}
@@ -44,11 +38,11 @@ def _output_operation(owner, code, method, utc: _Boolean=False, sep="T", timespe
     entry = "Pldt." + method
     try:
         context = _pldt_output_prepare(code, utc, sep, timespec, locale, entry)
-        if isinstance(owner, _namespaces._ExprNamespace):
+        if isinstance(owner, _bindings.expr):
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_output",
                                             args=[owner._expr], kwargs={"prepared": context.plugin_data()},
                                             is_elementwise=True)
-        source = _plain_series(owner._series if isinstance(owner, _namespaces._SeriesNamespace) else owner)
+        source = _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
         return _pldt_output(source, context, pl.Series)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
@@ -56,7 +50,7 @@ def _output_operation(owner, code, method, utc: _Boolean=False, sep="T", timespe
 def _python_output(owner, clock=False):
     entry = "Pldt.timetz" if clock else "Pldt.datetime"
     try:
-        source = _plain_series(owner._series if isinstance(owner, _namespaces._SeriesNamespace) else owner)
+        source = _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
         key = cast(pl.Datetime, source.dtype).time_zone if source.dtype.base_type() is pl.Datetime else None
         zone = _resolve_zone(key) if key is not None else None
         values = _pldt_python_output(source, Pydt, zone, clock)
@@ -128,13 +122,13 @@ def _strftime_operation(owner, format):
     entry = "Pldt.strftime"
     try:
         context = _strftime_prepare(format)
-        if isinstance(owner, _namespaces._ExprNamespace):
+        if isinstance(owner, _bindings.expr):
             if not context.native():
                 raise _own_error(ValueError("system-locale/platform formats require eager data; use eager strftime or native .dt.strftime"), "format", format)
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_strftime",
                                             args=[owner._expr], kwargs={"prepared": context.plugin_data()},
                                             is_elementwise=True)
-        source = _plain_series(owner._series if isinstance(owner, _namespaces._SeriesNamespace) else owner)
+        source = _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
         zone = None
         if not context.native() and source.dtype.base_type() is pl.Datetime and cast(pl.Datetime, source.dtype).time_zone is not None:
             zone = _resolve_zone(cast(pl.Datetime, source.dtype).time_zone)

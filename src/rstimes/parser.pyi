@@ -1271,7 +1271,7 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.1/guides/parsing.html#parse-one-date-string
+    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-one-date-string
     """
     ...
 
@@ -1348,7 +1348,7 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.1/guides/parsing.html#parse-one-date-string
+    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-one-date-string
     """
     ...
 
@@ -1505,7 +1505,7 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.1/guides/parser-interop.html#parser-date-to-midnight
+    https://aresjef.github.io/rsTimes/1.1.2/guides/parser-interop.html#parser-date-to-midnight
     """
     ...
 
@@ -1583,7 +1583,7 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.1/guides/parser-interop.html#parser-date-to-midnight
+    https://aresjef.github.io/rsTimes/1.1.2/guides/parser-interop.html#parser-date-to-midnight
     """
     ...
 

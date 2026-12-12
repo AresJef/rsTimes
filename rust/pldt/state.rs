@@ -209,16 +209,7 @@ fn _pldt_copy_core<'py>(
     };
     Ok((super::export(py, &result, target)?, sorted))
 }
-/// Official SDK handle export avoids an unrelated business clone/new callback.
-#[pyfunction]
-fn _pldt_snapshot<'py>(
-    source: PySeries,
-    target: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    super::export(target.py(), &source.0, target)
-}
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(_pldt_snapshot, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_core, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_restore_core, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_copy_core, module)?)

@@ -77,15 +77,6 @@ fn _pldt_named_zone_context(key: &str) -> PyResult<Context> {
 }
 
 #[pyfunction]
-fn _pldt_tzdb_info() -> (&'static str, &'static str, usize) {
-    (
-        crate::temporal_zone::DATABASE_VERSION,
-        crate::temporal_zone::DATABASE_HASH,
-        crate::temporal_zone::DATABASE_NAMES.len(),
-    )
-}
-
-#[pyfunction]
 fn _pldt_available_zones() -> Vec<&'static str> {
     static AVAILABLE: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
     AVAILABLE
@@ -124,7 +115,6 @@ pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PolicyContext>()?;
     module.add_function(wrap_pyfunction!(_pldt_zone_context, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_named_zone_context, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_tzdb_info, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_available_zones, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_policies, module)?)
 }

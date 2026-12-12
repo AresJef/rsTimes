@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, overload
 if TYPE_CHECKING:
     import polars as pl
     from ..pldt import Pldt
+    from .namespaces import _ExprNamespace, _SeriesNamespace
     from pandas.tseries.offsets import Day, Hour, Micro, Milli, Minute, Nano, Second
 
     _FixedFrequency: TypeAlias = str | _dt.timedelta | Nano | Micro | Milli | Second | Minute | Hour | Day
@@ -59,6 +60,24 @@ _SeriesT = TypeVar("_SeriesT", bound=pl.Series)
 
 _PldtT = TypeVar("_PldtT", bound="Pldt")
 
+_WIRE_VERSION = 1
+
+
+class _Bindings:
+    """Concrete classes become available once all three definitions are complete."""
+
+    public: type["Pldt"]
+    series: type["_SeriesNamespace"]
+    expr: type["_ExprNamespace"]
+
+    def bind(self, public: type["Pldt"], series: type["_SeriesNamespace"],
+             expr: type["_ExprNamespace"]) -> None:
+        self.public = public
+        self.series = series
+        self.expr = expr
+
+
+_bindings = _Bindings()
 _PLUGIN_PATH = Path(_native.__file__)
 
 

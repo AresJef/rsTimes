@@ -48,8 +48,7 @@ fn duration_result<'py>(value: &Bound<'py, PyDateTime>, us: i128) -> PyResult<Bo
 }
 
 /// Read timedelta's native fields, preserving the input datetime's fold.
-#[pyfunction]
-pub(super) fn _pydt_timedelta<'py>(
+pub(crate) fn _pydt_timedelta<'py>(
     value: &Bound<'py, PyDateTime>,
     duration: &Bound<'py, PyDelta>,
     subtract: bool,
@@ -177,8 +176,7 @@ pub(super) fn _pydt_add<'py>(
 }
 
 /// Adapt NumPy operands through the same checked native decoder as Delta/Parser.
-#[pyfunction]
-pub(super) fn _pydt_numpy<'py>(
+pub(crate) fn _pydt_numpy<'py>(
     value: &Bound<'py, PyDateTime>,
     operand: &Bound<'py, PyAny>,
     subtract: bool,

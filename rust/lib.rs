@@ -59,12 +59,6 @@ use rstimes_core::format::temporal_output;
 mod temporal_target;
 use rstimes_core::zone::temporal_zone;
 
-/// Return the native implementation label for installation diagnostics.
-#[pyfunction]
-fn runtime_info() -> &'static str {
-    "rsTimes Rust/PyO3 native kernel"
-}
-
 /// Report whether this extension was compiled without debug assertions.
 ///
 /// Use this flag to reject debug wheels before release performance measurements.
@@ -102,7 +96,6 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     strftime_output::configure(module)?;
     module.add_function(wrap_pyfunction!(state::_restore_delta, module)?)?;
     module.add_function(wrap_pyfunction!(interop::_configure_optional, module)?)?;
-    module.add_function(wrap_pyfunction!(runtime_info, module)?)?;
     module.add_function(wrap_pyfunction!(release_build, module)?)?;
     module.add_function(wrap_pyfunction!(_free_threaded_build, module)?)?;
     Ok(())

@@ -7,17 +7,31 @@ No custom operating-system directory or Python resource fallback is maintained.
 
 from __future__ import annotations
 
-from .._core.types import is_text
-
+import datetime as _dt
+import zoneinfo
 from datetime import timezone, tzinfo
 from functools import lru_cache
 from pickle import PicklingError
-from typing import TYPE_CHECKING, overload
-import zoneinfo
+from typing import TYPE_CHECKING, cast, overload
 
-from . import pl
-from .._core.localization import fixed_offset_to_iana, resolve_timezone, _UTC_ALIASES
-from .._native import _pldt_zone_context, _pldt_named_zone_context
+import numpy as np
+from polars.plugins import register_plugin_function
+
+from . import (
+    _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH,
+    _SeriesT, _WIRE_VERSION, _bindings, _unit, pl,
+)
+from .pandas_interop import pandas_types as _pandas_types
+from .._core.localization import (
+    _UTC_ALIASES, fixed_offset_to_iana, local_timezone as _local_zone,
+    named_timezone as _named_zone, resolve_timezone,
+)
+from .._core.polars_interop import plain_series as _plain_series
+from .._core.types import is_text
+from .._native import (
+    _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
+    _pldt_policies, _pldt_timezone, _pldt_zone_context,
+)
 from ..errors import _own_error, _raise_argument_context
 
 if TYPE_CHECKING:
@@ -94,28 +108,6 @@ def prepare_timezone(value, parameter: str | None="tz"):
         _raise_argument_context(error, "", parameter, value)
 
 
-import datetime as _dt
-import numpy as np
-from polars.plugins import register_plugin_function
-from typing import cast, overload
-from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, _SeriesT, pl
-from .. import pldt as _public
-from .._core.localization import local_timezone as _local_zone, named_timezone as _named_zone
-from .._core.polars_interop import plain_series as _plain_series
-from .._native import _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_policies, _pldt_timezone
-from ..errors import _own_error, _raise_argument_context
-from . import _unit
-from .pandas_interop import pandas_types as _pandas_types
-
-if TYPE_CHECKING:
-    from . import namespaces as _namespaces
-else:
-    _namespaces = _public
-
-if TYPE_CHECKING:
-    from ..pldt import Pldt
-
-
 def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _SeriesT:
     try:
         if source.dtype.base_type() not in (pl.Date, pl.Datetime):
@@ -130,13 +122,13 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
         round_ok = _bool_option(round_ok, entry, "round_ok")
     except Exception as error:
         _raise_argument_context(error, entry, "round_ok", round_ok)
-    target = type(source) if isinstance(source, _public.Pldt) else _public.Pldt
-    native_target = _public.Pldt if target is _public.Pldt else pl.Series
+    target = type(source) if isinstance(source, _bindings.public) else _bindings.public
+    native_target = _bindings.public if target is _bindings.public else pl.Series
     try:
         result = _pldt_as_unit(source, native_target, unit, round_ok, entry=entry)
     except Exception as error:
         _raise_argument_context(error, entry, "data", source)
-    return cast(_SeriesT, result if target is _public.Pldt else target(result))
+    return cast(_SeriesT, result if target is _bindings.public else target(result))
 
 def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, expression):
     kind = type(ambiguous)
@@ -178,9 +170,9 @@ def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=Fal
             base = target if tz is None else prepare_timezone(_local_zone())
         elif operation == "switch" and tz is not None and not source_aware and base_tz is not None:
             base = prepare_timezone(base_tz, "base_tz")
-        cls = type(source) if isinstance(source, _public.Pldt) else _public.Pldt
-        if cls is _public.Pldt:
-            return cast(_SeriesT, _pldt_timezone(receiver, _public.Pldt, operation, target, base, policy, naive))
+        cls = type(source) if isinstance(source, _bindings.public) else _bindings.public
+        if cls is _bindings.public:
+            return cast(_SeriesT, _pldt_timezone(receiver, _bindings.public, operation, target, base, policy, naive))
         return cast(_SeriesT, cls(_pldt_timezone(receiver, pl.Series, operation, target, base, policy, naive)))
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
@@ -200,7 +192,7 @@ def _tz_expr(source, operation, tz, base_tz=None, naive: _Boolean=False, ambiguo
         elif operation == "switch" and tz is not None and base_tz is not None:
             base = prepare_timezone(base_tz, "base_tz")
         policy_data = policy.plugin_kwargs()
-        kwargs = {"version": 1, "operation": operation,
+        kwargs = {"version": _WIRE_VERSION, "operation": operation,
                   "target": None if target is None else target.plugin_kwargs(),
                   "base": None if base is None else base.plugin_kwargs(),
                   "policy": policy_data, "naive": naive, "mask_scalar": scalar}
@@ -217,7 +209,7 @@ class _TimezoneMetadata:
     """Whole-column eager metadata; Expr has no implicit schema collection."""
 
     def _timezone_key(self):
-        source = self._series if isinstance(self, _namespaces._SeriesNamespace) else self
+        source = self._series if isinstance(self, _bindings.series) else self
         dtype = pl.Series.dtype.fget(source)  # pyright: ignore[reportOptionalCall] -- TY025; see tests/typing/pyright_exceptions.json.
         if dtype.base_type() not in (pl.Date, pl.Datetime):
             raise _own_error(TypeError('requires a Date or Datetime source'), 'data', source)

@@ -104,8 +104,6 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(timezone::_pydt_convert, module)?)?;
     module.add_function(wrap_pyfunction!(calendar::_pydt_matches, module)?)?;
     module.add_function(wrap_pyfunction!(arithmetic::_pydt_add, module)?)?;
-    module.add_function(wrap_pyfunction!(arithmetic::_pydt_numpy, module)?)?;
-    module.add_function(wrap_pyfunction!(arithmetic::_pydt_timedelta, module)?)?;
     module.add_function(wrap_pyfunction!(arithmetic::_pydt_binary, module)?)?;
     module.add_function(wrap_pyfunction!(arithmetic::_pydt_diff, module)?)?;
     module.add_function(wrap_pyfunction!(timezone::_pydt_normalize, module)?)?;
@@ -116,12 +114,10 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(state::_pydt_register, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_copy_datetime, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_from_instant, module)?)?;
-    module.add_function(wrap_pyfunction!(create::_pydt_from_calendar, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_copy_date, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_combine, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_calendar_date, module)?)?;
     module.add_function(wrap_pyfunction!(fields::_pydt_repr_fields, module)?)?;
-    module.add_function(wrap_pyfunction!(fields::_pydt_carrier, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_replace, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_replace_general, module)?)?;
     module.add_function(wrap_pyfunction!(fields::_pydt_stored_timezone, module)?)?;
