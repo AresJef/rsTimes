@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     """Run explicit installed-package lanes and retain every command and timing."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=Path("dist"))
     parser.add_argument("--platform-id", required=True)
@@ -42,30 +44,40 @@ def main():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     package_version = project["version"]
     wheels = list(args.directory.resolve().glob("*.whl"))
-    assert len(wheels) == 1, wheels
+    if len(wheels) != 1:
+        raise AssertionError(wheels)
     wheel = wheels[0]
     with zipfile.ZipFile(wheel) as archive:
         native, = [name for name in archive.namelist() if name.startswith("rstimes/_native")
                    and name.endswith((".so", ".pyd"))]
         native_sha256 = hashlib.sha256(archive.read(native)).hexdigest()
-    assert struct.calcsize("P") == 8 and sys.implementation.name == "cpython"
-    assert f"{sys.version_info.major}.{sys.version_info.minor}" == args.python_minor
+    if not (struct.calcsize("P") == 8 and sys.implementation.name == "cpython"):
+        raise AssertionError()
+    if f"{sys.version_info.major}.{sys.version_info.minor}" != args.python_minor:
+        raise AssertionError()
     free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
-    assert free_threaded is args.free_threaded, "interpreter ABI differs from the selected matrix lane"
+    if free_threaded is not args.free_threaded:
+        raise AssertionError("interpreter ABI differs from the selected matrix lane")
     if free_threaded:
-        assert "PYTHON_GIL" not in os.environ and "gil" not in sys._xoptions, "validation must not force the GIL state"
-        assert getattr(sys, "_is_gil_enabled")() is False, "validation interpreter already enabled the GIL"
-        assert args.internal_polars is not None, "t integration needs the qualified official runtime"
+        if "PYTHON_GIL" in os.environ or "gil" in sys._xoptions:
+            raise AssertionError("validation must not force the GIL state")
+        if getattr(sys, "_is_gil_enabled")() is not False:
+            raise AssertionError("validation interpreter already enabled the GIL")
+        if args.internal_polars is None:
+            raise AssertionError("t integration needs the qualified official runtime")
         runtime_wheel, = args.internal_polars.resolve().glob("*.whl")
     else:
-        assert args.internal_polars is None, "ordinary lanes use their published upstream dependency profile"
+        if args.internal_polars is not None:
+            raise AssertionError("ordinary lanes use their published upstream dependency profile")
         runtime_wheel = None
     machine = platform.machine().lower()
-    assert machine in ({"aarch64", "arm64"} if args.platform_id.endswith("arm64") else {"amd64", "x86_64"})
+    if machine not in ({"aarch64", "arm64"} if args.platform_id.endswith("arm64") else {"amd64", "x86_64"}):
+        raise AssertionError()
     ldd = subprocess.run(["ldd", "--version"], capture_output=True, text=True) if sys.platform == "linux" else None
     if ldd is not None:
         libc_text = ldd.stdout + ldd.stderr
-        assert ("musl" in libc_text.lower()) == ("musl" in args.platform_id), libc_text
+        if ("musl" in libc_text.lower()) != ("musl" in args.platform_id):
+            raise AssertionError(libc_text)
     receipt = {
         "started_at": datetime.now(timezone.utc).isoformat(),
         "mode": args.mode, "platform_id": args.platform_id,
@@ -120,7 +132,7 @@ def main():
         run(label + "-dependencies", [py, "-I", "-c",
             "import json,importlib.metadata as m;"
             "v={d.metadata['Name'].lower().replace('_','-'):d.version for d in m.distributions()};"
-            f"assert not set({list(absent)!r}).intersection(v),v;"
+            f"\nif set({list(absent)!r}).intersection(v): raise AssertionError(v)\n"
             "print(json.dumps(v,sort_keys=True))"])
         run(label + "-pip-check", [py, "-m", "pip", "check"])
 
@@ -128,7 +140,8 @@ def main():
         run(label + "-smoke", [py, "-I", "-B", ROOT / "tools/wheel_smoke.py",
                               "--expect-version", package_version, *flags])
         installed = json.loads((output / (label + "-smoke.log")).read_text())
-        assert installed["native_sha256"] == native_sha256, (label, installed)
+        if installed["native_sha256"] != native_sha256:
+            raise AssertionError((label, installed))
 
     def regress(py, label, core=False, public=False):
         if public:
