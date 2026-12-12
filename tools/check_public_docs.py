@@ -20,7 +20,12 @@ import rstimes
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS_VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-DOCS_LINK = re.compile(r"https://aresjef\.github\.io/rsTimes/([^/\s]*)/")
+# Only the scheme and host are case-insensitive. A root-relative link must
+# start at a text or markup boundary, never inside another site's URL.
+DOCS_LINK = re.compile(
+    r"""(?:(?ai:https?://aresjef\.github\.io)|^|[\s"'(`<\[=])"""
+    r"/rsTimes/([^/\s]*)/"
+)
 PUBLIC_MODULES = ("__init__", "delta", "errors", "parser", "pddt", "pldt", "pydt")
 # Polars and pandas register these class bodies as public accessors.
 NAMESPACES = {"pddt": {"_PddtNamespace"}, "pldt": {"_SeriesNamespace", "_ExprNamespace"}}

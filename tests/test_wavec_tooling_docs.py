@@ -374,8 +374,23 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
     assert updated["negative_locations_by_fixture"]["range_carrier_invalid.py"] == 2
 
 
-@pytest.mark.parametrize("filename", ["pydt.py", "parser.pyi", "_pldt/namespaces.py"])
-def test_public_docs_detects_version_drift(tmp_path, filename):
+@pytest.mark.parametrize(
+    ("filename", "origin", "version", "drift"),
+    [
+        ("pydt.py", "https://aresjef.github.io", "1.1.1", True),
+        ("parser.pyi", "https://aresjef.github.io", "1.1.1", True),
+        ("_pldt/namespaces.py", "https://aresjef.github.io", "1.1.1", True),
+        ("_pldt/namespaces.py", "https://AresJef.github.io", "1.1.1", True),
+        ("_pldt/namespaces.py", "http://AresJef.GitHub.IO", "1.1.1", True),
+        ("_pldt/namespaces.py", "", "1.1.1", True),
+        ("_pldt/namespaces.py", "https://AresJef.github.io", None, False),
+        ("_pldt/namespaces.py", "http://AresJef.GitHub.IO", None, False),
+        ("_pldt/namespaces.py", "", None, False),
+        ("_pldt/namespaces.py", "https://example.com", "1.1.1", False),
+        ("_pldt/namespaces.py", "https://github.com/AresJef", "1.1.1", False),
+    ],
+)
+def test_public_docs_detects_version_drift(tmp_path, filename, origin, version, drift):
     import rstimes
 
     script = TOOLS / "check_public_docs.py"
@@ -385,10 +400,20 @@ def test_public_docs_detects_version_drift(tmp_path, filename):
     package = tmp_path / "rstimes"
     shutil.copytree(installed, package, ignore=shutil.ignore_patterns("__pycache__"))
     path = package / filename
-    with path.open("a", encoding="utf-8") as source:
-        source.write("\n# https://aresjef.github.io/rsTimes/1.1.1/guides/example/\n")
-    expected = [{"file": filename, "line": len(path.read_text().splitlines()),
-                 "expected": tool["DOCS_VERSION"], "actual": "1.1.1"}]
+    current = tool["DOCS_VERSION"]
+    prefix = f"{origin}/rsTimes/{version or current}/"
+    text = path.read_text(encoding="utf-8")
+    if filename == "_pldt/namespaces.py":
+        original = f"https://aresjef.github.io/rsTimes/{current}/"
+        line = text.count("\n", 0, text.index(original)) + 1
+        text = text.replace(original, prefix, 1)
+    else:
+        text += f"\n# {prefix}guides/example/\n"
+        line = len(text.splitlines())
+    path.write_text(text, encoding="utf-8")
+    expected = []
+    if drift:
+        expected.append({"file": filename, "line": line, "expected": current, "actual": version})
     assert tool["audit_public_docs"](package, ())["version_link_mismatches"] == expected
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", """
@@ -402,7 +427,21 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 """, str(package / "__init__.py"), str(script), "--evidence-dir", str(tmp_path)],
         cwd=tmp_path, text=True, capture_output=True,
     )
-    assert result.returncode == 1, result.stderr
+    assert result.returncode == int(drift), result.stderr
     report = json.loads((tmp_path / "public-docs-audit.json").read_text())
     assert report["version_link_mismatches"] == expected
     assert not report["missing"] and not report["example_failures"]
+
+
+def test_docs_link_boundaries(tmp_path):
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    current = tool["DOCS_VERSION"]
+    (tmp_path / "links.py").write_text(
+        f"/rsTimes/{current}rc1/ [guide](/rsTimes/old/)\n"
+        'href="/rsTimes/older/" https://AresJef.github.io/rstimes/old/\n'
+        "https://example.com/path/rsTimes/old/ //example.com/rsTimes/old/\n"
+    )
+    assert tool["version_link_mismatches"](tmp_path) == [
+        {"file": "links.py", "line": line, "expected": current, "actual": version}
+        for line, version in [(1, f"{current}rc1"), (1, "old"), (2, "older")]
+    ]
