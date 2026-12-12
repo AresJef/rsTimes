@@ -73,12 +73,20 @@ def test_release_rejects_workspace_crate_version_drift(tmp_path, drifted):
 
 def test_wheel_smoke_checks_all_manifest_licenses():
     source = (ROOT / "tools/wheel_smoke.py").read_text(encoding="utf-8")
-    assignment, = [
-        node for node in ast.parse(source).body
-        if isinstance(node, ast.Assign)
-        and any(isinstance(target, ast.Name) and target.id == "LICENSES" for target in node.targets)
-    ]
-    assert ast.literal_eval(assignment.value) == manifest.LICENSES
+    tree = ast.parse(source)
+    assert any(isinstance(node, ast.ImportFrom) and node.module == "distribution_manifest"
+               and any(alias.name == "LICENSES" for alias in node.names)
+               for node in ast.walk(tree))
+    assert not any(isinstance(node, ast.Name) and node.id == "LICENSES"
+                   and isinstance(node.ctx, ast.Store) for node in ast.walk(tree))
+    smoke = load_tool("wheel_smoke")
+    assert smoke.LICENSES == manifest.LICENSES
+    installed = ["licenses/" + name for name in manifest.LICENSES]
+    smoke._check_licenses(installed)
+    for missing in manifest.LICENSES:
+        with pytest.raises(AssertionError) as error:
+            smoke._check_licenses([path for path in installed if path != "licenses/" + missing])
+        assert error.value.args == (missing,)
     assert "NOTICE-PLDT-DEPENDENCIES.txt" in manifest.LICENSES
 
 

@@ -1,0 +1,94 @@
+"""Release gates must reject optimization before performing any release action."""
+import ast
+from email.message import Message
+import importlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+ENTRY_POINTS = {
+    "release_candidate": {"validate_ci": 3, "validate_performance": 3, "verify_bundle": 2},
+    "distribution_manifest": {
+        "release_matrix": 0, "validate_requirements": 2, "archive_paths": 1,
+        "check_wheel": 2, "check_sdist": 2, "matrix_key": 1, "validate_matrix": 1,
+        "validate_cargo_versions": 2, "production_files": 0,
+    },
+    "github_release": {"gh": 0, "api": 1, "verify_remote_files": 4, "verify_release_metadata": 5},
+    "verify_wheel": {},
+    "run_release_tests": {"run_tests": 1},
+    "wheel_smoke": {},
+    "download_public": {"select_position": 3},
+    "prepare_polars_ci": {"source_files": 1},
+}
+
+
+@pytest.mark.parametrize("name", ENTRY_POINTS)
+def test_no_removable_assertions(name):
+    tree = ast.parse((TOOLS / f"{name}.py").read_text(encoding="utf-8"))
+    assert not [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+
+
+@pytest.mark.parametrize("name", ENTRY_POINTS)
+def test_optimized_cli_refuses_before_argument_parsing(name, tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-O", "-I", "-B", TOOLS / f"{name}.py", "--help"],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "RuntimeError: Release checks" in result.stderr
+    assert "PYTHONOPTIMIZE" in result.stderr
+    assert not list(tmp_path.iterdir())
+
+
+def test_imported_gates_and_invalid_inputs_under_optimization(tmp_path):
+    subprocess.run([sys.executable, "-O", "-I", "-B", __file__], cwd=tmp_path, check=True)
+    assert not list(tmp_path.iterdir())
+
+
+def _reject_actions(event, args):
+    if event in {"subprocess.Popen", "socket.connect", "os.mkdir", "os.remove", "os.rename"}:
+        raise AssertionError(f"Unexpected action: {event}")
+    if event == "open" and args[2] & (os.O_CREAT | os.O_WRONLY | os.O_RDWR | os.O_TRUNC):
+        raise AssertionError(f"Unexpected write: {args[0]}")
+
+
+def _optimized_checks():
+    if __debug__:
+        raise RuntimeError("Run this probe under -O")
+    sys.path.insert(0, str(TOOLS))
+    modules = {name: importlib.import_module(name) for name in ENTRY_POINTS}
+    sys.addaudithook(_reject_actions)
+    for name, functions in ENTRY_POINTS.items():
+        for function, count in {"main": 0, **functions}.items():
+            with pytest.raises(RuntimeError, match="Release checks.*-O.*PYTHONOPTIMIZE"):
+                getattr(modules[name], function)(*([None] * count))
+            print("Rejected", name, function)
+
+    # Exercise the underlying predicates independently of the public guards.
+    candidate = modules["release_candidate"]
+    manifest = modules["distribution_manifest"]
+    smoke = modules["wheel_smoke"]
+    if smoke.LICENSES is not manifest.LICENSES:
+        raise AssertionError("Smoke must use the manifest's license tuple")
+    with pytest.raises(AssertionError):
+        candidate._check_performance({}, {"performance_sha256": "0" * 64}, {})
+    with pytest.raises(AssertionError):
+        candidate._check_performance({}, {"performance_sha256": candidate.digest_json({})}, {})
+    with pytest.raises(AssertionError):
+        manifest._release_matrix("full", b'{"pythons":[]}')
+    with pytest.raises(AssertionError, match="cp315-cp315t"):
+        manifest._matrix_key("cp315-cp315t-macosx_11_0_arm64", {("cp315", "cp315")}, [])
+    with pytest.raises(AssertionError):
+        manifest._check_requirements({"dependencies": ["numpy"]}, Message(), {"include": []})
+    with pytest.raises(AssertionError, match="LICENSE"):
+        smoke._check_licenses([])
+    print("Rejected invalid SHA, certificate, matrix, ABI, dependencies and license list")
+
+
+if __name__ == "__main__":
+    _optimized_checks()

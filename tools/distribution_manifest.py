@@ -32,16 +32,23 @@ PLATFORM_IDS = {
 
 def release_matrix(profile="full"):
     """Select the approved32 ordinary plus16t ABI positions, or eight pilots."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     return _release_matrix(profile, (ROOT / MATRIX_FILE).read_bytes())
 
 
 def _release_matrix(profile, source):
     config = json.loads(source.decode("utf-8"))
-    assert [row["minor"] for row in config["pythons"]] == ["3.12", "3.13", "3.14", "3.15"]
-    assert [row["minor"] for row in config["free_threaded_pythons"]] == ["3.14", "3.15"]
-    assert len(config["platforms"]) == 8
-    assert {row["id"] for row in config["platforms"]} == PLATFORM_IDS
-    assert profile in ("full", "pilot"), profile
+    if [row["minor"] for row in config["pythons"]] != ["3.12", "3.13", "3.14", "3.15"]:
+        raise AssertionError()
+    if [row["minor"] for row in config["free_threaded_pythons"]] != ["3.14", "3.15"]:
+        raise AssertionError()
+    if len(config["platforms"]) != 8:
+        raise AssertionError()
+    if {row["id"] for row in config["platforms"]} != PLATFORM_IDS:
+        raise AssertionError()
+    if profile not in ("full", "pilot"):
+        raise AssertionError(profile)
     pythons = []
     for free_threaded, definitions in ((False, config["pythons"]),
                                        (True, config["free_threaded_pythons"])):
@@ -108,21 +115,30 @@ def validate_requirements(project, metadata, *, matrix=None):
     Dependency identities and every approved platform/Python/extra truth table
     must agree; an omitted or unexpectedly unconditional dependency fails.
     """
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+    _check_requirements(project, metadata, matrix)
+
+
+def _check_requirements(project, metadata, matrix):
     expected = declared_requirements(project)
     actual = [Requirement(item) for item in metadata.get_all("Requires-Dist", [])]
 
     def key(item):
         return canonicalize_name(item.name), frozenset(item.extras), str(item.specifier), item.url
 
-    assert {key(item) for item in actual} == {key(item) for item in expected}
+    if {key(item) for item in actual} != {key(item) for item in expected}:
+        raise AssertionError()
     extras = set(project.get("optional-dependencies", {}))
-    assert set(metadata.get_all("Provides-Extra", [])) == extras
+    if set(metadata.get_all("Provides-Extra", [])) != extras:
+        raise AssertionError()
     rows = (release_matrix() if matrix is None else matrix)["include"]
     for row, extra in itertools.product(rows, ["", *sorted(extras), "unknown"]):
         environment = marker_environment(row, extra)
         selected = lambda values: {key(item) for item in values
                                    if item.marker is None or item.marker.evaluate(environment)}
-        assert selected(actual) == selected(expected), (row, extra, actual, expected)
+        if selected(actual) != selected(expected):
+            raise AssertionError((row, extra, actual, expected))
 
 
 def python_payload(package):
@@ -134,6 +150,8 @@ def python_payload(package):
 
 def production_files():
     """Return all source, resource, metadata and license inputs required to rebuild."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     files = {ROOT / name for name in (*LICENSES, "Cargo.toml", "Cargo.lock", "build.rs",
                                       "rust-toolchain.toml", "pyproject.toml", "README.md")}
     files.update((ROOT / "rust").rglob("*.rs"))
@@ -145,41 +163,56 @@ def production_files():
 
 def archive_paths(names):
     """Reject unsafe paths and directories forbidden in a public distribution."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     forbidden = {".git", ".local", ".venv", "target", "__pycache__", "experimental", "experiental",
                  "tests", "docs", "tools", "tasks", "evidence", "reference", "benchmarks"}
     for name in names:
         parts = PurePosixPath(name).parts
-        assert not name.startswith("/") and ".." not in parts, name
-        assert not forbidden.intersection(parts), name
-        assert not any(part.startswith(".wheel-test") for part in parts), name
-        assert not any(part == ".env" or part.startswith(".env.") for part in parts), name
+        if name.startswith("/") or ".." in parts:
+            raise AssertionError(name)
+        if forbidden.intersection(parts):
+            raise AssertionError(name)
+        if any(part.startswith(".wheel-test") for part in parts):
+            raise AssertionError(name)
+        if any(part == ".env" or part.startswith(".env.") for part in parts):
+            raise AssertionError(name)
 
 
 def check_wheel(path, expected_version, *, matrix=None):
     """Check native tags, installed Python payload, metadata and license bytes."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     name, version, _, tags = parse_wheel_filename(path.name)
-    assert name == "rstimes" and version == expected_version, path.name
+    if not (name == "rstimes" and version == expected_version):
+        raise AssertionError(path.name)
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         archive_paths(names)
         metadata_path, = [name for name in names if name.endswith(".dist-info/METADATA")]
         metadata_bytes = archive.read(metadata_path)
         metadata = BytesParser().parsebytes(metadata_bytes)
-        assert canonicalize_name(metadata["Name"]) == "rstimes"
-        assert Version(metadata["Version"]) == expected_version
-        assert metadata["Requires-Python"] == ">=3.12"
+        if canonicalize_name(metadata["Name"]) != "rstimes":
+            raise AssertionError()
+        if Version(metadata["Version"]) != expected_version:
+            raise AssertionError()
+        if metadata["Requires-Python"] != ">=3.12":
+            raise AssertionError()
         description = metadata_bytes.replace(b"\r\n", b"\n").split(b"\n\n", 1)[1].decode("utf-8")
-        assert description.strip() == (ROOT / "README.md").read_text(encoding='utf-8').strip()
+        if description.strip() != (ROOT / "README.md").read_text(encoding='utf-8').strip():
+            raise AssertionError()
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding='utf-8'))["project"]
         validate_requirements(project, metadata, matrix=matrix)
         package = ROOT / "src/rstimes"
         members = set(names)
         for source in python_payload(package):
             name = "rstimes/" + source.relative_to(package).as_posix()
-            assert name in members and archive.read(name) == source.read_bytes(), name
+            if not (name in members and archive.read(name) == source.read_bytes()):
+                raise AssertionError(name)
         for filename in LICENSES:
             member, = [name for name in names if name.endswith("/licenses/" + filename)]
-            assert archive.read(member) == (ROOT / filename).read_bytes(), filename
+            if archive.read(member) != (ROOT / filename).read_bytes():
+                raise AssertionError(filename)
         native, = [name for name in names if name.startswith("rstimes/_native")
                    and name.endswith((".so", ".pyd"))]
         native_sha = hashlib.sha256(archive.read(native)).hexdigest()
@@ -190,6 +223,8 @@ def check_wheel(path, expected_version, *, matrix=None):
 
 def check_sdist(path, sources):
     """Require every production input to match the fixed source tree exactly."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     with tarfile.open(path, "r:gz") as archive:
         names = archive.getnames()
         archive_paths(names)
@@ -198,19 +233,25 @@ def check_sdist(path, sources):
         members = set(names)
         for source in sources:
             name = prefix + "/" + source.relative_to(ROOT).as_posix()
-            assert name in members, name
+            if name not in members:
+                raise AssertionError(name)
             member = archive.getmember(name)
-            assert member.isfile(), name
+            if not member.isfile():
+                raise AssertionError(name)
             stream = archive.extractfile(member)
-            assert stream is not None, name
+            if stream is None:
+                raise AssertionError(name)
             with stream:
-                assert stream.read() == source.read_bytes(), name
+                if stream.read() != source.read_bytes():
+                    raise AssertionError(name)
     return {"filename": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "size": path.stat().st_size, "production_inputs_checked": len(sources)}
 
 
 def matrix_key(tag):
     """Reduce a supported native wheel tag to its single approved matrix position."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     return _matrix_key(tag, *_matrix_indexes(release_matrix()))
 
 
@@ -224,20 +265,24 @@ def _matrix_indexes(matrix):
 
 def _matrix_key(tag, allowed, platforms):
     interpreter, abi, platform = tag.split("-", 2)
-    assert (interpreter, abi) in allowed, tag
+    if (interpreter, abi) not in allowed:
+        raise AssertionError(tag)
     for row in platforms:
         if row.get("wheel_platform") == platform:
             return abi, row["id"]
         if row.get("wheel_prefix") and platform.startswith(row["wheel_prefix"]) and platform.endswith(row["wheel_suffix"]):
             if abi.endswith("t") and row["id"] == "macos-x86_64":
                 major, minor = platform.removeprefix("macosx_").split("_", 2)[:2]
-                assert (int(major), int(minor)) >= (14, 0), tag
+                if not ((int(major), int(minor)) >= (14, 0)):
+                    raise AssertionError(tag)
             return abi, row["id"]
     raise AssertionError("Unsupported wheel tag: " + tag)
 
 
 def validate_matrix(wheel_rows, complete=False, *, matrix=None):
     """Reject unsupported/duplicate wheels and any incomplete release collection."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     if matrix is None:
         matrix = release_matrix()
     allowed, platforms = _matrix_indexes(matrix)
@@ -246,31 +291,37 @@ def validate_matrix(wheel_rows, complete=False, *, matrix=None):
         keys = {_matrix_key(tag, allowed, platforms) for tag in wheel["tags"]}
         key, = keys
         actual.append(key)
-    assert len(actual) == len(set(actual)), "Duplicate native matrix position"
+    if len(actual) != len(set(actual)):
+        raise AssertionError("Duplicate native matrix position")
     if complete or len(actual) != 1:
         expected = {(row["python"]["abi_tag"], row["platform"]["id"])
                     for row in matrix["include"]}
-        assert len(actual) == 48 and set(actual) == expected, (actual, expected)
+        if not (len(actual) == 48 and set(actual) == expected):
+            raise AssertionError((actual, expected))
 
 
 def validate_cargo_versions(root, version):
     """Check the root and member crate versions against the Python release."""
-    assert version.local is None, f"pyproject.toml: local release version {version}"
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+    if version.local is not None:
+        raise AssertionError(f"pyproject.toml: local release version {version}")
     manifests = {"rstimes": Path("Cargo.toml")}
     for crate in ("rstimes-core", "rstimes-polars"):
         manifests[crate] = Path("crates") / crate / "Cargo.toml"
     versions = {}
     for crate, path in manifests.items():
         cargo_version = tomllib.loads((root / path).read_text(encoding="utf-8"))["package"]["version"]
-        assert Version(cargo_version) == version, (
-            f"{path.as_posix()}: version {cargo_version} does not match pyproject.toml version {version}"
-        )
+        if Version(cargo_version) != version:
+            raise AssertionError(f"{path.as_posix()}: version {cargo_version} does not match pyproject.toml version {version}")
         versions[crate] = cargo_version
     return versions
 
 
 def main():
     """Validate a job's files, the complete48-wheel bundle, or emit its CI matrix."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--print-matrix", choices=("full", "pilot"))
     parser.add_argument("--directory", type=Path)
@@ -290,11 +341,13 @@ def main():
     cargo_version = cargo_versions.pop("rstimes")
     wheels = sorted(args.directory.glob("*.whl"))
     sdists = sorted(args.directory.glob("*.tar.gz"))
-    assert len(wheels) == args.wheels and len(sdists) == args.sdists, (
-        [path.as_posix() for path in wheels],
-        [path.as_posix() for path in sdists],
-    )
-    assert set(args.directory.iterdir()) == set(wheels + sdists), "Unexpected file in upload directory"
+    if not (len(wheels) == args.wheels and len(sdists) == args.sdists):
+        raise AssertionError((
+            [path.as_posix() for path in wheels],
+            [path.as_posix() for path in sdists],
+        ))
+    if set(args.directory.iterdir()) != set(wheels + sdists):
+        raise AssertionError("Unexpected file in upload directory")
     sources = production_files()
     matrix_path = ROOT / MATRIX_FILE
     matrix_source = matrix_path.read_bytes()
@@ -309,7 +362,8 @@ def main():
               "sources_sha256": {path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                                  for path in sources},
               "wheels": wheel_rows, "sdists": [check_sdist(path, sources) for path in sdists]}
-    assert matrix_path.read_bytes() == matrix_source, "Native matrix changed during verification"
+    if matrix_path.read_bytes() != matrix_source:
+        raise AssertionError("Native matrix changed during verification")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     checksums = "".join(row["sha256"] + "  dist/" + row["filename"] + "\n"

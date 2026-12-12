@@ -12,24 +12,31 @@ from pathlib import Path
 import sys
 import sysconfig
 
-import pytest
-import rstimes._native as native
-
 
 def run_tests(options: list[str]) -> int:
     """Keep actual t execution GIL-free through the entire selected test lane."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+    import pytest
+    import rstimes._native as native
+
     free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
-    assert native._free_threaded_build() is free_threaded
+    if native._free_threaded_build() is not free_threaded:
+        raise AssertionError()
     if free_threaded:
-        assert getattr(sys, "_is_gil_enabled")() is False, "GIL enabled before regression tests"
+        if getattr(sys, "_is_gil_enabled")() is not False:
+            raise AssertionError("GIL enabled before regression tests")
     result = pytest.main(options)
     if free_threaded:
-        assert getattr(sys, "_is_gil_enabled")() is False, "a regression-test path re-enabled the GIL"
+        if getattr(sys, "_is_gil_enabled")() is not False:
+            raise AssertionError("a regression-test path re-enabled the GIL")
     return int(result)
 
 
 def main():
     """Select the explicit test lane and run its complete applicable suite."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--with-oracle", action="store_true")
     parser.add_argument("--core", action="store_true")
@@ -72,7 +79,8 @@ def main():
         raise SystemExit(run_tests(options))
     options = ["-q", str(root / "tests"), "--junitxml", args.junitxml]
     if args.with_oracle:
-        assert importlib.metadata.version("cytimes") == "3.1.0"
+        if importlib.metadata.version("cytimes") != "3.1.0":
+            raise AssertionError()
     else:
         # These modules import the original implementation. They remain intact
         # and mandatory in the separate, dependency-compatible oracle job.
