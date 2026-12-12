@@ -430,3 +430,42 @@ def test_standard_rounding_codes_and_rejected_legacy_aliases():
     for token in ("H", "T", "S", "m"):
         with pytest.raises(ValueError):
             rounding_step(token)
+
+
+@pytest.mark.parametrize("method,expected", [
+    ("round", [-4, 0, 0, 4]),
+    ("floor", [-4, -4, 0, 0]),
+    ("ceil", [0, 0, 4, 4]),
+])
+def test_fixed_round_grid_wall_ties_and_identity(method, expected):
+    from zoneinfo import ZoneInfo
+
+    for zone in (timezone.utc, timezone(timedelta(seconds=3)),
+                 timezone(timedelta(seconds=-3)), ZoneInfo("Etc/GMT-2")):
+        offset = int(zone.utcoffset(None).total_seconds())
+        source = Pddt([wall - offset for wall in (-3, -2, 2, 3)] + [None], unit="s", tz=zone)
+        result = getattr(source, method)("4s")
+        assert result.asi8.tolist() == [wall - offset for wall in expected] + [-(2**63)]
+        assert result.dtype == source.dtype
+        assert getattr(result, method)("4s") is result
+
+
+@pytest.mark.parametrize("method,tick,hours", [
+    ("floor", -(2**63) + 1, -2),
+    ("round", 2**63 - 1, 2),
+    ("ceil", 2**63 - 1, 2),
+])
+def test_fixed_round_grid_first_capacity_error(method, tick, hours):
+    zone = timezone(timedelta(hours=hours))
+    source = Pddt([None, 1, tick, tick], unit="ns", tz=zone)
+    before = source.asi8.copy()
+    with pytest.raises(OverflowError, match=r"result\[2\]"):
+        getattr(source, method)("2ns")
+    np.testing.assert_array_equal(source.asi8, before)
+
+
+@pytest.mark.parametrize("method", ["round", "ceil", "floor"])
+def test_fixed_round_grid_fractional_offset_preserves_precision_error(method):
+    source = Pddt([None, 1], unit="s", tz=timezone(timedelta(milliseconds=500)))
+    with pytest.raises(ValueError, match=r"result\[1\].*cannot preserve"):
+        getattr(source, method)("2s")

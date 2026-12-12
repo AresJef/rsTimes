@@ -8,7 +8,10 @@ use crate::parser::fields::{Lenient, Nano, Policy, Precision, Strict};
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyByteArray, PyBytes, PyDate, PyDelta, PyInt, PyString, PyTime};
+use pyo3::types::{
+    PyByteArray, PyBytes, PyDate, PyDateAccess, PyDateTime, PyDelta, PyInt, PyString, PyTime,
+    PyTimeAccess,
+};
 
 const NS_DAY: i128 = 86_400_000_000_000;
 static MISSING: PyOnceLock<(Py<PyAny>, Py<PyAny>)> = PyOnceLock::new();
@@ -376,6 +379,8 @@ pub(crate) struct Reader<'a, 'py, const SENTINEL: bool> {
     opts: Options<'a, 'py>,
     pub unit: Unit,
     prepared_default: Option<Option<[i32; 3]>>,
+    pub has_target: bool,
+    last_fixed: Option<(Py<PyAny>, i64)>,
 }
 impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
     pub fn new(opts: Options<'a, 'py>, unit: Unit) -> Self {
@@ -383,6 +388,8 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
             opts,
             unit,
             prepared_default: None,
+            has_target: false,
+            last_fixed: None,
         }
     }
     pub fn read(
@@ -396,11 +403,72 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
         }
         Ok(result)
     }
+    fn exact_datetime(&mut self, date: &Bound<'_, PyDateTime>) -> PyResult<Parsed> {
+        let py = date.py();
+        // SAFETY: the exact immutable datetime owns the borrowed tzinfo slot
+        // throughout this call. The imported capsule owns the UTC singleton.
+        let (tz, utc) = unsafe {
+            (
+                Borrowed::from_ptr(py, ffi::PyDateTime_DATE_GET_TZINFO(date.as_ptr())),
+                (*ffi::PyDateTimeAPI()).TimeZone_UTC,
+            )
+        };
+        let mut parsed = Parsed {
+            nanos: i128::from(
+                crate::calendar::ordinal(
+                    date.get_year().into(),
+                    date.get_month().into(),
+                    date.get_day().into(),
+                ) - 719_163,
+            ) * NS_DAY
+                + ((i128::from(date.get_hour()) * 60 + i128::from(date.get_minute())) * 60
+                    + i128::from(date.get_second()))
+                    * 1_000_000_000
+                + i128::from(date.get_microsecond()) * 1000,
+            unit: Unit::Microsecond,
+            zone: Zone::Naive,
+        };
+        if self.opts.ignoretz || tz.is_none() {
+            return Ok(parsed);
+        }
+        let fixed = standard_fixed(&tz);
+        let offset = if tz.as_ptr() == utc {
+            0
+        } else if let Some((previous, offset)) = &self.last_fixed
+            && previous.as_ptr() == tz.as_ptr()
+        {
+            *offset
+        } else {
+            let delta = date
+                .call_method0(pyo3::intern!(py, "utcoffset"))
+                .map_err(crate::error_context::external)?;
+            let Some(offset) = epoch::offset_us(&delta)? else {
+                return Ok(parsed);
+            };
+            if fixed {
+                self.last_fixed = Some((tz.to_owned().unbind(), offset));
+            }
+            offset
+        };
+        parsed.nanos -= i128::from(offset) * 1000;
+        parsed.zone = if fixed && self.has_target {
+            Zone::Offset(offset)
+        } else {
+            Zone::Object(tz.to_owned().unbind())
+        };
+        Ok(parsed)
+    }
+
     fn read_value(
         &mut self,
         item: &Bound<'_, PyAny>,
         entry: &str,
     ) -> PyResult<Option<(Parsed, bool)>> {
+        if let Ok(date) = item.cast_exact::<PyDateTime>() {
+            let parsed = self.exact_datetime(date)?;
+            let instant = !matches!(parsed.zone, Zone::Naive);
+            return Ok(Some((parsed, instant)));
+        }
         let py = item.py();
         let opts = &self.opts;
         let (default, yearfirst, dayfirst, isoformat, cfg, strict, numeric) = (
@@ -507,6 +575,11 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
     }
 }
 
+pub(crate) fn standard_fixed(zone: &Bound<'_, PyAny>) -> bool {
+    // SAFETY: datetime's initialized capsule owns its standard UTC object.
+    unsafe { ffi::Py_TYPE(zone.as_ptr()) == ffi::Py_TYPE((*ffi::PyDateTimeAPI()).TimeZone_UTC) }
+}
+
 /// Fixed timezone preparation shared by host-side source readers.
 pub(crate) fn fixed_offset(py: Python<'_>, zone: &Zone) -> PyResult<Option<i64>> {
     match zone {
@@ -514,11 +587,7 @@ pub(crate) fn fixed_offset(py: Python<'_>, zone: &Zone) -> PyResult<Option<i64>>
         Zone::Offset(us) => Ok(Some(*us)),
         Zone::Object(value) => {
             let zone = value.bind(py);
-            // SAFETY: datetime's initialized capsule owns its standard UTC object.
-            let fixed = unsafe {
-                ffi::Py_TYPE(zone.as_ptr()) == ffi::Py_TYPE((*ffi::PyDateTimeAPI()).TimeZone_UTC)
-            };
-            if fixed {
+            if standard_fixed(zone) {
                 return crate::epoch::offset_us(
                     &zone
                         .call_method1("utcoffset", (py.None(),))

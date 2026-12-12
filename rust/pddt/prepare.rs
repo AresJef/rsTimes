@@ -366,7 +366,14 @@ fn _pddt_prepare<'py>(
             }
         }
     }
+    if let Ok(values) = data.cast_exact::<PyList>() {
+        rows.reserve(values.len())?;
+    } else if let Ok(values) = data.cast_exact::<PyTuple>() {
+        rows.reserve(values.len())?;
+    }
+    rows.has_target = target.is_some_and(|zone| !zone.is_none());
     let mut reader = Reader::new(opts, rows.unit);
+    reader.has_target = rows.has_target;
     let iterator = data
         .try_iter()
         .map_err(crate::error_context::external)

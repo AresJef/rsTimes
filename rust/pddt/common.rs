@@ -1,10 +1,10 @@
 //! Owned batch fields and checked final date-buffer materialization.
 use crate::epoch::{Parsed, Unit, Zone};
 use crate::host_zone::HostRegion;
-use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::PyBytes;
+use std::collections::HashMap;
 
 pub(super) const NS_DAY: i128 = 86_400_000_000_000;
 static RESOLVE_ZONE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
@@ -60,6 +60,23 @@ pub(super) struct Source {
     pub instant: bool,
 }
 
+#[derive(Hash, PartialEq, Eq)]
+enum ZoneKey {
+    Named(String),
+    Fixed(i64),
+}
+
+// Unkeyed regions and foreign rules compare only by object identity.
+// In particular, named fixed regions never merge with numeric offsets.
+fn zone_key(py: Python<'_>, zone: &Zone) -> PyResult<Option<ZoneKey>> {
+    if let Zone::Object(value) = zone
+        && let Some(key) = crate::host_zone::reliable_named_key(value.bind(py))?
+    {
+        return Ok(key.map(ZoneKey::Named));
+    }
+    Ok(fixed_offset(py, zone)?.map(ZoneKey::Fixed))
+}
+
 pub(super) struct Rows {
     pub values: Vec<Option<i128>>,
     pub sources: Vec<Source>,
@@ -67,7 +84,11 @@ pub(super) struct Rows {
     pub unit: Unit,
     /// Prepared scalar metadata survives broadcasting to zero output rows.
     pub empty_zone: usize,
-    aliases: Vec<(Py<PyAny>, usize)>,
+    pub has_target: bool,
+    keys: HashMap<ZoneKey, usize>,
+    // Every indexed pointer is kept alive by zones or aliases.
+    identities: HashMap<usize, usize>,
+    aliases: Vec<Py<PyAny>>,
 }
 impl Rows {
     pub fn new(unit: Unit) -> Self {
@@ -77,6 +98,9 @@ impl Rows {
             zones: vec![Zone::Naive],
             unit,
             empty_zone: 0,
+            has_target: false,
+            keys: HashMap::new(),
+            identities: HashMap::new(),
             aliases: Vec::new(),
         }
     }
@@ -108,53 +132,56 @@ impl Rows {
             instant: false,
         });
     }
-    pub fn push(&mut self, py: Python<'_>, mut parsed: Parsed, instant: bool) -> PyResult<()> {
+    pub fn push(&mut self, py: Python<'_>, parsed: Parsed, instant: bool) -> PyResult<()> {
         self.unit = self.unit.max(parsed.unit);
-        let mut id = None;
+        let zone = self.source_zone(py, parsed.zone, self.has_target && instant)?;
+        self.values.push(Some(parsed.nanos));
+        self.sources.push(Source { zone, instant });
+        Ok(())
+    }
+
+    fn source_zone(&mut self, py: Python<'_>, mut zone: Zone, discard: bool) -> PyResult<usize> {
         let mut original = None;
-        if let Zone::Object(value) = &parsed.zone {
-            id = self.zones.iter().position(|zone| matches!(zone, Zone::Object(previous) if previous.bind(py).is(value.bind(py))))
-                .or_else(|| self.aliases.iter().find(|(previous, _)| previous.bind(py).is(value.bind(py))).map(|(_, id)| *id));
-            let zone = value.bind(py);
-            // Standard regions and fixed offsets need no optional dependency adaptation.
-            let standard_fixed = unsafe {
-                ffi::Py_TYPE(zone.as_ptr()) == ffi::Py_TYPE((*ffi::PyDateTimeAPI()).TimeZone_UTC)
-            };
-            if id.is_none()
-                && !standard_fixed
-                && !crate::pydt::is_zoneinfo_instance(zone)
-                && crate::localization::loaded_pytz(zone)?
+        if let Zone::Object(value) = &zone {
+            let object = value.bind(py);
+            if let Some(&id) = self.identities.get(&(value.as_ptr() as usize)) {
+                return Ok(if discard { 0 } else { id });
+            }
+            // Even already-projected instants must reject unsupported pytz zones.
+            if !crate::date_input::standard_fixed(object)
+                && !crate::pydt::is_zoneinfo_instance(object)
+                && crate::localization::loaded_pytz(object)?
             {
                 let resolver = RESOLVE_ZONE.get(py).ok_or_else(|| {
                     crate::error_context::runtime("Pddt timezone resolver is not registered")
                 })?;
                 let resolved = resolver
                     .bind(py)
-                    .call1((zone,))
+                    .call1((object,))
                     .map_err(crate::error_context::external)?;
                 original = Some(value.clone_ref(py));
-                parsed.zone = Zone::Object(resolved.unbind());
+                zone = Zone::Object(resolved.unbind());
             }
         }
-        for (i, previous) in self.zones.iter().enumerate() {
-            if id.is_some() {
-                break;
-            }
-            if same_zone(py, previous, &parsed.zone)? {
-                id = Some(i);
-                break;
-            }
+        if discard || matches!(zone, Zone::Naive) {
+            return Ok(0);
         }
-        let zone = id.unwrap_or_else(|| {
-            self.zones.push(parsed.zone);
-            self.zones.len() - 1
-        });
-        if let Some(original) = original {
-            self.aliases.push((original, zone));
+        let key = zone_key(py, &zone)?;
+        let next = self.zones.len();
+        let id = key.map_or(next, |key| *self.keys.entry(key).or_insert(next));
+        if let Some(alias) = original {
+            self.identities.insert(alias.as_ptr() as usize, id);
+            self.aliases.push(alias);
         }
-        self.values.push(Some(parsed.nanos));
-        self.sources.push(Source { zone, instant });
-        Ok(())
+        if let Zone::Object(value) = &zone {
+            self.identities.insert(value.as_ptr() as usize, id);
+        }
+        if id == next {
+            self.zones.push(zone);
+        } else if let Zone::Object(value) = zone {
+            self.aliases.push(value);
+        }
+        Ok(id)
     }
 }
 
@@ -340,7 +367,7 @@ fn finalize<'py, const LOSSLESS: bool>(
         })
         .collect();
     let mut pending = Vec::new();
-    // All valid rows must come from the same naive role and share one target.
+    // Only non-instant rows reach localization. They must all share one target.
     // Rows with parsed source zones may already have been grouped by named rules.
     let reusable = policy.is_scalar()
         && rows.zones.len() == 2

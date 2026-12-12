@@ -315,3 +315,44 @@ def test_pytz_seasonal_instances_share_a_region_and_validate_even_with_target():
     assert result.asi8.tolist() == [int(x.timestamp()) * 1_000_000 for x in sources]
     with pytest.raises(ValueError, match="pytz"):
         Pddt([datetime(2024, 1, 1, tzinfo=pytz.FixedOffset(60))], tz="UTC")
+
+
+@pytest.mark.parametrize("container", [tuple, list])
+def test_distinct_fixed_zone_objects_with_and_without_target(container):
+    values = container(datetime(2024, 1, 1, tzinfo=timezone(timedelta(minutes=k)))
+                       for k in range(1, 501))
+    result = Pddt(values, tz="UTC")
+    assert result.asi8.tolist() == [int(value.timestamp()) * 1_000_000 for value in values]
+    with pytest.raises(ValueError, match="different timezones"):
+        Pddt(values, tz=None)
+
+    same = container(datetime(2024, 1, 1, tzinfo=timezone(timedelta(hours=2)))
+                     for _ in range(500))
+    assert len({id(value.tzinfo) for value in same}) == 500
+    result = Pddt(same, tz=None)
+    assert result.tz is same[0].tzinfo
+    assert result.asi8.tolist() == [int(same[0].timestamp()) * 1_000_000] * 500
+
+
+@pytest.mark.parametrize("ambiguous", [True, False])
+def test_target_reuses_only_naive_walls_across_instants(ambiguous):
+    target = ZoneInfo("America/New_York")
+    fold = datetime(2024, 11, 3, 1, 30)
+    gap = datetime(2024, 3, 10, 2, 30)
+    fixed = fold.replace(tzinfo=timezone(timedelta(hours=2)))
+    region = gap.replace(tzinfo=ZoneInfo("Europe/Paris"))
+    values = [fold, fixed, fold, gap, region, gap]
+    result = Pddt(iter(values), tz=target, ambiguous=ambiguous, nonexistent="shift_forward")
+    expected = [pd.Timestamp(value).tz_localize(target, ambiguous=ambiguous,
+                nonexistent="shift_forward") if value.tzinfo is None else value for value in values]
+    assert result.asi8.tolist() == [int(value.timestamp()) * 1_000_000 for value in expected]
+
+
+def test_datetime_subclass_callback_can_extend_live_list():
+    class ExtendingDate(datetime):
+        def utcoffset(self):
+            values.append(datetime(1970, 1, 1, tzinfo=timezone.utc))
+            return timedelta(hours=1)
+
+    values = [ExtendingDate(1970, 1, 1, tzinfo=timezone.utc)]
+    assert Pddt(values, tz="UTC").asi8.tolist() == [-3_600_000_000, 0]

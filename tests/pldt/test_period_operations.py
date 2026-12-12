@@ -342,3 +342,44 @@ def test_fixed_grid_projection_overflow_in_eager_and_expression(method, hours, d
         result = projected.collect(engine=engine)
         assert result.schema == frame.schema
         assert ticks(result["time"]) == expected
+
+
+@pytest.mark.parametrize("method,expected", [
+    ("round", [-4, 0, 0, 4]),
+    ("ceil", [0, 0, 4, 4]),
+    ("floor", [-4, -4, 0, 0]),
+])
+@pytest.mark.parametrize("zone", ["Etc/GMT-2", "Etc/GMT+3", "UTC"])
+def test_fixed_round_grid_valid_min_and_null_in_all_engines(method, expected, zone):
+    source = Pldt([-(2**63), None, -3, -2, 2, 3], unit="ns", tz=zone, name="time")
+    frame = pl.DataFrame({"time": source})
+    expr = getattr(pl.col("time").pldt, method)("4ns")
+    lazy = frame.lazy().select(expr)
+    assert lazy.collect_schema() == frame.schema
+    want = [-(2**63), None, *expected]
+    assert ticks(getattr(source.pldt, method)("4ns")) == want
+    for result in (frame.select(expr), lazy.collect(), lazy.collect(engine="streaming")):
+        assert result.schema == frame.schema
+        assert ticks(result["time"]) == want
+
+
+def test_fixed_round_grid_capacity_and_fractional_offset_contract():
+    from datetime import timezone
+
+    with pytest.raises(ValueError, match="cannot be represented"):
+        Pldt([1], unit="ms", tz=timezone(timedelta(microseconds=500)))
+    source = Pldt([None, 2**63 - 1], unit="ns", tz="Etc/GMT-2", name="time")
+    with pytest.raises(OverflowError, match=r"data\[1\].*capacity"):
+        source.pldt.ceil("2ns")
+    frame = pl.DataFrame({"time": source})
+    expr = pl.col("time").pldt.ceil("2ns")
+    with pytest.raises(pl.exceptions.ComputeError, match="batch item 1.*capacity"):
+        frame.select(expr)
+    with pytest.raises(pl.exceptions.ComputeError, match="batch item 0.*capacity"):
+        frame.slice(1).lazy().select(expr).collect(engine="streaming")
+
+
+@pytest.mark.parametrize("method,hours", [("round", 1), ("ceil", 1), ("floor", -2)])
+def test_fixed_round_grid_uses_wall_origin(method, hours):
+    source = Pldt([0, None], unit="ms", tz="Etc/GMT-2", name="time")
+    assert ticks(getattr(source.pldt, method)("3h")) == [hours * 3_600_000, None]

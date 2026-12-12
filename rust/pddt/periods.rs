@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 pub(super) use crate::period::Period;
-use crate::period::Snap;
+use crate::period::{RoundGrid, Snap};
 type Output<'py> = (Bound<'py, PyBytes>, bool);
 
 fn naive_day_start<'py>(
@@ -119,6 +119,12 @@ fn apply<'py>(
         &zone.map_or(Zone::Naive, |z| Zone::Object(z.clone().unbind())),
     )?;
     let fixed_ns = fixed.map(|offset| i128::from(offset) * 1000);
+    if let Operation::Round { step, mode } = operation
+        && let Some(offset) = fixed_ns
+        && let Some(grid) = RoundGrid::new(step, mode, offset, unit.nanos())
+    {
+        return round_grid(py, data, grid, entry);
+    }
     if let Operation::Snap(period) = operation
         && let Some(offset) = fixed_ns
         && let Some(grid) = Snap::new(period)
@@ -210,30 +216,25 @@ fn _pddt_fsp<'py>(
     apply(py, data, unit, zone, Operation::Fsp(precision), entry)
 }
 
-fn naive_round_ticks<'py>(
+fn round_grid<'py>(
     py: Python<'py>,
     data: &[u8],
-    step: i64,
-    mode: u8,
+    grid: RoundGrid,
     entry: &str,
 ) -> PyResult<Output<'py>> {
-    if mode == 2 {
+    if let Some(step) = grid.floor_step() {
         return naive_floor_ticks(py, data, step, entry);
     }
     let ticks = data.as_chunks::<8>().0;
     let find = || {
         ticks.iter().position(|raw| {
             let tick = i64::from_ne_bytes(*raw);
-            tick != i64::MIN && tick % step != 0
+            tick != i64::MIN && !grid.is_aligned(tick)
         })
     };
     let Some(first) = super::buffer::run_native(py, data.len(), find) else {
         return Ok((PyBytes::new(py, &[]), false));
     };
-    enum RoundError {
-        Period(crate::period::Error),
-        Capacity(usize),
-    }
     let output = PyBytes::new_with(py, data.len(), |output| {
         let fill = || {
             output[..first * 8].copy_from_slice(&data[..first * 8]);
@@ -248,24 +249,16 @@ fn naive_round_ticks<'py>(
                     *slot = *raw;
                     continue;
                 }
-                // Both the coordinate and the grid are bounded i64 values. The
-                // shared calculation fits i128, so only final projection can fail.
-                let rounded = crate::period::rounded(i128::from(tick), i128::from(step), mode)
-                    .map_err(RoundError::Period)?;
-                let packed = i64::try_from(rounded)
+                let packed = i64::try_from(grid.apply(tick))
                     .ok()
                     .filter(|tick| *tick != i64::MIN)
-                    .ok_or(RoundError::Capacity(index))?;
+                    .ok_or(index)?;
                 *slot = packed.to_ne_bytes();
             }
             Ok(())
         };
-        super::buffer::run_native(py, data.len(), fill).map_err(|error| match error {
-            RoundError::Period(error) => period_error(error),
-            RoundError::Capacity(index) => {
-                pack_error(py, crate::precision::TickError::Capacity, entry, index)
-            }
-        })
+        super::buffer::run_native(py, data.len(), fill)
+            .map_err(|index| pack_error(py, crate::precision::TickError::Capacity, entry, index))
     })?;
     Ok((output, true))
 }
@@ -288,12 +281,6 @@ fn _pddt_round<'py>(
     }
     let unit = crate::epoch::parse_unit(unit)?;
     let zone = zone.filter(|v| !v.is_none());
-    if zone.is_none()
-        && step % unit.nanos() == 0
-        && let Ok(step_ticks) = i64::try_from(step / unit.nanos())
-    {
-        return naive_round_ticks(py, data, step_ticks, mode, entry);
-    }
     apply(py, data, unit, zone, Operation::Round { step, mode }, entry)
 }
 

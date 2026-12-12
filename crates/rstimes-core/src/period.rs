@@ -267,6 +267,71 @@ pub fn align(value: i128, unit: i128, end: bool) -> Result<i128, Error> {
         .and_then(|value| value.checked_mul(unit))
         .ok_or(Error::Capacity("period output overflow"))
 }
+/// A fixed wall-time lattice expressed in whole storage ticks.
+#[derive(Clone, Copy)]
+pub struct RoundGrid {
+    offset: i64,
+    step: i64,
+    mode: u8,
+}
+
+impl RoundGrid {
+    /// Leave fractional coordinates and wide steps to the nanosecond driver.
+    pub fn new(step_ns: i128, mode: u8, offset_ns: i128, quantum: i128) -> Option<Self> {
+        if quantum <= 0
+            || step_ns <= 0
+            || mode > 2
+            || step_ns % quantum != 0
+            || offset_ns % quantum != 0
+        {
+            return None;
+        }
+        Some(Self {
+            offset: (offset_ns / quantum).try_into().ok()?,
+            step: (step_ns / quantum).try_into().ok()?,
+            mode,
+        })
+    }
+
+    /// Zero-offset floor can share the checked subtraction loop used by
+    /// day boundaries and fractional truncation without per-row mode tests.
+    pub fn floor_step(self) -> Option<i64> {
+        (self.mode == 2 && self.offset == 0).then_some(self.step)
+    }
+
+    /// Check alignment without materializing a result column.
+    #[inline]
+    pub fn is_aligned(self, tick: i64) -> bool {
+        match tick.checked_add(self.offset) {
+            Some(wall) => wall % self.step == 0,
+            None => self.apply(tick) == i128::from(tick),
+        }
+    }
+
+    /// Keep the final projection wide for the host's capacity and sentinel checks.
+    #[inline]
+    pub fn apply(self, tick: i64) -> i128 {
+        let Some(wall) = tick.checked_add(self.offset) else {
+            // The sum of two i64s rounded by at most one i64 step fits in i128.
+            let offset = i128::from(self.offset);
+            return rounded(i128::from(tick) + offset, i128::from(self.step), self.mode)
+                .expect("bounded tick grid fits i128")
+                - offset;
+        };
+        let remainder = wall.rem_euclid(self.step);
+        let distance = self.step - remainder;
+        let up = match self.mode {
+            0 => {
+                remainder > distance
+                    || (remainder == distance && wall.div_euclid(self.step) & 1 != 0)
+            }
+            1 => remainder != 0,
+            _ => false,
+        };
+        i128::from(tick) + i128::from(if up { distance } else { -remainder })
+    }
+}
+
 /// Round ties to even; ceil/floor refer to integer wall coordinates here.
 pub fn rounded(wall: i128, step: i128, mode: u8) -> Result<i128, Error> {
     let q = wall.div_euclid(step);
@@ -495,6 +560,55 @@ impl<Z: RegionalZone> Driver<Z> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn round_grid_matches_fixed_driver() {
+        use crate::zone::temporal_zone::Zone;
+        for (step, mode, offset, quantum) in [
+            (0, 0, 0, 1),
+            (1, 3, 0, 1),
+            (1, 0, 0, 0),
+            (3, 1, 0, 2),
+            (4, 1, 1, 2),
+            (i128::MAX, 2, 0, 1),
+            (1, 0, i128::MIN, 1),
+        ] {
+            assert!(RoundGrid::new(step, mode, offset, quantum).is_none());
+        }
+        for mode in 0..=2 {
+            for offset in [-3000, 0, 3000] {
+                for step in [2000, 5000, 10000, i128::from(i64::MAX) * 1000] {
+                    let grid = RoundGrid::new(step, mode, offset, 1000).unwrap();
+                    let mut driver = Driver::<Zone>::new(
+                        Operation::Round { step, mode },
+                        1000,
+                        Some(offset),
+                        None,
+                        false,
+                    )
+                    .unwrap();
+                    for tick in [
+                        i64::MIN,
+                        i64::MIN + 1,
+                        -15,
+                        -5,
+                        -3,
+                        -1,
+                        0,
+                        1,
+                        3,
+                        5,
+                        15,
+                        i64::MAX,
+                    ] {
+                        let expected = driver.point(i128::from(tick) * 1000).unwrap().unwrap();
+                        assert_eq!(grid.apply(tick) * 1000, expected);
+                        assert_eq!(grid.is_aligned(tick), expected == i128::from(tick) * 1000);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn extreme_grids_check_the_offset_after_rounding() {

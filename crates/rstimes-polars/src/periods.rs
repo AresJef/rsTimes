@@ -151,22 +151,18 @@ fn finish_dates(dates: Int64Chunked, field: Field) -> Result<Series, Failure> {
     Ok(dates.into_datetime(resolution, zone).into_series())
 }
 
-fn snap_grid(
+fn tick_grid(
     source: &Series,
-    grid: crate::period::SnapGrid,
+    transform: impl Fn(i64) -> i128,
+    capacity: &'static str,
     field: Field,
 ) -> Result<Series, Failure> {
     let mut dates = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
     let push = |row, tick: Option<i64>| -> Result<(), Failure> {
         let target = tick
             .map(|tick| {
-                i64::try_from(grid.nearest(tick)).map_err(|_| {
-                    Failure::new(
-                        Kind::Capacity,
-                        "Snap result exceeds the current unit capacity; use as_unit explicitly",
-                    )
-                    .at(row)
-                })
+                i64::try_from(transform(tick))
+                    .map_err(|_| Failure::new(Kind::Capacity, capacity).at(row))
             })
             .transpose()?;
         dates.append_option(target);
@@ -222,12 +218,32 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         })?;
         return finish_dates(dates.finish(), field);
     }
-    if let Operation::Snap(period) = spec.operation
-        && let Some(offset) = zone.as_ref().map_or(Some(0), Zone::fixed_seconds)
-        && let Some(grid) =
-            Snap::new(period).grid(i128::from(offset) * 1_000_000_000, unit.nanos())?
+    let fixed_ns = zone
+        .as_ref()
+        .map_or(Some(0), Zone::fixed_seconds)
+        .map(|s| i128::from(s) * 1_000_000_000);
+    if let Operation::Round { step, mode } = spec.operation
+        && matches!(source.dtype(), DataType::Datetime(_, _))
+        && let Some(offset) = fixed_ns
+        && let Some(grid) = crate::period::RoundGrid::new(step, mode, offset, unit.nanos())
     {
-        return snap_grid(source, grid, field);
+        return tick_grid(
+            source,
+            |tick| grid.apply(tick),
+            "period result exceeds the current unit capacity; use as_unit explicitly",
+            field,
+        );
+    }
+    if let Operation::Snap(period) = spec.operation
+        && let Some(offset) = fixed_ns
+        && let Some(grid) = Snap::new(period).grid(offset, unit.nanos())?
+    {
+        return tick_grid(
+            source,
+            |tick| grid.nearest(tick),
+            "Snap result exceeds the current unit capacity; use as_unit explicitly",
+            field,
+        );
     }
     let mut dates = PrimitiveChunkedBuilder::<Int64Type>::new(
         source.name().clone(),
@@ -235,10 +251,6 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
     );
     let mut flags =
         BooleanChunkedBuilder::new(source.name().clone(), if query { source.len() } else { 0 });
-    let fixed_ns = zone
-        .as_ref()
-        .map_or(Some(0), Zone::fixed_seconds)
-        .map(|s| i128::from(s) * 1_000_000_000);
     let mut driver = Driver::new(spec.operation.into(), unit.nanos(), fixed_ns, zone, true)?;
     let mut push = |row: usize, source: Option<i128>| -> Result<(), Failure> {
         let Some(source) = source else {
