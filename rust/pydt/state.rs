@@ -19,7 +19,6 @@ type RegionMethod = (Py<PyAny>, ffi::PyCFunction);
 pub(super) static REGION_METHODS: PyOnceLock<Option<[RegionMethod; 2]>> = PyOnceLock::new();
 pub(super) static UTC_REGIONS: PyOnceLock<Vec<Py<PyAny>>> = PyOnceLock::new();
 pub(super) static SUB: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-static OBJECT_STATE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(super) static TZINFO_FROMUTC: std::sync::OnceLock<ffi::PyCFunction> =
     std::sync::OnceLock::new();
 
@@ -35,18 +34,7 @@ pub(super) fn _pydt_register(
         ));
     }
     CLASS.get_or_try_init(class.py(), || -> PyResult<_> { Ok(class.clone().unbind()) })?;
-    crate::python_cache::get_or_prepare(&OBJECT_STATE, class.py(), || {
-        Ok::<_, PyErr>(
-            class
-                .py()
-                .import("builtins")?
-                .getattr("object")
-                .map_err(crate::error_context::external)?
-                .getattr("__getstate__")
-                .map_err(crate::error_context::external)?
-                .unbind(),
-        )
-    })?;
+    crate::state::object_getstate(class.py())?;
     crate::python_cache::get_or_prepare(&REPLACE_TIMEZONE, class.py(), || -> PyResult<_> {
         Ok(resolve_timezone.clone().unbind())
     })?;
@@ -83,9 +71,7 @@ pub(super) fn _pydt_reduce<'py>(
     let fields = PyTuple::new(py, parts(value))?;
     let zone = _pydt_stored_timezone(value);
     let fold = i32::from(value.get_fold());
-    let default = OBJECT_STATE
-        .get(py)
-        .ok_or_else(|| crate::error_context::runtime("object state method is unavailable"))?;
+    let default = crate::state::object_getstate(py)?;
     let ordinary = crate::protocol::method_definition(&value.get_type(), "__getstate__")?
         .is_some_and(|method| method.is(default.bind(py)));
     let state = if ordinary {

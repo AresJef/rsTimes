@@ -148,8 +148,17 @@ impl NumpyUnit {
 
     /// Nanoseconds per fixed tick. Calendar years and months have no fixed scale.
     pub fn fixed_scale(self) -> Option<i128> {
-        Some(match self {
-            Self::Year | Self::Month => return None,
+        match self {
+            Self::Year | Self::Month => None,
+            _ => Some(self.average_duration_scale()),
+        }
+    }
+
+    /// NumPy's Gregorian-cycle averages for duration years and months.
+    pub fn average_duration_scale(self) -> i128 {
+        match self {
+            Self::Year => 31_556_952_000_000_000,
+            Self::Month => 2_629_746_000_000_000,
             Self::Week => 604_800_000_000_000,
             Self::Day => 86_400_000_000_000,
             Self::Hour => 3_600_000_000_000,
@@ -158,15 +167,6 @@ impl NumpyUnit {
             Self::Millisecond => 1_000_000,
             Self::Microsecond => 1_000,
             Self::Nanosecond => 1,
-        })
-    }
-
-    /// NumPy's Gregorian-cycle averages for duration years and months.
-    pub fn average_duration_scale(self) -> i128 {
-        match self {
-            Self::Year => 31_556_952_000_000_000,
-            Self::Month => 2_629_746_000_000_000,
-            fixed => fixed.fixed_scale().expect("fixed NumPy unit"),
         }
     }
 

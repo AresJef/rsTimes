@@ -5,9 +5,10 @@
 //! code and is supported only for trusted data.
 
 use crate::delta::Delta;
-
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyCFunction, PyDict, PyInt, PyString, PyTuple};
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyBytes, PyCFunction, PyDict, PyInt, PyString, PyTuple, PyType};
+use rstimes_core::delta::{CanonicalRecord, RecordError};
 
 static DEFAULT_STATE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static DELTA_STATE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
@@ -81,20 +82,23 @@ fn capture_metadata<'py>(slf: &Bound<'py, Delta>) -> PyResult<Bound<'py, PyAny>>
     capture_object_metadata(slf.as_any())
 }
 
+pub(crate) fn object_getstate(py: Python<'_>) -> PyResult<&'static Py<PyAny>> {
+    crate::python_cache::get_or_prepare(&DEFAULT_STATE, py, || -> PyResult<Py<PyAny>> {
+        Ok(py
+            .import("builtins")?
+            .getattr("object")
+            .map_err(crate::error_context::external)?
+            .getattr("__getstate__")
+            .map_err(crate::error_context::external)?
+            .unbind())
+    })
+}
+
 /// Capture an independent dictionary/slot snapshot without a type-specific payload.
 /// Explicit user getstate hooks remain the calling protocol's responsibility.
 pub(crate) fn capture_object_metadata<'py>(slf: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let py = slf.py();
-    let getstate =
-        crate::python_cache::get_or_prepare(&DEFAULT_STATE, py, || -> PyResult<Py<PyAny>> {
-            Ok(py
-                .import("builtins")?
-                .getattr("object")
-                .map_err(crate::error_context::external)?
-                .getattr("__getstate__")
-                .map_err(crate::error_context::external)?
-                .unbind())
-        })?;
+    let getstate = object_getstate(py)?;
     let state = getstate
         .bind(py)
         .call1((slf,))
@@ -141,8 +145,6 @@ fn integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
     }
     value.extract()
 }
-
-use rstimes_core::delta::{CanonicalRecord, RecordError};
 
 /// Validate exact builtin integers in the complete new core tuple.
 fn decode_fields(data: &Bound<'_, PyAny>) -> PyResult<CanonicalRecord> {
@@ -223,14 +225,11 @@ fn decode_bytes(value: &Bound<'_, PyBytes>) -> PyResult<CanonicalRecord> {
 /// # Errors
 /// Complete byte payloads receive the same strict canonical-field validation as state.
 #[inline]
-pub(crate) fn construction_value(args: &Bound<'_, PyTuple>) -> PyResult<Option<Delta>> {
-    // The caller checked a one-item tuple; it owns the borrowed item throughout.
-    let value =
-        unsafe { Borrowed::from_ptr(args.py(), pyo3::ffi::PyTuple_GET_ITEM(args.as_ptr(), 0)) };
+pub(crate) fn construction_value(value: &Bound<'_, PyAny>) -> PyResult<Option<Delta>> {
     if let Ok(bytes) = value.cast::<PyBytes>()
         && bytes.as_bytes().starts_with(&PAYLOAD_MARKER[..7])
     {
-        let record = decode_bytes(&bytes)?;
+        let record = decode_bytes(bytes)?;
         return Ok(Some(Delta::from_value(record.value())));
     }
     Ok(None)
@@ -365,8 +364,6 @@ pub fn restore(slf: &Bound<'_, Delta>, state: &Bound<'_, PyAny>) -> PyResult<()>
     apply_metadata(slf, &state.get_item(3)?)
 }
 
-use pyo3::sync::PyOnceLock;
-use pyo3::types::PyType;
 static RECONSTRUCTOR: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static NEWOBJ: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
@@ -397,16 +394,9 @@ fn allocate_value<'py>(
     if class.is(py.get_type::<Delta>()) {
         return Bound::new(py, value).map(Bound::into_any);
     }
-    // SAFETY: Every caller proved class is Delta or a genuine subtype. This
-    // pinned PyO3 0.29.3 generated-new helper delegates to its own initializer
-    // and allocator, including subtype dict/weakref storage. A complete native
-    // value is supplied before exposure; no payload layout is reconstructed here.
+    // SAFETY: restore checked the genuine subtype before allocation.
     let result = unsafe {
-        let pointer = pyo3::impl_::pymethods::tp_new_impl::<_, Delta>(
-            py,
-            pyo3::PyClassInitializer::from(value),
-            class.as_type_ptr(),
-        )?;
+        let pointer = crate::protocol::new_delta(py, value, class.as_type_ptr())?;
         Bound::from_owned_ptr(py, pointer)
     };
     Ok(result)
@@ -458,14 +448,6 @@ fn reduce_with<'py>(
     metadata: impl FnOnce() -> PyResult<Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = slf.py();
-    let constructor = crate::python_cache::get_or_prepare(&RECONSTRUCTOR, py, || {
-        Ok::<_, PyErr>(
-            py.import("rstimes._native")?
-                .getattr("_restore_delta")
-                .map_err(crate::error_context::external)?
-                .unbind(),
-        )
-    })?;
     let payload = encode(py, slf.get().snapshot());
     let dictionary = metadata()?;
     if crate::protocol::uses_native_new(&slf.get_type()) {
@@ -483,6 +465,14 @@ fn reduce_with<'py>(
                 .into_any(),
         );
     }
+    let constructor = crate::python_cache::get_or_prepare(&RECONSTRUCTOR, py, || {
+        Ok::<_, PyErr>(
+            py.import("rstimes._native")?
+                .getattr("_restore_delta")
+                .map_err(crate::error_context::external)?
+                .unbind(),
+        )
+    })?;
     Ok(
         (constructor.bind(py), (slf.get_type(), payload), dictionary)
             .into_pyobject(py)?

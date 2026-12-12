@@ -28,7 +28,8 @@ impl Delta {
         }
         if args.len() == 1
             && kwargs.is_none_or(|values| values.is_empty())
-            && let Some(value) = crate::state::construction_value(args)?
+            && let Some(item) = args.iter_borrowed().next()
+            && let Some(value) = crate::state::construction_value(&item)?
         {
             return Ok(value);
         }

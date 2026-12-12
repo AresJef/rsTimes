@@ -103,27 +103,16 @@ pub(super) fn allocate<'py>(
     fold: i32,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = class.py();
-    // SAFETY: value is a checked live datetime and registration accepts only
-    // the ordinary Python subclass. It has no foreign native instance tail.
-    // Fields are normalized by the shared calendar; the SDK validates them.
-    let pointer = unsafe {
-        let api = ffi::PyDateTimeAPI()
-            .as_ref()
-            .ok_or_else(|| crate::error_context::runtime("datetime API unavailable"))?;
-        (api.DateTime_FromDateAndTimeAndFold)(
-            fields[0] as i32,
-            fields[1] as i32,
-            fields[2] as i32,
-            fields[3] as i32,
-            fields[4] as i32,
-            fields[5] as i32,
-            fields[6] as i32,
-            tz.as_ptr(),
+    // SAFETY: callers verify the exact registered Pydt class, which has no native tail.
+    unsafe {
+        crate::interop::allocate_datetime(
+            py,
+            fields.map(|field| field as i32),
+            Some(tz),
             fold,
             class.as_type_ptr(),
         )
-    };
-    unsafe { Bound::from_owned_ptr_or_err(py, pointer) }
+    }
 }
 
 /// Prepare public integer fields once; subclasses retain datetime's allocator.
@@ -232,16 +221,6 @@ pub(super) fn build_selected<'py>(
     }
 }
 
-/// Finish a copied value; child constructors retain full ownership of their result.
-fn copied<'py>(
-    class: &Bound<'py, PyType>,
-    fields: [i64; 7],
-    tz: &Bound<'py, PyAny>,
-    fold: i32,
-) -> PyResult<Bound<'py, PyAny>> {
-    build(class, fields, tz, fold)
-}
-
 /// Allocate the library's exact base type; dynamic constructors stay with Parser.
 pub(crate) fn try_from_fields<'py>(
     class: &Bound<'py, PyAny>,
@@ -287,10 +266,7 @@ pub(crate) fn _pydt_from_instant<'py>(
     let class = CLASS
         .get(py)
         .ok_or_else(|| crate::error_context::runtime("Pydt class is unavailable"))?;
-    // SAFETY: this live datetime owns the borrowed timezone. build retains it
-    // on the new instance before the borrowed source can be released.
-    let zone =
-        unsafe { Bound::from_borrowed_ptr(py, ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr())) };
+    let zone = _pydt_stored_timezone(value);
     allocate(
         class.bind(py),
         parts(value),
@@ -310,14 +286,8 @@ pub(super) fn _pydt_copy_datetime<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let zone = match tz {
         Some(zone) => zone.clone(),
-        // SAFETY: the checked, live datetime owns its timezone reference.
         None => {
-            let stored = unsafe {
-                Bound::from_borrowed_ptr(
-                    value.py(),
-                    ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr()),
-                )
-            };
+            let stored = _pydt_stored_timezone(value);
             if ordinary_zone(&stored)
                 || ZONEINFO
                     .get(value.py())
@@ -361,7 +331,7 @@ pub(super) fn _pydt_copy_datetime<'py>(
         // constructors still run through build_selected's public-class branch.
         return build_selected(class, fields, &zone, fold);
     }
-    copied(class, fields, &zone, fold)
+    build(class, fields, &zone, fold)
 }
 
 /// Match a copied aware source to a valid occurrence in its resolved region.
@@ -491,7 +461,7 @@ pub(super) fn _pydt_copy_date<'py>(
             )
         };
     }
-    copied(class, [year, month, day, 0, 0, 0, 0], tz, 0)
+    build(class, [year, month, day, 0, 0, 0, 0], tz, 0)
 }
 
 /// Combine stored date and clock fields after the wrapper resolves the timezone.
@@ -582,7 +552,7 @@ pub(super) fn _pydt_combine<'py>(
     } else {
         i32::from(fold)
     };
-    copied(
+    build(
         class,
         [
             year,

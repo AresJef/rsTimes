@@ -61,18 +61,7 @@ pub(crate) fn native_error(error: ParseError) -> PyErr {
         ParseError::Overflow(message) => crate::error_context::overflow(message),
         ParseError::Assertion(message) => crate::error_context::runtime(message),
         ParseError::UnknownRegion(key) => Python::attach(|py| {
-            // SAFETY: these are exact Python code points, including isolated
-            // surrogates. The temporary slice stays live while Python copies it.
-            let word = unsafe {
-                Bound::from_owned_ptr_or_err(
-                    py,
-                    ffi::PyUnicode_FromKindAndData(
-                        ffi::PyUnicode_4BYTE_KIND as i32,
-                        key.as_ptr().cast(),
-                        key.len() as isize,
-                    ),
-                )
-            };
+            let word = text::unicode(py, &key);
             match word.and_then(|word| crate::error_context::preview(&word)) {
                 Ok(key) => crate::error_context::domain(
                     py,
@@ -228,12 +217,9 @@ fn construct<'py>(
     output_fold: i32,
     dtclass: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    if let Some(cls) = dtclass.filter(|c| {
-        !c.is_none()
-            && !std::ptr::eq(c.as_ptr(), unsafe {
-                (*ffi::PyDateTimeAPI()).DateTimeType.cast()
-            })
-    }) {
+    if let Some(cls) = dtclass.filter(|c| !c.is_none())
+        && cls.as_ptr() != crate::interop::datetime_type_ptr(py)?.cast()
+    {
         let zone = tz.unwrap_or_else(|| py.None().into_bound(py));
         return objects::construct_custom(
             py,
@@ -243,29 +229,8 @@ fn construct<'py>(
             cls,
         );
     }
-    // SAFETY: all integer fields are passed to CPython's checked constructor;
-    // tz is owned until it returns. The imported API yields a new reference.
-    unsafe {
-        let api = ffi::PyDateTimeAPI()
-            .as_ref()
-            .ok_or_else(|| crate::error_context::fetch(py))?;
-        Bound::from_owned_ptr_or_err(
-            py,
-            (api.DateTime_FromDateAndTimeAndFold)(
-                yy,
-                mm,
-                dd,
-                h,
-                m,
-                s,
-                us,
-                tz.as_ref().map_or(ffi::Py_None(), |t| t.as_ptr()),
-                output_fold,
-                api.DateTimeType,
-            ),
-        )
+    crate::interop::new_datetime_with_fold(py, [yy, mm, dd, h, m, s, us], tz.as_ref(), output_fold)
         .map(Bound::unbind)
-    }
 }
 
 /// Parse date/time text into the requested datetime class.
@@ -338,7 +303,10 @@ fn construct<'py>(
 /// >>> parse_str("2024-05-07T15:30+08:00", ignoretz=False).isoformat()
 /// '2024-05-07T15:30:00+08:00'
 // Parameter order includes the approved strict position before cfg.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Preserve the public Python parser signature"
+)]
 #[pyfunction]
 #[pyo3(signature=(dtstr,default=None,yearfirst=None,dayfirst=None,ignoretz=Truth(true),isoformat=Truth(true),strict=Truth(false),cfg=None,dtclass=None),
 text_signature="(dtstr, default=None, yearfirst=None, dayfirst=None, ignoretz=True, isoformat=True, strict=False, cfg=None, dtclass=None)")]
@@ -356,43 +324,46 @@ fn parse_str<'py>(
 ) -> PyResult<Py<PyAny>> {
     let yearfirst = yearfirst.map(|flag| flag.0);
     let dayfirst = dayfirst.map(|flag| flag.0);
-    let input = if let Ok(input) = dtstr.cast_exact::<PyString>() {
-        input
-    } else {
-        dtstr.cast::<PyString>().map_err(|_| {
-            crate::error_context::expected_type(dtstr, "parse_str", "dtstr", "a str")
-        })?
-    };
+    let input = dtstr
+        .cast::<PyString>()
+        .map_err(|_| crate::error_context::expected_type(dtstr, "parse_str", "dtstr", "a str"))?;
     parse_string(
-        py, input, default, yearfirst, dayfirst, ignoretz, isoformat, strict, cfg, dtclass,
+        input,
+        default,
+        ParseOptions {
+            yearfirst,
+            dayfirst,
+            ignoretz: ignoretz.0,
+            isoformat: isoformat.0,
+            cfg,
+        },
+        strict.0,
+        dtclass,
     )
     .map_err(|error| entry_error(py, "parse_str", "dtstr", dtstr, error))
 }
 
-// Public bindings validate their input before sharing this typed kernel.
-// Every real string, including a subclass, is read from its native storage.
+#[derive(Clone, Copy)]
+pub(crate) struct ParseOptions<'a, 'py> {
+    pub(crate) yearfirst: Option<bool>,
+    pub(crate) dayfirst: Option<bool>,
+    pub(crate) ignoretz: bool,
+    pub(crate) isoformat: bool,
+    pub(crate) cfg: Option<&'a Bound<'py, PyAny>>,
+}
+
 #[inline]
-#[allow(clippy::too_many_arguments)]
 fn parse_string<'py>(
-    py: Python<'py>,
     input: &Bound<'py, PyString>,
     default: Option<&Bound<'py, PyAny>>,
-    yearfirst: Option<bool>,
-    dayfirst: Option<bool>,
-    ignoretz: Truth,
-    isoformat: Truth,
-    strict: Truth,
-    cfg: Option<&Bound<'py, PyAny>>,
+    options: ParseOptions<'_, 'py>,
+    strict: bool,
     dtclass: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    if strict.0 {
-        parse_policy::<Strict>(
-            py, input, default, yearfirst, dayfirst, ignoretz, isoformat, cfg, dtclass,
-        )
+    if strict {
+        parse_policy::<Strict>(input, default, options, dtclass)
     } else {
-        parse_policy::<Lenient>(
-            py, input, default, yearfirst, dayfirst, ignoretz, isoformat, cfg, dtclass,
-        )
+        parse_policy::<Lenient>(input, default, options, dtclass)
     }
 }
 
@@ -469,7 +440,10 @@ fn parse_string<'py>(
 /// >>> from rstimes import parse
 /// >>> parse(1.1).isoformat()
 /// '1970-01-01T00:00:01.100000'
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Preserve the public Python parser signature"
+)]
 #[pyfunction]
 #[pyo3(signature=(dtobj,default=None,yearfirst=None,dayfirst=None,ignoretz=Truth(true),isoformat=Truth(true),strict=Truth(false),cfg=None,dtclass=None),
 text_signature="(dtobj, default=None, yearfirst=None, dayfirst=None, ignoretz=True, isoformat=True, strict=False, cfg=None, dtclass=None)")]
@@ -493,15 +467,19 @@ fn parse<'py>(
             crate::error_context::expected_type(value, "parse", "cfg", "a Configs instance or None")
         })?;
     }
-    if let Ok(input) = dtobj.cast_exact::<PyString>() {
-        return parse_string(
-            py, input, default, yearfirst, dayfirst, ignoretz, isoformat, strict, cfg, dtclass,
-        )
-        .map_err(|error| entry_error(py, "parse", "dtobj", dtobj, error));
-    }
     if let Ok(input) = dtobj.cast::<PyString>() {
         return parse_string(
-            py, input, default, yearfirst, dayfirst, ignoretz, isoformat, strict, cfg, dtclass,
+            input,
+            default,
+            ParseOptions {
+                yearfirst,
+                dayfirst,
+                ignoretz: ignoretz.0,
+                isoformat: isoformat.0,
+                cfg,
+            },
+            strict.0,
+            dtclass,
         )
         .map_err(|error| entry_error(py, "parse", "dtobj", dtobj, error));
     }
@@ -528,62 +506,40 @@ fn _pydt_diff_input<'py>(py: Python<'py>, dtobj: &Bound<'py, PyAny>) -> PyResult
 
 // Each policy has concrete native storage. The ordinary path contains neither
 // duplicate-field bookkeeping nor a history container to release.
-#[allow(clippy::too_many_arguments)]
 fn parse_policy<'py, P: Policy>(
-    py: Python<'py>,
     input: &Bound<'py, PyString>,
     default: Option<&Bound<'py, PyAny>>,
-    yearfirst: Option<bool>,
-    dayfirst: Option<bool>,
-    ignoretz: Truth,
-    isoformat: Truth,
-    cfg: Option<&Bound<'py, PyAny>>,
+    options: ParseOptions<'_, 'py>,
     dtclass: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    let fields = read_fields::<P>(
-        py,
-        input,
-        default,
-        yearfirst,
-        dayfirst,
-        ignoretz.0,
-        isoformat.0,
-        cfg,
-    )?;
+    let fields = read_fields::<P>(input, default, options)?;
     build(
-        py,
+        input.py(),
         &fields.fields,
         default,
         fields.default_date,
         dtclass,
-        ignoretz.0,
+        options.ignoretz,
         fields.region.as_deref(),
     )
 }
 
-/// Finish a public parse while retaining an explicit native no-match result internally.
+#[cold]
+fn no_match(py: Python<'_>) -> PyErr {
+    crate::error_context::domain(
+        py,
+        "ParseError",
+        "no date/time fields could be read; provide a recognizable date or time".to_owned(),
+    )
+}
+
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn read_fields<'py, P: Policy>(
-    py: Python<'py>,
     input: &Bound<'py, PyString>,
     default: Option<&Bound<'py, PyAny>>,
-    yearfirst: Option<bool>,
-    dayfirst: Option<bool>,
-    ignoretz: bool,
-    isoformat: bool,
-    cfg: Option<&Bound<'py, PyAny>>,
+    options: ParseOptions<'_, 'py>,
 ) -> PyResult<ParsedFields<P>> {
-    read_fields_candidate::<P>(
-        py, input, default, yearfirst, dayfirst, ignoretz, isoformat, cfg,
-    )?
-    .ok_or_else(|| {
-        crate::error_context::domain(
-            py,
-            "ParseError",
-            "no date/time fields could be read; provide a recognizable date or time".to_owned(),
-        )
-    })
+    read_fields_candidate::<P>(input, default, options)?.ok_or_else(|| no_match(input.py()))
 }
 
 /// String subtraction may negotiate only a genuine native no-match.
@@ -591,8 +547,17 @@ pub(crate) fn read_fields<'py, P: Policy>(
 pub(crate) fn arithmetic_date<'py>(operand: &Bound<'py, PyAny>) -> PyResult<Option<Py<PyAny>>> {
     let py = operand.py();
     let text = operand.cast::<PyString>()?;
-    let Some(parsed) =
-        read_fields_candidate::<Lenient>(py, text, None, None, None, false, true, None)?
+    let Some(parsed) = read_fields_candidate::<Lenient>(
+        text,
+        None,
+        ParseOptions {
+            yearfirst: None,
+            dayfirst: None,
+            ignoretz: false,
+            isoformat: true,
+            cfg: None,
+        },
+    )?
     else {
         return Ok(None);
     };
@@ -613,36 +578,33 @@ pub(crate) fn arithmetic_date<'py>(operand: &Bound<'py, PyAny>) -> PyResult<Opti
 
 /// Shared native scanner/resolver used by datetime and epoch result builders.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 fn read_fields_candidate<'py, P: Policy>(
-    py: Python<'py>,
     input: &Bound<'py, PyString>,
     default: Option<&Bound<'py, PyAny>>,
-    yearfirst: Option<bool>,
-    dayfirst: Option<bool>,
-    ignoretz: bool,
-    isoformat: bool,
-    cfg: Option<&Bound<'py, PyAny>>,
+    options: ParseOptions<'_, 'py>,
 ) -> PyResult<Option<ParsedFields<P>>> {
-    let default_date = prepare_default(py, default, yearfirst, dayfirst, isoformat, cfg, P::STRICT)
-        .map_err(|error| match default {
-            Some(value) => entry_error(py, "", "default", value, error),
-            None => error,
-        })?;
-    scan_prepared::<P>(
+    let py = input.py();
+    let default_date = prepare_default(
         py,
-        input,
-        default_date,
-        yearfirst,
-        dayfirst,
-        ignoretz,
-        isoformat,
-        cfg,
+        default,
+        options.yearfirst,
+        options.dayfirst,
+        options.isoformat,
+        options.cfg,
+        P::STRICT,
     )
+    .map_err(|error| match default {
+        Some(value) => entry_error(py, "", "default", value, error),
+        None => error,
+    })?;
+    scan_prepared::<P>(input, default_date, options)
 }
 
 /// Read a batch text element after its independent default was prepared once.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep the date_input batch adapter signature"
+)]
 pub(crate) fn read_fields_prepared<'py, P: Policy>(
     py: Python<'py>,
     input: &Bound<'py, PyString>,
@@ -654,22 +616,17 @@ pub(crate) fn read_fields_prepared<'py, P: Policy>(
     cfg: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<ParsedFields<P>> {
     scan_prepared::<P>(
-        py,
         input,
         default_date,
-        yearfirst,
-        dayfirst,
-        ignoretz,
-        isoformat,
-        cfg,
+        ParseOptions {
+            yearfirst,
+            dayfirst,
+            ignoretz,
+            isoformat,
+            cfg,
+        },
     )?
-    .ok_or_else(|| {
-        crate::error_context::domain(
-            py,
-            "ParseError",
-            "no date/time fields could be read; provide a recognizable date or time".to_owned(),
-        )
-    })
+    .ok_or_else(|| no_match(py))
 }
 
 /// Read a callback-free collection element with its once-prepared rule owner.
@@ -694,13 +651,7 @@ pub(crate) fn read_collection_fields<P: Policy>(
         Some(scratch.tokens()),
     )
     .map_err(native_error)?
-    .ok_or_else(|| {
-        crate::error_context::domain(
-            py,
-            "ParseError",
-            "no date/time fields could be read; provide a recognizable date or time".to_owned(),
-        )
-    })?;
+    .ok_or_else(|| no_match(py))?;
     Ok(ParsedFields {
         fields: parsed.fields,
         region: parsed.region,
@@ -710,16 +661,16 @@ pub(crate) fn read_collection_fields<P: Policy>(
 
 /// Shared scan/resolution body; no result object or default conversion is made here.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 fn scan_prepared<'py, P: Policy>(
-    _py: Python<'py>,
     input: &Bound<'py, PyString>,
     default_date: Option<[i32; 3]>,
-    yearfirst: Option<bool>,
-    dayfirst: Option<bool>,
-    ignoretz: bool,
-    isoformat: bool,
-    cfg: Option<&Bound<'py, PyAny>>,
+    ParseOptions {
+        yearfirst,
+        dayfirst,
+        ignoretz,
+        isoformat,
+        cfg,
+    }: ParseOptions<'_, 'py>,
 ) -> PyResult<Option<ParsedFields<P>>> {
     let configuration = match cfg.filter(|c| !c.is_none()) {
         Some(value) => Some(value.cast::<Configs>().map_err(|_| {
@@ -803,13 +754,7 @@ fn prepare_snapshot_default<P: Policy>(
         isoformat,
         &mut cfg.native_view(),
     )?
-    .ok_or_else(|| {
-        crate::error_context::domain(
-            input.py(),
-            "ParseError",
-            "no date/time fields could be read; provide a recognizable date or time".to_owned(),
-        )
-    })?;
+    .ok_or_else(|| no_match(input.py()))?;
     let [year, month, day, ..] = complete(&parsed.fields, None)?;
     Ok(Some([year, month, day]))
 }
@@ -817,9 +762,8 @@ fn prepare_snapshot_default<P: Policy>(
 /// Prepare a standalone fallback once, retaining native calendar fields only.
 /// Only the caller's original datetime may supply fold at the zone boundary.
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_default(
-    py: Python<'_>,
+    _py: Python<'_>,
     default: Option<&Bound<'_, PyAny>>,
     yearfirst: Option<bool>,
     dayfirst: Option<bool>,
@@ -845,7 +789,6 @@ pub(crate) fn prepare_default(
         }
     }
     prepare_other_default(
-        py,
         value,
         native_date,
         yearfirst,
@@ -861,9 +804,7 @@ pub(crate) fn prepare_default(
 /// # Errors
 /// Preserves missing-value, capacity, configuration and real conversion errors.
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 fn prepare_other_default(
-    py: Python<'_>,
     value: &Bound<'_, PyAny>,
     native_date: bool,
     yearfirst: Option<bool>,
@@ -945,7 +886,6 @@ fn prepare_other_default(
         })?;
         return Ok(Some([year, fields[1] as i32, fields[2] as i32]));
     }
-    let _ = py;
     Err(crate::error_context::type_error(
         "default must independently provide a complete date: use date, datetime, a complete date string, epoch seconds or numpy.datetime64",
     ))

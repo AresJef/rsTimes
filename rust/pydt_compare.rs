@@ -445,9 +445,6 @@ pub(crate) fn _pydt_datetime_sub<'py>(
     if !right.is_exact_instance_of::<PyDateTime>() && !crate::pydt::is_exact(right) {
         crate::interop::reject_nat(right, "Pydt.__sub__", "other")?;
         if crate::interop::is_timestamp(right)? {
-            if native_span_equivalent(left, right)? {
-                return standard_sub(left, right);
-            }
             // Same-timezone subtraction follows datetime's wall-clock rule;
             // keep the Timestamp tail through the final duration rounding.
             // SAFETY: both operands are typed, live datetime values.

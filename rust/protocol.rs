@@ -37,14 +37,11 @@ pub(crate) fn uses_native_new(class: &Bound<'_, PyType>) -> bool {
     }
 }
 
-/// Initialize a base Delta using the already verified ready type.
-///
-/// This is the same pinned PyO3 initializer bridge used by bulk allocation.
-/// Keeping it here gives dependency upgrades one place to audit; PyO3 still
-/// owns every payload, borrow, thread and Python storage initialization.
+/// Allocate a complete Delta through the pinned PyO3 initializer.
 /// # Safety
-/// class must be this interpreter's live exact Delta type while attached.
-/// The returned pointer owns one reference; allocation errors propagate.
+/// The caller must hold the interpreter's live exact Delta class (numeric
+/// dispatch and bulk), or a verified subtype (state restoration). PyO3 owns
+/// subtype dict and weakref initialization. The result owns one reference.
 #[inline(always)]
 pub(crate) unsafe fn new_delta(
     py: Python<'_>,
@@ -208,19 +205,8 @@ pub(crate) fn inherited_inequality<'py>(
             .call1((receiver, other))
             .map_err(crate::error_context::external)?
     } else {
-        // SAFETY: the owned descriptor and receiver remain live throughout
-        // binding; its type owns this public slot. A null result propagates.
-        let get = descriptor_get(&equality);
-        let bound = if let Some(get) = get {
-            unsafe {
-                Bound::from_owned_ptr_or_err(
-                    py,
-                    get(equality.as_ptr(), receiver.as_ptr(), actual.as_ptr()),
-                )?
-            }
-        } else {
-            equality
-        };
+        let bound = bind_descriptor(&equality, receiver.as_any(), &actual)
+            .map_err(crate::error_context::external)?;
         bound
             .call1((other,))
             .map_err(crate::error_context::external)?
@@ -963,11 +949,9 @@ pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let original = unsafe { (*class_ptr).tp_new }
         .ok_or_else(|| crate::error_context::runtime("Delta allocator is missing"))?;
     let _ = ORIGINAL_NEW.set(original);
-    // Full CPython ABI: class is a live, ready PyTypeObject owned by `class`.
-    // Its tp_dict remains owned by that type. Descriptors and selected slots
-    // stay attached to our own type; PyType_Modified invalidates caches.
-    let dictionary = unsafe { Bound::from_borrowed_ptr(py, (*class_ptr).tp_dict) };
-    let dictionary = dictionary.cast::<PyDict>()?;
+    // Install on our own ready heap type before publication. Invalidate
+    // lookup caches with PyType_Modified after descriptors and slots are ready.
+    let dictionary = type_namespace(&class)?;
     for (index, name) in ["__add__", "__radd__", "__sub__", "__rsub__"]
         .into_iter()
         .enumerate()

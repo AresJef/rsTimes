@@ -6,10 +6,66 @@
 
 use pyo3::ffi;
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{
     PyDate, PyDateAccess, PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyFloat, PyModule, PyString,
-    PyTimeAccess, PyTuple, PyTzInfoAccess,
+    PyTimeAccess, PyTuple, PyType, PyTzInfoAccess,
 };
+
+#[inline]
+fn datetime_api(py: Python<'_>) -> PyResult<&ffi::PyDateTime_CAPI> {
+    // SAFETY: the imported capsule owns the table for this interpreter.
+    unsafe { ffi::PyDateTimeAPI().as_ref() }.ok_or_else(|| crate::error_context::fetch(py))
+}
+
+#[inline]
+pub(crate) fn datetime_type_ptr(py: Python<'_>) -> PyResult<*mut ffi::PyTypeObject> {
+    Ok(datetime_api(py)?.DateTimeType)
+}
+
+#[inline]
+pub(crate) fn new_datetime_with_fold<'py>(
+    py: Python<'py>,
+    fields: [i32; 7],
+    tz: Option<&Bound<'py, PyAny>>,
+    fold: i32,
+) -> PyResult<Bound<'py, PyAny>> {
+    // SAFETY: the builtin class has exactly the layout initialized by the SDK.
+    unsafe { allocate_datetime(py, fields, tz, fold, datetime_type_ptr(py)?) }
+}
+
+/// # Safety
+/// The class must be datetime or the registered ordinary Pydt type with no
+/// additional native payload requiring a subclass-specific constructor.
+#[inline]
+pub(crate) unsafe fn allocate_datetime<'py>(
+    py: Python<'py>,
+    [year, month, day, hour, minute, second, us]: [i32; 7],
+    tz: Option<&Bound<'py, PyAny>>,
+    fold: i32,
+    class: *mut ffi::PyTypeObject,
+) -> PyResult<Bound<'py, PyAny>> {
+    let api = datetime_api(py)?;
+    // SAFETY: the caller proves the layout. The checked constructor retains
+    // the live timezone and returns a new reference or a Python exception.
+    unsafe {
+        Bound::from_owned_ptr_or_err(
+            py,
+            (api.DateTime_FromDateAndTimeAndFold)(
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                second,
+                us,
+                tz.map_or(ffi::Py_None(), Bound::as_ptr),
+                fold,
+                class,
+            ),
+        )
+    }
+}
 
 static DATE_KEYS: PyOnceLock<[Py<PyString>; 9]> = PyOnceLock::new();
 static RELATIVE_KEYS: PyOnceLock<[Py<PyString>; 16]> = PyOnceLock::new();
@@ -1008,18 +1064,9 @@ fn apply_datetime_fields_impl<'py, const BUILTIN: bool>(
         let year = i32::try_from(year).map_err(|_| {
             crate::error_context::overflow("integer overflow in Delta date arithmetic")
         })?;
-        // The checked datetime receiver initialized this SDK capsule. Its tzinfo
-        // is borrowed from the live input; the public constructor retains it in
-        // the new object. Avoid a temporary owned Python reference on this path.
-        // The checked datetime type/cast has already initialized this capsule.
-        // Use its one public constructor; keep an explicit error for an invalid
-        // interpreter state instead of carrying a second constructor frame.
-        let api = unsafe { ffi::PyDateTimeAPI().as_ref() }
-            .ok_or_else(|| crate::error_context::runtime("datetime API is not initialized"))?;
-        // SAFETY: dt is checked and live under the GIL. The initialized public
-        // SDK validates calendar bounds, retains tzinfo and returns a new ref.
-        let result = unsafe {
-            (api.DateTime_FromDateAndTimeAndFold)(
+        return new_datetime_with_fold(
+            py,
+            [
                 year,
                 month as i32,
                 day as i32,
@@ -1027,12 +1074,11 @@ fn apply_datetime_fields_impl<'py, const BUILTIN: bool>(
                 minute as i32,
                 second as i32,
                 microsecond as i32,
-                ffi::PyDateTime_DATE_GET_TZINFO(dt.as_ptr()),
-                i32::from(dt.get_fold()),
-                api.DateTimeType,
-            )
-        };
-        return unsafe { Bound::from_owned_ptr_or_err(py, result) }.map(Some);
+            ],
+            dt.get_tzinfo().as_ref().map(Bound::as_any),
+            i32::from(dt.get_fold()),
+        )
+        .map(Some);
     }
     finish_datetime_subclass(other, dt, result)
 }
@@ -1355,9 +1401,6 @@ fn construct_subclass<'py, const VECTOR: bool>(
     called.map(Some).map_err(crate::error_context::external)
 }
 
-use pyo3::sync::PyOnceLock;
-use pyo3::types::PyType;
-
 static RELATIVEDELTA: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static PARSERINFO: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static DATEUTIL_AVAILABLE: PyOnceLock<bool> = PyOnceLock::new();
@@ -1457,8 +1500,12 @@ pub(crate) fn exact_relative_fields(
     Ok(None)
 }
 
-/// Own the fixed attribute names once for a batch, without reading foreign data.
-pub(crate) fn relative_keys(py: Python<'_>) -> [Py<PyString>; 16] {
+/// Scalar and batch readers share names only, never values or rules.
+pub(crate) fn relative_keys(py: Python<'_>) -> PyResult<&'static [Py<PyString>; 16]> {
+    crate::python_cache::get_or_prepare(&RELATIVE_KEYS, py, || Ok(make_relative_keys(py)))
+}
+
+fn make_relative_keys(py: Python<'_>) -> [Py<PyString>; 16] {
     [
         "years",
         "months",
@@ -1528,10 +1575,7 @@ pub(crate) fn read_relative_fields(
     let py = value.py();
     // Cache names only. Every actual source field and live rule is still read
     // in the same order; no user value or callback result is cached.
-    let keys = crate::python_cache::get_or_prepare(&RELATIVE_KEYS, py, || {
-        Ok::<_, PyErr>(relative_keys(py))
-    })?;
-    relative_fields_named(value, keys)
+    relative_fields_named(value, relative_keys(py)?)
 }
 
 /// Reject unsupported rules before reading source numeric fields.

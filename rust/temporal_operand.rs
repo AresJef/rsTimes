@@ -136,7 +136,7 @@ pub(crate) fn column_callback(
         Option<Bound<'_, pyo3::types::PyType>>,
     ),
 ) -> PyResult<Option<&'static str>> {
-    // SAFETY: actual and base types are ready and retained under the GIL. A
+    // SAFETY: actual and base types are ready and retained while attached. A
     // genuine inherited C arithmetic slot proves no Python override needs
     // dispatch. Slot changes are observed afresh, not cached by class name.
     let actual = unsafe { pyo3::ffi::Py_TYPE(value.as_ptr()) };
@@ -153,7 +153,6 @@ pub(crate) fn column_callback(
     let base = match parsed {
         Value::Delta(_) => &bases.0,
         Value::Span(_) if value.is_instance_of::<PyDelta>() => {
-            #[cfg(not(Py_GIL_DISABLED))]
             if inherits_stdlib_span_slot(actual, bases.1.as_type_ptr(), subtract) {
                 return Ok(None);
             }
@@ -170,30 +169,19 @@ pub(crate) fn column_callback(
     Ok(overrides_method(value, base, name)?.then_some(name))
 }
 
-#[cfg(not(Py_GIL_DISABLED))]
 fn inherits_stdlib_span_slot(
     actual: *mut pyo3::ffi::PyTypeObject,
     base: *mut pyo3::ffi::PyTypeObject,
     subtract: bool,
 ) -> bool {
-    // SAFETY: callers retain both ready types. Number tables may be absent;
-    // function addresses are inspected only, never called with guessed layout.
+    let slot = if subtract {
+        pyo3::ffi::Py_nb_subtract
+    } else {
+        pyo3::ffi::Py_nb_add
+    };
+    // SAFETY: both types are retained and ready. Compare slot identities only.
     unsafe {
-        let a = (*actual).tp_as_number;
-        let b = (*base).tp_as_number;
-        if a.is_null() || b.is_null() {
-            return false;
-        }
-        let left = if subtract {
-            (*a).nb_subtract
-        } else {
-            (*a).nb_add
-        };
-        let right = if subtract {
-            (*b).nb_subtract
-        } else {
-            (*b).nb_add
-        };
-        left.is_some() && left.map(|f| f as usize) == right.map(|f| f as usize)
+        let inherited = pyo3::ffi::PyType_GetSlot(base, slot);
+        !inherited.is_null() && pyo3::ffi::PyType_GetSlot(actual, slot) == inherited
     }
 }

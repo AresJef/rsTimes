@@ -13,28 +13,7 @@ fn datetime<'py>(
     zone: &Bound<'py, PyAny>,
     fold: i32,
 ) -> PyResult<Bound<'py, PyAny>> {
-    // SAFETY: the parser imports datetime's API. All fields go through its
-    // checked constructor, and the zone is held alive for the entire call.
-    unsafe {
-        let api = ffi::PyDateTimeAPI()
-            .as_ref()
-            .ok_or_else(|| crate::error_context::runtime("datetime API is unavailable"))?;
-        Bound::from_owned_ptr_or_err(
-            py,
-            (api.DateTime_FromDateAndTimeAndFold)(
-                values[0],
-                values[1],
-                values[2],
-                values[3],
-                values[4],
-                values[5],
-                values[6],
-                zone.as_ptr(),
-                fold,
-                api.DateTimeType,
-            ),
-        )
-    }
+    crate::interop::new_datetime_with_fold(py, values, Some(zone), fold)
 }
 
 /// Read fold only from the stored layout of a datetime default.
