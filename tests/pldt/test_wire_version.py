@@ -39,7 +39,7 @@ def test_wire_contract_and_explicit_bindings():
         assert get_type_hints(method)["return"] == Pldt | pl.Expr
 
 
-def test_all_wire_producers_execute_and_preserve_nulls():
+def test_all_wire_producers_execute_with_nullable_inputs():
     stamp = datetime(2024, 1, 1)
     frame = pl.DataFrame({
         "dt": [stamp, None],
@@ -53,22 +53,21 @@ def test_all_wire_producers_execute_and_preserve_nulls():
     day = pl.col("day").pldt
     us = pl.Datetime("us")
     cases = [
-        (text.parse(unit="us"), us, stamp),
-        (pl.col("seconds").pldt.fromseconds(unit="us"), us, stamp),
-        (text.fromisoformat(unit="us"), us, stamp),
-        (day.fromdate(unit="us"), us, stamp),
-        (day.combine(time(12), unit="us"), us, stamp.replace(hour=12)),
-        (pl.col("year").pldt.fromisocalendar(1, 1), us, stamp),
-        (dt.as_unit("ns"), pl.Datetime("ns"), stamp),
-        (dt.diff(stamp, "D"), pl.Int64, 0),
-        (dt.is_month(1), pl.Boolean, True),
-        (dt.add(days=1), us, stamp.replace(day=2)),
-        (dt.add_delta(Delta(hours=1)), us, stamp.replace(hour=1)),
-        (dt.tz_localize("UTC"), pl.Datetime("us", "UTC"), stamp.replace(tzinfo=timezone.utc)),
+        (text.parse(unit="us"), "text", us, [stamp, None]),
+        (pl.col("seconds").pldt.fromseconds(unit="us"), "seconds", us, [stamp, None]),
+        (text.fromisoformat(unit="us"), "text", us, [stamp, None]),
+        (day.fromdate(unit="us"), "day", us, [stamp, None]),
+        (day.combine(time(12), unit="us"), "day", us, [stamp.replace(hour=12), None]),
+        (pl.col("year").pldt.fromisocalendar(1, 1), "year", us, [stamp, None]),
+        (dt.as_unit("ns"), "dt", pl.Datetime("ns"), [stamp, None]),
+        (dt.diff(stamp, "D"), "dt", pl.Int64, [0, None]),
+        (dt.is_month(1), "dt", pl.Boolean, [True, False]),
+        (dt.add(days=1), "dt", us, [stamp.replace(day=2), None]),
+        (dt.add_delta(Delta(hours=1)), "dt", us, [stamp.replace(hour=1), None]),
+        (dt.tz_localize("UTC"), "dt", pl.Datetime("us", "UTC"), [stamp.replace(tzinfo=timezone.utc), None]),
     ]
-    for expr, dtype, value in cases:
-        name = expr.meta.root_names()[0]
-        expected = pl.Series(name, [value, None], dtype=dtype).to_frame()
+    for expr, name, dtype, values in cases:
+        expected = pl.Series(name, values, dtype=dtype).to_frame()
         query = frame.lazy().select(expr)
         assert query.collect_schema() == expected.schema
         assert_frame_equal(frame.select(expr), expected)
