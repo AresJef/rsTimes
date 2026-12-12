@@ -25,7 +25,7 @@ import subprocess
 import sys
 import tempfile
 import tokenize
-from types import ClassMethodDescriptorType, ModuleType
+from types import ClassMethodDescriptorType, MethodDescriptorType, ModuleType, WrapperDescriptorType
 from typing import NotRequired, TypedDict, cast
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -287,6 +287,52 @@ def _stub_binding(node: ast.FunctionDef) -> str:
     return next(iter(binding), "method")
 
 
+# Some CPython 3.12 builds omit signature text on C slot wrappers. Count
+# the receiver too, and only admit slots explicitly used by native stubs.
+_SLOT_ARITY = {
+    "__abs__": 1, "__bool__": 1, "__hash__": 1, "__neg__": 1, "__repr__": 1,
+    "__add__": 2, "__eq__": 2, "__ne__": 2, "__radd__": 2, "__rsub__": 2, "__sub__": 2,
+}
+
+
+def _slot_without_signature(value: object) -> bool:
+    return (sys.version_info < (3, 13) and isinstance(value, WrapperDescriptorType)
+            and getattr(value, "__text_signature__", None) is None)
+
+
+def _slot_matches_base(location: str, value: object, base: type, key: str) -> bool:
+    reference = getattr(base, key)
+    missing = _slot_without_signature(value)
+    reference_missing = _slot_without_signature(reference)
+    if missing or reference_missing:
+        return (missing and reference_missing and getattr(value, "__name__", None) == key
+                and reference.__name__ == key)
+    return (_signature_shape(_runtime_signature(location, value))
+            == _signature_shape(_runtime_signature(f"{base.__name__}.{key}", reference)))
+
+
+def _check_delta_binary(owner: type, key: str, descriptor: object) -> bool:
+    # rust/protocol.rs registers METH_O | METH_COEXIST methods alongside
+    # nb_add/nb_subtract. CPython 3.12 does not synthesize their signatures.
+    if (sys.version_info >= (3, 13) or key not in {"__add__", "__radd__", "__sub__", "__rsub__"}
+            or not isinstance(descriptor, MethodDescriptorType)
+            or getattr(descriptor, "__text_signature__", None) is not None
+            or owner is not import_module("rstimes._native").Delta
+            or descriptor.__objclass__ is not owner or descriptor.__name__ != key):
+        return False
+    method = descriptor.__get__(owner(), owner)
+    operand = object()
+    if method(operand) is not NotImplemented:
+        raise ValueError(f"Delta.{key}: expected NotImplemented for an unsupported operand")
+    for args, kwargs in [((), {}), ((operand, operand), {}), ((), {"other": operand})]:
+        try:
+            method(*args, **kwargs)
+        except TypeError:
+            continue
+        raise ValueError(f"Delta.{key}: expected exactly one positional operand")
+    return True
+
+
 def _check_native_class(name: str, value: type, declaration: ast.ClassDef) -> dict[str, int]:
     definitions = _definition_groups(declaration)
     # Extension constructors use generated tp_new/tp_init descriptors with
@@ -330,9 +376,7 @@ def _check_native_class(name: str, value: type, declaration: ast.ClassDef) -> di
         ):
             raise ValueError(f"{name}: inherited datetime constructor signature changed")
         for key in ("__hash__", "__lt__", "__le__", "__eq__", "__ne__", "__gt__", "__ge__"):
-            actual = _signature_shape(_runtime_signature(f"{name}.{key}", actual_methods[key]))
-            expected = _signature_shape(_runtime_signature(f"datetime.{key}", getattr(datetime, key)))
-            if actual != expected:
+            if not _slot_matches_base(f"{name}.{key}", actual_methods[key], datetime, key):
                 raise ValueError(f"{name}.{key}: inherited datetime signature changed")
             inherited_slots.add(key)
             del actual_methods[key]
@@ -341,9 +385,7 @@ def _check_native_class(name: str, value: type, declaration: ast.ClassDef) -> di
         # four generated ordering placeholders that return NotImplemented.
         for key in ("__lt__", "__le__", "__gt__", "__ge__"):
             if inspect.ismethoddescriptor(actual_methods.get(key)) and key not in definitions:
-                actual = _signature_shape(_runtime_signature(f"{name}.{key}", actual_methods[key]))
-                expected = _signature_shape(_runtime_signature(f"object.{key}", getattr(object, key)))
-                if actual != expected:
+                if not _slot_matches_base(f"{name}.{key}", actual_methods[key], object, key):
                     raise ValueError(f"{name}.{key}: generated ordering signature changed")
                 inherited_slots.add(key)
                 del actual_methods[key]
@@ -360,9 +402,19 @@ def _check_native_class(name: str, value: type, declaration: ast.ClassDef) -> di
         else:
             binding = "method"
         receiver = binding != "staticmethod"
+        direct_binary = name == "Delta" and _check_delta_binary(value, key, obj)
         for node in variants:
             if _stub_binding(node) != binding:
                 raise ValueError(f"{name}.{key}: stub binding {_stub_binding(node)} differs from runtime {binding}")
+            if direct_binary or _slot_without_signature(obj):
+                arity = _SLOT_ARITY.get(key)
+                args = node.args
+                if (binding != "method" or arity is None or obj.__name__ != key
+                        or (direct_binary and len(args.posonlyargs) != 2)
+                        or len(args.posonlyargs) + len(args.args) != arity
+                        or args.defaults or args.vararg or args.kwonlyargs or args.kwarg):
+                    raise ValueError(f"{name}.{key}: invalid stub signature for slot (arity {arity})")
+                continue
             _compare_signature(f"{name}.{key}", method, node, runtime_receiver=receiver, stub_receiver=receiver)
     return {"methods": len(actual_methods), "properties": len(properties),
             "inherited_or_generated_slots": len(inherited_slots),
