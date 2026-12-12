@@ -1,6 +1,8 @@
 """Exercise the installed native boundary and inline public documentation gate."""
 
 import ast
+import json
+import os
 from pathlib import Path
 import runpy
 import shutil
@@ -27,6 +29,11 @@ TOOLS = ROOT / "tools"
         ("sentinel", "_pldt_binary.return_only: unexpected ellipsis default"),
         ("binding", "Configs.from_parserinfo: stub binding staticmethod differs from runtime classmethod"),
         ("carrier_member", "_RangeFrequency: native methods missing from stub []; missing from runtime ['imaginary']"),
+        ("fixed_metadata_scale", "_RangeFrequency: native properties missing from stub ['fixed_metadata_scale']"),
+        ("calendar_metadata", "_RangeFrequency: native properties missing from stub ['calendar_metadata']"),
+        ("with_inferred_precision", "_RangeFrequency: native methods missing from stub ['with_inferred_precision']"),
+        ("*args", "probe.py:2: _integer_arg: cannot statically bind starred arguments"),
+        ("*(1, 'x', 'y')", "probe.py:2: _integer_arg: cannot statically bind starred arguments"),
         ("carrier_class", "missing from native factories: ['_InventedCarrier']"),
     ],
 )
@@ -44,6 +51,8 @@ def test_native_signature_rejects_drift(tmp_path, change, message):
     elif change == "arity":
         stub.write_text(stub.read_text().replace(
             "def _free_threaded_build()", "def _free_threaded_build(extra: object)"))
+    elif change.startswith("*"):
+        (package / "probe.py").write_text(f"from . import _native\n_native._integer_arg({change})\n")
     elif change == "call":
         (package / "probe.py").write_text("from ._native import _integer_arg as integer\ninteger(1)\n")
     elif change == "qualified":
@@ -62,15 +71,19 @@ def test_native_signature_rejects_drift(tmp_path, change, message):
         original = "@classmethod\n    def from_parserinfo("
         assert contents.count(original) == 1
         parser.write_text(contents.replace(original, original.replace("classmethod", "staticmethod")))
-    elif change == "carrier_member":
+    elif change in {"carrier_member", "fixed_metadata_scale", "calendar_metadata", "with_inferred_precision"}:
         contents = stub.read_text()
         original = "class _RangeFrequency:"
         assert contents.count(original) == 1
-        # Append after the existing class body without displacing its docstring.
         owner = next(node for node in ast.parse(contents).body
                      if isinstance(node, ast.ClassDef) and node.name == "_RangeFrequency")
         lines = contents.splitlines(keepends=True)
-        lines.insert(owner.end_lineno, "    def imaginary(self) -> int: ...\n")
+        if change == "carrier_member":
+            lines.insert(owner.end_lineno, "    def imaginary(self) -> int: ...\n")
+        else:
+            member = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == change)
+            first = min([member.lineno] + [d.lineno for d in member.decorator_list])
+            del lines[first - 1:member.end_lineno]
         stub.write_text("".join(lines))
     else:
         with stub.open("a") as file:
@@ -228,3 +241,168 @@ def test_generator_check_rejects_version_link_drift(tmp_path, monkeypatch, capsy
 
     assert main() != 0
     assert "src/rstimes/pldt.pyi drifted" in capsys.readouterr().err
+
+
+def test_typing_gate_has_no_removable_assertions():
+    tree = ast.parse((TOOLS / "check_typing.py").read_text())
+    assert not any(isinstance(node, ast.Assert) for node in ast.walk(tree))
+
+
+@pytest.mark.parametrize("flags", [("-O", "-I", "-B"), ("-P", "-s", "-B")])
+def test_typing_rejects_optimized_execution(tmp_path, flags):
+    script = TOOLS / "check_typing.py"
+    env = os.environ.copy()
+    if "-O" not in flags:
+        env["PYTHONOPTIMIZE"] = "1"
+    command = [sys.executable, *flags]
+    evidence = tmp_path / "evidence"
+    result = subprocess.run(
+        [*command, str(script), "--evidence-dir", str(evidence)],
+        cwd=tmp_path, env=env, text=True, capture_output=True,
+    )
+    assert result.returncode != 0
+    assert "RuntimeError: check_typing requires unoptimized Python" in result.stderr
+    assert not evidence.exists()
+
+    # Use explicit failures in the optimized interpreter, including when bypassing
+    # the entry guard to exercise the diagnostic comparison itself.
+    probe = """
+from pathlib import Path
+import runpy
+import sys
+
+tool = runpy.run_path(sys.argv[1])
+output = Path(sys.argv[2])
+for name, args in [
+    ("main", ()), ("check_native", (output, None)), ("_exceptions", ()),
+    ("_installed", ([], output, {}, "3.15")), ("_full", ([], output, {}, output, "3.15")),
+    ("_run", ([], output, {})),
+]:
+    try:
+        tool[name](*args)
+    except RuntimeError as error:
+        if "requires unoptimized Python" not in str(error):
+            raise
+    else:
+        raise AssertionError(name)
+if output.exists():
+    raise AssertionError("guard wrote evidence")
+
+installed = tool["_installed"]
+installed.__globals__["_require_debug"] = lambda: None
+extra = {"severity": "error", "range": {"start": {"line": 999}}}
+installed.__globals__["_run"] = lambda *args: (0, {"generalDiagnostics": [extra]})
+try:
+    installed([], Path.cwd(), {}, "3.15")
+except AssertionError as error:
+    if "1000" not in str(error):
+        raise
+else:
+    raise AssertionError("unexpected diagnostic accepted")
+
+import ast
+class Carrier:
+    @property
+    def missing(self):
+        return 1
+
+try:
+    tool["_check_native_class"]("Carrier", Carrier, ast.parse("class Carrier: pass").body[0])
+except ValueError as error:
+    if "native properties missing from stub ['missing']" not in str(error):
+        raise
+else:
+    raise AssertionError("missing declaration accepted")
+"""
+    result = subprocess.run(
+        [*command, "-c", probe, str(script), str(evidence)],
+        cwd=tmp_path, env=env, text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not evidence.exists()
+    assert not (tmp_path / "typing.json").exists()
+
+
+def test_typing_counts_checked_locations(tmp_path, monkeypatch):
+    import rstimes
+
+    script = TOOLS / "check_typing.py"
+    tool = runpy.run_path(str(script))
+    main = tool["main"]
+    fixtures = dict(tool["FIXTURES"])
+
+    def run(command, output, env):
+        if "--verifytypes" in command:
+            return 0, {"generalDiagnostics": [], "typeCompleteness": {
+                "packageRootDirectory": str(Path(rstimes.__file__).parent),
+                "exportedSymbolCounts": {"withUnknownType": 0, "withAmbiguousType": 0},
+                "completenessScore": 1,
+            }}
+        lines = fixtures[Path(command[-1]).name]
+        return int(bool(lines)), {"generalDiagnostics": [
+            {"severity": "error", "range": {"start": {"line": line - 1}}} for line in lines
+        ]}
+
+    # Exercise the JSON writer without requiring Node or npm in the release suite.
+    checker = tmp_path / "tools/typing/node_modules/pyright/index.js"
+    checker.parent.mkdir(parents=True)
+    checker.touch()
+    shutil.copytree(ROOT / "tests/typing", tmp_path / "tests/typing")
+    monkeypatch.setitem(main.__globals__, "ROOT", tmp_path)
+    monkeypatch.setitem(main.__globals__, "check_native", lambda *args: {
+        "functions": 0, "classes": {}, "call_sites": 0,
+    })
+    monkeypatch.setitem(main.__globals__, "_run", run)
+    monkeypatch.setattr(shutil, "which", lambda name: name)
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(subprocess, "check_output", lambda *args, **kwargs: tool["NODE_VERSION"])
+    monkeypatch.setattr(sys, "argv", [str(script), "--evidence-dir", str(tmp_path)])
+    main()
+    installed = json.loads((tmp_path / "typing.json").read_text())["installed"]
+    counts = {row["file"]: len(row["error_lines"]) for row in installed["fixtures"]}
+    assert len(counts) == 18
+    assert installed["negative_locations_by_fixture"] == counts
+    assert installed["negative_locations_total"] == sum(counts.values()) == 79
+    assert {"original_negative_locations", "new_negative_locations", "repair_negative_locations",
+            "configs_construction_negative_locations"}.isdisjoint(installed)
+
+    # A new checked location must change both totals without editing the report.
+    fixtures["range_carrier_invalid.py"].add(99)
+    main()
+    updated = json.loads((tmp_path / "typing.json").read_text())["installed"]
+    assert updated["negative_locations_total"] == 80
+    assert updated["negative_locations_by_fixture"]["range_carrier_invalid.py"] == 2
+
+
+@pytest.mark.parametrize("filename", ["pydt.py", "parser.pyi", "_pldt/namespaces.py"])
+def test_public_docs_detects_version_drift(tmp_path, filename):
+    import rstimes
+
+    script = TOOLS / "check_public_docs.py"
+    tool = runpy.run_path(str(script))
+    installed = Path(rstimes.__file__).parent
+    assert tool["version_link_mismatches"](installed) == []
+    package = tmp_path / "rstimes"
+    shutil.copytree(installed, package, ignore=shutil.ignore_patterns("__pycache__"))
+    path = package / filename
+    with path.open("a", encoding="utf-8") as source:
+        source.write("\n# https://aresjef.github.io/rsTimes/1.1.1/guides/example/\n")
+    expected = [{"file": filename, "line": len(path.read_text().splitlines()),
+                 "expected": tool["DOCS_VERSION"], "actual": "1.1.1"}]
+    assert tool["audit_public_docs"](package, ())["version_link_mismatches"] == expected
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", """
+import runpy
+import sys
+import rstimes
+
+rstimes.__file__ = sys.argv.pop(1)
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+""", str(package / "__init__.py"), str(script), "--evidence-dir", str(tmp_path)],
+        cwd=tmp_path, text=True, capture_output=True,
+    )
+    assert result.returncode == 1, result.stderr
+    report = json.loads((tmp_path / "public-docs-audit.json").read_text())
+    assert report["version_link_mismatches"] == expected
+    assert not report["missing"] and not report["example_failures"]

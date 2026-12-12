@@ -123,6 +123,11 @@ class _NativeReport(TypedDict):
     native_sha256: str
 
 
+def _require_debug() -> None:
+    if not __debug__:
+        raise RuntimeError("check_typing requires unoptimized Python (disable -O and PYTHONOPTIMIZE)")
+
+
 def _digest(path: Path) -> str:
     """Identify the exact checked source or installed payload."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -130,6 +135,7 @@ def _digest(path: Path) -> str:
 
 def _run(command: Sequence[str], output: Path, env: dict[str, str]) -> tuple[int, _Report]:
     """Retain raw diagnostics from the pinned executable, including failures."""
+    _require_debug()
     result = subprocess.run(command, cwd=tempfile.gettempdir(), env=env,
                             text=True, capture_output=True, check=False)
     output.with_suffix(".stderr.txt").write_text(result.stderr)
@@ -137,7 +143,8 @@ def _run(command: Sequence[str], output: Path, env: dict[str, str]) -> tuple[int
     if result.returncode not in (0, 1):
         raise RuntimeError(f"Pyright could not complete: {result.returncode}: {result.stderr}")
     report = cast(_Report, json.loads(result.stdout))
-    assert report["version"] == PYRIGHT_VERSION, report.get("version")
+    if report["version"] != PYRIGHT_VERSION:
+        raise AssertionError(report.get("version"))
     return result.returncode, report
 
 
@@ -201,7 +208,8 @@ def _runtime_signature(location: str, value: object) -> inspect.Signature:
                 suffix = ", /" + text[end:]
             declaration = ast.parse(f"def f{text[:match.start()]} cls{text[match.end():end]}{suffix}: ...")
             node = declaration.body[0]
-            assert isinstance(node, ast.FunctionDef)
+            if not isinstance(node, ast.FunctionDef):
+                raise AssertionError(f"{location}: invalid signature declaration")
             return _declared_signature(node.args)
         raise ValueError(f"{location}: no usable runtime signature ({text!r})") from error
 
@@ -289,16 +297,10 @@ def _check_native_class(name: str, value: type, declaration: ast.ClassDef) -> di
     properties = {key for key, variants in definitions.items()
                   if all(_stub_binding(node) == "property" for node in variants)}
     descriptors = vars(value)
-    # WB accesses these frequency internals through getattr. C1 also declares
-    # with_inferred_precision explicitly. Require each real descriptor in both.
-    internal_properties = {"fixed_metadata_scale", "calendar_metadata"} if name == "_RangeFrequency" else set()
     actual_properties = {key for key, obj in descriptors.items()
                          if inspect.isgetsetdescriptor(obj) or isinstance(obj, property)}
     # CPython adds these structural getsets where supported.
     actual_properties -= {"__dict__", "__weakref__"}
-    if not internal_properties <= actual_properties:
-        raise ValueError(f"{name}: missing internal properties {sorted(internal_properties - actual_properties)}")
-    actual_properties -= internal_properties - properties
     if actual_properties != properties:
         raise ValueError(f"{name}: native properties missing from stub {sorted(actual_properties - properties)}"
                          f"; missing from runtime {sorted(properties - actual_properties)}")
@@ -315,14 +317,6 @@ def _check_native_class(name: str, value: type, declaration: ast.ClassDef) -> di
             or isinstance(obj, (classmethod, staticmethod)))
         and key not in ("__new__", "__init__")
     }
-    if name == "_RangeFrequency":
-        key = "with_inferred_precision"
-        method = actual_methods.get(key)
-        if not inspect.ismethoddescriptor(method) or _runtime_signature(
-                f"{name}.{key}", method).parameters.keys() != {"self"}:
-            raise ValueError(f"{name}.{key}: expected the internal zero-argument instance method")
-        if key not in definitions:
-            del actual_methods[key]
     inherited_slots = set()
     constructor_inherits_datetime = name == "_PydtBase"
     if constructor_inherits_datetime:
@@ -426,40 +420,6 @@ def _keyword_options(value: ast.expr, owners: dict[ast.AST, ast.AST]) -> list[di
     return results
 
 
-def _starred_length(package: Path, path: Path, name: str, value: ast.expr,
-                    owners: dict[ast.AST, ast.AST]) -> int:
-    """Resolve the two reviewed carriers and reject an unknown tuple layout."""
-    if not isinstance(value, ast.Name) or value.id != "native" or path != package / "_pddt/ops.py":
-        raise ValueError("cannot statically bind starred arguments")
-    scope: ast.AST = value
-    while not isinstance(scope, ast.FunctionDef):
-        if scope not in owners:
-            raise ValueError("starred carrier has no enclosing function")
-        scope = owners[scope]
-    if (scope.name, name) == ("_from_numeric", "_pddt_number_buffer"):
-        # The non-None fourth field of _numeric_source is a typed tuple.
-        source = _read_ast(path.with_name("input.py"))
-        layout = next(node.value for node in source.body if isinstance(node, ast.Assign)
-                      and any(isinstance(target, ast.Name) and target.id == "_NumericLayout"
-                              for target in node.targets))
-        producer, = _definition_groups(source)["_numeric_source"]
-        annotation = producer.returns
-        if (isinstance(annotation, ast.Subscript) and isinstance(annotation.slice, ast.Tuple)
-                and len(annotation.slice.elts) == 4
-                and ast.unparse(annotation.slice.elts[3]) == "_NumericLayout | None"
-                and isinstance(layout, ast.Subscript) and ast.unparse(layout.value) == "tuple"
-                and isinstance(layout.slice, ast.Tuple)):
-            return len(layout.slice.elts)
-    elif (scope.name, name) == ("_binary", "_pddt_operand"):
-        # The non-None branch expands the local prepared date tuple.
-        carriers = [node.value for node in ast.walk(scope) if isinstance(node, ast.Assign)
-                    and isinstance(node.value, ast.Tuple)
-                    and any(isinstance(target, ast.Name) and target.id == value.id for target in node.targets)]
-        if len(carriers) == 1 and all(not isinstance(item, ast.Starred) for item in carriers[0].elts):
-            return len(carriers[0].elts)
-    raise ValueError("cannot determine the prepared native carrier shape")
-
-
 def _bind_native_calls(package: Path, signatures: dict[str, list[inspect.Signature]]) -> int:
     """Bind each direct call through a native symbol or module import."""
     count = 0
@@ -483,16 +443,8 @@ def _bind_native_calls(package: Path, signatures: dict[str, list[inspect.Signatu
                 continue
             location = f"{path.relative_to(package)}:{call.lineno}: {name}"
             try:
-                positional = []
-                for arg in call.args:
-                    if not isinstance(arg, ast.Starred):
-                        positional.append(arg)
-                    elif isinstance(arg.value, (ast.Tuple, ast.List)) and not any(
-                        isinstance(item, ast.Starred) for item in arg.value.elts
-                    ):
-                        positional.extend(arg.value.elts)
-                    else:
-                        positional.extend([arg] * _starred_length(package, path, name, arg.value, owners))
+                if any(isinstance(arg, ast.Starred) for arg in call.args):
+                    raise ValueError("cannot statically bind starred arguments")
                 alternatives = [_keyword_options(keyword.value, owners) if keyword.arg is None
                                 else [{keyword.arg: keyword.value}] for keyword in call.keywords]
                 for layout in product(*alternatives):
@@ -504,7 +456,7 @@ def _bind_native_calls(package: Path, signatures: dict[str, list[inspect.Signatu
                     errors = []
                     for signature in signatures.get(name, []):
                         try:
-                            signature.bind(*positional, **kwargs)
+                            signature.bind(*call.args, **kwargs)
                         except TypeError as error:
                             errors.append(str(error))
                         else:
@@ -547,6 +499,7 @@ def _opaque_native_classes(native: ModuleType) -> dict[str, type]:
 
 def check_native(package: Path, native: ModuleType) -> _NativeReport:
     """Check installed functions/classes in both directions and bind Python calls."""
+    _require_debug()
     stub = _read_ast(package / "_native.pyi")
     functions = _definition_groups(stub)
     classes = {node.name: node for node in stub.body if isinstance(node, ast.ClassDef)}
@@ -628,6 +581,7 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
 
 def _installed(command: list[str], output: Path, env: dict[str, str], language: str) -> dict[str, object]:
     """Require every original/new positive and negative location and known exports."""
+    _require_debug()
     config = output / "installed.pyright.json"
     config.write_text(json.dumps({
         "typeCheckingMode": "standard", "pythonVersion": language,
@@ -643,33 +597,42 @@ def _installed(command: list[str], output: Path, env: dict[str, str], language: 
         errors = _errors(report)
         actual = set()
         for item in errors:
-            assert "range" in item, (filename, item)
+            if "range" not in item:
+                raise AssertionError((filename, item))
             actual.add(item["range"]["start"]["line"] + 1)
-        assert status == (1 if expected else 0), (filename, status, errors)
-        assert actual == expected, (filename, sorted(actual), sorted(expected), errors)
+        if status != (1 if expected else 0):
+            raise AssertionError((filename, status, errors))
+        if actual != expected:
+            raise AssertionError((filename, sorted(actual), sorted(expected), errors))
         rows.append({"file": filename, "source_sha256": _digest(source),
                      "error_lines": sorted(actual), "engine_exit": status})
     status, report = _run(command + ["--project", str(config), "--verifytypes", "rstimes",
                                      "--ignoreexternal", "--outputjson"],
                           output / "verifytypes.json", env)
-    assert "typeCompleteness" in report, report
+    if "typeCompleteness" not in report:
+        raise AssertionError(report)
     completeness = report["typeCompleteness"]
     package = Path(completeness["packageRootDirectory"]).resolve()
-    assert package.is_relative_to(Path(sys.prefix).resolve()), package
-    assert status == 0 and not _errors(report), report["generalDiagnostics"]
-    assert completeness["exportedSymbolCounts"]["withUnknownType"] == 0, completeness
-    assert completeness["exportedSymbolCounts"]["withAmbiguousType"] == 0, completeness
-    assert completeness["completenessScore"] == 1, completeness
+    if not package.is_relative_to(Path(sys.prefix).resolve()):
+        raise AssertionError(package)
+    if status != 0 or _errors(report):
+        raise AssertionError(report["generalDiagnostics"])
+    if completeness["exportedSymbolCounts"]["withUnknownType"] != 0:
+        raise AssertionError(completeness)
+    if completeness["exportedSymbolCounts"]["withAmbiguousType"] != 0:
+        raise AssertionError(completeness)
+    if completeness["completenessScore"] != 1:
+        raise AssertionError(completeness)
     payload = {}
     for path in package.rglob("*"):
         relative = path.relative_to(package)
         if path.is_file() and "__pycache__" not in relative.parts:
             if path.suffix in (".py", ".pyi", ".so", ".pyd") or path.name == "py.typed":
                 payload[relative.as_posix()] = _digest(path)
-    return {"fixtures": rows, "original_negative_locations": 48,
-            "new_negative_locations": 4, "package": str(package),
-            "repair_negative_locations": 10,
-            "configs_construction_negative_locations": 3,
+    counts = {row["file"]: len(row["error_lines"]) for row in rows}
+    return {"fixtures": rows, "package": str(package),
+            "negative_locations_total": sum(counts.values()),
+            "negative_locations_by_fixture": counts,
             "public_types": completeness["exportedSymbolCounts"],
             "installed_payload": dict(sorted(payload.items()))}
 
@@ -682,6 +645,7 @@ def _statement_lines(path: Path, statement: str) -> list[int]:
 
 def _exceptions() -> int:
     """Reject unrecorded line suppressions and all legacy/file-wide ignore switches."""
+    _require_debug()
     manifest = json.loads((ROOT / "tests/typing/pyright_exceptions.json").read_text())
     expected = set()
     for item in manifest["entries"]:
@@ -691,7 +655,8 @@ def _exceptions() -> int:
         lines = [index + 1 for index, line in enumerate(path.read_text().splitlines())
                  if line.split("# pyright:", 1)[0].strip() == item["statement"]
                  and f"-- {item['id']};" in line]
-        assert len(lines) == 1, item
+        if len(lines) != 1:
+            raise AssertionError(item)
         expected.add((item["file"], lines[0], tuple(sorted(set(item["rules"])))))
     actual = set()
     scope = json.loads((ROOT / "pyrightconfig.json").read_text())["include"]
@@ -705,22 +670,27 @@ def _exceptions() -> int:
             if token.type != tokenize.COMMENT:
                 continue
             comment = token.string
-            assert not comment.startswith("# type: ignore"), (path, token.start)
+            if comment.startswith("# type: ignore"):
+                raise AssertionError((path, token.start))
             if not comment.startswith("# pyright:"):
                 continue
-            assert comment.startswith("# pyright: ignore["), (path, token.start, comment)
+            if not comment.startswith("# pyright: ignore["):
+                raise AssertionError((path, token.start, comment))
             rules = comment.split("[", 1)[1].split("]", 1)[0]
             actual.add((path.relative_to(ROOT).as_posix(), token.start[0],
                         tuple(sorted(rule.strip() for rule in rules.split(",")))))
-    assert actual == expected, {"unrecorded": sorted(actual - expected),
-                               "stale": sorted(expected - actual)}
+    if actual != expected:
+        raise AssertionError({"unrecorded": sorted(actual - expected),
+                              "stale": sorted(expected - actual)})
     return len(actual)
 
 
 def _full(command: list[str], output: Path, env: dict[str, str], oracle: Path,
           language: str) -> dict[str, object]:
     """Check all active code with original upstream symbols and exact demo diagnostics."""
-    assert oracle.is_dir() and (oracle / "delta.pyi").is_file(), oracle
+    _require_debug()
+    if not (oracle.is_dir() and (oracle / "delta.pyi").is_file()):
+        raise AssertionError(oracle)
     symbols = output / "oracle-symbols/cytimes"
     symbols.mkdir(parents=True, exist_ok=True)
     inputs = {}
@@ -744,13 +714,16 @@ def _full(command: list[str], output: Path, env: dict[str, str], oracle: Path,
             expected[(item["file"], line, rule)] += count
     actual: Counter[tuple[str, int, str]] = Counter()
     for item in _errors(report):
-        assert "range" in item, item
+        if "range" not in item:
+            raise AssertionError(item)
         key = (Path(item["file"]).resolve().relative_to(ROOT).as_posix(),
                item["range"]["start"]["line"] + 1, item.get("rule", ""))
         actual[key] += 1
-    assert actual == expected, {"unexpected": list((actual - expected).items()),
-                               "missing": list((expected - actual).items())}
-    assert status == (1 if expected else 0), status
+    if actual != expected:
+        raise AssertionError({"unexpected": list((actual - expected).items()),
+                              "missing": list((expected - actual).items())})
+    if status != (1 if expected else 0):
+        raise AssertionError(status)
     return {"files_analyzed": report["summary"]["filesAnalyzed"],
             "expected_demo_diagnostics": sum(expected.values()), "unexpected_errors": 0,
             "engine_exit": status, "documented_line_exceptions": _exceptions(),
@@ -759,6 +732,7 @@ def _full(command: list[str], output: Path, env: dict[str, str], oracle: Path,
 
 def main() -> None:
     """Run installed parity by default; full mode adds every active implementation/tool/demo."""
+    _require_debug()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--oracle-package", type=Path)
@@ -777,18 +751,22 @@ def main() -> None:
     print(f"Native signatures: {ffi['functions']} functions, {len(ffi['classes'])} exported classes, "
           f"{ffi['call_sites']} directly bound Python calls.")
     executable = ROOT / "tools/typing/node_modules/pyright/index.js"
-    assert executable.is_file(), "Install the pinned checker: npm --prefix tools/typing ci --ignore-scripts --omit=optional"
+    if not executable.is_file():
+        raise AssertionError("Install the pinned checker: npm --prefix tools/typing ci --ignore-scripts --omit=optional")
     node = shutil.which("node")
-    assert node is not None, f"Install Node {NODE_VERSION}"
+    if node is None:
+        raise AssertionError(f"Install Node {NODE_VERSION}")
     version = subprocess.check_output([node, "--version"], text=True).strip()
-    assert version == NODE_VERSION, (version, NODE_VERSION)
+    if version != NODE_VERSION:
+        raise AssertionError((version, NODE_VERSION))
     env = dict(os.environ, VIRTUAL_ENV=sys.prefix)
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
     command = [node, str(executable), "--pythonpath", sys.executable]
     result = {"checker": PYRIGHT_VERSION, "node": version, "python_version": args.python_version,
               "native_ffi": ffi, "installed": _installed(command, output, env, args.python_version)}
     if args.full:
-        assert args.oracle_package is not None, "Full mode needs the existing frozen cyTimes oracle package directory"
+        if args.oracle_package is None:
+            raise AssertionError("Full mode needs the existing frozen cyTimes oracle package directory")
         result["full"] = _full(command, output, env, args.oracle_package.resolve(), args.python_version)
     (output / "typing.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))

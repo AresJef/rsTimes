@@ -11,12 +11,16 @@ from importlib import import_module
 import inspect
 import json
 from pathlib import Path
+import re
+import tomllib
 from types import ModuleType
 from zoneinfo import ZoneInfo
 
 import rstimes
 
 ROOT = Path(__file__).resolve().parents[1]
+DOCS_VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+DOCS_LINK = re.compile(r"https://aresjef\.github\.io/rsTimes/([^/\s]*)/")
 PUBLIC_MODULES = ("__init__", "delta", "errors", "parser", "pddt", "pldt", "pydt")
 # Polars and pandas register these class bodies as public accessors.
 NAMESPACES = {"pddt": {"_PddtNamespace"}, "pldt": {"_SeriesNamespace", "_ExprNamespace"}}
@@ -126,6 +130,22 @@ def example_globals(imported: ModuleType, path: Path, tree: ast.Module) -> dict[
     return namespace
 
 
+def version_link_mismatches(package: Path) -> list[dict[str, object]]:
+    """Check every guide link, including implementations shadowed by stubs."""
+    mismatches = []
+    for path in sorted(package.rglob("*")):
+        relative = path.relative_to(package)
+        if (path.suffix not in {".py", ".pyi"} or "__pycache__" in relative.parts
+                or not path.is_file()):
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for match in DOCS_LINK.finditer(line):
+                if match[1] != DOCS_VERSION:
+                    mismatches.append({"file": relative.as_posix(), "line": number,
+                                       "expected": DOCS_VERSION, "actual": match[1]})
+    return mismatches
+
+
 def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) -> dict[str, object]:
     """Check declared public definitions and run examples using the installed package."""
     runner = doctest.DocTestRunner()
@@ -178,7 +198,8 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
         rows.append({"file": path.name, "definitions": len(definitions),
                      "runtime_definitions": len(expected), "inherited_declarations": inherited})
     summary = runner.summarize()
-    return {"files": rows, "definitions": sum(row["definitions"] for row in rows),
+    return {"version_link_mismatches": version_link_mismatches(package),
+            "files": rows, "definitions": sum(row["definitions"] for row in rows),
             "missing": missing, "examples": summary.attempted, "example_failures": summary.failed}
 
 
@@ -192,7 +213,7 @@ def main() -> int:
     result["native"] = import_module("rstimes._native").__file__
     (args.evidence_dir / "public-docs-audit.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
-    return int(bool(result["missing"] or result["example_failures"]))
+    return int(bool(result["missing"] or result["example_failures"] or result["version_link_mismatches"]))
 
 
 if __name__ == "__main__":
