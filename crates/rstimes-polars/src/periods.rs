@@ -1,12 +1,10 @@
 //! Calendar boundaries and grid/Snap/fraction operations on native columns.
 use super::finish::{Failure, Kind};
 use crate::epoch::Unit;
-use crate::period::{Period, Snap};
+use crate::period::{Driver, Operation as CoreOperation, Period, Snap};
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
-use rstimes_core::zone::regional::{self, SnapCache};
 use serde::{Deserialize, Serialize};
-const DAY: i128 = 86_400_000_000_000;
 impl From<crate::period::Error> for Failure {
     fn from(error: crate::period::Error) -> Self {
         match error {
@@ -41,6 +39,27 @@ pub enum Operation {
     /// Select fsp processing.
     Fsp(i64),
 }
+
+// Keep the signed-128 plugin wire format in the Polars adapter.
+impl From<Operation> for CoreOperation {
+    fn from(operation: Operation) -> Self {
+        match operation {
+            Operation::Boundary {
+                period,
+                mode,
+                query,
+            } => Self::Boundary {
+                period,
+                mode,
+                query,
+            },
+            Operation::Round { step, mode } => Self::Round { step, mode },
+            Operation::Snap(period) => Self::Snap(period),
+            Operation::Fsp(precision) => Self::Fsp(precision),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Versioned prepared period operation and its public error entry.
@@ -109,143 +128,6 @@ fn meta(source: &Field, spec: &Spec) -> Result<Field, Failure> {
         }
     };
     Ok(Field::new(source.name().clone(), dtype))
-}
-fn aligned(value: i128, unit: Unit, end: bool) -> Result<i128, Failure> {
-    crate::period::align(value, unit.nanos(), end).map_err(Failure::from)
-}
-fn edge(
-    bounds: (i128, i128),
-    end: bool,
-    clock: bool,
-    source: (i128, i128),
-    zone: Option<&Zone>,
-    unit: Unit,
-) -> Result<Option<i128>, Failure> {
-    let (lower, upper) = bounds;
-    let fixed = zone.map_or(Some(0), Zone::fixed_seconds);
-    if let Some(offset) = fixed {
-        let offset = i128::from(offset) * 1_000_000_000;
-        let wall = if end { upper - 1 } else { lower };
-        let value = aligned(wall - offset, unit, end)?;
-        return Ok((lower..upper).contains(&(value + offset)).then_some(value));
-    }
-    let zone = zone.ok_or_else(|| Failure::new(Kind::Runtime, "missing period region"))?;
-    Ok(regional::boundary(
-        bounds,
-        end,
-        clock,
-        || Ok(Some(source.1 - source.0)),
-        zone,
-        unit.nanos(),
-    )?
-    .map(|value| value.instant))
-}
-fn point(
-    operation: Operation,
-    wall: i128,
-    source: i128,
-    zone: Option<&Zone>,
-    unit: Unit,
-    snap: &mut Option<(Snap, SnapCache)>,
-) -> Result<Option<i128>, Failure> {
-    Ok(match operation {
-        Operation::Boundary {
-            period,
-            mode,
-            query,
-        } => {
-            let (lower, upper) = period.bounds(wall)?;
-            let end = mode % 2 == 1;
-            if mode < 2 {
-                let day = (if end { upper - 1 } else { lower }).div_euclid(DAY);
-                let target = day * DAY + wall.rem_euclid(DAY);
-                Some(if target == wall {
-                    source
-                } else {
-                    match zone {
-                        None => target,
-                        Some(zone) => {
-                            if let Some(offset) = zone.fixed_seconds() {
-                                target - i128::from(offset) * 1_000_000_000
-                            } else {
-                                regional::automatic(target, source, wall, zone)?
-                            }
-                        }
-                    }
-                })
-            } else {
-                if query {
-                    if !(lower..upper).contains(&wall) {
-                        return Ok(None);
-                    }
-                    let edge_day = (if end { upper - 1 } else { lower }).div_euclid(DAY);
-                    let source_day = wall.div_euclid(DAY);
-                    if source_day != edge_day
-                        && (zone.is_none_or(|zone| zone.fixed_seconds().is_some())
-                            || (source_day - edge_day).abs() > 2)
-                    {
-                        return Ok(None);
-                    }
-                }
-                edge(
-                    (lower, upper),
-                    end,
-                    period.clock(),
-                    (source, wall),
-                    zone,
-                    unit,
-                )?
-            }
-        }
-        Operation::Round { step, mode } => {
-            let target = crate::period::rounded(wall, step, mode)?;
-            Some(if target == wall {
-                source
-            } else {
-                match zone {
-                    None => target,
-                    Some(zone) => {
-                        if let Some(offset) = zone.fixed_seconds() {
-                            target - i128::from(offset) * 1_000_000_000
-                        } else {
-                            regional::rounded(target, source, step, mode, zone)?.instant
-                        }
-                    }
-                }
-            })
-        }
-        Operation::Snap(_) => {
-            let (spec, cache) = snap
-                .as_mut()
-                .ok_or_else(|| Failure::new(Kind::Runtime, "Snap preparation was lost"))?;
-            Some(match zone.map_or(Some(0), Zone::fixed_seconds) {
-                Some(seconds) => regional::fixed_snap(
-                    *spec,
-                    wall,
-                    source,
-                    i128::from(seconds) * 1_000_000_000,
-                    unit.nanos(),
-                )?,
-                None => {
-                    regional::snap(
-                        *spec,
-                        wall,
-                        source,
-                        zone.ok_or_else(|| Failure::new(Kind::Runtime, "missing Snap region"))?,
-                        unit.nanos(),
-                        cache,
-                    )?
-                    .instant
-                }
-            })
-        }
-        // Every supported IANA/fixed offset is an integer number of seconds.
-        // Truncating within this real second needs no civil/DST conversion.
-        Operation::Fsp(precision) => {
-            let step = 10i128.pow((9 - precision) as u32);
-            Some(source.div_euclid(step) * step)
-        }
-    })
 }
 fn no_op(operation: Operation, unit: Unit) -> bool {
     let fine = |step| step <= unit.nanos() && unit.nanos() % step == 0 && 1_000_000_000 % step == 0;
@@ -353,10 +235,11 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
     );
     let mut flags =
         BooleanChunkedBuilder::new(source.name().clone(), if query { source.len() } else { 0 });
-    let mut snap = match spec.operation {
-        Operation::Snap(period) => Some((Snap::new(period), SnapCache::new(true))),
-        _ => None,
-    };
+    let fixed_ns = zone
+        .as_ref()
+        .map_or(Some(0), Zone::fixed_seconds)
+        .map(|s| i128::from(s) * 1_000_000_000);
+    let mut driver = Driver::new(spec.operation.into(), unit.nanos(), fixed_ns, zone, true)?;
     let mut push = |row: usize, source: Option<i128>| -> Result<(), Failure> {
         let Some(source) = source else {
             if query {
@@ -377,24 +260,9 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
             }
             return Ok(());
         }
-        let wall = zone
-            .as_ref()
-            .map_or(Ok(source), |zone| zone.wall(source))
-            .map_err(|e| Failure::from(e).at(row))?;
-        if let Operation::Boundary {
-            period,
-            mode,
-            query: true,
-        } = spec.operation
-            && mode < 2
-        {
-            let (lower, upper) = period.bounds(wall)?;
-            let day = (if mode % 2 == 1 { upper - 1 } else { lower }).div_euclid(DAY);
-            flags.append_value(day == wall.div_euclid(DAY));
-            return Ok(());
-        }
-        let target = point(spec.operation, wall, source, zone.as_ref(), unit, &mut snap)
-            .map_err(|e| e.at(row))?;
+        let target = driver
+            .point(source)
+            .map_err(|error| Failure::from(error).at(row))?;
         if query {
             flags.append_value(target == Some(source));
         } else {

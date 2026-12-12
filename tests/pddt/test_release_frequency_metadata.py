@@ -194,6 +194,11 @@ def test_unproven_metadata_reaches_the_public_validator(monkeypatch, kwargs):
     ("60min", pd.offsets.Hour()),
     ("60min", pd.offsets.Minute(30)),
     ("1h", pd.offsets.Minute(60)),
+    ("ME", pd.offsets.BQuarterEnd()),
+    ("BQE-MAR", pd.offsets.BQuarterEnd(startingMonth=2)),
+    ("2BQE-MAR", pd.offsets.BQuarterEnd(startingMonth=3)),
+    ("SME-1", pd.offsets.SemiMonthEnd(day_of_month=15)),
+    ("SME-1", pd.offsets.BQuarterEnd()),
 ])
 def test_replaced_metadata_is_validated_against_the_generated_values(monkeypatch, source, replacement):
     from rstimes import pddt as pddt_module

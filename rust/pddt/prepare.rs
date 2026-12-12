@@ -1,14 +1,11 @@
 //! One-pass collection preparation, with no Python datetime text intermediate.
-use super::common::{Rows, Source, finish};
+use super::common::{Rows, finish};
 use crate::epoch::{self, Options, Unit, Zone};
 use crate::parser::config::{Configs, FormatRules};
 use crate::parser::fields::{Lenient, Nano, Policy, Strict};
 use polars::prelude::Series;
 use pyo3::prelude::*;
-use pyo3::types::{
-    PyBytes, PyDate, PyDateTime, PyFloat, PyInt, PyList, PyString, PyTuple, PyTzInfo,
-    PyTzInfoAccess,
-};
+use pyo3::types::{PyBytes, PyDate, PyDateTime, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pyo3_polars::PySeries;
 
 #[pyfunction]
@@ -367,35 +364,6 @@ fn _pddt_prepare<'py>(
                     )
                 };
             }
-            // This tuple and all its exact builtin values are immutable. No
-            // later row can need a previous source zone or run a source hook.
-            if target.is_some_and(|zone| !zone.is_none())
-                && values
-                    .get_item(0)
-                    .is_ok_and(|item| item.is_exact_instance_of::<PyDateTime>())
-            {
-                let fixed_type = PyTzInfo::utc(py)?.get_type();
-                if values.iter().all(|item| {
-                    item.cast_exact::<PyDateTime>().is_ok_and(|date| {
-                        date.get_tzinfo()
-                            .is_some_and(|zone| zone.get_type().is(&fixed_type))
-                    })
-                }) {
-                    rows.reserve(values.len())?;
-                    for (i, item) in values.iter().enumerate() {
-                        let parsed = epoch::read(&item, &opts).map_err(|e| {
-                            crate::error_context::item(py, e, entry, "data", i, Some(&item), false)
-                        })?;
-                        rows.unit = rows.unit.max(parsed.unit);
-                        rows.values.push(Some(parsed.nanos));
-                        rows.sources.push(Source {
-                            zone: 0,
-                            instant: true,
-                        });
-                    }
-                    return finish(py, rows, requested, target, entry, &policy);
-                }
-            }
         }
     }
     let mut reader = Reader::new(opts, rows.unit);
@@ -468,10 +436,8 @@ fn _pddt_dates<'py>(
                 | NumpyUnit::Nanosecond
         ))
     .then_some(rows.unit.nanos());
-    let mut raw = [0; 8];
     for (index, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
-        raw.copy_from_slice(bytes);
-        let ticks = i64::from_ne_bytes(raw);
+        let ticks = i64::from_ne_bytes(*bytes);
         if validity.missing(index, ticks) {
             rows.missing();
             continue;

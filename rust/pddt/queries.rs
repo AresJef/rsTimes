@@ -338,13 +338,20 @@ fn dense_years<'py>(
     ticks: &[[u8; 8]],
     unit: Unit,
     entry: &str,
-) -> PyResult<Bound<'py, PyByteArray>> {
+) -> PyResult<Option<Bound<'py, PyByteArray>>> {
     let mut cached = None;
     let scale = unit.nanos();
-    PyByteArray::new_with(py, ticks.len() * 4, |out| {
+    let mut dense = true;
+    let years = PyByteArray::new_with(py, ticks.len() * 4, |out| {
         let fill = || {
             for (i, (tick, out)) in ticks.iter().zip(out.as_chunks_mut::<4>().0).enumerate() {
-                let wall = i128::from(i64::from_ne_bytes(*tick)) * scale;
+                let tick = i64::from_ne_bytes(*tick);
+                if tick == i64::MIN {
+                    // Missing years need the general mask and float64 result.
+                    dense = false;
+                    break;
+                }
+                let wall = i128::from(tick) * scale;
                 let year = fact::<200>(wall, None, &mut cached)
                     .map_err(|error| QueryError::Calendar(i, error))?;
                 // At most i64 milliseconds from the epoch. An i32 year fits.
@@ -354,7 +361,8 @@ fn dense_years<'py>(
         };
         run_native(py, std::mem::size_of_val(ticks), fill)
             .map_err(|error: QueryError| error.attached(py, entry))
-    })
+    })?;
+    Ok(dense.then_some(years))
 }
 
 #[pyfunction]
@@ -389,11 +397,14 @@ fn _pddt_query<'py>(
     let ticks = data.as_chunks::<8>().0;
     if query == 200
         && target.is_none()
-        && zone.is_none()
         && !matches!(unit, Unit::Second)
-        && ticks.iter().all(|raw| i64::from_ne_bytes(*raw) != i64::MIN)
+        && super::common::fixed_offset(
+            py,
+            &zone.map_or(Zone::Naive, |z| Zone::Object(z.clone().unbind())),
+        )? == Some(0)
+        && let Some(years) = dense_years(py, ticks, unit, entry)?
     {
-        return Ok((dense_years(py, ticks, unit, entry)?.into_any(), None));
+        return Ok((years.into_any(), None));
     }
     macro_rules! dispatch {($($id:literal),*)=>{match query {$($id=>loop_query::<$id>(py,data,unit,zone,target,entry),)*_=>Err(crate::error_context::runtime("unknown native query"))}};}
     let (bytes, mask) = dispatch!(

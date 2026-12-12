@@ -182,11 +182,9 @@ impl Increment {
         self.months == 0 && self.days == 0 && self.clock == 0
     }
 
-    /// Return whether the increment contains a calendar month or whole-day component.
-    pub fn shifts_months_and_days(&self) -> bool {
-        // The prepared clock delta belongs to the same calendar shift
-        // from each time on a given source day, even across midnight.
-        self.months != 0 && self.days != 0
+    /// A month shift depends on the source date, but not its time of day.
+    pub fn shifts_months(&self) -> bool {
+        self.months != 0
     }
 }
 

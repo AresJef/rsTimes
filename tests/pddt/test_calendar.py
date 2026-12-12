@@ -116,3 +116,28 @@ def test_valid_nanosecond_lower_boundary_does_not_degrade_for_midnight_intermedi
     assert same.unit=='ns' and same.asi8[0]==x.asi8[0]
     later=x.to_time(hour=1)
     assert later.unit=='ns' and later[0].hour==1
+
+
+@pytest.mark.parametrize("container", [list, tuple])
+def test_fixed_datetime_inputs_month_shift_and_zero_offset_years(container):
+    from datetime import timezone
+
+    zone = timezone(timedelta(hours=5, minutes=30))
+    dates = container(datetime(2024, 1, 31, hour, 30, tzinfo=zone) for hour in (0, 23))
+    source = Pddt(dates, tz=zone, unit="us")
+    assert source.tolist() == list(dates)
+    shifted = source.add(months=1, hours=2)
+    assert shifted.tolist() == [
+        datetime(2024, 2, 29, 2, 30, tzinfo=zone),
+        datetime(2024, 3, 1, 1, 30, tzinfo=zone),
+    ]
+    combined = source.add(years=1, quarters=1, weeks=1, hours=-2)
+    assert combined.tolist() == [
+        datetime(2025, 5, 6, 22, 30, tzinfo=zone),
+        datetime(2025, 5, 7, 21, 30, tzinfo=zone),
+    ]
+    utc = Pddt(dates, tz=timezone.utc, unit="us")
+    assert utc.year.tolist() == [2024, 2024]
+    assert utc.year.dtype == np.dtype("int32")
+    missing = Pddt([*dates, None], tz=timezone.utc, unit="us").year
+    np.testing.assert_array_equal(missing, [2024, 2024, np.nan])
