@@ -34,6 +34,16 @@ pub(super) fn from_us(us: i64) -> PyResult<[i64; 7]> {
     ])
 }
 
+fn resolve_zone<'py>(tz: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let py = tz.py();
+    REPLACE_TIMEZONE
+        .get(py)
+        .ok_or_else(|| crate::error_context::value_error("Pydt not registered"))?
+        .bind(py)
+        .call1((tz,))
+        .map_err(crate::error_context::external)
+}
+
 /// Construct once for immutable standard zones; dynamic zones retain replace callbacks.
 fn factory_result<'py>(
     class: &Bound<'py, PyType>,
@@ -62,12 +72,7 @@ fn factory_result<'py>(
     let zone = if direct {
         tz.clone()
     } else {
-        REPLACE_TIMEZONE
-            .get(py)
-            .ok_or_else(|| crate::error_context::value_error("Pydt not registered"))?
-            .bind(py)
-            .call1((tz,))
-            .map_err(crate::error_context::external)?
+        resolve_zone(tz)?
     };
     let fixed =
         unsafe { ffi::Py_TYPE(zone.as_ptr()) == ffi::Py_TYPE(ffi::PyDateTime_TimeZone_UTC()) };
@@ -78,9 +83,17 @@ fn factory_result<'py>(
         return normalize_construct(allocate(class, fields, &zone, 0)?);
     }
     let naive = allocate(class, fields, py.None().bind(py), 0)?;
+    replace_zone(&naive, &zone)
+}
+
+fn replace_zone<'py>(
+    value: &Bound<'py, PyAny>,
+    zone: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = value.py();
     let kwargs = pyo3::types::PyDict::new(py);
     kwargs.set_item("tzinfo", zone)?;
-    naive
+    value
         .call_method("replace", (), Some(&kwargs))
         .map_err(crate::error_context::external)
 }
@@ -98,8 +111,12 @@ pub(super) fn _pydt_from_seconds<'py>(
         ffi::PyLong_Check(value.as_ptr()) != 0 || ffi::PyFloat_Check(value.as_ptr()) != 0
     };
     if !numeric {
-        return crate::parser::objects::convert(py, value, Some(class.as_any()))
-            .map(|v| v.into_bound(py));
+        let parsed =
+            crate::parser::objects::convert(py, value, Some(class.as_any()))?.into_bound(py);
+        if tz.is_none() {
+            return Ok(parsed);
+        }
+        return replace_zone(&parsed, &resolve_zone(tz)?);
     }
     let fields = (|| -> PyResult<_> {
         let micros = crate::parser::objects::numeric_microseconds(value)?;

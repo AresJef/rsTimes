@@ -4,12 +4,13 @@ use crate::parser::fields::{Fields, Iso, Lenient, Nano, Policy, Precision, Stric
 
 use polars::prelude::TimeUnit;
 use pyo3::prelude::*;
-use pyo3::types::{PyDateTime, PyTzInfoAccess};
+use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyFloat, PyInt, PyString, PyTzInfoAccess};
 use pyo3::{Borrowed, ffi};
 use pyo3_polars::PySeries;
 use pyo3_polars::export::polars_arrow::temporal_conversions::{
     timestamp_ms_to_datetime_opt, timestamp_us_to_datetime_opt,
 };
+pub(crate) use rstimes_core::epoch::Unit;
 
 /// Test the real cached Series ancestry without imports or name-based hints.
 pub(crate) fn is_polars_series(value: &Bound<'_, PyAny>) -> bool {
@@ -20,9 +21,6 @@ pub(crate) fn is_polars_series(value: &Bound<'_, PyAny>) -> bool {
     // SAFETY: both the live object and interpreter-owned class remain valid.
     unsafe { ffi::PyType_IsSubtype(ffi::Py_TYPE(value.as_ptr()), series.as_type_ptr()) != 0 }
 }
-use pyo3::types::{PyDelta, PyDeltaAccess, PyFloat, PyInt, PyString};
-
-pub(crate) use rstimes_core::epoch::Unit;
 
 /// Validate a public unit at the Python boundary.
 #[inline]
@@ -245,14 +243,15 @@ pub(crate) fn read(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult
 fn read_text<P: Policy>(input: &Bound<'_, PyString>, opts: &Options<'_, '_>) -> PyResult<Parsed> {
     let py = input.py();
     let fields = crate::parser::read_fields::<P>(
-        py,
         input,
         opts.default,
-        opts.yearfirst,
-        opts.dayfirst,
-        opts.ignoretz,
-        P::ISO_ONLY || opts.isoformat,
-        opts.cfg,
+        crate::parser::ParseOptions {
+            yearfirst: opts.yearfirst,
+            dayfirst: opts.dayfirst,
+            ignoretz: opts.ignoretz,
+            isoformat: P::ISO_ONLY || opts.isoformat,
+            cfg: opts.cfg,
+        },
     )?;
     from_fields(py, &fields, opts.default, opts.ignoretz)
 }
@@ -273,9 +272,8 @@ fn read_nontext(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult<Pa
         if unsafe { ffi::PyDateTime_GET_YEAR(value.as_ptr()) == 1 } {
             crate::interop::reject_nat(value, "parse_to_epoch", "dtobj")?;
         }
-        if unsafe { ffi::PyDateTime_Check(value.as_ptr()) != 0 }
-            && crate::interop::is_timestamp(value)?
-        {
+        let datetime = unsafe { ffi::PyDateTime_Check(value.as_ptr()) != 0 };
+        if datetime && crate::interop::is_timestamp(value)? {
             let mut result = crate::interop::timestamp_ticks(value)?;
             let [year, month, day, hour, minute, second, microsecond] =
                 crate::interop::timestamp_local_fields(value)?;
@@ -303,48 +301,47 @@ fn read_nontext(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult<Pa
         // reading it. Existing datetime subclasses retain their actual UTC callback.
         unsafe {
             let ptr = value.as_ptr();
-            if ffi::PyDate_Check(ptr) != 0 {
-                let days = crate::calendar::ordinal(
-                    i64::from(ffi::PyDateTime_GET_YEAR(ptr)),
-                    i64::from(ffi::PyDateTime_GET_MONTH(ptr)),
-                    i64::from(ffi::PyDateTime_GET_DAY(ptr)),
-                ) - 719_163;
-                let mut ns = i128::from(days) * 86_400_000_000_000;
-                let mut zone = Zone::Naive;
-                if ffi::PyDateTime_Check(ptr) != 0 {
-                    ns += ((i128::from(ffi::PyDateTime_DATE_GET_HOUR(ptr)) * 60
-                        + i128::from(ffi::PyDateTime_DATE_GET_MINUTE(ptr)))
-                        * 60
-                        + i128::from(ffi::PyDateTime_DATE_GET_SECOND(ptr)))
-                        * 1_000_000_000
-                        + i128::from(ffi::PyDateTime_DATE_GET_MICROSECOND(ptr)) * 1000;
-                    if !opts.ignoretz
-                        && ffi::PyDateTime_DATE_GET_TZINFO(ptr) != ffi::Py_None()
-                        && let Some(offset) = offset_us(
-                            &value
-                                .call_method0("utcoffset")
-                                .map_err(crate::error_context::external)?,
-                        )?
-                    {
-                        ns -= i128::from(offset) * 1000;
-                        zone = Zone::Object(
-                            value
-                                .getattr("tzinfo")
-                                .map_err(crate::error_context::external)?
-                                .unbind(),
-                        );
-                    }
+
+            let days = crate::calendar::ordinal(
+                i64::from(ffi::PyDateTime_GET_YEAR(ptr)),
+                i64::from(ffi::PyDateTime_GET_MONTH(ptr)),
+                i64::from(ffi::PyDateTime_GET_DAY(ptr)),
+            ) - 719_163;
+            let mut ns = i128::from(days) * 86_400_000_000_000;
+            let mut zone = Zone::Naive;
+            if datetime {
+                ns += ((i128::from(ffi::PyDateTime_DATE_GET_HOUR(ptr)) * 60
+                    + i128::from(ffi::PyDateTime_DATE_GET_MINUTE(ptr)))
+                    * 60
+                    + i128::from(ffi::PyDateTime_DATE_GET_SECOND(ptr)))
+                    * 1_000_000_000
+                    + i128::from(ffi::PyDateTime_DATE_GET_MICROSECOND(ptr)) * 1000;
+                if !opts.ignoretz
+                    && ffi::PyDateTime_DATE_GET_TZINFO(ptr) != ffi::Py_None()
+                    && let Some(offset) = offset_us(
+                        &value
+                            .call_method0("utcoffset")
+                            .map_err(crate::error_context::external)?,
+                    )?
+                {
+                    ns -= i128::from(offset) * 1000;
+                    zone = Zone::Object(
+                        value
+                            .getattr("tzinfo")
+                            .map_err(crate::error_context::external)?
+                            .unbind(),
+                    );
                 }
-                return Ok(Parsed {
-                    nanos: ns,
-                    unit: if ffi::PyDateTime_Check(ptr) != 0 {
-                        Unit::Microsecond
-                    } else {
-                        Unit::Second
-                    },
-                    zone,
-                });
             }
+            return Ok(Parsed {
+                nanos: ns,
+                unit: if datetime {
+                    Unit::Microsecond
+                } else {
+                    Unit::Second
+                },
+                zone,
+            });
         }
     }
     if value.is_instance_of::<PyInt>() {

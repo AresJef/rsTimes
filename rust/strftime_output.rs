@@ -153,11 +153,8 @@ fn _pddt_strftime<'py>(
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date output buffer"));
     }
-    let timestamp = crate::interop::timestamp_class(py)?;
     let quantum = crate::epoch::parse_unit(unit)?.nanos();
-    let kwargs = PyDict::new(py);
-    kwargs.set_item("unit", unit)?;
-    kwargs.set_item("tz", zone)?;
+    let mut fallback = None;
     let numeric = numeric_zone(py, zone, &context.plan)?;
     let lower = i128::from(crate::calendar::ordinal(1000, 1, 1) - 719_163) * 86_400_000_000_000;
     let upper = i128::from(crate::calendar::ordinal(10000, 1, 1) - 719_163) * 86_400_000_000_000;
@@ -191,8 +188,18 @@ fn _pddt_strftime<'py>(
                     return Ok(());
                 }
             }
+            let (timestamp, kwargs) = match &fallback {
+                Some(pair) => pair,
+                None => {
+                    let timestamp = crate::interop::timestamp_class(py)?;
+                    let kwargs = PyDict::new(py);
+                    kwargs.set_item("unit", unit)?;
+                    kwargs.set_item("tz", zone)?;
+                    fallback.insert((timestamp, kwargs))
+                }
+            };
             let value = timestamp
-                .call((tick,), Some(&kwargs))
+                .call((tick,), Some(kwargs))
                 .map_err(crate::error_context::external)?;
             let fraction = if *has_fraction.get_or_insert_with(|| context.plan.has_fraction()) {
                 let micros = value.getattr("microsecond")?.extract::<u32>()?;

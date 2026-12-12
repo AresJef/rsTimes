@@ -38,7 +38,6 @@ fn result_inner<'py, const SELECTION: bool>(
     fields: [i64; 7],
     local: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let py = value.py();
     if !(1..=9999).contains(&fields[0]) {
         return Err(crate::error_context::overflow(
             "result is outside years 1 through 9999",
@@ -48,9 +47,7 @@ fn result_inner<'py, const SELECTION: bool>(
         return Ok(value.clone().into_any());
     }
     let class = value.get_type();
-    // SAFETY: the checked live datetime owns its timezone reference.
-    let tz =
-        unsafe { Bound::from_borrowed_ptr(py, ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr())) };
+    let tz = _pydt_stored_timezone(value);
     let (fields, fold) = if local && !ordinary_zone(&tz) {
         calendar_target::<SELECTION>(value, fields, &tz)?
     } else {

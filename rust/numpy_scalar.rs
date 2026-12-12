@@ -509,53 +509,12 @@ pub(crate) fn datetime_microseconds(value: &Bound<'_, PyAny>) -> PyResult<Option
 
 /// Construct the same builtin datetime through the initialized public C API.
 /// # Errors
-/// Retains Python's date bounds and allocation errors, with SDK initialization
-/// as the fallback when the datetime capsule has not yet been populated.
+/// Retains Python's date bounds and allocation errors.
 #[inline(always)]
 fn native_datetime<'py>(py: Python<'py>, parts: [i64; 7]) -> PyResult<Bound<'py, PyDateTime>> {
-    let [year, month, day, hour, minute, second, microsecond] = parts;
-    let year = year as i32;
-    let (month, day, hour, minute, second) = (
-        month as u8,
-        day as u8,
-        hour as u8,
-        minute as u8,
-        second as u8,
-    );
-    let microsecond = microsecond as u32;
-    if let Some(api) = unsafe { pyo3::ffi::PyDateTimeAPI().as_ref() } {
-        // SAFETY: The SDK owns the initialized capsule and its ready type.
-        // The public constructor validates the same builtin bounds and returns
-        // an owned reference or NULL with an exception. This is the same naive,
-        // fold-zero value; no user constructor or timezone callback is skipped.
-        let pointer = unsafe {
-            (api.DateTime_FromDateAndTimeAndFold)(
-                year,
-                i32::from(month),
-                i32::from(day),
-                i32::from(hour),
-                i32::from(minute),
-                i32::from(second),
-                microsecond as i32,
-                pyo3::ffi::Py_None(),
-                0,
-                api.DateTimeType,
-            )
-        };
-        return unsafe { Bound::from_owned_ptr_or_err(py, pointer) }
-            .map(|value| unsafe { value.cast_into_unchecked::<PyDateTime>() });
-    }
-    PyDateTime::new(
-        py,
-        year,
-        month,
-        day,
-        hour,
-        minute,
-        second,
-        microsecond,
-        None,
-    )
+    crate::interop::new_datetime_with_fold(py, parts.map(|field| field as i32), None, 0)?
+        .cast_into::<PyDateTime>()
+        .map_err(Into::into)
 }
 
 #[cfg(test)]

@@ -37,14 +37,11 @@ pub(crate) fn uses_native_new(class: &Bound<'_, PyType>) -> bool {
     }
 }
 
-/// Initialize a base Delta using the already verified ready type.
-///
-/// This is the same pinned PyO3 initializer bridge used by bulk allocation.
-/// Keeping it here gives dependency upgrades one place to audit; PyO3 still
-/// owns every payload, borrow, thread and Python storage initialization.
+/// Allocate a complete Delta through the pinned PyO3 initializer.
 /// # Safety
-/// class must be this interpreter's live exact Delta type while attached.
-/// The returned pointer owns one reference; allocation errors propagate.
+/// The caller must hold the interpreter's live exact Delta class (numeric
+/// dispatch and bulk), or a verified subtype (state restoration). PyO3 owns
+/// subtype dict and weakref initialization. The result owns one reference.
 #[inline(always)]
 pub(crate) unsafe fn new_delta(
     py: Python<'_>,
@@ -208,19 +205,8 @@ pub(crate) fn inherited_inequality<'py>(
             .call1((receiver, other))
             .map_err(crate::error_context::external)?
     } else {
-        // SAFETY: the owned descriptor and receiver remain live throughout
-        // binding; its type owns this public slot. A null result propagates.
-        let get = descriptor_get(&equality);
-        let bound = if let Some(get) = get {
-            unsafe {
-                Bound::from_owned_ptr_or_err(
-                    py,
-                    get(equality.as_ptr(), receiver.as_ptr(), actual.as_ptr()),
-                )?
-            }
-        } else {
-            equality
-        };
+        let bound = bind_descriptor(&equality, receiver.as_any(), &actual)
+            .map_err(crate::error_context::external)?;
         bound
             .call1((other,))
             .map_err(crate::error_context::external)?
@@ -572,7 +558,7 @@ unsafe fn direct(
 ) -> *mut ffi::PyObject {
     // CPython calls METH_O with non-null live objects and an attached thread.
     // Borrowed references stay within the complete callback. CPython keeps
-    // both objects alive. PyDescr_NewMethod checks its d_type receiver before
+    // both objects alive. The method descriptor checks its d_type receiver before
     // invoking METH_O, including an explicit Delta.__add__(receiver, operand).
     let py = unsafe { Python::assume_attached() };
     let outcome = catch_unwind(AssertUnwindSafe(|| -> PyResult<_> {
@@ -634,12 +620,6 @@ callback!(radd, 1);
 callback!(sub, 2);
 callback!(rsub, 3);
 
-struct Definitions([ffi::PyMethodDef; 4]);
-// These definitions only contain static C strings and function pointers.
-// Names and docstrings are static C strings as well. CPython retains their
-// addresses but never writes them; no mutable access
-// exists in Rust. They therefore remain valid across all descriptor lifetimes.
-unsafe impl Sync for Definitions {}
 /// Build a readonly method descriptor with process-lifetime name and doc text.
 const fn definition(
     name: &'static std::ffi::CStr,
@@ -651,16 +631,16 @@ const fn definition(
         ml_meth: ffi::PyMethodDefPointer {
             PyCFunction: function,
         },
-        ml_flags: ffi::METH_O,
+        ml_flags: ffi::METH_O | ffi::METH_COEXIST,
         ml_doc: doc.as_ptr(),
     }
 }
-static METHODS: Definitions = Definitions([
+const METHODS: [ffi::PyMethodDef; 4] = [
     definition(c"__add__", add, c"Add a Delta, timedelta, relativedelta, date/datetime or NumPy scalar.\n\nParameters\n----------\nother : object\n    Increment or date operand; NumPy arrays are unsupported.\n\nReturns\n-------\nDelta | date | datetime | NotImplemented\n    A base Delta for increment operands,\n        the input date subtype for Python dates, or a naive builtin datetime for\n        NumPy datetime64. Unsupported operands return NotImplemented.\n\nRaises\n------\nOverflowError\n    Numeric conversion or calendar arithmetic overflows.\nValueError\n    Invalid dates or NumPy NaT. Custom constructor errors propagate unchanged.\nException\n    Third-party conversion and other Python callback errors propagate.\n\nNotes\n-----\nDate operations apply absolute fields, relative increments, then weekday;\ndatetime timezone and fold are preserved. Pandas Timestamp nanoseconds are\nretained unless absolute microsecond or millisecond settings replace them.\nArrays are not supported."),
     definition(c"__radd__", radd, c"Apply reflected addition using the same date and duration rules as __add__.\n\nParameters\n----------\nother : object\n    Left-hand date, duration or relativedelta operand.\n\nA direct reflected call with another Delta returns NotImplemented. Conversion,\ncalendar and custom-constructor errors follow __add__."),
     definition(c"__sub__", sub, c"Subtract Delta, timedelta, relativedelta or NumPy timedelta64 from this Delta.\n\nParameters\n----------\nother : object\n    Increment to subtract; dates are unsupported here.\n\nReturns\n-------\nDelta | NotImplemented\n    A base Delta or NotImplemented for unsupported types,\n        including dates and NumPy datetime64 in this direction.\n\nRaises\n------\nOverflowError\n    Numeric conversion, subtraction or normalization overflows.\nException\n    Third-party conversion and Python callback errors propagate."),
     definition(c"__rsub__", rsub, c"Subtract this Delta from a date/datetime, timedelta or supported NumPy scalar.\n\nParameters\n----------\nother : object\n    Left-hand date, duration or relativedelta operand.\n\nrelativedelta is also supported; direct reflected Delta calls return\nNotImplemented. Return types and calendar errors follow reflected dispatch,\nwith OverflowError for unrepresentable negation or subtraction."),
-]);
+];
 
 /// Return the immutable value hash through CPython's numeric slot.
 ///
@@ -947,54 +927,149 @@ unsafe extern "C" fn number_sub(
     unsafe { binary::<true>(left, right) }
 }
 
-/// Attach checked methods and selected slots to this extension's Delta.
-///
-/// # Errors
-/// Propagates descriptor allocation/type-dictionary errors and raises RuntimeError
-/// if the expected PyO3 allocation or numeric tables are unavailable.
-///
-/// # Lifetime contract
-/// Descriptor names, docstrings and callback tables have static storage. Only
-/// this ready heap type is modified, then PyType_Modified invalidates its caches.
-pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    let py = module.py();
-    let class = py.get_type::<Delta>();
-    let class_ptr = class.as_ptr().cast::<ffi::PyTypeObject>();
-    let original = unsafe { (*class_ptr).tp_new }
-        .ok_or_else(|| crate::error_context::runtime("Delta allocator is missing"))?;
-    let _ = ORIGINAL_NEW.set(original);
-    // Full CPython ABI: class is a live, ready PyTypeObject owned by `class`.
-    // Its tp_dict remains owned by that type. Descriptors and selected slots
-    // stay attached to our own type; PyType_Modified invalidates caches.
-    let dictionary = unsafe { Bound::from_borrowed_ptr(py, (*class_ptr).tp_dict) };
-    let dictionary = dictionary.cast::<PyDict>()?;
-    for (index, name) in ["__add__", "__radd__", "__sub__", "__rsub__"]
-        .into_iter()
-        .enumerate()
-    {
-        let method = ptr::addr_of!(METHODS.0[index]).cast_mut();
-        let descriptor =
-            unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyDescr_NewMethod(class_ptr, method)) }?;
-        dictionary.set_item(name, descriptor)?;
+/// PyO3 0.29.3 generates a single method collector for #[pymethods].
+/// Scope the #[pyclass] crate path to Delta so only its collector adds the
+/// METH_O definitions missing from PyO3's public method constructors.
+/// All class layout, allocation and freezing remain with PyO3.
+pub(crate) mod delta_type {
+    pub use pyo3::*;
+    pub mod impl_ {
+        pub use pyo3::impl_::*;
+        pub mod pyclass {
+            use crate::delta::Delta;
+            pub use pyo3::impl_::pyclass::*;
+
+            pub trait PyMethods {
+                fn py_methods(self) -> &'static PyClassItems;
+            }
+
+            impl PyMethods for PyClassImplCollector<Delta> {
+                fn py_methods(self) -> &'static PyClassItems {
+                    static ITEMS: std::sync::OnceLock<&PyClassItems> = std::sync::OnceLock::new();
+                    ITEMS.get_or_init(|| {
+                        let generated = pyo3::impl_::pyclass::PyMethods::py_methods(self);
+                        crate::protocol::delta_items(generated)
+                    })
+                }
+            }
+        }
     }
-    // This ready heap type owns a non-null numeric-method table because the
-    // class already defines numeric methods. The callbacks share Rust logic.
-    let numbers = unsafe { (*class_ptr).tp_as_number };
-    if numbers.is_null() {
+}
+
+/// Assemble the method table and slots together, before PyType_FromSpec.
+/// CPython retains method pointers, so all tables live for the process,
+/// just like PyO3's generated static definitions. No Python values are cached.
+fn delta_items(
+    generated: &pyo3::impl_::pyclass::PyClassItems,
+) -> &'static pyo3::impl_::pyclass::PyClassItems {
+    use pyo3::impl_::{pyclass::PyClassItems, pymethods::PyMethodDefType};
+    let mut methods = METHODS.to_vec();
+    let mut attributes = Vec::new();
+    for &item in generated.methods {
+        match item {
+            PyMethodDefType::Method(method) => methods.push(method.into_raw()),
+            _ => attributes.push(item),
+        }
+    }
+    // METH_COEXIST keeps the direct descriptors alongside nb_add/nb_subtract.
+    methods.push(ffi::PyMethodDef::zeroed());
+    let mut slots = generated.slots.to_vec();
+    for slot in &mut slots {
+        slot.pfunc = match slot.slot {
+            ffi::Py_tp_hash => hash as ffi::hashfunc as _,
+            ffi::Py_tp_richcompare => compare as ffi::richcmpfunc as _,
+            ffi::Py_tp_new => {
+                // SAFETY: PyO3 emits the constructor as a Py_tp_new slot,
+                // whose non-null function pointer has exactly the newfunc ABI.
+                let original = unsafe {
+                    std::mem::transmute::<*mut std::ffi::c_void, ffi::newfunc>(slot.pfunc)
+                };
+                let _ = ORIGINAL_NEW.set(original);
+                allocate as ffi::newfunc as _
+            }
+            // Keep PyO3's no-op __init__ for both direct and implicit calls.
+            _ => continue,
+        };
+    }
+    // The four direct Rust methods intentionally live outside #[pymethods],
+    // so these two numeric slots are additions, not generated replacements.
+    slots.push(ffi::PyType_Slot {
+        slot: ffi::Py_nb_add,
+        pfunc: number_add as ffi::binaryfunc as _,
+    });
+    slots.push(ffi::PyType_Slot {
+        slot: ffi::Py_nb_subtract,
+        pfunc: number_sub as ffi::binaryfunc as _,
+    });
+    slots.push(ffi::PyType_Slot {
+        slot: ffi::Py_tp_methods,
+        pfunc: methods.leak().as_mut_ptr().cast(),
+    });
+    Box::leak(Box::new(PyClassItems {
+        methods: attributes.leak(),
+        slots: slots.leak(),
+    }))
+}
+
+/// Registration is complete at add_class. Only verify the frozen type here.
+pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    let class = module.py().get_type::<Delta>();
+    // SAFETY: the owned ready class is retained for the read-only slot checks.
+    let frozen =
+        unsafe { ffi::PyType_GetFlags(class.as_type_ptr()) & ffi::Py_TPFLAGS_IMMUTABLETYPE != 0 };
+    if !frozen || ORIGINAL_NEW.get().is_none() || !uses_native_new(&class) {
         return Err(crate::error_context::runtime(
-            "Delta numeric slots are missing",
+            "Delta type registration is incomplete",
         ));
     }
-    unsafe {
-        (*numbers).nb_add = Some(number_add);
-        (*numbers).nb_subtract = Some(number_sub);
-        (*class_ptr).tp_hash = Some(hash);
-        // Base values are complete after tp_new; direct __init__ remains a no-op.
-        // Python subclasses still derive their own initialization slot normally.
-        (*class_ptr).tp_init = None;
-        (*class_ptr).tp_new = Some(allocate);
-        (*class_ptr).tp_richcompare = Some(compare)
-    };
-    unsafe { ffi::PyType_Modified(class_ptr) };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pyo3::impl_::pyclass::PyClassImpl;
+
+    #[test]
+    fn delta_has_direct_methods_and_numeric_slots_before_type_creation() {
+        // Inspect exactly what PyO3 passes to its type builder, without importing
+        // the module or running install. A post-freeze patch cannot satisfy this.
+        const { assert!(Delta::IS_IMMUTABLE_TYPE) };
+        let slots: Vec<_> = Delta::items_iter().flat_map(|items| items.slots).collect();
+        for (id, callback) in [
+            (
+                ffi::Py_nb_add,
+                number_add as ffi::binaryfunc as *mut std::ffi::c_void,
+            ),
+            (ffi::Py_nb_subtract, number_sub as ffi::binaryfunc as _),
+            (ffi::Py_tp_hash, hash as ffi::hashfunc as _),
+            (ffi::Py_tp_richcompare, compare as ffi::richcmpfunc as _),
+            (ffi::Py_tp_new, allocate as ffi::newfunc as _),
+        ] {
+            assert!(
+                slots.iter().any(|s| s.slot == id && s.pfunc == callback),
+                "missing Delta slot {id}"
+            );
+        }
+        let tables: Vec<_> = slots
+            .iter()
+            .filter(|slot| slot.slot == ffi::Py_tp_methods)
+            .collect();
+        assert_eq!(tables.len(), 1);
+        assert!(!tables[0].pfunc.is_null());
+        // SAFETY: delta_items starts the static method table with the four
+        // arithmetic entries, followed by all generated methods and a sentinel.
+        let direct = unsafe { &*tables[0].pfunc.cast::<[ffi::PyMethodDef; 4]>() };
+        for (method, expected) in direct.iter().zip(METHODS) {
+            // SAFETY: both names point to static NUL-terminated C strings.
+            unsafe {
+                assert_eq!(
+                    std::ffi::CStr::from_ptr(method.ml_name),
+                    std::ffi::CStr::from_ptr(expected.ml_name)
+                );
+            }
+            assert!(method.ml_meth == expected.ml_meth);
+            assert_eq!(method.ml_flags, ffi::METH_O | ffi::METH_COEXIST);
+        }
+    }
 }

@@ -10,7 +10,6 @@ use pyo3::types::{PyDateAccess, PyDateTime, PyInt, PyString, PyTuple, PyType, Py
 use rstimes_core::format::localization as cldr;
 use rstimes_core::zone::{etc_gmt, local};
 static PYTZ_TYPES: PyOnceLock<Vec<Py<PyType>>> = PyOnceLock::new();
-static ENGLISH: PyOnceLock<[Py<PyString>; 19]> = PyOnceLock::new();
 // Only compiled CLDR groups can occupy a slot; arbitrary locale text is never retained.
 static GROUP_NAMES: [PyOnceLock<[Py<PyString>; 19]>; cldr::GROUP_COUNT] =
     [const { PyOnceLock::new() }; cldr::GROUP_COUNT];
@@ -117,7 +116,7 @@ fn _localized_name<'py>(
         usize::from(value.get_month()) - 1
     };
     let group = name_group(py, locale)?;
-    calendar_name(py, group, position)
+    Ok(compiled_name(py, group, position))
 }
 
 /// Resolve one CLDR group before an array loop, preserving scalar locale rules.
@@ -148,16 +147,15 @@ pub(crate) fn calendar_name(
     group: usize,
     position: usize,
 ) -> PyResult<Bound<'_, PyString>> {
-    if group == ENGLISH_GROUP {
-        let names = ENGLISH.get_or_init(py, || {
-            std::array::from_fn(|index| PyString::new(py, cldr::names(group)[index]).unbind())
-        });
-        return Ok(names[position].bind(py).clone());
-    }
+    // Preserve the fallible Pddt element callback signature.
+    Ok(compiled_name(py, group, position))
+}
+
+fn compiled_name(py: Python<'_>, group: usize, position: usize) -> Bound<'_, PyString> {
     let names = GROUP_NAMES[group].get_or_init(py, || {
         std::array::from_fn(|index| PyString::new(py, cldr::names(group)[index]).unbind())
     });
-    Ok(names[position].bind(py).clone())
+    names[position].bind(py).clone()
 }
 
 #[pyfunction]

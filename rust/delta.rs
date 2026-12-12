@@ -126,7 +126,13 @@ pub(crate) use runtime::PreparedAddition;
 /// values keep their fixed unit and reject an inexact or overflowing result.
 ///
 /// Values compare and hash by their fields with other Delta values. Fields cannot be changed in place; calling __init__ again leaves the existing value unchanged.
-#[pyclass(frozen, subclass, immutable_type, module = "rstimes.delta")]
+#[pyclass(
+    frozen,
+    subclass,
+    immutable_type,
+    module = "rstimes.delta",
+    crate = "crate::protocol::delta_type"
+)]
 pub struct Delta {
     value: value::DeltaValue,
     hash_code: AtomicIsize,
@@ -199,78 +205,56 @@ fn append_integer(text: &mut String, value: i64) {
     text.extend(digits[cursor..].iter().map(|digit| char::from(*digit)));
 }
 
-/// Format the fixed native class name and integer fields without a temporary heap string.
-///
-/// All labels are ASCII and fields are validated integers. The 512-byte stack
-/// buffer exceeds the maximum 17-field native representation; checked slices
-/// retain a bounded error path if the internal labels ever grow.
-///
-/// # Errors
-/// Raises RuntimeError for an inconsistent internal buffer; allocation errors
-/// from the public Python Unicode constructor propagate unchanged.
-fn exact_representation<'py>(
-    py: Python<'py>,
-    fields: &[i64; 17],
-    names: &[&str; 17],
-) -> PyResult<Bound<'py, PyString>> {
-    let mut bytes = [0_u8; 512];
-    let mut length = 0;
-    let mut append = |text: &[u8]| -> PyResult<()> {
-        let end = length + text.len();
-        bytes
-            .get_mut(length..end)
-            .ok_or_else(|| crate::error_context::runtime("Delta representation buffer exceeded"))?
-            .copy_from_slice(text);
-        length = end;
-        Ok(())
-    };
-    append(b"<'Delta' (")?;
-    let mut separated = false;
-    for (index, (&name, &value)) in names.iter().zip(fields).enumerate() {
-        if (index < 8 && value == 0) || (index >= 8 && value == -1) {
-            continue;
+impl Delta {
+    fn binary_op<'py>(
+        &self,
+        other: &Bound<'py, PyAny>,
+        subtract: bool,
+        reverse: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let py = other.py();
+        let accepts_date = !subtract || reverse;
+        if !accepts_date
+            && let Ok(date) = other.cast::<PyDateTime>()
+            && date.get_year() == 1
+        {
+            crate::interop::reject_nat(other, "Delta.__sub__", "other")?;
         }
-        if separated {
-            append(b", ")?;
-        }
-        separated = true;
-        append(name.as_bytes())?;
-        append(b"=")?;
-        if index == 11 {
-            append([b"MO", b"TU", b"WE", b"TH", b"FR", b"SA", b"SU"][value as usize])?;
-        } else {
-            if value < 0 {
-                append(b"-")?;
+        if let Ok(rhs) = other.cast::<Self>() {
+            if reverse {
+                return Ok(py.NotImplemented().into_bound(py));
             }
-            let mut digits = [0_u8; 20];
-            let mut cursor = digits.len();
-            let mut number = value.unsigned_abs();
-            loop {
-                cursor -= 1;
-                digits[cursor] = b'0' + (number % 10) as u8;
-                number /= 10;
-                if number == 0 {
-                    break;
-                }
-            }
-            append(&digits[cursor..])?;
+            return Bound::new(py, self.combine(&rhs.borrow(), subtract)?).map(Bound::into_any);
         }
+        if accepts_date
+            && let Some(result) =
+                crate::interop::apply_date(self, other, if subtract { -1 } else { 1 })?
+        {
+            return Ok(result);
+        }
+        if let Ok(rhs) = other.cast::<PyDelta>() {
+            return Bound::new(py, self.with_duration(rhs, subtract, subtract && reverse)?)
+                .map(Bound::into_any);
+        }
+        if let Some(value) = crate::numpy_scalar::exact_delta_scalar(other, accepts_date)? {
+            return self.apply_numpy(py, value, subtract, reverse, false);
+        }
+        if crate::interop::is_relativedelta(other)? {
+            return Bound::new(
+                py,
+                self.with_relative_fields(
+                    crate::interop::read_relative_fields(other)?,
+                    subtract,
+                    reverse,
+                )?,
+            )
+            .map(Bound::into_any);
+        }
+        if let Some(value) = crate::numpy_scalar::delta_scalar(other, accepts_date)? {
+            return self.apply_numpy(py, value, subtract, reverse, false);
+        }
+        Ok(py.NotImplemented().into_bound(py))
     }
-    append(b")>")?;
-    // SAFETY: Only fixed ASCII labels, punctuation and integer digits were
-    // appended. The checked buffer remains live through this public API call,
-    // which copies its one-byte code points into an owned Unicode object.
-    // Subclass names keep the separate Unicode-aware path below.
-    let value = unsafe {
-        pyo3::ffi::PyUnicode_FromKindAndData(
-            pyo3::ffi::PyUnicode_1BYTE_KIND as std::ffi::c_int,
-            bytes.as_ptr().cast(),
-            length as pyo3::ffi::Py_ssize_t,
-        )
-    };
-    let value = unsafe { Bound::from_owned_ptr_or_err(py, value) }?;
-    // The public constructor guarantees a Unicode result after a non-null return.
-    Ok(unsafe { value.cast_into_unchecked::<PyString>() })
 }
 
 /// Format through the exact native path or the subclass's observable lookup.
@@ -281,17 +265,19 @@ fn representation<'py>(slf: &Bound<'py, Delta>) -> PyResult<Bound<'py, PyString>
     let exact = slf.is_exact_instance_of::<Delta>();
     let fields = slf.get().snapshot();
     let names = &value::FIELD_NAMES;
-    if exact {
-        return exact_representation(py, &fields, names);
-    }
-    // Subclasses retain observable class/name lookup and Unicode conversion.
-    let class_name = slf
-        .as_any()
-        .getattr(pyo3::intern!(py, "__class__"))
-        .map_err(crate::error_context::external)?
-        .getattr(pyo3::intern!(py, "__name__"))
-        .map_err(crate::error_context::external)?;
-    let class = class_name.extract::<Cow<'_, str>>()?;
+    let class_name;
+    let class = if exact {
+        Cow::Borrowed("Delta")
+    } else {
+        // Preserve observable class and name lookups for subclasses.
+        class_name = slf
+            .as_any()
+            .getattr(pyo3::intern!(py, "__class__"))
+            .map_err(crate::error_context::external)?
+            .getattr(pyo3::intern!(py, "__name__"))
+            .map_err(crate::error_context::external)?;
+        class_name.extract::<Cow<'_, str>>()?
+    };
     let mut text = String::with_capacity(256);
     text.push_str("<'");
     text.push_str(&class);
@@ -874,37 +860,7 @@ impl Delta {
     /// retained unless an absolute microsecond or millisecond setting replaces
     /// the fractional second. Arrays are not supported.
     pub(crate) fn __add__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        // Delta operands cannot also have datetime's incompatible native layout.
-        // Resolve the native increment pair before entering the date adapter.
-        if let Ok(rhs) = other.cast::<Self>() {
-            return Bound::new(other.py(), self.combine(&rhs.borrow(), false)?)
-                .map(Bound::into_any);
-        }
-        if let Some(result) = crate::interop::apply_date(self, other, 1)? {
-            return Ok(result);
-        }
-        if let Ok(rhs) = other.cast::<PyDelta>() {
-            return Bound::new(other.py(), self.with_duration(rhs, false, false)?)
-                .map(Bound::into_any);
-        }
-        if let Some(value) = crate::numpy_scalar::exact_delta_scalar(other, true)? {
-            return self.apply_numpy(other.py(), value, false, false, false);
-        }
-        if crate::interop::is_relativedelta(other)? {
-            return Bound::new(
-                other.py(),
-                self.with_relative_fields(
-                    crate::interop::read_relative_fields(other)?,
-                    false,
-                    false,
-                )?,
-            )
-            .map(Bound::into_any);
-        }
-        if let Some(value) = crate::numpy_scalar::delta_scalar(other, true)? {
-            return self.apply_numpy(other.py(), value, false, false, false);
-        }
-        Ok(other.py().NotImplemented().into_bound(other.py()))
+        self.binary_op(other, false, false)
     }
 
     /// Apply reflected addition using the same date and duration rules as __add__.
@@ -921,31 +877,7 @@ impl Delta {
     /// A direct reflected call with another Delta returns NotImplemented. Conversion,
     /// calendar and custom-constructor errors follow __add__.
     pub(crate) fn __radd__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        if let Some(result) = crate::interop::apply_date(self, other, 1)? {
-            return Ok(result);
-        }
-        if let Ok(rhs) = other.cast::<PyDelta>() {
-            return Bound::new(other.py(), self.with_duration(rhs, false, false)?)
-                .map(Bound::into_any);
-        }
-        if let Some(value) = crate::numpy_scalar::exact_delta_scalar(other, true)? {
-            return self.apply_numpy(other.py(), value, false, true, false);
-        }
-        if crate::interop::is_relativedelta(other)? {
-            return Bound::new(
-                other.py(),
-                self.with_relative_fields(
-                    crate::interop::read_relative_fields(other)?,
-                    false,
-                    true,
-                )?,
-            )
-            .map(Bound::into_any);
-        }
-        if let Some(value) = crate::numpy_scalar::delta_scalar(other, true)? {
-            return self.apply_numpy(other.py(), value, false, true, false);
-        }
-        Ok(other.py().NotImplemented().into_bound(other.py()))
+        self.binary_op(other, false, true)
     }
 
     /// Subtract this Delta from a date/datetime, timedelta or supported NumPy scalar.
@@ -959,31 +891,7 @@ impl Delta {
     /// NotImplemented. Return types and calendar errors follow reflected dispatch,
     /// with OverflowError for unrepresentable negation or subtraction.
     pub(crate) fn __rsub__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        if let Some(result) = crate::interop::apply_date(self, other, -1)? {
-            return Ok(result);
-        }
-        if let Ok(rhs) = other.cast::<PyDelta>() {
-            return Bound::new(other.py(), self.with_duration(rhs, true, true)?)
-                .map(Bound::into_any);
-        }
-        if let Some(value) = crate::numpy_scalar::exact_delta_scalar(other, true)? {
-            return self.apply_numpy(other.py(), value, true, true, false);
-        }
-        if crate::interop::is_relativedelta(other)? {
-            return Bound::new(
-                other.py(),
-                self.with_relative_fields(
-                    crate::interop::read_relative_fields(other)?,
-                    true,
-                    true,
-                )?,
-            )
-            .map(Bound::into_any);
-        }
-        if let Some(value) = crate::numpy_scalar::delta_scalar(other, true)? {
-            return self.apply_numpy(other.py(), value, true, true, false);
-        }
-        Ok(other.py().NotImplemented().into_bound(other.py()))
+        self.binary_op(other, true, true)
     }
 
     /// Subtract Delta, timedelta, relativedelta or NumPy timedelta64 from this Delta.
@@ -1006,35 +914,6 @@ impl Delta {
     /// Exception
     ///     Third-party conversion and Python callback errors propagate.
     pub(crate) fn __sub__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        if let Ok(date) = other.cast::<PyDateTime>()
-            && date.get_year() == 1
-        {
-            crate::interop::reject_nat(other, "Delta.__sub__", "other")?;
-        }
-        if let Ok(rhs) = other.cast::<Self>() {
-            return Bound::new(other.py(), self.combine(&rhs.borrow(), true)?).map(Bound::into_any);
-        }
-        if let Ok(rhs) = other.cast::<PyDelta>() {
-            return Bound::new(other.py(), self.with_duration(rhs, true, false)?)
-                .map(Bound::into_any);
-        }
-        if let Some(value) = crate::numpy_scalar::exact_delta_scalar(other, false)? {
-            return self.apply_numpy(other.py(), value, true, false, false);
-        }
-        if crate::interop::is_relativedelta(other)? {
-            return Bound::new(
-                other.py(),
-                self.with_relative_fields(
-                    crate::interop::read_relative_fields(other)?,
-                    true,
-                    false,
-                )?,
-            )
-            .map(Bound::into_any);
-        }
-        if let Some(value) = crate::numpy_scalar::delta_scalar(other, false)? {
-            return self.apply_numpy(other.py(), value, true, false, false);
-        }
-        Ok(other.py().NotImplemented().into_bound(other.py()))
+        self.binary_op(other, true, false)
     }
 }

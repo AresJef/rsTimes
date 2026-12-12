@@ -79,9 +79,7 @@ pub(crate) fn zoneinfo_key(zone: &Bound<'_, PyAny>) -> PyResult<Option<Option<St
 /// Call the stored timezone protocol, bypassing datetime-subclass method overrides.
 pub(crate) fn utc_offset<'py>(value: &Bound<'py, PyDateTime>) -> PyResult<Bound<'py, PyAny>> {
     let py = value.py();
-    // SAFETY: the checked live datetime retains its tzinfo for this call.
-    let tz =
-        unsafe { Bound::from_borrowed_ptr(py, ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr())) };
+    let tz = _pydt_stored_timezone(value);
     if tz.is_none() {
         Ok(py.None().into_bound(py))
     } else {
@@ -259,9 +257,7 @@ pub(super) fn validate_regional(dt: &Bound<'_, PyDateTime>, tz: &Bound<'_, PyAny
 /// Strict wall-time validation; None and standard fixed offsets need no work.
 pub(super) fn normalize_local<'py>(value: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let dt = value.cast::<PyDateTime>()?;
-    let py = value.py();
-    // SAFETY: the live datetime owns its timezone and registration imported the API.
-    let tz = unsafe { Bound::from_borrowed_ptr(py, ffi::PyDateTime_DATE_GET_TZINFO(dt.as_ptr())) };
+    let tz = _pydt_stored_timezone(dt);
     if ordinary_zone(&tz) {
         return Ok(value);
     }
@@ -556,10 +552,7 @@ pub(super) fn _pydt_convert<'py>(
         None => {
             // astimezone's dynamic source protocol receives a builtin carrier.
             // Keep that path intact; only standard immutable zones come here.
-            // SAFETY: this checked live datetime retains its source timezone.
-            let source = unsafe {
-                Bound::from_borrowed_ptr(py, ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr()))
-            };
+            let source = _pydt_stored_timezone(value);
             let source_fixed = unsafe { ffi::Py_TYPE(source.as_ptr()) == ffi::Py_TYPE(utc) };
             let source_zone = ZONEINFO
                 .get(py)
@@ -631,7 +624,7 @@ pub(super) fn _pydt_convert<'py>(
         } else {
             from_us(utc_us + target_offset)?
         };
-        return build(&value.get_type(), fields, target, 0).map(Some);
+        return build(&class, fields, target, 0).map(Some);
     }
     let f = from_us(utc_us)?;
     let tz = target.cast::<PyTzInfo>()?;

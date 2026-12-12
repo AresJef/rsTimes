@@ -31,7 +31,7 @@ fn convert_inner(
     // Python __class__ overrides cannot authorize a field read.
     unsafe {
         let pointer = value.as_ptr();
-        let builtin = (*ffi::PyDateTimeAPI()).DateTimeType.cast::<ffi::PyObject>();
+        let builtin = crate::interop::datetime_type_ptr(py)?.cast::<ffi::PyObject>();
         let target = dtclass.filter(|class| !class.is_none());
         if ffi::PyDateTime_Check(pointer) != 0 {
             if crate::interop::needs_true_year(ffi::PyDateTime_GET_YEAR(pointer))
@@ -74,9 +74,9 @@ fn convert_inner(
                 // The real date predicate proves these stored calendar fields
                 // already fit CPython's date range. Construct midnight directly;
                 // dynamic targets keep the complete field/keyword path below.
-                return Bound::from_owned_ptr_or_err(
+                return crate::interop::new_datetime_with_fold(
                     py,
-                    ((*ffi::PyDateTimeAPI()).DateTime_FromDateAndTimeAndFold)(
+                    [
                         ffi::PyDateTime_GET_YEAR(pointer),
                         ffi::PyDateTime_GET_MONTH(pointer),
                         ffi::PyDateTime_GET_DAY(pointer),
@@ -84,10 +84,9 @@ fn convert_inner(
                         0,
                         0,
                         0,
-                        ffi::Py_None(),
-                        0,
-                        (*ffi::PyDateTimeAPI()).DateTimeType,
-                    ),
+                    ],
+                    None,
+                    0,
                 )
                 .map(|value: Bound<'_, PyAny>| Some(value.unbind()));
             }
@@ -190,7 +189,7 @@ fn convert_datetime_carrier(
     // SAFETY: the native datetime predicate precedes this helper. A matching
     // output retains its value and metadata; NaT was rejected above first.
     unsafe {
-        let builtin = (*ffi::PyDateTimeAPI()).DateTimeType.cast::<ffi::PyObject>();
+        let builtin = crate::interop::datetime_type_ptr(py)?.cast::<ffi::PyObject>();
         if ffi::Py_TYPE(pointer).cast::<ffi::PyObject>() == target.map_or(builtin, Bound::as_ptr) {
             return Ok(value.clone().unbind());
         }
@@ -368,9 +367,7 @@ fn construct(
     fold: i32,
     dtclass: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    // SAFETY: registration initialized the datetime capsule, whose builtin type
-    // identity and constructor stay live for this attached interpreter.
-    let builtin = unsafe { (*ffi::PyDateTimeAPI()).DateTimeType.cast::<ffi::PyObject>() };
+    let builtin = crate::interop::datetime_type_ptr(py)?.cast::<ffi::PyObject>();
     if let Some(class) = dtclass.filter(|class| !class.is_none() && class.as_ptr() != builtin) {
         return construct_custom(py, fields, timezone, fold, class);
     }
@@ -384,25 +381,20 @@ fn construct(
     }
     let year = i32::try_from(year)
         .map_err(|_| crate::error_context::overflow("year exceeds the supported integer range"))?;
-    // SAFETY: the builtin constructor validates all calendar fields and tzinfo;
-    // timezone stays alive and the returned new reference is checked for NULL.
-    unsafe {
-        Bound::from_owned_ptr_or_err(
-            py,
-            ((*ffi::PyDateTimeAPI()).DateTime_FromDateAndTimeAndFold)(
-                year,
-                month as i32,
-                day as i32,
-                hour as i32,
-                minute as i32,
-                second as i32,
-                microsecond as i32,
-                timezone.as_ptr(),
-                fold,
-                (*ffi::PyDateTimeAPI()).DateTimeType,
-            ),
-        )
-    }
+    crate::interop::new_datetime_with_fold(
+        py,
+        [
+            year,
+            month as i32,
+            day as i32,
+            hour as i32,
+            minute as i32,
+            second as i32,
+            microsecond as i32,
+        ],
+        Some(timezone),
+        fold,
+    )
     .map(Bound::unbind)
 }
 

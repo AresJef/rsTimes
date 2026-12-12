@@ -311,7 +311,9 @@ fn single_integer(index: usize, number: i64) -> PyResult<DeltaValue> {
                 _ => 86_400_000_000_000,
             };
             value.days = number.div_euclid(per_day);
-            value.set_clock_ns(number.rem_euclid(per_day) as u64 * coefficient(index).unwrap());
+            let scale = coefficient(index)
+                .ok_or_else(|| crate::error_context::runtime("missing fixed clock scale"))?;
+            value.set_clock_ns(number.rem_euclid(per_day) as u64 * scale);
         }
         10..=18 | 20 => {
             let number = absolute_number(number, index)?;
@@ -338,19 +340,14 @@ fn single_primitive(value: &Bound<'_, PyAny>, index: usize) -> Option<PyResult<D
         );
     }
     if (index < 10 || index == 19)
-        && value.is_instance_of::<PyFloat>()
-        && coefficient(index).is_some()
+        && let Ok(float) = value.cast::<PyFloat>()
+        && let Some(scale) = coefficient(index)
     {
         return Some((|| {
             let mut fraction = FixedFractions::default();
-            // SAFETY: the primitive branch just proved real PyFloat ancestry.
-            let number = floating_input(
-                unsafe { value.cast_unchecked::<PyFloat>() }.value(),
-                coefficient(index).unwrap(),
-                &mut fraction,
-            )?;
+            let number = floating_input(float.value(), scale, &mut fraction)?;
             let ns = fraction
-                .finish(i128::from(number) * i128::from(coefficient(index).unwrap()))
+                .finish(i128::from(number) * i128::from(scale))
                 .map_err(python_error)?;
             DeltaValue::from_totals(0, ns, AbsoluteFields::EMPTY).map_err(python_error)
         })());
@@ -458,7 +455,7 @@ impl Components {
 fn small_keywords<const COUNT: usize>(kwargs: &Bound<'_, PyDict>) -> Option<PyResult<DeltaValue>> {
     let py = kwargs.py();
     let names = keyword_names(py);
-    let mut entries = [(0usize, std::ptr::null_mut(), false); COUNT];
+    let mut entries = [(0usize, std::ptr::null_mut(), None); COUNT];
     let mut position = 0;
     let mut key = std::ptr::null_mut();
     let mut value = std::ptr::null_mut();
@@ -502,12 +499,15 @@ fn small_keywords<const COUNT: usize>(kwargs: &Bound<'_, PyDict>) -> Option<PyRe
                 true
             }
         };
-        if floating
-            && (coefficient(index).is_none() || unsafe { pyo3::ffi::PyFloat_Check(value) } == 0)
-        {
-            return None;
-        }
-        *entry = (index, value, floating);
+        let scale = if floating {
+            if unsafe { pyo3::ffi::PyFloat_Check(value) } == 0 {
+                return None;
+            }
+            Some(coefficient(index)?)
+        } else {
+            None
+        };
+        *entry = (index, value, scale);
     }
     let duplicate = if COUNT == 2 {
         if entries[0].0 == entries[1].0 {
@@ -533,19 +533,19 @@ fn small_keywords<const COUNT: usize>(kwargs: &Bound<'_, PyDict>) -> Option<PyRe
     Some((|| {
         let mut components = Components::default();
         let mut fraction = FixedFractions::default();
-        for (index, value, floating) in entries {
+        for (index, value, scale) in entries {
             // SAFETY: kwargs still owns each qualified primitive. Hold this
             // current value across fallible conversion/error formatting: a cold
             // error can allocate or run user repr. On error we return without
             // reading later borrowed entries; successful primitive reads have
             // no Python callback. Arbitrary protocols use the fully owned path.
             let value = unsafe { Borrowed::from_ptr(py, value) }.to_owned();
-            let read = if floating {
+            let read = if let Some(scale) = scale {
                 // SAFETY: qualification proved PyFloat_Check for this owned
                 // value; successful preceding primitives invoke no Python.
                 floating_input(
                     unsafe { value.cast_unchecked::<PyFloat>() }.value(),
-                    coefficient(index).unwrap(),
+                    scale,
                     &mut fraction,
                 )
             } else {
@@ -573,9 +573,6 @@ pub(crate) fn construct(
     args: &Bound<'_, PyTuple>,
     kwargs: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<DeltaValue> {
-    if args.is_empty() && kwargs.is_none_or(|values| values.is_empty()) {
-        return Ok(DeltaValue::ZERO);
-    }
     if args.is_empty()
         && let Some(kwargs) = kwargs.filter(|values| values.len() == 1)
         && let Some((key, value)) = kwargs.iter().next()

@@ -224,13 +224,6 @@ pub(super) fn _pydt_numpy<'py>(
         .map_err(crate::error_context::external)
 }
 
-fn count_error(error: boundary_count::Error) -> PyErr {
-    match error {
-        boundary_count::Error::Value(message) => crate::error_context::value_error(message),
-        boundary_count::Error::Capacity(message) => crate::error_context::overflow(message),
-    }
-}
-
 /// Apply the frozen boundary-count inclusive rule without datetime subtraction.
 #[pyfunction]
 pub(super) fn _pydt_diff(
@@ -263,13 +256,14 @@ pub(super) fn _pydt_diff(
             ))
         } else {
             plan.index(epoch_microseconds(date, false)? - offset.unwrap_or(0))
-                .map_err(count_error)
+                .map_err(crate::error_context::boundary_count_error)
         }
     };
     let left = count(value, off1)?;
     let right = count(other, off2)?;
     let adjustment = boundary_count::Inclusive::parse(inclusive)
-        .map_err(count_error)?
+        .map_err(crate::error_context::boundary_count_error)?
         .adjustment();
-    boundary_count::finish(left, right, absolute, adjustment).map_err(count_error)
+    boundary_count::finish(left, right, absolute, adjustment)
+        .map_err(crate::error_context::boundary_count_error)
 }

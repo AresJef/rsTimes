@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyTimeAccess;
 use pyo3::types::PyTzInfoAccess;
-use pyo3::types::{PyDateTime, PyTime, PyTzInfo};
+use pyo3::types::{PyDateTime, PyTime};
 
 #[inline(always)]
 pub(crate) fn parts(value: &Bound<'_, PyDateTime>) -> [i64; 7] {
@@ -65,10 +65,6 @@ pub(super) fn _pydt_repr_fields(value: &Bound<'_, PyDateTime>) -> String {
 pub(super) fn _pydt_carrier<'py>(
     value: &Bound<'py, PyDateTime>,
 ) -> PyResult<Bound<'py, PyDateTime>> {
-    // SAFETY: the checked, live datetime retains the borrowed timezone.
-    let zone = unsafe {
-        Bound::from_borrowed_ptr(value.py(), ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr()))
-    };
     PyDateTime::new_with_fold(
         value.py(),
         value.get_year(),
@@ -78,11 +74,7 @@ pub(super) fn _pydt_carrier<'py>(
         value.get_minute(),
         value.get_second(),
         value.get_microsecond(),
-        if zone.is_none() {
-            None
-        } else {
-            Some(zone.cast::<PyTzInfo>()?)
-        },
+        value.get_tzinfo().as_ref(),
         value.get_fold(),
     )
 }

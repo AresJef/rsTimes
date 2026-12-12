@@ -122,7 +122,7 @@ struct Batch<'a, 'py> {
     relative_date: Option<crate::civil::RelativeDateMove>,
     native: bool,
     dates: bool,
-    relative: Option<(*mut ffi::PyTypeObject, [Py<PyString>; 16])>,
+    relative: Option<(*mut ffi::PyTypeObject, &'static [Py<PyString>; 16])>,
     types: &'a Types,
     addition: &'a PreparedAddition,
     numpy: Option<crate::numpy_scalar::ExactTypes>,
@@ -370,7 +370,7 @@ pub(crate) fn apply<'py>(
         native = builtin || numpy.as_ref().is_some_and(|types| types.matches(first));
         dates = !native && types.date.has_instance(first);
         if !native && !dates && crate::interop::exact_relative_type(py) == Some(actual) {
-            relative = Some((actual, crate::interop::relative_keys(py)));
+            relative = Some((actual, crate::interop::relative_keys(py)?));
         }
     }
     let batch = Batch {
