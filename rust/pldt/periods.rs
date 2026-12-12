@@ -44,7 +44,7 @@ fn _pldt_period_prepare(
     };
     Ok(Context {
         spec: Spec {
-            version: 1,
+            version: rstimes_polars::wire::VERSION,
             operation,
             entry: entry.into(),
         },

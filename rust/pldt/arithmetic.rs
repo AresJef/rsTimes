@@ -171,7 +171,7 @@ fn prepare(
     }
     Ok(Some(Operand {
         data: Data {
-            version: 1,
+            version: rstimes_polars::wire::VERSION,
             kind: selected,
             unit: unit.name().into(),
             scalar,
@@ -230,7 +230,7 @@ fn _pldt_operand_ticks(
     }
     Ok(Operand {
         data: Data {
-            version: 1,
+            version: rstimes_polars::wire::VERSION,
             kind,
             unit: unit.name().into(),
             scalar: false,
@@ -249,7 +249,7 @@ fn dynamic<'py>(
     carrier: &Bound<'py, PyAny>,
     reader: &Bound<'py, PyAny>,
 ) -> PyResult<Series> {
-    let (source_unit, _) = date_meta(source.dtype()).map_err(|e| e.python(py, entry))?;
+    let (source_unit, source_zone) = date_meta(source.dtype()).map_err(|e| e.python(py, entry))?;
     let (unit, dtype) = result_meta(source.dtype(), &operand.data, subtract, false)
         .map_err(|e| e.python(py, entry))?;
     if !operand.data.scalar && operand.data.values.len() != source.len() {
@@ -264,9 +264,7 @@ fn dynamic<'py>(
         .map(Wire::native)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.python(py, entry))?;
-    let zone = date_meta(source.dtype())
-        .map_err(|e| e.python(py, entry))?
-        .1
+    let zone = source_zone
         .map(|key| Zone::named(key.as_str()))
         .transpose()
         .map_err(crate::error_context::value_error)?;

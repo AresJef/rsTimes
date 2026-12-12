@@ -188,7 +188,7 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
             raise _own_error(TypeError("this declared pandas dtype does not contain dates or supported numeric ticks"), "data", original)
         source_type = type(data)
     if issubclass(source_type, np.ndarray):
-        data = _base_array(data)
+        data = _base_array(data, own=True)
         if data.dtype.kind in "bmVcS":
             raise _own_error(TypeError("Boolean, Duration, structured and complex arrays are not date inputs"), "data", original)
         if data.dtype.kind == "M":
@@ -201,9 +201,9 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
             if data.dtype.kind == "f" and data.dtype.type not in _NUMPY_FLOAT_TYPES:
                 raise _own_error(TypeError("extended NumPy floating values are not supported date ticks"), "data", original)
             data = pl.Series("", data.astype(np.float32) if data.dtype == np.dtype("float16") else data)
-            # Known external NumPy storage must not persist into detached reads.
-            # Rust makes the one owned result while the GIL is still held.
-            copy = True
+            # Polars may borrow the private NumPy snapshot across detached reads.
+            # Its Int64 buffer can also back the result without another copy.
+            copy = False
         source_type = type(data)
     if issubclass(source_type, pl.Series):
         data = _plain_series(data)  # Independent shell; retain typed native owner/chunks.
@@ -352,7 +352,7 @@ def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=
                 data = data.array
                 source_type = type(data)
         if issubclass(source_type, np.ndarray):
-            data = _base_array(data)
+            data = _base_array(data, own=True)
             column = True
             if data.dtype.kind in "MmbcSV":
                 raise _own_error(TypeError("this declared dtype is not numeric epoch input"), "data", data)
@@ -689,7 +689,7 @@ def _part_source(value, clock, keep_zone):
             value = arrow.rename(_name(name) or "")
         source_type = type(value)
     if issubclass(source_type, np.ndarray):
-        value = _base_array(value)
+        value = _base_array(value, own=True)
         column = True
         if value.dtype.kind == "M":
             source, multiplier = np.datetime_data(value.dtype)

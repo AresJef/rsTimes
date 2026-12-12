@@ -20,7 +20,7 @@ fn _pldt_query(
     reference: Option<(i64, i64)>,
 ) -> PyResult<PySeries> {
     let options = Options {
-        version: 1,
+        version: rstimes_polars::wire::VERSION,
         code,
         scalar,
         reference,

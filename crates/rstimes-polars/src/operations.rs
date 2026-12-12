@@ -344,12 +344,12 @@ pub fn transform<C: Borrow<Column<Option<i64>>>>(
     )
 }
 /// Evaluate the transform expression on native Series.
-pub fn pldt_transform(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
+pub fn pldt_transform(inputs: &[Series], mut kwargs: Options) -> PolarsResult<Series> {
     let arity = kwargs.scalars.len();
     polars_ensure!(kwargs.version==crate::wire::VERSION&&(inputs.len()==arity+1||inputs.len()==arity+2),InvalidOperation:"invalid transform inputs");
     let target = kwargs
         .target
-        .clone()
+        .take()
         .map(Zone::from_data)
         .transpose()
         .map_err(|message| polars_err!(ComputeError:"{}: {}",kwargs.entry,message))?;
@@ -363,7 +363,7 @@ pub fn pldt_transform(inputs: &[Series], kwargs: Options) -> PolarsResult<Series
                 .map_err(|e| polars_err!(ComputeError:"{}: {}",kwargs.entry,e))?,
         )
     } else {
-        kwargs.policy.clone()
+        kwargs.policy.take()
     };
     transform(
         &inputs[0],

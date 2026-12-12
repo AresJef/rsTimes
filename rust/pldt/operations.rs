@@ -33,10 +33,10 @@ fn _pldt_transform<'py>(
     policy: Option<PyRef<'_, PolicyContext>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
-    let zone = tz.map(|v| v.value.clone());
-    let policy = policy.map(|v| v.value.clone());
+    let zone = tz.as_ref().map(|v| &v.value);
+    let policy = policy.as_ref().map(|v| &v.value);
     let options = Options {
-        version: 1,
+        version: rstimes_polars::wire::VERSION,
         kind,
         entry,
         scalars: Vec::new(),
@@ -51,7 +51,7 @@ fn _pldt_transform<'py>(
         .collect::<Vec<_>>();
     let result = py
         .detach(|| {
-            transform(&source.0, &options, zone.as_ref(), policy.as_ref(), || {
+            transform(&source.0, &options, zone, policy, || {
                 let roles = roles(&options.kind)?;
                 if components.len() != roles.len()
                     || components.iter().zip(roles).any(|(field, role)| {

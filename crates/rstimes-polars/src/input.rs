@@ -263,7 +263,7 @@ pub fn column(
                     let values = cast
                         .i64()
                         .map_err(|error| Failure::new(Kind::Type, error.to_string()))?;
-                    if options.copy {
+                    if dtype == &DataType::Int64 && options.copy {
                         Int64Chunked::from_iter_options(source.name().clone(), values.iter())
                     } else {
                         values.clone()

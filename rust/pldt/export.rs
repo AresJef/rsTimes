@@ -75,7 +75,7 @@ pub(crate) fn export<'py>(
     result: &Series,
     target: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let base = SERIES_TYPE.get_or_try_init(py, || {
+    let base = crate::python_cache::get_or_prepare(&SERIES_TYPE, py, || {
         Ok::<_, PyErr>(
             py.import("polars")?
                 .getattr("Series")?
@@ -92,7 +92,7 @@ pub(crate) fn export<'py>(
         ));
     }
     let wrap = target.getattr("_from_pyseries")?;
-    let import = IMPORT_STREAM.get_or_try_init(py, || {
+    let import = crate::python_cache::get_or_prepare(&IMPORT_STREAM, py, || {
         Ok::<_, PyErr>(
             py.import("polars._plr")?
                 .getattr("PySeries")?
