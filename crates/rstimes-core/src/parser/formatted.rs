@@ -89,7 +89,21 @@ fn known_field(code: char) -> bool {
     )
 }
 
+impl UnicodeVersion {
+    /// CPython str.isspace() includes the four information separators.
+    /// All supported databases share this set, unlike the scanner's ASCII delimiters.
+    fn is_whitespace(self, ch: u32) -> bool {
+        match self {
+            Self::V15_0 | Self::V15_1 | Self::V16_0 | Self::V17_0 => matches!(
+                ch, 9..=13 | 28..=32 | 0x85 | 0xa0 | 0x1680 | 0x2000..=0x200a |
+                0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000
+            ),
+        }
+    }
+}
+
 fn compile(
+    unicode: UnicodeVersion,
     text: impl Iterator<Item = u32>,
     steps: &mut Vec<Step>,
     seen: &mut std::collections::HashSet<char>,
@@ -104,7 +118,7 @@ fn compile(
     }
     let mut chars = text;
     while let Some(c) = chars.next() {
-        if char::from_u32(c).is_some_and(char::is_whitespace) {
+        if unicode.is_whitespace(c) {
             if !matches!(steps.last(), Some(Step::Space)) {
                 steps.push(Step::Space);
             }
@@ -144,6 +158,7 @@ fn compile(
             };
             if let Some(value) = expansion {
                 compile(
+                    unicode,
                     value.chars().map(u32::from),
                     steps,
                     seen,
@@ -168,6 +183,7 @@ fn compile(
                         )));
                     }
                     compile(
+                        unicode,
                         template.chars().map(u32::from),
                         steps,
                         seen,
@@ -219,6 +235,7 @@ impl Format {
     ) -> Result<Self, CoreError> {
         let mut steps = Vec::new();
         compile(
+            unicode,
             label.iter().copied(),
             &mut steps,
             &mut Default::default(),
@@ -384,13 +401,22 @@ fn system_word(format: &Format, code: char, input: &[u32]) -> Option<(i32, usize
     words
         .iter()
         .filter(|(word, width, _)| {
-            input.len() >= *width
-                && input[..*width]
-                    .iter()
-                    .filter_map(|v| char::from_u32(*v))
-                    .flat_map(char::to_lowercase)
-                    .map(|c| if c == 'ς' { 'σ' as u32 } else { c as u32 })
-                    .eq(word.iter().copied())
+            let Some(prefix) = input.get(..*width) else {
+                return false;
+            };
+            let mut expected = word.iter().copied();
+            for &point in prefix {
+                let Some(ch) = char::from_u32(point) else {
+                    return false;
+                };
+                for lower in ch.to_lowercase() {
+                    let folded = if lower == 'ς' { 'σ' } else { lower };
+                    if expected.next() != Some(u32::from(folded)) {
+                        return false;
+                    }
+                }
+            }
+            expected.next().is_none()
         })
         .max_by_key(|(_, width, _)| *width)
         .map(|(_, width, value)| (*value, *width))
@@ -739,7 +765,7 @@ fn read<T: Copy + Into<u32>, R>(
                 let begin = pos;
                 while input
                     .get(pos)
-                    .is_some_and(|c| char::from_u32((*c).into()).is_some_and(char::is_whitespace))
+                    .is_some_and(|c| unicode.is_whitespace((*c).into()))
                 {
                     pos += 1;
                 }
@@ -957,6 +983,15 @@ mod native_tests {
 
     fn format(text: &str) -> Format {
         Format::compile(text.chars().map(u32::from).collect(), None, UNICODE).unwrap()
+    }
+
+    #[test]
+    fn system_word_rejects_surrogates_even_after_lowercase_expansion() {
+        let mut plan = format("%b");
+        plan.set_system_words(HashMap::from([('b', vec![("i\u{307}".into(), 1)])]));
+        assert_eq!(system_word(&plan, 'b', &[105, 0x307]), Some((1, 2)));
+        // U+0130 expands to the entire expected word before the invalid point.
+        assert_eq!(system_word(&plan, 'b', &[0x130, 0xd800]), None);
     }
 
     #[test]
