@@ -260,13 +260,12 @@ config_methods! {
             let mut config = Self::empty();
             config.yearfirst = yearfirst;
             config.dayfirst = dayfirst;
-            let config = Py::new(py, config)?;
             for (index, name) in ["JUMP", "PERTAIN", "UTCZONE", "TZOFFSET", "MONTHS", "WEEKDAYS", "HMS", "AMPM"]
                 .into_iter().enumerate()
             {
-                import_table(config.bind(py), info, index, name)?;
+                import_table(&mut config.owners, info, index, name)?;
             }
-            Ok(config)
+            Py::new(py, config)
         })();
         result.map_err(|error| error_context::argument(py, error, FROM_PARSERINFO, "arguments", py.None().bind(py)))
     }
@@ -528,7 +527,7 @@ fn source_error(py: Python<'_>, name: &str, error: PyErr) -> PyErr {
 }
 
 fn import_table(
-    config: &Bound<'_, Configs>,
+    owners: &mut [rstimes_core::parser::rules::Namespace; 8],
     info: &Bound<'_, PyAny>,
     index: usize,
     name: &str,
@@ -557,7 +556,12 @@ fn import_table(
 
     let incoming =
         prepare_table(&value, index).map_err(|error| source_error(info.py(), name, error))?;
-    replace(config, index, Some(&incoming)).map_err(|error| {
+    let entries = if index < 3 {
+        edit::set_entries(&incoming)?
+    } else {
+        edit::dict_entries(incoming.cast::<PyDict>()?)
+    };
+    edit::import_namespace(info.py(), owners, index, entries).map_err(|error| {
         error_context::argument(info.py(), error, "", &format!("info.{name}"), &value)
     })?;
     Ok(())

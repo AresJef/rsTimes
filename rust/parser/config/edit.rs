@@ -64,7 +64,7 @@ fn variants(low: &Bound<'_, PyString>, key: &Token) -> PyResult<[Token; 3]> {
 /// Reject aliases that the existing lexer cannot consume as this rule.
 /// This runs only when editing or restoring configuration, never while parsing.
 fn validate_recognized_form(
-    receiver: &Bound<'_, Configs>,
+    py: Python<'_>,
     namespace: usize,
     variant: &[u32],
     value: i32,
@@ -72,7 +72,7 @@ fn validate_recognized_form(
     if namespace == 0 && variant.len() == 1 && space(variant[0]) {
         return Ok(());
     }
-    let text = decode(receiver.py(), variant)?;
+    let text = decode(py, variant)?;
     let view = TextView::new(&text);
     let tokens = tokenize(&view, 0);
     let one_token = tokens.len() == 1 && tokens.get(0) == Some(variant);
@@ -80,8 +80,8 @@ fn validate_recognized_form(
         && variant.first().is_some_and(|&ch| !digit(ch) && !space(ch))
         && (namespace != 3 || variant.iter().all(|&ch| ascii_letter(ch)));
     if usable && variant == [58] && ((namespace == 6 && value != 0) || namespace == 7) {
-        return Err(config_error(
-            receiver,
+        return Err(crate::error_context::domain(
+            py,
             "ConfigError",
             format!(
                 "Token ':' is an hour separator and cannot be a {} alias with value {}; choose another word",
@@ -92,8 +92,8 @@ fn validate_recognized_form(
     if usable {
         return Ok(());
     }
-    Err(config_error(
-        receiver,
+    Err(crate::error_context::domain(
+        py,
         "ConfigError",
         format!(
             "Token {} for {} cannot be read as one {} alias; use a single word{}",
@@ -127,18 +127,11 @@ fn decode<'py>(py: Python<'py>, s: &[u32]) -> PyResult<Bound<'py, PyString>> {
 pub(super) const NAMES: [&str; 8] = [
     "jump", "pertain", "utc", "tzoffset", "month", "weekday", "hms", "ampm",
 ];
-fn config_error(receiver: &Bound<'_, Configs>, kind: &str, msg: String) -> PyErr {
-    crate::error_context::domain(receiver.py(), kind, msg)
-}
 /// Label a configuration edit while preserving its useful domain category.
 pub(super) fn edit_error(receiver: &Bound<'_, Configs>, entry: &str, error: PyErr) -> PyErr {
     crate::error_context::argument(receiver.py(), error, entry, "arguments", receiver.as_any())
 }
-fn ensure_token(
-    _receiver: &Bound<'_, Configs>,
-    i: usize,
-    token: &Bound<'_, PyAny>,
-) -> PyResult<()> {
+fn ensure_token(i: usize, token: &Bound<'_, PyAny>) -> PyResult<()> {
     if !token.is_instance_of::<PyString>() {
         return Err(crate::error_context::type_error(format!(
             "token for {} must be a str; got {}",
@@ -149,7 +142,7 @@ fn ensure_token(
     Ok(())
 }
 fn normalize<'py>(
-    receiver: &Bound<'_, Configs>,
+    py: Python<'_>,
     i: usize,
     token: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -161,8 +154,8 @@ fn normalize<'py>(
         )));
     }
     if TextView::new(token.cast::<PyString>()?).len() == 0 {
-        return Err(config_error(
-            receiver,
+        return Err(crate::error_context::domain(
+            py,
             "ConfigError",
             format!("Token for 'Configs.{ns}' cannot be an empty string."),
         ));
@@ -198,12 +191,12 @@ pub(super) fn tz_seconds(hours: i32, minutes: i32, seconds: i32) -> i64 {
 
 /// Validate one base entry without rebuilding a partially filled word table.
 fn base_entry(
-    receiver: &Bound<'_, Configs>,
+    py: Python<'_>,
     i: usize,
     token: &Bound<'_, PyAny>,
     value: i64,
 ) -> PyResult<(Token, i32)> {
-    let low = normalize(receiver, i, token)?;
+    let low = normalize(py, i, token)?;
     let key = encode(&low)?;
     let (min, max) = match i {
         3 => (-86399, 86399),
@@ -214,8 +207,8 @@ fn base_entry(
         _ => (0, 1),
     };
     if value < min || value > max {
-        return Err(config_error(
-            receiver,
+        return Err(crate::error_context::domain(
+            py,
             "ConfigError",
             format!(
                 "{} must be an integer from {min} through {max}, inclusive; got {value}",
@@ -233,62 +226,79 @@ pub(super) fn add(
     token: &Bound<'_, PyAny>,
     value: i64,
 ) -> PyResult<bool> {
-    let (key, value) = base_entry(receiver, i, token, value)?;
+    let (key, value) = base_entry(receiver.py(), i, token, value)?;
     let mut owner = read(receiver)?.owners[i].clone();
     owner.put_base(key, value);
-    let owner = rebuild_namespace(receiver, i, owner)?;
-    set_namespace(receiver, i, owner)?;
+    let owner = rebuild_namespace(receiver.py(), i, owner)?;
+    commit_namespace(receiver, i, owner)?;
     Ok(true)
 }
 
-/// Check actual recognized forms, including Unicode case expansions.
-/// No live configuration borrow is retained while formatting Python errors.
-fn validate_namespace(receiver: &Bound<'_, Configs>, i: usize, owner: &Owner) -> PyResult<()> {
+/// Check only the populated prefix during import, or all peers for live edits.
+/// Jump may overlap any table. Return native data so no borrow spans Python errors.
+fn validate_namespace(
+    owners: &[Namespace; 8],
+    end: usize,
+    i: usize,
+    owner: &Owner,
+) -> Option<(Token, usize)> {
     if i == 0 {
-        return Ok(());
+        return None;
     }
-    let owners = read(receiver)?.owners.clone();
     for key in owner.ext.keys() {
-        for (j, other) in owners.iter().enumerate().skip(1) {
+        for (j, other) in owners[..end].iter().enumerate().skip(1) {
             if j != i && other.ext.contains_key(key) {
-                return Err(config_error(
-                    receiver,
-                    "ConfigError",
-                    format!(
-                        "recognized token {} for {} conflicts with {}",
-                        crate::error_context::preview(decode(receiver.py(), key)?.as_any())?,
-                        NAMES[i],
-                        NAMES[j]
-                    ),
-                ));
+                return Some((key.clone(), j));
             }
         }
     }
-    Ok(())
+    None
+}
+
+fn conflict_error(py: Python<'_>, i: usize, key: Token, j: usize) -> PyResult<()> {
+    Err(crate::error_context::domain(
+        py,
+        "ConfigError",
+        format!(
+            "recognized token {} for {} conflicts with {}",
+            crate::error_context::preview(decode(py, &key)?.as_any())?,
+            NAMES[i],
+            NAMES[j]
+        ),
+    ))
+}
+
+fn commit_namespace(receiver: &Bound<'_, Configs>, i: usize, owner: Owner) -> PyResult<()> {
+    // Conversion callbacks may have edited another namespace on this receiver.
+    let conflict = validate_namespace(&read(receiver)?.owners, NAMES.len(), i, &owner);
+    if let Some((key, j)) = conflict {
+        return conflict_error(receiver.py(), i, key, j);
+    }
+    set_namespace(receiver, i, owner)
 }
 
 /// Rebuild only an edited namespace; parsing continues to borrow native maps.
-fn rebuild_namespace(receiver: &Bound<'_, Configs>, i: usize, mut owner: Owner) -> PyResult<Owner> {
+fn rebuild_namespace(py: Python<'_>, i: usize, mut owner: Owner) -> PyResult<Owner> {
     let entries: Vec<_> = owner
         .base_entries()
         .map(|(key, value)| (key.clone(), value))
         .collect();
     owner.clear_recognition();
     for (key, value) in entries {
-        let low = decode(receiver.py(), &key)?;
+        let low = decode(py, &key)?;
         for variant in variants(&low, &key)? {
-            validate_recognized_form(receiver, i, &variant, value)?;
+            validate_recognized_form(py, i, &variant, value)?;
             if owner
                 .ext
                 .get(&variant)
                 .is_some_and(|previous| *previous != value)
             {
-                return Err(config_error(
-                    receiver,
+                return Err(crate::error_context::domain(
+                    py,
                     "ConfigError",
                     format!(
                         "recognized token {} has conflicting values in {}",
-                        crate::error_context::preview(decode(receiver.py(), &variant)?.as_any())?,
+                        crate::error_context::preview(decode(py, &variant)?.as_any())?,
                         NAMES[i]
                     ),
                 ));
@@ -296,7 +306,6 @@ fn rebuild_namespace(receiver: &Bound<'_, Configs>, i: usize, mut owner: Owner) 
             owner.put_ext(variant, value);
         }
     }
-    validate_namespace(receiver, i, &owner)?;
     Ok(owner)
 }
 
@@ -305,13 +314,13 @@ pub(super) fn remove(
     i: usize,
     token: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
-    let low = normalize(receiver, i, token)?;
+    let low = normalize(receiver.py(), i, token)?;
     let key = encode(&low)?;
     let mut owner = read(receiver)?.owners[i].clone();
     if !owner.remove_base(&key) {
         return Ok(false);
     }
-    let owner = rebuild_namespace(receiver, i, owner)?;
+    let owner = rebuild_namespace(receiver.py(), i, owner)?;
     set_namespace(receiver, i, owner)?;
     Ok(true)
 }
@@ -431,8 +440,7 @@ pub(super) fn replace(
 ) -> PyResult<bool> {
     let Some(input) = input.filter(|v| !v.is_none()) else {
         let owner = defaults()[i].clone();
-        validate_namespace(receiver, i, &owner)?;
-        set_namespace(receiver, i, owner)?;
+        commit_namespace(receiver, i, owner)?;
         return Ok(true);
     };
     if !(if i < 3 {
@@ -453,32 +461,38 @@ pub(super) fn replace(
     } else {
         dict_entries(input.cast::<PyDict>()?)
     };
-    replace_entries(receiver, i, entries)
+    let owner = build_namespace(receiver.py(), i, entries)?;
+    commit_namespace(receiver, i, owner)?;
+    Ok(true)
 }
 
-/// Consume one captured batch; callers retain their own codec admission rules.
-pub(super) fn replace_entries(
-    receiver: &Bound<'_, Configs>,
+/// Import in order so an earlier conflict still precedes later Python callbacks.
+/// Each new table is checked only against the prefix already built.
+pub(super) fn import_namespace(
+    py: Python<'_>,
+    owners: &mut [Namespace; 8],
     i: usize,
     entries: NamespaceEntries,
-) -> PyResult<bool> {
-    let temporary = Py::new(receiver.py(), read(receiver)?.independent())?;
-    let temporary = temporary.bind(receiver.py());
+) -> PyResult<()> {
+    let owner = build_namespace(py, i, entries)?;
+    if let Some((key, j)) = validate_namespace(owners, i, i, &owner) {
+        return conflict_error(py, i, key, j);
+    }
+    owners[i] = owner;
+    Ok(())
+}
+
+fn build_namespace(py: Python<'_>, i: usize, entries: NamespaceEntries) -> PyResult<Owner> {
     let mut owner = Namespace::default();
     for (token, value) in entries {
-        let token = token.bind(receiver.py());
-        ensure_token(temporary, i, token)?;
+        let token = token.bind(py);
+        ensure_token(i, token)?;
         let number = match value {
-            Some(value) => i64::from(checked_code(value.bind(receiver.py()))?),
+            Some(value) => i64::from(checked_code(value.bind(py))?),
             None => 1,
         };
-        let (key, number) = base_entry(temporary, i, token, number)?;
+        let (key, number) = base_entry(py, i, token, number)?;
         owner.put_base(key, number);
     }
-    let owner = rebuild_namespace(temporary, i, owner)?;
-    // A numeric callback may have changed another live namespace. Recheck at
-    // commit, without replacing any unrelated changes made by that callback.
-    validate_namespace(receiver, i, &owner)?;
-    set_namespace(receiver, i, owner)?;
-    Ok(true)
+    rebuild_namespace(py, i, owner)
 }

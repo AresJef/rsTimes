@@ -1,7 +1,7 @@
 //! Versioned pickle snapshots and atomic restoration.
 
 use super::edit::{
-    NAMES, NamespaceEntries, build_display, dict_entries, replace_entries, set_entries,
+    NAMES, NamespaceEntries, build_display, dict_entries, import_namespace, set_entries,
 };
 use super::{Configs, edit, new_display_cache, read, write, zones};
 use pyo3::prelude::*;
@@ -126,8 +126,7 @@ impl Configs {
                     "Configs state requires eight namespaces",
                 ));
             }
-            let temporary = Py::new(slf.py(), Self::empty())?;
-            let temporary = temporary.bind(slf.py());
+            let mut incoming = super::empty_owners();
             for (i, namespace) in NAMES.iter().enumerate() {
                 let value = values.get_item(i)?;
                 // Capture owned entries before canonical validation; source edits
@@ -163,7 +162,7 @@ impl Configs {
                         }
                     }
                 }
-                replace_entries(temporary, i, entries)?;
+                import_namespace(slf.py(), &mut incoming, i, entries)?;
             }
             let keys = state.get_item(5)?;
             // Snapshot containers must have the advertised shape even when
@@ -200,7 +199,6 @@ impl Configs {
                     ))
                     .map_err(crate::error_context::external)?;
             }
-            let incoming = read(temporary)?.owners.clone();
             let retired = {
                 let mut cfg = write(slf)?;
                 cfg.yearfirst = year;
