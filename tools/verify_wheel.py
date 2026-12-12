@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import struct
 import subprocess
 import sys
@@ -18,9 +19,61 @@ import sysconfig
 import time
 import tomllib
 import venv
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+ARROW_TEST_TARGETS = (
+    "tests/pldt/test_arrow_outputs.py",
+    "tests/pldt/test_arrow_timestamp_inputs.py",
+    "tests/pldt/test_input_units.py::test_owned_integer_ticks_keep_the_validity_used_during_conversion",
+)
+_ARROW_IMPORT_GUARD = """
+from pathlib import Path
+import sys
+import rstimes
+
+if not Path(rstimes.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
+    raise AssertionError(rstimes.__file__)
+loaded = {"pyarrow", "pandas", "polars", "dateutil", "pytz"}.intersection(sys.modules)
+if loaded:
+    raise AssertionError(loaded)
+"""
+
+
+def _should_run_arrow_lane(mode: str, platform_id: str, python_minor: str, free_threaded: bool) -> bool:
+    return mode == "full" and not free_threaded and platform_id == "linux-x86_64" and python_minor == "3.13"
+
+
+def _expected_arrow_version(path: Path) -> str:
+    pins = [line.partition("#")[0].strip() for line in path.read_text(encoding="utf-8").splitlines()
+            if re.match(r"\s*pyarrow\b", line, re.IGNORECASE)]
+    if len(pins) != 1:
+        raise AssertionError(f"Expected one PyArrow requirement in {path}, got {pins}")
+    match = re.fullmatch(r"pyarrow\s*==\s*(\d+(?:\.\d+)+)", pins[0], re.IGNORECASE)
+    if not match:
+        raise AssertionError(f"Expected one exact PyArrow pin in {path}, got {pins}")
+    return match.group(1)
+
+
+def _verify_arrow_junit(path: Path) -> dict[str, object]:
+    root = ET.parse(path).getroot()
+    suites = list(root.iter("testsuite"))
+    if len(suites) != 1:
+        raise AssertionError(f"Expected one pytest suite in {path}")
+    suite = suites[0]
+    nodes = suite.findall("testcase")
+    counts = {key: int(suite.attrib[key]) for key in ("tests", "failures", "errors", "skipped")}
+    if counts["tests"] != len(nodes) or counts["failures"] or counts["errors"] or counts["skipped"]:
+        raise AssertionError((counts, len(nodes)))
+    for node in nodes:
+        if any(child.tag in {"skipped", "failure", "error"} for child in node):
+            raise AssertionError(node.attrib)
+    modules = {target.partition("::")[0].removesuffix(".py").replace("/", ".") for target in ARROW_TEST_TARGETS}
+    missing = modules.difference(node.get("classname", "") for node in nodes)
+    if missing:
+        raise AssertionError(f"No passing PyArrow tests for {sorted(missing)}")
+    return {**counts, "passed": len(nodes)}
 
 
 def main():
@@ -158,33 +211,47 @@ def main():
         save()
         if args.mode != "sdist":
             core = environment("core", ROOT / "requirements-core-test.txt")
-            inspect(core, "core", ("python-dateutil", "pandas", "polars"))
+            inspect(core, "core", absent=("python-dateutil", "pandas", "polars", "pyarrow"))
             smoke(core, "core", "--without-dateutil")
             regress(core, "core", core=True)
             run("core-polars-install", [core, "-m", "pip", "install", "--index-url",
                 "https://pypi.org/simple", "--no-cache-dir", "--only-binary=:all:",
                 "polars==2.1.0" if free_threaded else "polars==2.0.0",
                 *([runtime_wheel] if runtime_wheel is not None else [])])
-            inspect(core, "core-polars", ("python-dateutil", "pandas"))
+            inspect(core, "core-polars", absent=("python-dateutil", "pandas", "pyarrow"))
             smoke(core, "core-polars", "--without-dateutil", "--with-polars")
             regress(core, "core-polars", core=True)
 
         full = environment("pd3", ROOT / ("requirements-free-threaded-test.txt" if free_threaded
                                           else "requirements-test.txt"), with_polars=True)
-        inspect(full, "pd3")
+        inspect(full, "pd3", absent=("pyarrow",))
         smoke(full, "pd3", "--with-dateutil", "--with-pandas", "--with-polars")
         regress(full, "pd3", public=args.mode == "public")
         if args.mode == "full":
             if not free_threaded and args.python_minor != "3.15" and args.platform_id != "windows-arm64":
                 compatible = environment("pd2", ROOT / "requirements-pandas2-test.txt", with_polars=True)
-                inspect(compatible, "pd2")
+                inspect(compatible, "pd2", absent=("pyarrow",))
                 smoke(compatible, "pd2", "--with-dateutil", "--with-pandas", "--with-polars")
                 regress(compatible, "pd2")
             if args.python_minor == "3.15":
                 latest = environment("latest", ROOT / "requirements-latest-test.txt", with_polars=True)
-                inspect(latest, "latest")
+                inspect(latest, "latest", absent=("pyarrow",))
                 smoke(latest, "latest", "--with-dateutil", "--with-pandas", "--with-polars")
                 regress(latest, "latest")
+            if _should_run_arrow_lane(args.mode, args.platform_id, args.python_minor, free_threaded):
+                requirements = ROOT / "requirements-arrow-test.txt"
+                arrow = environment("arrow", requirements, with_polars=True)
+                inspect(arrow, "arrow")
+                dependencies = json.loads((output / "arrow-dependencies.log").read_text())
+                if dependencies.get("pyarrow") != _expected_arrow_version(requirements):
+                    raise AssertionError(dependencies)
+                run("arrow-import-guard", [arrow, "-I", "-B", "-c", _ARROW_IMPORT_GUARD])
+                smoke(arrow, "arrow", "--with-dateutil", "--with-pandas", "--with-polars")
+                report = output / "arrow-tests.xml"
+                run("arrow-tests", [arrow, "-I", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                                    *ARROW_TEST_TARGETS, "--junitxml", report])
+                receipt["arrow"] = _verify_arrow_junit(report)
+                save()
             if not free_threaded and args.platform_id == "macos-arm64" and args.python_minor == "3.13":
                 typing = environment("typing", ROOT / "requirements-typing.txt")
                 run("public-docs", [typing, "-I", "-B", ROOT / "tools/check_public_docs.py",

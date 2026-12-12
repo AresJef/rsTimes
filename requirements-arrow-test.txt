@@ -1,0 +1,3 @@
+# Only for the isolated optional PyArrow interoperability lane. No runtime dependency.
+-r requirements-test.txt
+pyarrow==26.0.1
