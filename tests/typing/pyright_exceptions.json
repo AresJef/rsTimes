@@ -333,7 +333,7 @@
     },
     {
       "file": "src/rstimes/_pldt/output.py",
-      "line_at_review": 29,
+      "line_at_review": 28,
       "symbol": "_numpy_export",
       "statement": "result = pl.Series.to_numpy(source, writable=writable, allow_copy=allow_copy)",
       "rules": [

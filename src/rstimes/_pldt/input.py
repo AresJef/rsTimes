@@ -10,8 +10,10 @@ from polars.plugins import register_plugin_function
 from sys import modules as _SYS_MODULES
 from typing import TYPE_CHECKING, cast
 from zoneinfo import ZoneInfo
-from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, _SeriesT, _unit as validate_unit, pl
-from . import _bindings, _WIRE_VERSION
+from . import (
+    _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH,
+    _SeriesT, _WIRE_VERSION, _bindings, _unit as validate_unit, pl,
+)
 from .._core.formatting import prepare_format as _prepare_format
 from .._core.localization import fixed_offset_to_iana, local_timezone as _local_zone, resolve_timezone as _resolve_zone
 from .._core.polars_interop import plain_series as _plain_series

@@ -5,8 +5,7 @@ from __future__ import annotations
 import numpy as np
 from polars.plugins import register_plugin_function
 from typing import cast
-from . import _Boolean, _PLUGIN_PATH, pl
-from . import _bindings
+from . import _Boolean, _PLUGIN_PATH, _bindings, pl
 from .._core.localization import resolve_timezone as _resolve_zone
 from .._core.polars_interop import plain_series as _plain_series
 from .._native import (

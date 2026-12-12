@@ -22,9 +22,10 @@ from . import (
     _PLUGIN_PATH,
     _Unit,
     _Zone,
+    _WIRE_VERSION,
+    _bindings,
     pl,
 )
-from . import _bindings, _WIRE_VERSION
 from typing import TYPE_CHECKING, cast
 from .._native import _bool_option
 from ..errors import _raise_argument_context
@@ -53,8 +54,9 @@ if TYPE_CHECKING:
 
 
 def _bind_annotations() -> None:
-    global Pldt
-    Pldt = _bindings.public
+    if not TYPE_CHECKING:
+        global Pldt
+        Pldt = _bindings.public
 
 
 # Keep the same omitted-zone object and default expression on both accessors.

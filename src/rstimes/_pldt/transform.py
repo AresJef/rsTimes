@@ -14,9 +14,10 @@ from . import (
     _Nonexistent,
     _PLUGIN_PATH,
     _PldtT,
+    _WIRE_VERSION,
+    _bindings,
     pl,
 )
-from . import _bindings, _WIRE_VERSION
 from .._core.polars_interop import plain_series as _plain_series
 from .._native import (
     _date_transform_roles,
@@ -43,10 +44,11 @@ if TYPE_CHECKING:
 
 def _bind_annotations() -> None:
     """Resolve postponed annotations in this module's own namespace."""
-    global Pldt, _SeriesNamespace, _ExprNamespace
-    Pldt = _bindings.public
-    _SeriesNamespace = _bindings.series
-    _ExprNamespace = _bindings.expr
+    if not TYPE_CHECKING:
+        global Pldt, _SeriesNamespace, _ExprNamespace
+        Pldt = _bindings.public
+        _SeriesNamespace = _bindings.series
+        _ExprNamespace = _bindings.expr
 
 
 _UNCHANGED_ZONE = object()

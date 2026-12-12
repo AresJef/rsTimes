@@ -11,7 +11,7 @@ from typing import Literal, SupportsFloat, SupportsIndex, TypeAlias, TypeVar
 from ..delta import Delta
 from .. import _native
 from .._core.types import validate_unit
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING, cast, overload
 
 if TYPE_CHECKING:
     import polars as pl
@@ -70,9 +70,11 @@ class _Bindings:
     series: type["_SeriesNamespace"]
     expr: type["_ExprNamespace"]
 
-    def bind(self, public: type["Pldt"], series: type["_SeriesNamespace"],
+    def bind(self, public: type[pl.Series], series: type["_SeriesNamespace"],
              expr: type["_ExprNamespace"]) -> None:
-        self.public = public
+        # Pyright sees the projected public stub and the implementation as
+        # distinct classes while checking pldt.py itself.
+        self.public = cast("type[Pldt]", public)
         self.series = series
         self.expr = expr
 

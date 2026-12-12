@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 from polars.plugins import register_plugin_function
-from typing import Literal, SupportsIndex, overload
-from . import _PLUGIN_PATH, _PldtT, pl
-from . import _bindings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, SupportsIndex, overload
+from . import _PLUGIN_PATH, _PldtT, _bindings, pl
 from .._core.polars_interop import plain_series as _plain_series
 from .._core.types import is_text
 from .._native import _integer_arg, _pldt_frequency, _pldt_period, _pldt_period_prepare
@@ -20,10 +18,11 @@ if TYPE_CHECKING:
 
 def _bind_annotations() -> None:
     """Resolve postponed annotations in this module's own namespace."""
-    global Pldt, _SeriesNamespace, _ExprNamespace
-    Pldt = _bindings.public
-    _SeriesNamespace = _bindings.series
-    _ExprNamespace = _bindings.expr
+    if not TYPE_CHECKING:
+        global Pldt, _SeriesNamespace, _ExprNamespace
+        Pldt = _bindings.public
+        _SeriesNamespace = _bindings.series
+        _ExprNamespace = _bindings.expr
 
 
 @overload

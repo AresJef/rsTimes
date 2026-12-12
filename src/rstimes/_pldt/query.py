@@ -6,8 +6,7 @@ import numpy as np
 from collections.abc import Mapping
 from polars.plugins import register_plugin_function
 from typing import cast
-from . import _ExprIntegerInput, _ExprQuerySelection, _PLUGIN_PATH, pl
-from . import _bindings, _WIRE_VERSION
+from . import _ExprIntegerInput, _ExprQuerySelection, _PLUGIN_PATH, _WIRE_VERSION, _bindings, pl
 from .._core.polars_interop import plain_series as _plain_series
 from .._core.types import is_text
 from .._native import (
