@@ -356,3 +356,108 @@ def test_datetime_subclass_callback_can_extend_live_list():
 
     values = [ExtendingDate(1970, 1, 1, tzinfo=timezone.utc)]
     assert Pddt(values, tz="UTC").asi8.tolist() == [-3_600_000_000, 0]
+
+
+@pytest.mark.parametrize("change", ["add", "remove", "alias", "control", "none"])
+def test_zoneinfo_live_rules_during_iteration(change):
+    class Live(ZoneInfo):
+        pass
+
+    def custom(self, dt):
+        return timedelta(hours=7)
+
+    live = Live.no_cache("Europe/Paris")
+    standard = ZoneInfo.no_cache("Europe/Paris")
+    first = datetime(2025, 1, 1, tzinfo=live)
+    other = first.replace(tzinfo=standard)
+    if change in ("remove", "control"):
+        Live.utcoffset = custom
+
+    def stream():
+        if change == "alias":
+            yield other
+            yield first
+            Live.utcoffset = custom
+            yield first
+            return
+        yield first
+        if change == "add":
+            Live.utcoffset = custom
+        elif change == "remove":
+            del Live.utcoffset
+        yield other
+
+    if change in ("add", "alias", "control"):
+        with pytest.raises(ValueError, match="different timezones"):
+            Pddt(stream())
+    else:
+        result = Pddt(stream())
+        assert result.tz is live
+        before = 1735664400000000 if change == "remove" else 1735686000000000
+        assert result.asi8.tolist() == [before, 1735686000000000]
+
+
+@pytest.fixture
+def counted_pytz():
+    pytz = pytest.importorskip("pytz")
+
+    class Foreign(pytz.tzinfo.BaseTzInfo):
+        def __init__(self, fail_at=None):
+            self.calls = 0
+            self.fail_at = fail_at
+
+        def utcoffset(self, dt):
+            return timedelta(hours=1)
+
+        def dst(self, dt):
+            return timedelta()
+
+        @property
+        def zone(self):
+            self.calls += 1
+            if self.calls == self.fail_at:
+                raise RuntimeError("unexpected zone lookup")
+            return "Europe/Paris"
+
+    return Foreign
+
+
+@pytest.mark.parametrize("target", [None, "UTC"])
+@pytest.mark.parametrize("fail_at", [None, 2])
+def test_pytz_lookup_once_per_source(counted_pytz, target, fail_at):
+    first = counted_pytz(fail_at)
+    second = counted_pytz(fail_at)
+    value = datetime(2025, 1, 1, tzinfo=first)
+    result = Pddt([value] * 50 + [value.replace(tzinfo=second)] * 2, tz=target)
+    assert result.asi8.tolist() == [1735686000000000] * 52
+    assert str(result.tz) == (target or "Europe/Paris")
+    assert first.calls == second.calls == 1
+
+
+def test_pytz_first_lookup_failure_with_target(counted_pytz):
+    pytz = pytest.importorskip("pytz")
+
+    class Unnamed(counted_pytz):
+        zone = None
+
+    bad = counted_pytz(fail_at=1)
+    with pytest.raises(RuntimeError, match="unexpected zone lookup"):
+        Pddt([datetime(2025, 1, 1, tzinfo=bad)], tz="UTC")
+    assert bad.calls == 1
+    for zone in (Unnamed(), pytz.FixedOffset(60)):
+        with pytest.raises(ValueError, match="pytz"):
+            Pddt([datetime(2025, 1, 1, tzinfo=zone)], tz="UTC")
+
+
+def test_fixed_aliases_keep_first_representative():
+    offset = timedelta(minutes=5)
+    first = timezone(offset, "first")
+
+    def stream():
+        yield datetime(1970, 1, 1, tzinfo=first)
+        for i in range(5000):
+            yield datetime(1970, 1, 1, tzinfo=timezone(offset, str(i)))
+
+    result = Pddt(stream())
+    assert result.tz is first
+    assert result.asi8.tolist() == [-300000000] * 5001

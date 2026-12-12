@@ -66,15 +66,26 @@ enum ZoneKey {
     Fixed(i64),
 }
 
-// Unkeyed regions and foreign rules compare only by object identity.
-// In particular, named fixed regions never merge with numeric offsets.
+// Only immutable rules can be indexed across calls into the input iterator.
 fn zone_key(py: Python<'_>, zone: &Zone) -> PyResult<Option<ZoneKey>> {
-    if let Zone::Object(value) = zone
-        && let Some(key) = crate::host_zone::reliable_named_key(value.bind(py))?
-    {
-        return Ok(key.map(ZoneKey::Named));
+    if let Zone::Object(value) = zone {
+        let object = value.bind(py);
+        if crate::pydt::is_exact_zoneinfo(object) {
+            return Ok(crate::host_zone::reliable_named_key(object)?
+                .flatten()
+                .map(ZoneKey::Named));
+        }
+        if !crate::date_input::standard_fixed(object) {
+            return Ok(None);
+        }
     }
     Ok(fixed_offset(py, zone)?.map(ZoneKey::Fixed))
+}
+
+struct ValidatedPytz {
+    // Pin the source for the lifetime of its pointer key.
+    _source: Py<PyAny>,
+    resolved: Py<PyAny>,
 }
 
 pub(super) struct Rows {
@@ -86,9 +97,10 @@ pub(super) struct Rows {
     pub empty_zone: usize,
     pub has_target: bool,
     keys: HashMap<ZoneKey, usize>,
-    // Every indexed pointer is kept alive by zones or aliases.
+    // Only representatives owned by zones have an identity shortcut.
     identities: HashMap<usize, usize>,
-    aliases: Vec<Py<PyAny>>,
+    has_dynamic_zone: bool,
+    validated_pytz: HashMap<usize, ValidatedPytz>,
 }
 impl Rows {
     pub fn new(unit: Unit) -> Self {
@@ -101,7 +113,8 @@ impl Rows {
             has_target: false,
             keys: HashMap::new(),
             identities: HashMap::new(),
-            aliases: Vec::new(),
+            has_dynamic_zone: false,
+            validated_pytz: HashMap::new(),
         }
     }
     pub fn check_capacity(count: usize) -> PyResult<()> {
@@ -141,14 +154,19 @@ impl Rows {
     }
 
     fn source_zone(&mut self, py: Python<'_>, mut zone: Zone, discard: bool) -> PyResult<usize> {
-        let mut original = None;
         if let Zone::Object(value) = &zone {
             let object = value.bind(py);
-            if let Some(&id) = self.identities.get(&(value.as_ptr() as usize)) {
+            let pointer = value.as_ptr() as usize;
+            if let Some(&id) = self.identities.get(&pointer) {
                 return Ok(if discard { 0 } else { id });
             }
             // Even already-projected instants must reject unsupported pytz zones.
-            if !crate::date_input::standard_fixed(object)
+            if let Some(cached) = self.validated_pytz.get(&pointer) {
+                if discard {
+                    return Ok(0);
+                }
+                zone = Zone::Object(cached.resolved.clone_ref(py));
+            } else if !crate::date_input::standard_fixed(object)
                 && !crate::pydt::is_zoneinfo_instance(object)
                 && crate::localization::loaded_pytz(object)?
             {
@@ -159,7 +177,14 @@ impl Rows {
                     .bind(py)
                     .call1((object,))
                     .map_err(crate::error_context::external)?;
-                original = Some(value.clone_ref(py));
+                // An instant may discard its slot now and need the resolved zone later.
+                self.validated_pytz.insert(
+                    pointer,
+                    ValidatedPytz {
+                        _source: value.clone_ref(py),
+                        resolved: resolved.clone().unbind(),
+                    },
+                );
                 zone = Zone::Object(resolved.unbind());
             }
         }
@@ -167,20 +192,27 @@ impl Rows {
             return Ok(0);
         }
         let key = zone_key(py, &zone)?;
-        let next = self.zones.len();
-        let id = key.map_or(next, |key| *self.keys.entry(key).or_insert(next));
-        if let Some(alias) = original {
-            self.identities.insert(alias.as_ptr() as usize, id);
-            self.aliases.push(alias);
+        // A subclass can gain or lose overrides between rows. Preserve the first
+        // matching representative even if a later immutable key also matches.
+        if key.is_none() || self.has_dynamic_zone {
+            for (id, previous) in self.zones.iter().enumerate() {
+                if same_zone(py, previous, &zone)? {
+                    return Ok(id);
+                }
+            }
+        } else if let Some(id) = key.as_ref().and_then(|key| self.keys.get(key)) {
+            return Ok(*id);
+        }
+        let id = self.zones.len();
+        if let Some(key) = key {
+            self.keys.insert(key, id);
+        } else {
+            self.has_dynamic_zone = true;
         }
         if let Zone::Object(value) = &zone {
             self.identities.insert(value.as_ptr() as usize, id);
         }
-        if id == next {
-            self.zones.push(zone);
-        } else if let Zone::Object(value) = zone {
-            self.aliases.push(value);
-        }
+        self.zones.push(zone);
         Ok(id)
     }
 }
