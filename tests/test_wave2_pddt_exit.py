@@ -171,16 +171,42 @@ def test_calendar_terminal_check_reads_only_eligible_endpoints(kind, options, re
             self.reads.append(item)
             return pd.NaT
 
-    if not hasattr(pd.arrays.DatetimeArray, "freq"):
-        reads = []
     array = EndpointProbe()
     assert _outside_frequency_range(array, getattr(pd.offsets, kind)(**options)) is False
     assert array.reads == reads
 
 
+def test_calendar_terminal_check_respects_inferred_frequency():
+    freq = pd.offsets.BusinessDay(offset=timedelta(microseconds=1))
+    dates = pd.date_range("2024-01-01", periods=10, freq=freq, unit="us")
+    assert dates[-1] > dates[0] + (len(dates) - 1) * freq
+    assert dates.array.inferred_freq is None
+    assert _outside_frequency_range(dates.array, freq) is True
+
+    class EndpointProbe:
+        tz = None
+
+        def __len__(self):
+            return len(dates)
+
+        def __getitem__(self, item):
+            return dates[item]
+
+    # Keep the same out-of-bounds endpoints and vary only the inference.
+    probe = EndpointProbe()
+    assert _outside_frequency_range(probe, freq) is False
+    probe.inferred_freq = freq.freqstr
+    assert _outside_frequency_range(probe, freq) is False
+    probe.inferred_freq = freq
+    assert _outside_frequency_range(probe, freq) is False
+    probe.inferred_freq = "D"
+    assert _outside_frequency_range(probe, freq) is True
+
+
 @pytest.mark.parametrize("freq,zone", [
     ("B", None), ("-2B", None), ("-2h", None), ("W-MON", None),
     ("ME", None), ("QE-DEC", None), ("YE-DEC", None),
+    (pd.DateOffset(days=2), None),
     ("B", timezone(timedelta(hours=5, minutes=30))),
     ("B", ZoneInfo("America/New_York")),
 ])

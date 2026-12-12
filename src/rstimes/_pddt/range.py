@@ -169,7 +169,7 @@ def _pandas_caps_calendar_ranges():
 def _outside_frequency_range(array, metadata):
     """Prove a generated naive column cannot match pandas' calendar range."""
     kind, _ = _NATIVE.get(type(metadata), (None, None))
-    if not _ARRAY_HAS_FREQ or array.tz is not None or kind in ("fixed", "days") or len(array) < 3:
+    if array.tz is not None or kind in ("fixed", "days") or len(array) < 3:
         return False
     # Discrete native steps without a clock offset compose directly.
     if kind is not None and not cast("_NativeOffset", metadata).kwds.get("offset"):
@@ -187,7 +187,14 @@ def _outside_frequency_range(array, metadata):
             return False
         # The validator also accepts a match to its separately inferred
         # frequency, even when the generated rows cannot match.
-        return array.inferred_freq != metadata.freqstr
+        # Inference is independent of where pandas stores validated freq.
+        # A missing capability is inconclusive, unlike an explicit None.
+        inferred = getattr(array, "inferred_freq", ...)
+        if inferred is None:
+            return True
+        if isinstance(inferred, _o.BaseOffset):
+            inferred = inferred.freqstr
+        return isinstance(inferred, str) and inferred != metadata.freqstr
     except (OverflowError, ValueError, TypeError, NotImplementedError):
         # Speculation about the bound cannot replace the host's real result.
         return False
