@@ -266,18 +266,16 @@ fn _pddt_number_buffer<'py>(
     let kind = Numeric::parse(kind)?;
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let mut output = NumericRows::new(kind, local);
-    let mut raw = [0; 8];
     for (index, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
         if mask.is_some_and(|m| m[index] != 0) {
             output.push(py, None)?;
             continue;
         }
-        raw.copy_from_slice(bytes);
         let value = match storage {
-            "i" => i128::from(i64::from_ne_bytes(raw)),
-            "u" => i128::from(u64::from_ne_bytes(raw)),
+            "i" => i128::from(i64::from_ne_bytes(*bytes)),
+            "u" => i128::from(u64::from_ne_bytes(*bytes)),
             "f" => {
-                output.push(py, float_number(f64::from_ne_bytes(raw), kind)?)?;
+                output.push(py, float_number(f64::from_ne_bytes(*bytes), kind)?)?;
                 continue;
             }
             _ => return Err(crate::error_context::runtime("unknown numeric buffer type")),

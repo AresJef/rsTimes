@@ -244,13 +244,7 @@ def prepared_range_array(values, metadata, source, plan, unit):
     cls = type(metadata)
     scale = _FIXED_SCALES.get(cls)
     if scale is None and cls is not _o.Day:
-        # Keep the existing calendar shortcut at its original resolution.
-        if (cls in (_o.BQuarterEnd, _o.SemiMonthEnd) and unit == "us"
-                and metadata.n in (-1, 1) and not metadata.normalize):
-            ticks = values.view("int64")
-            limit = _UNIT_LIMIT[unit]
-            if abs(int(ticks[0])) < limit and abs(int(ticks[-1])) < limit:
-                return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
+        # Calendar anchors and rolling rules require pandas validation.
         return None
     if metadata.normalize:
         return None
@@ -298,10 +292,21 @@ def prepared_range_array(values, metadata, source, plan, unit):
     return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
 
 
+_ROUNDING_STEPS = {
+    "D": 86_400_000_000_000,
+    "h": 3_600_000_000_000,
+    "min": 60_000_000_000,
+    "s": 1_000_000_000,
+    "ms": 1_000_000,
+    "us": 1_000,
+    "ns": 1,
+}
+
+
 def rounding_step(value):
     """Read a positive fixed rounding grid, retaining the current vocabulary."""
-    if type(value) is str and value == "h":
-        return 3_600_000_000_000
+    if type(value) is str and value in _ROUNDING_STEPS:
+        return _ROUNDING_STEPS[value]
     plan, metadata, delegated = frequency(value)
     if type(metadata) is _o.Day:
         step=metadata.n * 86_400_000_000_000

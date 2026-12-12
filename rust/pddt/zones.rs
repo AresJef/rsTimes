@@ -114,9 +114,7 @@ fn _pddt_wall<'py>(
     let mut prepared = None;
     let mut values = Vec::with_capacity(data.len() / 8);
     for (index, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
-        let mut raw = [0; 8];
-        raw.copy_from_slice(bytes);
-        let tick = i64::from_ne_bytes(raw);
+        let tick = i64::from_ne_bytes(*bytes);
         if tick == i64::MIN {
             values.push(None);
             continue;

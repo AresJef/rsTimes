@@ -166,33 +166,16 @@ fn _pddt_transform<'py>(
             }
             let columns = &columns[..args.len()];
             let offsets = (source_offset, output_offset);
-            // An already adjacent pair provides a bounded check for the
-            // same-day runs this cache serves. Other inputs keep their loop.
-            let cache_month_days = source.is_none()
-                && increment
-                    .as_ref()
-                    .is_some_and(Increment::shifts_months_and_days)
-                && if let [first, second, ..] = data.as_chunks::<8>().0 {
-                    let first = i64::from_ne_bytes(*first);
-                    let second = i64::from_ne_bytes(*second);
-                    let ticks_per_day = (NS_DAY / unit.nanos()) as i64;
-                    first != i64::MIN
-                        && second != i64::MIN
-                        && first.div_euclid(ticks_per_day) == second.div_euclid(ticks_per_day)
-                        && [0, 1, 3]
-                            .into_iter()
-                            .all(|index| columns[index].scalar().flatten() == Some(0))
-                } else {
-                    false
-                };
+            // Both offsets are fixed here. Scalar moves translate every
+            // clock on a source wall day equally, even across midnight.
+            let cache_day = (increment.as_ref().is_some_and(Increment::shifts_months)
+                || matches!(kind, "year" | "quarter" | "month" | "weekday"))
+                && columns.iter().all(|column| column.scalar().is_some());
             let fill = |output: &mut [u8]| match shift {
                 Some(delta) => fill_fixed(data, output, unit, offsets, same, |wall, _| {
                     date_transform::shift_wall(wall, delta)
                 }),
-                None if cache_month_days
-                    || matches!(kind, "year" | "quarter" | "month" | "weekday")
-                        && columns.iter().all(|column| column.scalar().is_some()) =>
-                {
+                None if cache_day => {
                     let mut previous_day = None;
                     fill_fixed(data, output, unit, offsets, same, |wall, _| {
                         if let Some((day_begin, day_end, shift)) = previous_day

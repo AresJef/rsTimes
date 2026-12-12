@@ -307,3 +307,38 @@ def test_negative_epoch_transition_fraction_removes_timezone_using_actual_offset
     assert ticks(x.tz_localize(None)) == expected
     expr = pl.col("time").pldt.tz_localize(None)
     assert ticks(pl.DataFrame({"time": pl.Series(x)}).select(expr)["time"]) == expected
+
+
+@pytest.mark.parametrize("method,hours,date", [
+    ("ceil", -1, "2024-01-01T12:00"),
+    ("floor", 1, "1960-01-01T12:00"),
+])
+def test_fixed_grid_projection_overflow_in_eager_and_expression(method, hours, date):
+    from datetime import timezone
+
+    freq = f"{((1 << 127) - 1) // 1000}us"
+    source = Pldt([None, date, date], tz=timezone(timedelta(hours=hours)), unit="us", name="time")
+    before = ticks(source)
+    with pytest.raises(OverflowError, match=rf"Pldt\.pldt\.{method}.*data\[1\].*overflow"):
+        getattr(source.pldt, method)(freq)
+    frame = pl.DataFrame({"time": source})
+    expr = getattr(pl.col("time").pldt, method)(freq)
+    lazy = frame.lazy().select(expr)
+    assert lazy.collect_schema() == frame.schema
+    # In-memory evaluation keeps the leading null in the failing batch.
+    for compute in (lambda: frame.select(expr), lambda: lazy.collect(engine="in-memory")):
+        with pytest.raises(pl.exceptions.ComputeError, match=rf"Pldt\.pldt\.{method}.*batch item 1.*overflow"):
+            compute()
+    # Streaming reports offsets relative to the batch, not the input frame.
+    singleton = frame.slice(1, 1).lazy().select(expr)
+    for engine in ("auto", "streaming"):
+        with pytest.raises(pl.exceptions.ComputeError, match=rf"Pldt\.pldt\.{method}.*batch item 0.*overflow"):
+            singleton.collect(engine=engine)
+    assert ticks(source) == before
+    expected = [None] + [-hours * 3_600_000_000] * 2
+    assert ticks(source.pldt.round(freq)) == expected
+    projected = frame.lazy().select(pl.col("time").pldt.round(freq))
+    for engine in ("auto", "streaming"):
+        result = projected.collect(engine=engine)
+        assert result.schema == frame.schema
+        assert ticks(result["time"]) == expected

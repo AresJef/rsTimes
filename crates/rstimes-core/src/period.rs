@@ -1,4 +1,6 @@
 //! Common pure calendar periods, output-lattice alignment and Snap geometry.
+use crate::zone::regional::{self, Candidates, RegionalZone, SnapCache};
+
 const NS_DAY: i128 = 86_400_000_000_000;
 
 /// Snap compares real coordinates and chooses the later start on a tie.
@@ -286,9 +288,229 @@ pub fn direction(value: i128, source: i128, mode: u8) -> bool {
     (mode != 1 || value >= source) && (mode != 2 || value <= source)
 }
 
+#[derive(Clone, Copy)]
+/// Operation selector for the prepared batch.
+pub enum Operation {
+    /// Select boundary processing.
+    Boundary {
+        /// Prepared period for this operation.
+        period: Period,
+        /// Prepared mode for this operation.
+        mode: u8,
+        /// Prepared query for this operation.
+        query: bool,
+    },
+    /// Select round processing.
+    Round {
+        /// Prepared step for this operation.
+        step: i128,
+        /// Prepared mode for this operation.
+        mode: u8,
+    },
+    /// Select snap processing.
+    Snap(Period),
+    /// Select fsp processing.
+    Fsp(i64),
+}
+
+fn project_fixed(target: i128, offset_ns: i128) -> Result<i128, Error> {
+    target
+        .checked_sub(offset_ns)
+        .ok_or(Error::Capacity("rounded date overflow"))
+}
+
+/// Prepared period calculation over valid epoch nanoseconds. The caller
+/// owns missing values, physical capacity checks and row diagnostics.
+pub struct Driver<Z> {
+    operation: Operation,
+    quantum: i128,
+    zone: Projection<Z>,
+    reusable: bool,
+    previous_wall: Option<(i128, i128)>,
+    candidates: Option<(i128, Candidates)>,
+    month: Option<(i128, i128)>,
+    snap: Option<(Snap, SnapCache)>,
+}
+
+enum Projection<Z> {
+    Fixed(i128),
+    Region(Z),
+}
+
+impl<Z: RegionalZone> Driver<Z> {
+    /// A naive column has offset zero. Enable caching only for immutable rules.
+    pub fn new(
+        operation: Operation,
+        quantum: i128,
+        fixed_ns: Option<i128>,
+        region: Option<Z>,
+        reusable: bool,
+    ) -> Result<Self, Z::Error> {
+        let zone = match (fixed_ns, region) {
+            (Some(offset), _) => Projection::Fixed(offset),
+            (None, Some(zone)) => Projection::Region(zone),
+            _ => return Err(Z::period_error(Error::Internal("missing period region"))),
+        };
+        let snap = match operation {
+            Operation::Snap(period) => Some((Snap::new(period), SnapCache::new(reusable))),
+            _ => None,
+        };
+        Ok(Self {
+            operation,
+            quantum,
+            zone,
+            reusable,
+            previous_wall: None,
+            candidates: None,
+            month: None,
+            snap,
+        })
+    }
+
+    /// Return the selected instant. A predicate matches when this equals
+    /// Some(source), including first/last-day queries that preserve the clock.
+    pub fn point(&mut self, source: i128) -> Result<Option<i128>, Z::Error> {
+        let wall = match &self.zone {
+            Projection::Fixed(offset) => source + offset,
+            Projection::Region(zone) => {
+                if let Some((previous, wall)) = self.previous_wall
+                    && previous == source
+                {
+                    wall
+                } else {
+                    let wall = zone.wall(source)?;
+                    if self.reusable {
+                        self.previous_wall = Some((source, wall));
+                    }
+                    wall
+                }
+            }
+        };
+        let target = match self.operation {
+            Operation::Boundary {
+                period,
+                mode,
+                query,
+            } => {
+                let (lower, upper) = if let Some(bounds) = self.month
+                    && (bounds.0..bounds.1).contains(&wall)
+                {
+                    bounds
+                } else {
+                    let bounds = period.bounds(wall).map_err(Z::period_error)?;
+                    if matches!(period, Period::Month) {
+                        self.month = Some(bounds);
+                    }
+                    bounds
+                };
+                let end = mode % 2 == 1;
+                let edge = if end { upper - 1 } else { lower };
+                let day = edge.div_euclid(NS_DAY);
+                if mode >= 2 {
+                    if query {
+                        let source_day = wall.div_euclid(NS_DAY);
+                        if !(lower..upper).contains(&wall)
+                            || (day != source_day
+                                && (matches!(self.zone, Projection::Fixed(_))
+                                    || day.abs_diff(source_day) > 2))
+                        {
+                            return Ok(None);
+                        }
+                    }
+                    return match &self.zone {
+                        Projection::Fixed(offset) => {
+                            let value = project_fixed(edge, *offset)
+                                .and_then(|instant| align(instant, self.quantum, end))
+                                .map_err(Z::period_error)?;
+                            Ok((lower..upper).contains(&(value + offset)).then_some(value))
+                        }
+                        Projection::Region(zone) => Ok(regional::boundary(
+                            (lower, upper),
+                            end,
+                            period.clock(),
+                            || Ok(Some(wall - source)),
+                            zone,
+                            self.quantum,
+                        )?
+                        .map(|value| value.instant)),
+                    };
+                }
+                if query {
+                    return Ok((day == wall.div_euclid(NS_DAY)).then_some(source));
+                }
+                day * NS_DAY + wall.rem_euclid(NS_DAY)
+            }
+            Operation::Round { step, mode } => {
+                rounded(wall, step, mode).map_err(Z::period_error)?
+            }
+            Operation::Fsp(precision) => {
+                let step = 10_i128.pow((9 - precision) as u32);
+                wall.div_euclid(step) * step
+            }
+            Operation::Snap(_) => {
+                let (spec, cache) = self
+                    .snap
+                    .as_mut()
+                    .ok_or_else(|| Z::period_error(Error::Internal("Snap preparation was lost")))?;
+                return Ok(Some(match &self.zone {
+                    Projection::Fixed(offset) => {
+                        regional::fixed_snap(*spec, wall, source, *offset, self.quantum)
+                            .map_err(Z::period_error)?
+                    }
+                    Projection::Region(zone) => {
+                        regional::snap(*spec, wall, source, zone, self.quantum, cache)?.instant
+                    }
+                }));
+            }
+        };
+        if target == wall {
+            return Ok(Some(source));
+        }
+        let value = match &self.zone {
+            Projection::Fixed(offset) => project_fixed(target, *offset).map_err(Z::period_error)?,
+            Projection::Region(zone) => {
+                if let Operation::Round { step, mode } = self.operation {
+                    regional::rounded_with(target, source, step, mode, zone, || {
+                        if let Some((previous, candidates)) = self.candidates
+                            && previous == target
+                        {
+                            return Ok(candidates);
+                        }
+                        let candidates = zone.candidates(target)?;
+                        if self.reusable {
+                            self.candidates = Some((target, candidates));
+                        }
+                        Ok(candidates)
+                    })?
+                    .instant
+                } else {
+                    regional::automatic(target, source, wall, zone)?
+                }
+            }
+        };
+        Ok(Some(value))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extreme_grids_check_the_offset_after_rounding() {
+        let step = i128::MAX / 1000 * 1000;
+        for (wall, offset, mode) in [(1, -3_600_000_000_000, 1), (-1, 3_600_000_000_000, 2)] {
+            let target = rounded(wall, step, mode).unwrap();
+            assert!(matches!(
+                project_fixed(target, offset),
+                Err(Error::Capacity(_))
+            ));
+            assert_eq!(
+                project_fixed(rounded(wall, step, 0).unwrap(), offset).unwrap(),
+                -offset
+            );
+        }
+    }
 
     #[test]
     fn period_math_needs_no_python_thread_and_handles_signed_grid() {

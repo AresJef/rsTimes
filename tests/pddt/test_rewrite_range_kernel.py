@@ -148,3 +148,19 @@ def test_linspace_rejects_excluded_invalid_endpoints_and_checks_untrimmed_mask()
     with pytest.raises(OverflowError, match=r"result\[0\]"):
         _pddt_range_sequence(-(2**63), 0, 3, None, _pddt_policies("raise", "raise"),
                              "ns", None, "right")
+
+
+@pytest.mark.parametrize("zone", [None, timezone.utc])
+def test_fixed_range_preserves_first_bad_tick_and_generation_precedence(zone):
+    from rstimes import Pddt
+
+    maximum = 2**63 - 1
+    with pytest.raises(OverflowError, match=r"result\[2\]"):
+        Pddt.date_range(maximum - 1, periods=4, freq="ns", unit="ns", tz=zone)
+    with pytest.raises(OverflowError, match=r"result\[1\]"):
+        Pddt.date_range(-maximum, periods=3, freq="-1ns", unit="ns", tz=zone)
+    with pytest.raises(OverflowError) as error:
+        Pddt.date_range(0, periods=3, freq=f"{2**126}ns", unit="ns", tz=zone)
+    assert "result[" not in str(error.value)
+    descending = Pddt.date_range(10, end=0, freq="-3ns", inclusive="neither", unit="ns", tz=zone)
+    assert descending.asi8.tolist() == [7, 4, 1]

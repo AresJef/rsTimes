@@ -395,3 +395,38 @@ def test_snap_all_554_approved_names_have_independent_calendar_expectations():
             assert source.snap(name)[0].to_pydatetime()==expected,name
             counted+=1
     assert counted==554
+
+
+@pytest.mark.parametrize("method,hours,date", [
+    ("ceil", -1, "2024-01-01T12:00"),
+    ("floor", 1, "1960-01-01T12:00"),
+])
+def test_fixed_grid_projection_overflow_preserves_first_row_and_source(method, hours, date):
+    freq = f"{((1 << 127) - 1) // 1000}us"
+    zone = timezone(timedelta(hours=hours))
+    source = Pddt([None, date, date], tz=zone, unit="us")
+    before = source.asi8.copy()
+    with pytest.raises(OverflowError, match=rf"Pddt\.{method}.*result\[1\].*overflow"):
+        getattr(source, method)(freq)
+    np.testing.assert_array_equal(source.asi8, before)
+    assert source.round(freq).asi8.tolist() == [-(2**63)] + [-hours * 3_600_000_000] * 2
+
+
+@pytest.mark.parametrize("token,unit", [("ns", "ns"), ("us", "us"), ("us", "s")])
+def test_unchanged_snap_returns_no_native_payload(token, unit):
+    from rstimes._native import _pddt_snap
+
+    source = Pddt([0, None, 3], unit=unit)
+    assert _pddt_snap(source.asi8.tobytes(), unit, None, token, "Pddt.snap") == (b"", False)
+    assert source.snap(token) is source
+
+
+def test_standard_rounding_codes_and_rejected_legacy_aliases():
+    from rstimes._pddt.range import rounding_step
+
+    for token, expected in zip(("D", "h", "min", "s", "ms", "us", "ns"),
+                               (86400 * 10**9, 3600 * 10**9, 60 * 10**9, 10**9, 10**6, 1000, 1)):
+        assert rounding_step(token) == expected
+    for token in ("H", "T", "S", "m"):
+        with pytest.raises(ValueError):
+            rounding_step(token)

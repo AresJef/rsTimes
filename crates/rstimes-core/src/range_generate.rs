@@ -199,19 +199,39 @@ pub fn trim_external_bounds(
     count: usize,
     inclusive: Inclusive,
 ) -> (usize, usize) {
-    let [start, end] = coordinates;
+    let same = coordinates[0].is_some() && coordinates[0] == coordinates[1];
+    let trim = trim_bounds(same, coordinates, first, last, count, inclusive);
+    (trim.left, trim.right)
+}
+
+// Equal requested walls can denote different instants across a fold. Use the
+// original request for equality and the emitted coordinates for matching.
+fn trim_bounds(
+    same_request: bool,
+    [start, end]: [Option<i128>; 2],
+    first: Option<i128>,
+    last: Option<i128>,
+    count: usize,
+    inclusive: Inclusive,
+) -> Trim {
     let (left, right) = inclusive.bounds();
-    if start.is_some() && start == end {
+    if same_request {
         // A delegated calendar rule may roll away from the requested coordinate.
         return if !left && !right {
-            (usize::from(count > 0), usize::from(count > 1))
+            Trim {
+                left: usize::from(count > 0),
+                right: usize::from(count > 1),
+            }
         } else {
-            (0, 0)
+            Trim { left: 0, right: 0 }
         };
     }
     let trim_left = usize::from(count > 0 && !left && first.is_some() && first == start);
     let trim_right = usize::from(count > trim_left && !right && last.is_some() && last == end);
-    (trim_left, trim_right)
+    Trim {
+        left: trim_left,
+        right: trim_right,
+    }
 }
 
 /// Emit in declared order before localization/mask validation and inclusive trim.
@@ -230,7 +250,6 @@ pub fn generate<E: From<Error>>(
         known_start,
         known_end,
     } = input;
-    let (left, right) = inclusive.bounds();
     if let Some(plan) = frequency {
         let fraction = match plan.kind {
             Kind::Fixed(value) => value,
@@ -374,29 +393,38 @@ pub fn generate<E: From<Error>>(
             )?;
         }
     }
-    let (mut trim_left, mut trim_right) = (0, 0);
-    if start == end && start.is_some() {
-        if !left && !right {
-            trim_left = usize::from(length > 0);
-            trim_right = usize::from(length > 1);
-        }
-    } else {
-        if !left && first_value == known_start.or(start) {
-            trim_left = usize::from(length > 0);
-        }
-        if !right && last_value == known_end.or(end) {
-            trim_right = usize::from(length > trim_left);
-        }
-    }
-    Ok(Trim {
-        left: trim_left,
-        right: trim_right,
-    })
+    Ok(trim_bounds(
+        start.is_some() && start == end,
+        [known_start.or(start), known_end.or(end)],
+        first_value,
+        last_value,
+        length,
+        inclusive,
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trim_uses_request_equality_and_emitted_coordinates_separately() {
+        use Inclusive::*;
+        for (same, first, last, count, policy, expected) in [
+            (true, None, None, 0, Neither, (0, 0)),
+            (true, Some(4), Some(4), 1, Neither, (1, 0)),
+            (true, Some(4), Some(6), 2, Neither, (1, 1)),
+            (true, Some(1), Some(2), 2, Left, (0, 0)),
+            (false, Some(1), Some(2), 2, Neither, (1, 1)),
+            (false, Some(1), Some(2), 2, Right, (1, 0)),
+            (false, Some(4), Some(2), 2, Neither, (0, 1)),
+            (false, Some(4), Some(6), 2, Neither, (0, 0)),
+            (false, Some(1), Some(2), 2, Both, (0, 0)),
+        ] {
+            let trim = trim_bounds(same, [Some(1), Some(2)], first, last, count, policy);
+            assert_eq!((trim.left, trim.right), expected);
+        }
+    }
     #[test]
     fn signed_interpolation_uses_earlier_integer_lattice_and_zero_cases() {
         for (start, end, want) in [(0, 5, vec![0, 1, 3, 5]), (5, 0, vec![5, 3, 1, 0])] {
