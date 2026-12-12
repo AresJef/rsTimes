@@ -126,7 +126,13 @@ pub(crate) use runtime::PreparedAddition;
 /// values keep their fixed unit and reject an inexact or overflowing result.
 ///
 /// Values compare and hash by their fields with other Delta values. Fields cannot be changed in place; calling __init__ again leaves the existing value unchanged.
-#[pyclass(frozen, subclass, immutable_type, module = "rstimes.delta")]
+#[pyclass(
+    frozen,
+    subclass,
+    immutable_type,
+    module = "rstimes.delta",
+    crate = "crate::protocol::delta_type"
+)]
 pub struct Delta {
     value: value::DeltaValue,
     hash_code: AtomicIsize,
