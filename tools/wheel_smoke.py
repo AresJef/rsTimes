@@ -12,10 +12,6 @@ import sys
 import sysconfig
 from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    # The identical --with-pandas branch performs the actual optional import.
-    from rstimes import Pddt
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from distribution_manifest import LICENSES
@@ -180,9 +176,10 @@ def main() -> None:
         pass
     else:
         raise AssertionError("Pydt accepted a nonexistent regional time")
+    if TYPE_CHECKING or args.with_pandas:
+        from rstimes import Pddt
     if args.with_pandas:
         import pandas as pd
-        from rstimes import Pddt
         if not issubclass(Pddt, pd.DatetimeIndex):
             raise AssertionError()
         values = Pddt(["2024-01-31T12:30:00.123456789", None], unit="ns", name="events")
