@@ -29,7 +29,7 @@ fn _pldt_timezone<'py>(
         }
     };
     let options = Options {
-        version: 1,
+        version: rstimes_polars::wire::VERSION,
         operation,
         target: target.map(|c| c.value.snapshot()),
         base: base.map(|c| c.value.snapshot()),

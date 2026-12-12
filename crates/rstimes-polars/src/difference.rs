@@ -184,21 +184,9 @@ fn visit_parsed_targets(
                             parsed.completed.map(i64::from),
                             i64::from(parsed.fields.fraction.tail()),
                         )?;
-                        let aware = parsed.region.is_some() || parsed.fields.is_tzoffset_set();
-                        if let Some(region) = parsed.region {
-                            let zone = crate::temporal_zone::Zone::named(&region.key)
-                                .map_err(|e| Failure::new(Kind::Value, e))?;
-                            nanos = match zone.candidates(nanos)? {
-                                crate::temporal_zone::Candidates::One(value) => value,
-                                crate::temporal_zone::Candidates::Repeated(first, _) => first,
-                                _ => {
-                                    return Err(Failure::new(
-                                        Kind::Value,
-                                        "date target is a nonexistent local time",
-                                    ));
-                                }
-                            };
-                        } else if parsed.fields.is_tzoffset_set() {
+                        // Library rules have no named regions, only numeric offsets.
+                        let aware = parsed.fields.is_tzoffset_set();
+                        if aware {
                             nanos -= i128::from(parsed.fields.timezone_microseconds()) * 1000;
                         }
                         Ok((nanos, aware))

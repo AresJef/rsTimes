@@ -165,7 +165,7 @@ fn _pldt_diff(
     aware: bool,
 ) -> PyResult<PySeries> {
     let options = Options {
-        version: 1,
+        version: rstimes_polars::wire::VERSION,
         unit,
         absolute,
         inclusive,

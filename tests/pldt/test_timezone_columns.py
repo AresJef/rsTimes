@@ -240,3 +240,22 @@ def test_fixed_switch_checks_only_final_combined_shift():
     result = source.tz_switch(timezone(timedelta(hours=8)), base_tz=timezone(timedelta(hours=8)), naive=True)
     assert ticks(result) == [-(2**63)]
     assert result.dtype == pl.Datetime("ms")
+
+
+def test_replace_owns_static_zone_and_mask_across_executions():
+    source = naive(["2024-11-03T01:30", "2024-11-03T01:30", None])
+    mask = np.array([True, False, True])
+    zone = "America/New_York"
+    expr = pl.col("time").pldt.replace(tzinfo=zone, ambiguous=mask)
+    mask[:] = False
+    frame = source.to_frame()
+    query = frame.lazy().select(expr)
+    dtype = pl.Datetime("us", zone)
+    assert query.collect_schema() == {"time": dtype}
+    expected = [us("2024-11-03T05:30"), us("2024-11-03T06:30"), None]
+    for result in (frame.select(expr), query.collect(), query.collect(engine="streaming")):
+        assert result.columns == ["time"]
+        assert result["time"].dtype == dtype
+        assert ticks(result["time"]) == expected
+    grouped = pl.concat([frame, frame]).with_columns(group=pl.Series([0] * 3 + [1] * 3))
+    assert ticks(grouped.select(expr.over("group"))["time"]) == expected * 2

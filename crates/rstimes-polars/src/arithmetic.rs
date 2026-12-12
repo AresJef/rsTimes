@@ -154,7 +154,7 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
         }
     }
     Ok(Data {
-        version: 1,
+        version: crate::wire::VERSION,
         kind,
         unit: unit.name().into(),
         scalar: false,

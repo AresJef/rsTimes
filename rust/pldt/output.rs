@@ -52,7 +52,7 @@ fn _pldt_output_prepare(
     };
     Ok(Context {
         options: Options {
-            version: 1,
+            version: rstimes_polars::wire::VERSION,
             code,
             utc: utc.0,
             group,
