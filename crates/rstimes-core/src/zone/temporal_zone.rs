@@ -14,8 +14,6 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 /// Version label of the compiled IANA snapshot.
 pub const DATABASE_VERSION: &str = tzdb_data::VERSION;
-/// Source hash of the compiled IANA snapshot.
-pub const DATABASE_HASH: &str = tzdb_data::VERSION_HASH;
 /// Canonical names and aliases available in the compiled snapshot.
 pub const DATABASE_NAMES: &[&str] = tzdb_data::TZ_NAMES;
 

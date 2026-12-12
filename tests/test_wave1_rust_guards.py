@@ -23,7 +23,7 @@ import pytest
 
 from rstimes import Configs, Pddt, Pldt, Pydt, _native
 from rstimes.errors import _own_error
-from rstimes.pldt import _PLUGIN_PATH
+from rstimes._pldt import _PLUGIN_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 _ISOLATED_CRATES = {"rstimes-core": ("pyo3", "polars"), "rstimes-polars": ("pyo3",)}

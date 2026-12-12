@@ -22,10 +22,11 @@ from . import (
     _PLUGIN_PATH,
     _Unit,
     _Zone,
+    _WIRE_VERSION,
+    _bindings,
     pl,
 )
-from .. import pldt as _public
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from .._native import _bool_option
 from ..errors import _raise_argument_context
 from ..parser import Configs
@@ -45,10 +46,21 @@ from .input import (
 from .output import _OutputMethods, _PythonOutputMethods
 from .period import _PeriodMethods, _period_operation
 from .query import _QueryMethods, _boundary_difference
-from .transform import _TransformMethods, _UNCHANGED_ZONE, _binary_eager, _date_operation, _delta_expression
+from .transform import _TransformMethods, _UNCHANGED_ZONE as _ZONE_SENTINEL, _binary_eager, _date_operation, _delta_expression
 from .tz import _TimezoneMetadata, _as_unit, _tz_eager, _tz_expr
 
-from ..pldt import Pldt
+if TYPE_CHECKING:
+    from ..pldt import Pldt
+
+
+def _bind_annotations() -> None:
+    if not TYPE_CHECKING:
+        global Pldt
+        Pldt = _bindings.public
+
+
+# Keep the same omitted-zone object and default expression on both accessors.
+_UNCHANGED_ZONE = cast("_Zone", _ZONE_SENTINEL)
 
 
 class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _PythonOutputMethods, _TimezoneMetadata):
@@ -66,7 +78,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
     ['2024-02-29T00:00:00', None]
 
     For Pldt(...).pldt, see
-    https://aresjef.github.io/rsTimes/1.1.1/api/inherited-pldt-accessors.html#ref-pldt-native-registered-accessor
+    https://aresjef.github.io/rsTimes/1.1.2/api/inherited-pldt-accessors.html#ref-pldt-native-registered-accessor
 
     For snap, a repeated calendar start (D, W, M, Q, Y) uses its first
     occurrence (fold=0), including midnight in America/Havana. Clock
@@ -152,7 +164,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.round, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-second-grid
         """
         return _period_operation(self, "round", None, freq, 0, False, "pldt.round")
 
@@ -187,7 +199,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.ceil, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-second-grid
         """
         return _period_operation(self, "round", None, freq, 1, False, "pldt.ceil")
 
@@ -222,7 +234,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.floor, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-boundaries.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-second-grid
         """
         return _period_operation(self, "round", None, freq, 2, False, "pldt.floor")
 
@@ -305,11 +317,11 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.sub_delta, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-arithmetic.html#reader-series-subtract-delta
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-arithmetic.html#reader-series-subtract-delta
         """
         return _binary_eager(self, delta, subtract=True, named=True)
 
-    def replace(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None, tzinfo: _Zone=_UNCHANGED_ZONE, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:  # pyright: ignore[reportArgumentType] -- TY035; see tests/typing/pyright_exceptions.json.
+    def replace(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None, tzinfo: _Zone=_UNCHANGED_ZONE, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Strictly merge date fields; omitted tzinfo retains, None removes the zone.
 
         Parameters
@@ -464,9 +476,9 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.fromisoformat, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-factories.html#reader-series-iso-text
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-series-iso-text
         """
-        cls = type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt
+        cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         return _iso_factory(cls, self._series, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -522,9 +534,9 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.combine, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-factories.html#reader-series-combine-clock
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-series-combine-clock
         """
-        cls = type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt
+        cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         return _combine_factory(cls, self._series, time, tz=tz, unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -571,7 +583,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         OverflowError
             The true final result exceeds the current unit/target capacity.
         """
-        cls = type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt
+        cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         return _calendar_factory(cls, "ordinal", (self._series,), tz=tz, unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -625,7 +637,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         OverflowError
             The true final result exceeds the current unit/target capacity.
         """
-        cls = type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt
+        cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         return _calendar_factory(cls, "iso", (self._series, week, weekday), tz=tz, unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -676,7 +688,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         OverflowError
             The true final result exceeds the current unit/target capacity.
         """
-        cls = type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt
+        cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         return _calendar_factory(cls, "doy", (self._series, doy), tz=tz, unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -757,7 +769,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         >>> print(dates.to_physical().to_list())
         [1, None]
         """
-        cls = type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt
+        cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         try:
             return cls(self._series, unit=unit, name=name, copy=copy, tz=tz,
                               default=default, yearfirst=yearfirst, dayfirst=dayfirst,
@@ -827,7 +839,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         >>> print(dates.to_physical().to_list())
         [123456789, None]
         """
-        return _public.Pldt.strptime(self._series, fmt, tz=tz, unit=unit, name=name, cfg=cfg,
+        return _bindings.public.strptime(self._series, fmt, tz=tz, unit=unit, name=name, cfg=cfg,
                              ambiguous=ambiguous, nonexistent=nonexistent)
 
     def fromseconds(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
@@ -873,7 +885,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         >>> dates.to_physical().to_list()
         [1000, None, -1000]
         """
-        return _numeric_eager((type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt), self._series, 'seconds', tz=tz, unit=unit, name=name, ambiguous=ambiguous, nonexistent=nonexistent, entry="Pldt.fromseconds")
+        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, 'seconds', tz=tz, unit=unit, name=name, ambiguous=ambiguous, nonexistent=nonexistent, entry="Pldt.fromseconds")
 
     def frommicroseconds(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Build dates from integer microseconds measured on a local clock.
@@ -928,7 +940,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         >>> print(dates.to_physical().to_list())
         [1000, None, -1000]
         """
-        return _numeric_eager((type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt), self._series, 'micros', tz=tz, unit=unit, name=name, ambiguous=ambiguous, nonexistent=nonexistent, entry="Pldt.frommicroseconds")
+        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, 'micros', tz=tz, unit=unit, name=name, ambiguous=ambiguous, nonexistent=nonexistent, entry="Pldt.frommicroseconds")
 
     def fromtimestamp(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None) -> Pldt:
         """Convert POSIX seconds to clock fields in the target timezone.
@@ -974,7 +986,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         >>> print(dates.dt.strftime('%Y-%m-%d %H:%M %z').to_list())
         ['1970-01-01 09:00 +0900', None]
         """
-        return _numeric_eager((type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt), self._series, ("local_timestamp" if tz is None else "timestamp"), tz=tz, unit=unit, name=name, entry="Pldt.fromtimestamp")
+        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, ("local_timestamp" if tz is None else "timestamp"), tz=tz, unit=unit, name=name, entry="Pldt.fromtimestamp")
 
     def utcfromtimestamp(self, *, unit: _Unit | None=None, name: str | None=None) -> Pldt:
         """Convert POSIX seconds to timezone-aware UTC dates.
@@ -1004,7 +1016,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         OverflowError
             The true final result exceeds the current unit/target capacity.
         """
-        return _numeric_eager((type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt), self._series, 'utc_timestamp', tz=timezone.utc, unit=unit, name=name, entry="Pldt.utcfromtimestamp")
+        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, 'utc_timestamp', tz=timezone.utc, unit=unit, name=name, entry="Pldt.utcfromtimestamp")
 
     def fromdate(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Take each source's local calendar date at midnight.
@@ -1049,7 +1061,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         OverflowError
             The true final result exceeds the current unit/target capacity.
         """
-        return _date_factory((type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt), self._series, "date", tz=tz, unit=unit, name=name,
+        return _date_factory((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, "date", tz=tz, unit=unit, name=name,
                                   ambiguous=ambiguous, nonexistent=nonexistent)
 
     def fromdatetime(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
@@ -1099,9 +1111,9 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.fromdatetime, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-factories.html#reader-series-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-series-datetime-source-zone
         """
-        return _date_factory((type(self._series) if isinstance(self._series, _public.Pldt) else _public.Pldt), self._series, "datetime", tz=tz, unit=unit, name=name,
+        return _date_factory((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, "datetime", tz=tz, unit=unit, name=name,
                                   ambiguous=ambiguous, nonexistent=nonexistent)
 
     def as_unit(self, unit: _Unit, round_ok: _Boolean=True) -> Pldt:
@@ -1181,7 +1193,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.tz_localize, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         return cast(Pldt, _tz_eager(self._series, "localize", tz, ambiguous=ambiguous, nonexistent=nonexistent))
 
@@ -1219,7 +1231,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.tz_convert, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         return cast(Pldt, _tz_eager(self._series, "convert", tz))
 
@@ -1265,7 +1277,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.astimezone, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         return cast(Pldt, _tz_eager(self._series, "astimezone", tz, ambiguous=ambiguous, nonexistent=nonexistent))
 
@@ -1317,7 +1329,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.tz_switch, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         return cast(Pldt, _tz_eager(self._series, "switch", targ_tz, base_tz, naive, ambiguous, nonexistent))
 
@@ -1424,7 +1436,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.round, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-second-grid
         """
         return _period_operation(self, "round", None, freq, 0, False, "pldt.round")
 
@@ -1462,7 +1474,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.ceil, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-second-grid
         """
         return _period_operation(self, "round", None, freq, 1, False, "pldt.ceil")
 
@@ -1500,7 +1512,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.floor, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-boundaries.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-second-grid
         """
         return _period_operation(self, "round", None, freq, 2, False, "pldt.floor")
 
@@ -1537,7 +1549,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.add_delta, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-calendar.html#expr-apply-concrete-delta
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-calendar.html#expr-apply-concrete-delta
         """
         return _delta_expression(self._expr, delta, False)
 
@@ -1574,11 +1586,11 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.sub_delta, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-calendar.html#reader-expr-subtract-delta
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-calendar.html#reader-expr-subtract-delta
         """
         return _delta_expression(self._expr, delta, True)
 
-    def replace(self, year: _ExprOptionalField=None, month: _ExprOptionalField=None, day: _ExprOptionalField=None, hour: _ExprOptionalField=None, minute: _ExprOptionalField=None, second: _ExprOptionalField=None, microsecond: _ExprOptionalField=None, nanosecond: _ExprOptionalField=None, tzinfo: _Zone=_UNCHANGED_ZONE, *, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:  # pyright: ignore[reportArgumentType] -- TY036; see tests/typing/pyright_exceptions.json.
+    def replace(self, year: _ExprOptionalField=None, month: _ExprOptionalField=None, day: _ExprOptionalField=None, hour: _ExprOptionalField=None, minute: _ExprOptionalField=None, second: _ExprOptionalField=None, microsecond: _ExprOptionalField=None, nanosecond: _ExprOptionalField=None, tzinfo: _Zone=_UNCHANGED_ZONE, *, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:
         """Strictly merge date fields; omitted tzinfo retains, None removes the zone.
 
         Parameters
@@ -1731,7 +1743,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.fromisoformat, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-inputs.html#reader-expr-iso-text
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-inputs.html#reader-expr-iso-text
         """
         return _iso_expression(self._expr, tz=tz, unit=unit, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -1790,7 +1802,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.combine, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-inputs.html#reader-expr-combine-clock
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-inputs.html#reader-expr-combine-clock
         """
         return _combine_expression(self._expr, time, tz=tz, unit=unit,
                                     ambiguous=ambiguous, nonexistent=nonexistent)
@@ -2376,7 +2388,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.fromdatetime, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-inputs.html#reader-expr-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-inputs.html#reader-expr-datetime-source-zone
         """
         return _date_expression(self._expr, "datetime", tz=tz, unit=unit,
                                   ambiguous=ambiguous, nonexistent=nonexistent)
@@ -2433,7 +2445,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             _raise_argument_context(error, entry, "unit", unit)
         round_ok = _bool_option(round_ok, entry, "round_ok")
         return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_as_unit",
-                                        args=[self._expr], kwargs={"version": 1, "unit": target, "round_ok": round_ok}, is_elementwise=True)
+                                        args=[self._expr], kwargs={"version": _WIRE_VERSION, "unit": target, "round_ok": round_ok}, is_elementwise=True)
 
     def tz_localize(self, tz: _Zone, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:
         """Interpret naive clocks, or remove a timezone while keeping clocks.
@@ -2481,7 +2493,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.tz_localize, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-timezones.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "localize", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -2522,7 +2534,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.tz_convert, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-timezones.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "convert", tz)
 
@@ -2572,7 +2584,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.astimezone, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-timezones.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "astimezone", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -2629,6 +2641,6 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.tz_switch, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-timezones.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "switch", targ_tz, base_tz, naive, ambiguous, nonexistent)

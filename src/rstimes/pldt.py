@@ -2,7 +2,7 @@
 
 Column calculations share a Rust kernel. Loading this module explicitly enables
 the official Series/Expr namespaces; the base rsTimes import does not require
-Polars. The implementation is being expanded under the approved PLDT contract.
+Polars.
 
 Date text inputs and string defaults accept real str subclasses and read
 their native stored content, without calling __str__ or overridden sequence
@@ -30,7 +30,7 @@ from ._pldt.state import (register as _state_register, capture as _capture_state
 from ._core.polars_interop import plain_series as _plain_series, register as _register_polars_base
 from ._native import _pldt_check_numpy, _pldt_check_temporal
 from ._pldt.tz import prepare_timezone as _prepare_zone
-from .errors import _own_error, _raise_argument_context, _external_error
+from .errors import _own_error, _raise_argument_context
 from ._core.types import is_text, public_method_names
 
 from typing import Any, SupportsIndex, Self, TYPE_CHECKING, cast
@@ -53,7 +53,7 @@ from ._pldt import (
     _Nonexistent,
     _NumericInput,
     _NumpyDateInput,
-    _PLUGIN_PATH,
+    _bindings,
     _Unit,
     _unit,
     _Zone,
@@ -875,7 +875,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-factories.html#reader-pldt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-pldt-datetime-source-zone
         """
         return _date_factory(cls, dt, "datetime", size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -935,7 +935,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-factories.html#reader-pldt-numpy-date-input
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-pldt-numpy-date-input
         """
         return _date_factory(cls, dt64, "numpy", size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1178,7 +1178,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-factories.html#pldt-combine-precise-clock
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#pldt-combine-precise-clock
         """
         return _combine_factory(cls, date, time, size=size, tz=tz, unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1238,7 +1238,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-factories.html#reader-pldt-iso-text
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-pldt-iso-text
         """
         return _iso_factory(cls, dtstr, size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1411,7 +1411,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "localize", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -1448,7 +1448,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "convert", tz)
 
@@ -1493,7 +1493,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "astimezone", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -1544,7 +1544,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "switch", targ_tz, base_tz, naive, ambiguous, nonexistent)
 
@@ -1746,7 +1746,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-output.html#pldt-numpy-explicit-nat-collision
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-output.html#pldt-numpy-explicit-nat-collision
         """
         allow = _bool_option(allow_nat_collision, "Pldt.to_numpy", "allow_nat_collision")
         source = _plain_series(self)
@@ -1784,7 +1784,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-pandas-arrow.html#pldt-arrow-valid-endpoint-roundtrip
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-pandas-arrow.html#pldt-arrow-valid-endpoint-roundtrip
         """
         allow = _bool_option(allow_nat_collision, "Pldt.to_pandas", "allow_nat_collision")
         source = _plain_series(self)
@@ -1910,7 +1910,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-interop.html#reader-pldt-numpy-temporal-arithmetic
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop.html#reader-pldt-numpy-temporal-arithmetic
         """
         if method == "__call__" and len(inputs) == 2 and not kwargs and ufunc in (np.add, np.subtract):
             left, right = inputs
@@ -1998,14 +1998,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         return _binary_eager(self, other, subtract=True)
 
 
-# The namespaces can import Pldt after the public class is defined. The two
-# inherited method groups need the same concrete type for postponed annotations.
-from ._pldt import period as _period_methods, transform as _transform_methods
+from ._pldt import namespaces as _namespaces, period as _period, transform as _transform
 from ._pldt.namespaces import _ExprNamespace, _SeriesNamespace
 
-for _module in (_period_methods, _transform_methods):
-    vars(_module).update(Pldt=Pldt, _SeriesNamespace=_SeriesNamespace, _ExprNamespace=_ExprNamespace)
-del _module
+_bindings.bind(Pldt, _SeriesNamespace, _ExprNamespace)
+_namespaces._bind_annotations()
+_period._bind_annotations()
+_transform._bind_annotations()
 
 
 # Keep ordinary Python binding errors on public names without call wrappers.

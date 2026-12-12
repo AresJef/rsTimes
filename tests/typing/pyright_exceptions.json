@@ -1,11 +1,11 @@
 {
-  "status": "reviewed narrow exceptions; targeted developer runtime results saved; finalartifact repeat still required",
+  "status": "reviewed narrow exceptions",
   "broad_file_suppression": false,
   "Any_substitution": false,
   "entries": [
     {
       "file": "src/rstimes/_pldt/state.py",
-      "line_at_review": 85,
+      "line_at_review": 77,
       "symbol": "_sorted",
       "statement": "flags = pl.Series.flags.fget(value)",
       "rules": [
@@ -21,7 +21,7 @@
     },
     {
       "file": "src/rstimes/_pldt/state.py",
-      "line_at_review": 144,
+      "line_at_review": 136,
       "symbol": "_named_result",
       "statement": "if result is source and pl.Series.name.fget(source) != name:",
       "rules": [
@@ -37,7 +37,7 @@
     },
     {
       "file": "src/rstimes/_pddt/compat.py",
-      "line_at_review": 90,
+      "line_at_review": 104,
       "symbol": "_wrap",
       "statement": "name=name, freq=freq, copy=False)",
       "rules": [
@@ -54,7 +54,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 1645,
+      "line_at_review": 1658,
       "symbol": "date_range",
       "statement": "external = pd.date_range(start=start_value, end=end_value,",
       "rules": [
@@ -71,7 +71,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2650,
+      "line_at_review": 2663,
       "symbol": "round",
       "statement": "def round(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
       "rules": [
@@ -89,7 +89,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2676,
+      "line_at_review": 2689,
       "symbol": "ceil",
       "statement": "def ceil(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
       "rules": [
@@ -107,7 +107,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2702,
+      "line_at_review": 2715,
       "symbol": "floor",
       "statement": "def floor(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
       "rules": [
@@ -125,7 +125,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2729,
+      "line_at_review": 2742,
       "symbol": "snap",
       "statement": "def snap(self, unit: str='s') -> Self:",
       "rules": [
@@ -143,7 +143,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 3088,
+      "line_at_review": 3101,
       "symbol": "diff",
       "statement": "def diff(self, dtobj: _DateValue | _DateCollection, unit: str, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:",
       "rules": [
@@ -161,7 +161,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 3278,
+      "line_at_review": 3291,
       "symbol": "strftime",
       "statement": "def strftime(self, format: str) -> pd.Index:",
       "rules": [
@@ -179,7 +179,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 571,
+      "line_at_review": 584,
       "symbol": "tz_convert",
       "statement": "def tz_convert(self, tz: _dt.tzinfo | str | None) -> Self:",
       "rules": [
@@ -197,7 +197,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 610,
+      "line_at_review": 623,
       "symbol": "tz_localize",
       "statement": "def tz_localize(",
       "rules": [
@@ -215,7 +215,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2413,
+      "line_at_review": 2426,
       "symbol": "__sub__",
       "statement": "def __sub__(self, other: object) -> Self | pd.TimedeltaIndex | pd.DatetimeIndex | NotImplementedType:",
       "rules": [
@@ -233,7 +233,7 @@
     },
     {
       "file": "src/rstimes/_pldt/tz.py",
-      "line_at_review": 229,
+      "line_at_review": 213,
       "symbol": "_timezone_key",
       "statement": "dtype = pl.Series.dtype.fget(source)",
       "rules": [
@@ -249,7 +249,7 @@
     },
     {
       "file": "src/rstimes/pldt.py",
-      "line_at_review": 5525,
+      "line_at_review": 1570,
       "symbol": "__copy__",
       "statement": "return _state_copy(self, False)",
       "rules": [
@@ -265,7 +265,7 @@
     },
     {
       "file": "src/rstimes/pldt.py",
-      "line_at_review": 5544,
+      "line_at_review": 1599,
       "symbol": "copy",
       "statement": "return _state_copy(self, _bool_option(deep, 'Pldt.copy', 'deep'),",
       "rules": [
@@ -281,7 +281,7 @@
     },
     {
       "file": "src/rstimes/pldt.py",
-      "line_at_review": 5573,
+      "line_at_review": 1628,
       "symbol": "__deepcopy__",
       "statement": "return _state_copy(self, True, memo)",
       "rules": [
@@ -297,7 +297,7 @@
     },
     {
       "file": "src/rstimes/pldt.py",
-      "line_at_review": 5575,
+      "line_at_review": 1630,
       "symbol": "__getstate__",
       "statement": "def __getstate__(self) -> object:",
       "rules": [
@@ -315,7 +315,7 @@
     },
     {
       "file": "src/rstimes/pldt.py",
-      "line_at_review": 5666,
+      "line_at_review": 1716,
       "symbol": "to_numpy",
       "statement": "def to_numpy(self, *, writable: _Boolean=False, allow_copy: _Boolean=True, allow_nat_collision: _Boolean=False) -> np.ndarray:",
       "rules": [
@@ -333,11 +333,10 @@
     },
     {
       "file": "src/rstimes/_pldt/output.py",
-      "line_at_review": 35,
+      "line_at_review": 28,
       "symbol": "_numpy_export",
       "statement": "result = pl.Series.to_numpy(source, writable=writable, allow_copy=allow_copy)",
       "rules": [
-        "reportArgumentType",
         "reportArgumentType"
       ],
       "reason": "These options are intentionally passed to the complete mature export protocol, including numpy.bool_ values. Keep its real acceptance/conversion/error rather than pre-coercing to satisfy bool-only external stubs.",
@@ -351,7 +350,7 @@
     },
     {
       "file": "src/rstimes/pldt.py",
-      "line_at_review": 5704,
+      "line_at_review": 1755,
       "symbol": "to_pandas",
       "statement": "def to_pandas(self, *, use_pyarrow_extension_array: _Boolean=False, allow_nat_collision: _Boolean=False, **kwargs: Any) -> object:",
       "rules": [
@@ -369,7 +368,7 @@
     },
     {
       "file": "src/rstimes/pldt.py",
-      "line_at_review": 5734,
+      "line_at_review": 1792,
       "symbol": "to_pandas",
       "statement": "result = pl.Series.to_pandas(self, use_pyarrow_extension_array=use_pyarrow_extension_array, **kwargs)",
       "rules": [
@@ -385,40 +384,8 @@
       "id": "TY033"
     },
     {
-      "file": "src/rstimes/_pldt/namespaces.py",
-      "line_at_review": 308,
-      "symbol": "replace",
-      "statement": "def replace(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None, tzinfo: _Zone=_UNCHANGED_ZONE, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:",
-      "rules": [
-        "reportArgumentType"
-      ],
-      "reason": "The private identity sentinel represents an omitted argument, not an additional user timezone type. The public stub uses an ellipsis default and keeps the supported zone type.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_calendar_operations.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY035"
-    },
-    {
-      "file": "src/rstimes/_pldt/namespaces.py",
-      "line_at_review": 1508,
-      "symbol": "replace",
-      "statement": "def replace(self, year: _ExprOptionalField=None, month: _ExprOptionalField=None, day: _ExprOptionalField=None, hour: _ExprOptionalField=None, minute: _ExprOptionalField=None, second: _ExprOptionalField=None, microsecond: _ExprOptionalField=None, nanosecond: _ExprOptionalField=None, tzinfo: _Zone=_UNCHANGED_ZONE, *, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:",
-      "rules": [
-        "reportArgumentType"
-      ],
-      "reason": "The private identity sentinel represents an omitted argument, not an additional user timezone type. The public stub uses an ellipsis default and keeps the supported zone type.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_calendar_operations.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY036"
-    },
-    {
       "file": "src/rstimes/pldt.pyi",
-      "line_at_review": 3837,
+      "line_at_review": 4245,
       "symbol": "__getstate__",
       "statement": "def __getstate__(self) -> object:",
       "rules": [
@@ -436,7 +403,7 @@
     },
     {
       "file": "src/rstimes/pldt.pyi",
-      "line_at_review": 3923,
+      "line_at_review": 4335,
       "symbol": "to_numpy",
       "statement": "def to_numpy(self, *, writable: _Boolean=False, allow_copy: _Boolean=True, allow_nat_collision: _Boolean=False) -> np.ndarray:",
       "rules": [
@@ -454,7 +421,7 @@
     },
     {
       "file": "src/rstimes/pldt.pyi",
-      "line_at_review": 4060,
+      "line_at_review": 4491,
       "symbol": "__add__",
       "statement": "def __add__(self, other: Any) -> Self | pl.Series | NotImplementedType:",
       "rules": [
@@ -472,7 +439,7 @@
     },
     {
       "file": "src/rstimes/pydt.py",
-      "line_at_review": 451,
+      "line_at_review": 456,
       "symbol": "combine",
       "statement": "def combine(cls, date: DatetimeLike | None=None, time: DatetimeLike | _dt.time | None=None, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
@@ -489,7 +456,7 @@
     },
     {
       "file": "src/rstimes/pydt.py",
-      "line_at_review": 681,
+      "line_at_review": 686,
       "symbol": "fromtimestamp",
       "statement": "def fromtimestamp(cls, ts: int | float, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
@@ -506,7 +473,7 @@
     },
     {
       "file": "src/rstimes/pydt.py",
-      "line_at_review": 807,
+      "line_at_review": 812,
       "symbol": "fromisocalendar",
       "statement": "def fromisocalendar(cls, year: SupportsIndex, week: SupportsIndex, weekday: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
@@ -524,7 +491,7 @@
     {
       "id": "TY052",
       "file": "tools/wheel_smoke.py",
-      "line_at_review": 101,
+      "line_at_review": 113,
       "symbol": "intentional invalid smoke call",
       "statement": "parse(number)",
       "rules": [

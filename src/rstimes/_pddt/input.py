@@ -7,7 +7,7 @@ from typing import Literal, cast, overload, TYPE_CHECKING
 from .._core.localization import resolve_timezone as _timezone
 from .._core.optional import loaded_polars
 from .._core.polars_interop import null_bytes as _polars_null_bytes, plain_series as _plain_series
-from .._core.types import is_text, is_known_collection, validate_unit
+from .._core.types import is_known_collection, validate_unit
 from .._native import (
     _integer_arg,
     _pddt_check_native_dates,

@@ -11,11 +11,12 @@ from typing import Literal, SupportsFloat, SupportsIndex, TypeAlias, TypeVar
 from ..delta import Delta
 from .. import _native
 from .._core.types import validate_unit
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING, cast, overload
 
 if TYPE_CHECKING:
     import polars as pl
     from ..pldt import Pldt
+    from .namespaces import _ExprNamespace, _SeriesNamespace
     from pandas.tseries.offsets import Day, Hour, Micro, Milli, Minute, Nano, Second
 
     _FixedFrequency: TypeAlias = str | _dt.timedelta | Nano | Micro | Milli | Second | Minute | Hour | Day
@@ -59,6 +60,26 @@ _SeriesT = TypeVar("_SeriesT", bound=pl.Series)
 
 _PldtT = TypeVar("_PldtT", bound="Pldt")
 
+_WIRE_VERSION = 1
+
+
+class _Bindings:
+    """Concrete classes become available once all three definitions are complete."""
+
+    public: type["Pldt"]
+    series: type["_SeriesNamespace"]
+    expr: type["_ExprNamespace"]
+
+    def bind(self, public: type[pl.Series], series: type["_SeriesNamespace"],
+             expr: type["_ExprNamespace"]) -> None:
+        # Pyright sees the projected public stub and the implementation as
+        # distinct classes while checking pldt.py itself.
+        self.public = cast("type[Pldt]", public)
+        self.series = series
+        self.expr = expr
+
+
+_bindings = _Bindings()
 _PLUGIN_PATH = Path(_native.__file__)
 
 

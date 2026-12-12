@@ -659,7 +659,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-timezones.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones.html#reader-pddt-timezone-choices
         """
         try:
             policy = _policies(ambiguous, nonexistent)
@@ -711,7 +711,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-timezones.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones.html#reader-pddt-timezone-choices
         """
         try:
             policy = _policies(ambiguous, nonexistent)
@@ -770,7 +770,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-timezones.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones.html#reader-pddt-timezone-choices
         """
         try:
             naive = _boolean(naive, "Pddt.tz_switch", "naive")
@@ -1152,7 +1152,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-factories.html#reader-pddt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-factories.html#reader-pddt-datetime-source-zone
         """
         try:
             return _from_dates(cls, dt, size, tz, unit, name, ambiguous,
@@ -1200,7 +1200,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-factories.html#reader-pddt-numpy-date-input
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-factories.html#reader-pddt-numpy-date-input
         """
         try:
             return _from_dates(cls, dt64, size, tz, unit, name, ambiguous,
@@ -2120,7 +2120,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-calendar.html#reader-pddt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-calendar.html#reader-pddt-month-and-fields
         """
         return _moved(self, 'month', 1, None, day, 'Pddt.to_next_month')
 
@@ -2462,7 +2462,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 0, False, 'Pddt.to_first_of')
 
@@ -2484,7 +2484,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 0, True, 'Pddt.is_first_of')
 
@@ -2506,7 +2506,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 1, False, 'Pddt.to_last_of')
 
@@ -2545,7 +2545,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 2, False, 'Pddt.to_start_of')
 
@@ -2567,7 +2567,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 2, True, 'Pddt.is_start_of')
 
@@ -2589,7 +2589,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 3, False, 'Pddt.to_end_of')
 
@@ -2679,7 +2679,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-second-grid
         """
         try:
             return _rounded(self,freq,0,"Pddt.round")
@@ -2705,7 +2705,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-second-grid
         """
         try:
             return _rounded(self,freq,1,"Pddt.ceil")
@@ -2731,7 +2731,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-second-grid
         """
         try:
             return _rounded(self,freq,2,"Pddt.floor")
@@ -3047,7 +3047,7 @@ class Pddt(pd.DatetimeIndex):
 
         Notes
         -----
-        Read the same-version example at https://aresjef.github.io/rsTimes/1.1.1/guides/pddt-boundaries.html#pddt-iso-week-year
+        Read the same-version example at https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#pddt-iso-week-year
 
         Examples
         --------

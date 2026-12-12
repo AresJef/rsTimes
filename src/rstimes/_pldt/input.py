@@ -10,8 +10,10 @@ from polars.plugins import register_plugin_function
 from sys import modules as _SYS_MODULES
 from typing import TYPE_CHECKING, cast
 from zoneinfo import ZoneInfo
-from . import _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH, _SeriesT, _unit as validate_unit, pl
-from .. import pldt as _public
+from . import (
+    _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH,
+    _SeriesT, _WIRE_VERSION, _bindings, _unit as validate_unit, pl,
+)
 from .._core.formatting import prepare_format as _prepare_format
 from .._core.localization import fixed_offset_to_iana, local_timezone as _local_zone, resolve_timezone as _resolve_zone
 from .._core.polars_interop import plain_series as _plain_series
@@ -256,7 +258,7 @@ def _text_expression(source, *, unit=None, tz=None, default=None, yearfirst: _Bo
                 raise _own_error(ValueError("a format containing a timezone directive requires an explicit tz for Expr output"), "tz", tz)
             options = context.plugin_kwargs()
         policy_data = policy.plugin_kwargs()
-        kwargs = {"version": 1, "unit": unit, **options,
+        kwargs = {"version": _WIRE_VERSION, "unit": unit, **options,
                   "target": None if target is None else target.plugin_kwargs(),
                   "policy": policy_data, "mask_scalar": scalar}
         ordered = policy_data["ambiguous"] in ("infer", "mask")
@@ -278,7 +280,7 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
         compiled = _prepare_format(fmt)
         target = _prepare_zone(tz)
         policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
-        output = _public.Pldt if cls is _public.Pldt else pl.Series
+        output = _bindings.public if cls is _bindings.public else pl.Series
         scalar = issubclass(source_type, (str, bytes, bytearray, date, int, float, np.generic)) or data is None or (pandas.module is not None and (data is pandas.module.NA or data is pandas.module.NaT))
         if scalar:
             if size is None:
@@ -294,7 +296,7 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
                 source = source.cast(pl.String)
             context = _pldt_prepare_format(compiled, cfg)
             result = _pldt_text(source, output, None, context, unit, target, policy, name)
-            return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+            return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
         if issubclass(source_type, pandas.rejected_collection):
             raise _own_error(TypeError("strptime requires text or a one-dimensional text collection"), "dtstr", data)
         if issubclass(source_type, pl.Series) and cast(pl.Series, data).dtype.base_type() is not pl.Object:
@@ -307,7 +309,7 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
                 raise _own_error(TypeError("strptime requires text values, not a numeric/date dtype"), "dtstr", data)
         result = _pldt_format_objects(data, output, compiled, unit, target, policy,
                                        cfg, size, name or "")
-        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+        return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, "Pldt.strptime", "arguments", None)
 
@@ -323,9 +325,9 @@ def _clock_factory(cls: type[_SeriesT], size, tz, unit, name, entry, naive: bool
         unit = "us" if unit is None else validate_unit(unit)
         name = _name(name)
         zone = _prepare_zone(_local_zone()) if naive and size else _prepare_zone(tz)
-        target = _public.Pldt if cls is _public.Pldt else pl.Series
+        target = _bindings.public if cls is _bindings.public else pl.Series
         result = _pldt_now(target, size, unit, name or "", zone, naive)
-        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+        return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -363,7 +365,7 @@ def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=
                     data = data.astype(np.float64) if data.dtype.type not in (np.float32, np.float64) else data
                 data = pl.Series(name or "", data)
             source_type = type(data)
-        target = _public.Pldt if cls is _public.Pldt else pl.Series
+        target = _bindings.public if cls is _bindings.public else pl.Series
         local = _local_zone if kind == "local_timestamp" else None
         if issubclass(source_type, pl.Series):
             if size is not None:
@@ -374,13 +376,13 @@ def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=
                 if name is not None:
                     source = source.rename(name)
                 result = _pldt_number_column(source, target, kind, unit, target_zone, policy, local)
-                return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+                return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
             data = source
             column = True
         name = _name(source_name) if name is None else name
         result = _pldt_number_objects(data, target, kind, unit, target_zone, policy,
                                        size, name or "", local, column)
-        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+        return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -392,7 +394,7 @@ def _numeric_expression(source, kind, *, unit=None, tz=None,
         local = _prepare_zone(_local_zone()) if kind == "local_timestamp" else None
         policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
         data = policy.plugin_kwargs()
-        kwargs = {"version": 1, "operation": kind, "unit": unit,
+        kwargs = {"version": _WIRE_VERSION, "operation": kind, "unit": unit,
                   "target": None if target is None else target.plugin_kwargs(),
                   "local": None if local is None else local.plugin_kwargs(),
                   "policy": data, "mask_scalar": scalar}
@@ -451,7 +453,7 @@ def _range_factory(cls: type[_SeriesT], start=None, *, end=None, periods=None, f
             raise _own_error(ValueError("exactly two of start, end and periods are required with a frequency"), "arguments", None)
         inputs = _pldt_range_endpoints(start, end, policy, plan, unit, target, normalize, default,
                                       yearfirst, dayfirst, isoformat, strict, cfg, delegated)
-        output = _public.Pldt if cls is _public.Pldt else pl.Series
+        output = _bindings.public if cls is _bindings.public else pl.Series
         if not delegated:
             result = _pldt_range(output, inputs, periods, plan, policy, inclusive, name or "")
         else:
@@ -468,7 +470,7 @@ def _range_factory(cls: type[_SeriesT], start=None, *, end=None, periods=None, f
             carrier = pl.Series("", _base_array(external.asi8))
             result = _pldt_range_external(output, inputs, carrier, external.unit, policy, inclusive,
                                          unit or minimum_unit, unit is None and minimum_unit is not None, name or "")
-        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+        return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -484,7 +486,7 @@ def _iso_factory(cls: type[_SeriesT], data, *, size=None, tz=None, unit=None, na
         source_type = type(data)
         if issubclass(source_type, pandas.rejected_collection):
             raise _own_error(TypeError("requires ISO text or a one-dimensional text collection"), "dtstr", data)
-        output = _public.Pldt if cls is _public.Pldt else pl.Series
+        output = _bindings.public if cls is _bindings.public else pl.Series
         column = issubclass(source_type, pandas.column)
         source_name = _name(getattr(data, "name", None)) if column else None
         if issubclass(source_type, np.ndarray):
@@ -499,10 +501,10 @@ def _iso_factory(cls: type[_SeriesT], data, *, size=None, tz=None, unit=None, na
             column = True
             if data.dtype.base_type() is not pl.Object:
                 result = _pldt_iso_column(data.rename(name) if name is not None else data, output, unit, target, policy)
-                return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+                return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
         result = _pldt_iso_objects(data, output, unit, target, policy, size,
                                    name if name is not None else source_name or "", column)
-        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+        return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, "Pldt.fromisoformat", "arguments", None)
 
@@ -512,7 +514,7 @@ def _iso_expression(source, *, tz=None, unit=None, ambiguous: _ExprAmbiguous="ra
         target = _prepare_zone(tz)
         policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
         data = policy.plugin_kwargs()
-        kwargs = {"version": 1, "unit": unit, "target": None if target is None else target.plugin_kwargs(),
+        kwargs = {"version": _WIRE_VERSION, "unit": unit, "target": None if target is None else target.plugin_kwargs(),
                   "policy": data, "mask_scalar": scalar}
         return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_iso",
                                         args=[source] if mask is None else [source, mask], kwargs=kwargs,
@@ -533,7 +535,7 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
         source_type = type(data)
         if issubclass(source_type, pandas.rejected_collection):
             raise _own_error(TypeError("requires a real date source or one-dimensional date collection"), "data", data)
-        target = _public.Pldt if cls is _public.Pldt else pl.Series
+        target = _bindings.public if cls is _bindings.public else pl.Series
         column = False
         source_name = None
         if issubclass(source_type, pandas.column):
@@ -554,7 +556,7 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
                         carrier = pl.Series(name if name is not None else _name(source_name) or "", _base_array(data.asi8))
                         result = _pldt_date_buffer(carrier, target, kind, _NUMPY_DATE_CODES[data.unit], rule,
                                                    offset, unit, zone, policy)
-                        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+                        return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
                     if kind == "datetime" and zone is None:
                         _prepare_zone(source_zone, "data")
                     if unit is None:
@@ -578,7 +580,7 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
                 carrier = pl.Series(name or "", data.view(np.int64))
                 result = _pldt_native(carrier, target, unit, False, False,
                                       (_NUMPY_DATE_CODES[source_unit], multiplier), None, zone, policy)
-                return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+                return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
             source_type = type(data)
         if issubclass(source_type, pl.Series):
             if kind == "numpy":
@@ -590,12 +592,12 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
             if source.dtype.base_type() is not pl.Object:
                 source = source.rename(name) if name is not None else source
                 result = _pldt_date_column(source, target, kind, unit, zone, policy)
-                return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+                return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
             data = source
             column = True
         name = _name(source_name) if name is None else name
         result = _pldt_date_objects(data, target, kind, unit, zone, policy, size, name or "", column)
-        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+        return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -607,7 +609,7 @@ def _date_expression(source, kind, *, tz=None, unit=None, ambiguous: _ExprAmbigu
         policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
         data = policy.plugin_kwargs()
         ordered = data["ambiguous"] == "mask" or (data["ambiguous"] == "infer" and target is not None and target.fixed_seconds is None)
-        kwargs = {"version": 1, "operation": kind, "unit": unit,
+        kwargs = {"version": _WIRE_VERSION, "operation": kind, "unit": unit,
                   "target": None if target is None else target.plugin_kwargs(),
                   "policy": data, "mask_scalar": scalar}
         return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_dates",
@@ -724,9 +726,9 @@ def _combine_factory(cls: type[_SeriesT], date, time, *, size=None, tz=None, uni
         days, date_name = _part_source(date, False, False)
         clocks, clock_name = _part_source(time, True, target is None)
         name = name if name is not None else date_name if date_name is not None else clock_name or ""
-        result = _pldt_combine(days, clocks, _public.Pldt if cls is _public.Pldt else pl.Series, _local_zone,
+        result = _pldt_combine(days, clocks, _bindings.public if cls is _bindings.public else pl.Series, _local_zone,
                                 size, unit, target, policy, name)
-        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+        return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, "Pldt.combine", "arguments", None)
 
@@ -748,7 +750,7 @@ def _combine_expression(source, time=None, *, tz=None, unit=None, ambiguous: _Ex
             args.append(pl.lit(zones[0], dtype=pl.UInt32) if clock_scalar else pl.lit(zones))
         if mask is not None:
             args.append(mask)
-        kwargs = {"version": 1, "unit": unit,
+        kwargs = {"version": _WIRE_VERSION, "unit": unit,
                   "target": None if target is None else target.plugin_kwargs(),
                   "policy": policy.plugin_kwargs(), "date_scalar": source.meta.is_scalar(),
                   "clock_scalar": clock_scalar, "mask_scalar": mask_scalar, "prepared": prepared}
@@ -799,9 +801,9 @@ def _calendar_factory(cls: type[_SeriesT], kind, components, *, size=None, tz=No
         scalars = [scalar for _, scalar in prepared]
         selected_name = name if name is not None else sources[0].name
         sources[0] = sources[0].rename(selected_name)
-        result = _pldt_calendar(sources, scalars, _public.Pldt if cls is _public.Pldt else pl.Series, kind,
+        result = _pldt_calendar(sources, scalars, _bindings.public if cls is _bindings.public else pl.Series, kind,
                                 unit, target, policy, size)
-        return cast(_SeriesT, result) if cls is _public.Pldt else cls(result)
+        return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -822,7 +824,7 @@ def _calendar_expression(kind, components, *, tz=None, unit: object="us", ambigu
                 args.append(pl.lit(source[0], dtype=pl.Int64) if scalar else pl.lit(source))
                 scalars.append(scalar)
         options = policy.plugin_kwargs()
-        kwargs = {"version": 1, "operation": kind, "unit": unit,
+        kwargs = {"version": _WIRE_VERSION, "operation": kind, "unit": unit,
                   "target": None if target is None else target.plugin_kwargs(),
                   "policy": options, "scalars": scalars, "mask_scalar": mask_scalar}
         if mask is not None:

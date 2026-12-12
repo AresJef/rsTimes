@@ -433,7 +433,6 @@ fn standard_sub<'py>(
 }
 
 /// Subtract datetimes without narrowing a Timestamp to its base-class carrier.
-#[pyfunction]
 pub(crate) fn _pydt_datetime_sub<'py>(
     left: &Bound<'py, PyDateTime>,
     right: &Bound<'py, PyDateTime>,
@@ -526,6 +525,5 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
         )?
     };
     module.add("_PydtBase", class)?;
-    module.add_function(wrap_pyfunction!(_pydt_datetime_sub, module)?)?;
     Ok(())
 }

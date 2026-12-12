@@ -17,8 +17,7 @@ use pyo3::types::PyTimeAccess;
 use pyo3::types::{PyDate, PyDateTime, PyInt, PyTime, PyTuple, PyType, PyTzInfo};
 
 /// Finish an external calendar computation without reparsing its native fields.
-#[pyfunction]
-pub(super) fn _pydt_from_calendar<'py>(
+pub(crate) fn _pydt_from_calendar<'py>(
     original: &Bound<'py, PyDateTime>,
     target: &Bound<'py, PyDateTime>,
 ) -> PyResult<Bound<'py, PyAny>> {

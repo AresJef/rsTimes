@@ -14,9 +14,10 @@ from . import (
     _Nonexistent,
     _PLUGIN_PATH,
     _PldtT,
+    _WIRE_VERSION,
+    _bindings,
     pl,
 )
-from .. import pldt as _public
 from .._core.polars_interop import plain_series as _plain_series
 from .._native import (
     _date_transform_roles,
@@ -35,17 +36,19 @@ from .pandas_interop import pandas_types as _pandas_types
 from .tz import _timezone_policy, prepare_timezone as _prepare_zone
 
 if TYPE_CHECKING:
-    from . import namespaces as _namespaces
-else:
-    _namespaces = _public
-
-if TYPE_CHECKING:
     from .._backend_types import _PandasDateTicks, _PandasTicks
     from .._native import _PldtField
-
-if TYPE_CHECKING:
     from ..pldt import Pldt
     from .namespaces import _ExprNamespace, _SeriesNamespace
+
+
+def _bind_annotations() -> None:
+    """Resolve postponed annotations in this module's own namespace."""
+    if not TYPE_CHECKING:
+        global Pldt, _SeriesNamespace, _ExprNamespace
+        Pldt = _bindings.public
+        _SeriesNamespace = _bindings.series
+        _ExprNamespace = _bindings.expr
 
 
 _UNCHANGED_ZONE = object()
@@ -100,8 +103,8 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
     """Prepare roles once and enter one native Series/Expr calendar kernel."""
     entry = "Pldt." + method
     try:
-        expression = isinstance(owner, _namespaces._ExprNamespace)
-        source = owner._expr if expression else _plain_series(owner._series if isinstance(owner, _namespaces._SeriesNamespace) else owner)
+        expression = isinstance(owner, _bindings.expr)
+        source = owner._expr if expression else _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
         replace_zone = tzinfo is not _UNCHANGED_ZONE
         target = _prepare_zone(tzinfo, "tzinfo") if replace_zone else None
         if kind == "replace":
@@ -133,7 +136,7 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
             args.append(argument)
             scalars.append(scalar)
         if expression:
-            options = {"version": 1, "kind": kind, "entry": entry, "scalars": scalars,
+            options = {"version": _WIRE_VERSION, "kind": kind, "entry": entry, "scalars": scalars,
                        "target": None if target is None else target.plugin_kwargs(),
                        "replace_zone": replace_zone, "policy": None if policy is None else policy.plugin_kwargs(),
                        "mask_scalar": mask_scalar}
@@ -146,10 +149,10 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
                                             is_elementwise=all(scalars) and not has_expr_component
                                             and mask is None and (options["policy"] is None or options["policy"]["ambiguous"] not in ("infer", "mask"))
                                             and cast(pl.Expr, source).meta.is_column())
-        cls = type(owner._series) if isinstance(owner, _namespaces._SeriesNamespace) and isinstance(owner._series, _public.Pldt) else type(owner) if isinstance(owner, _public.Pldt) else _public.Pldt
+        cls = type(owner._series) if isinstance(owner, _bindings.series) and isinstance(owner._series, _bindings.public) else type(owner) if isinstance(owner, _bindings.public) else _bindings.public
         result = _pldt_transform(cast(pl.Series, source), cast("list[_PldtField]", args),
-                                _public.Pldt if cls is _public.Pldt else pl.Series, kind, entry, target, replace_zone, policy)
-        return result if cls is _public.Pldt else cls(result)
+                                _bindings.public if cls is _bindings.public else pl.Series, kind, entry, target, replace_zone, policy)
+        return result if cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -217,7 +220,7 @@ def _binary_eager(owner, other, subtract=False, reflected=False, named=False):
     """Own arithmetic dispatch; external scalar negotiation remains Python's."""
     method = "sub_delta" if named and subtract else "add_delta" if named else "__sub__" if subtract else "__radd__" if reflected else "__add__"
     entry = "Pldt." + method
-    actual = owner._series if isinstance(owner, _namespaces._SeriesNamespace) else owner
+    actual = owner._series if isinstance(owner, _bindings.series) else owner
     source = _plain_series(actual)
     try:
         operand = _prepare_arithmetic(other, entry, subtract, reflected, named)
@@ -240,10 +243,10 @@ def _binary_eager(owner, other, subtract=False, reflected=False, named=False):
             result_only = True
         if operand.kind == 3 and not subtract and not result_only:
             return NotImplemented
-        cls = type(actual) if isinstance(actual, _public.Pldt) else _public.Pldt
-        output = pl.Series if operand.kind == 3 and not result_only else _public.Pldt if cls is _public.Pldt else pl.Series
+        cls = type(actual) if isinstance(actual, _bindings.public) else _bindings.public
+        output = pl.Series if operand.kind == 3 and not result_only else _bindings.public if cls is _bindings.public else pl.Series
         result = _pldt_binary(source, operand, output, subtract, entry, result_only, pl.Series, _callback_arithmetic_result)
-        return result if output is _public.Pldt or operand.kind == 3 and not result_only else cls(result)
+        return result if output is _bindings.public or operand.kind == 3 and not result_only else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "other", other)
 
@@ -258,7 +261,7 @@ def _delta_expression(source, delta, subtract):
             raise _own_error(TypeError("dynamic Python arithmetic is not supported by native Expr"), "delta", delta)
         args = [source] if operand.scalar else [source, pl.lit(operand.plugin_column())]
         return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_delta", args=args,
-                                        kwargs={"version": 1, "prepared": operand.plugin_data() if operand.scalar else None,
+                                        kwargs={"version": _WIRE_VERSION, "prepared": operand.plugin_data() if operand.scalar else None,
                                                 "subtract": subtract, "entry": entry, "scalar": operand.scalar},
                                         is_elementwise=operand.scalar and cast(pl.Expr, source).meta.is_column())
     except Exception as error:
@@ -321,13 +324,13 @@ class _TransformMethods:
         --------
 
         For Expr.pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-calendar.html#reader-expr-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-calendar.html#reader-expr-month-and-fields
 
         For Series.pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-calendar.html#reader-series-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-calendar.html#reader-series-month-and-fields
 
         For Pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-calendar.html#reader-pldt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-calendar.html#reader-pldt-month-and-fields
         """
         return _date_operation(self, "adjust", (year, month, day, hour, minute, second, microsecond, nanosecond), "to_datetime")
 
@@ -965,13 +968,13 @@ class _TransformMethods:
         --------
 
         For Expr.pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/expressions-calendar.html#reader-expr-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-calendar.html#reader-expr-month-and-fields
 
         For Series.pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-calendar.html#reader-series-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-calendar.html#reader-series-month-and-fields
 
         For Pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.1/guides/pldt-calendar.html#reader-pldt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-calendar.html#reader-pldt-month-and-fields
         """
         return _date_operation(self, "month", (1, day), "to_next_month")
 

@@ -61,8 +61,7 @@ pub(super) fn _pydt_repr_fields(value: &Bound<'_, PyDateTime>) -> String {
 }
 
 /// Create a builtin carrier directly; never invoke a public child constructor.
-#[pyfunction]
-pub(super) fn _pydt_carrier<'py>(
+pub(crate) fn _pydt_carrier<'py>(
     value: &Bound<'py, PyDateTime>,
 ) -> PyResult<Bound<'py, PyDateTime>> {
     PyDateTime::new_with_fold(

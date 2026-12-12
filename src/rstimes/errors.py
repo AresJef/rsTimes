@@ -69,7 +69,7 @@ class DependencyWarning(UserWarning):
     Examples
     --------
     See the warning filter example at
-    https://aresjef.github.io/rsTimes/1.1.1/api/errors.html#dependency-warning-filter
+    https://aresjef.github.io/rsTimes/1.1.2/api/errors.html#dependency-warning-filter
     """
 
 
