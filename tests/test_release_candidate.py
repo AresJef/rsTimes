@@ -5,7 +5,7 @@ import io
 import json
 import shutil
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import sys
 from textwrap import dedent
 from urllib.error import HTTPError
@@ -330,6 +330,19 @@ def prepare_release(incoming, declared, change):
     return cert, manifest
 
 
+def uploaded_names(args, path_type=Path):
+    return {path.name for path in map(path_type, args) if path.parts[:1] == ("bundle",)}
+
+
+@pytest.mark.parametrize("path_type, wheel, sums, notes", [
+    (PurePosixPath, "bundle/dist/a.whl", "bundle/SHA256SUMS", "docs/releases/v1.1.2.md"),
+    (PureWindowsPath, r"bundle\dist\a.whl", r"bundle\SHA256SUMS", r"docs\releases\v1.1.2.md"),
+])
+def test_uploaded_names(path_type, wheel, sums, notes):
+    args = ["release", "create", "--notes-file", notes, "--latest", "bundle-old/b.whl", wheel, sums]
+    assert uploaded_names(args, path_type) == {"a.whl", "SHA256SUMS"}
+
+
 def run_release_stage(tmp_path, monkeypatch, stage, change):
     """Run real gates with local files and simulated GitHub transport."""
     monkeypatch.chdir(tmp_path)
@@ -371,7 +384,7 @@ def run_release_stage(tmp_path, monkeypatch, stage, change):
         if args[:2] == ("run", "download"):
             shutil.copytree(incoming, bundle)
         elif args[:2] == ("release", "create"):
-            uploaded = {Path(arg).name for arg in args if arg.startswith("bundle/")}
+            uploaded = uploaded_names(args)
             assert uploaded == names - {"extra"}
         elif args[:2] == ("release", "download"):
             destination = Path(args[args.index("--dir") + 1])
