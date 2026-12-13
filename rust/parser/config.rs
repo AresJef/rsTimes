@@ -155,7 +155,51 @@ impl RuleLookup for NativeView<'_> {
         Ok(self.get(rule, token))
     }
 }
-/// Edit the vocabulary and date-order defaults used by the parsing functions.
+/// Editable token vocabulary and date-order defaults for rsTimes parsers.
+///
+/// Starts with multilingual month, weekday, clock-unit, AM/PM, and timezone
+/// rules. Customize token tables with the add_*, del_*, and set_* methods,
+/// then pass the Configs instance to parse_str, parse, parse_to_epoch, or
+/// container parse methods.
+///
+/// Parameters
+/// ----------
+/// yearfirst : bool, default True
+///     Prefer a leading year in ambiguous numeric dates (for example,
+///     24/05/06). Booleans only.
+/// dayfirst : bool, default False
+///     Prefer day before month in ambiguous numeric dates (with
+///     yearfirst=True, selects Y/D/M). Booleans only.
+///
+/// Returns
+/// -------
+/// Configs
+///     A new independently editable parser configuration with default
+///     multilingual rules.
+///
+/// Raises
+/// ------
+/// TypeError
+///     yearfirst or dayfirst is not a bool.
+///
+/// Notes
+/// -----
+/// Configs is final and cannot be subclassed. Ordering flags (yearfirst and
+/// dayfirst) are fixed at creation and read-only; create a new Configs for
+/// different defaults or override them per parse call. Calling __init__
+/// again leaves an existing configuration unchanged.
+///
+/// Property accessors (such as cfg.month or cfg.tzone) return independent
+/// copies; mutating them does not edit cfg. Word tokens are stored in
+/// lowercase and matched in lowercase, uppercase, and titlecase. Jump words
+/// may overlap other tables; conflicts between non-jump tables raise
+/// ConfigError. Regional timezone names registered with add_tzone are exact,
+/// case-sensitive ZoneInfo keys.
+///
+/// copy.copy, copy.deepcopy, and pickle round trips produce independent
+/// configurations. Concurrent read-only parsing is supported across threads;
+/// finish edits before sharing an instance across threads, or overlapping
+/// edits and reads may raise RuntimeError.
 ///
 /// Examples
 /// --------
@@ -165,22 +209,6 @@ impl RuleLookup for NativeView<'_> {
 /// True
 /// >>> parse_str("7 harvest 2024", cfg=cfg).isoformat()
 /// '2024-10-07T00:00:00'
-///
-/// Notes
-/// -----
-/// Configs is a final class. Edit its vocabulary through the add, delete and set methods.
-/// Configs(yearfirst=True, dayfirst=False) starts with multilingual default rules.
-/// Word tokens are stored in lowercase and recognized in lowercase, uppercase,
-/// and titlecase. Jump tokens may overlap other word tables. Other word-table
-/// conflicts are rejected. Property containers are independent copies.
-/// Register exact regional names with add_tzone; fixed offsets use tzoffset.
-///
-/// copy.copy, copy.deepcopy and pickle round trips produce independent rules.
-/// Editing either configuration does not change the other.
-/// __new__ returns complete rules; repeated __init__ leaves this value unchanged.
-/// Ordering properties cannot be assigned directly. Create a new Configs for
-/// different flags, or override them on a parsing call. Token rules remain
-/// editable through add/del/set; reset_settings preserves the ordering flags.
 #[pyclass(module = "rstimes.parser", immutable_type)]
 pub(crate) struct Configs {
     owners: [Owner; 8],

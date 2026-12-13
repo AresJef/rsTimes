@@ -600,97 +600,93 @@ impl<'py> IntoPyObject<'py> for EpochInteger {
     }
 }
 
-/// Convert one supported date/time value to integer epoch ticks.
+/// Convert a scalar date/time value directly to integer ticks since 1970-01-01.
 ///
-/// Returns a Python int directly, without selecting a datetime result class. Regional wall times use their timezone offset and fold without repairing or rejecting missing local times. A datetime default supplies its stored fold; otherwise fold=0. Explicit invalid fields follow strict. The integer result is not limited by datetime years or NumPy integer storage; actual arithmetic and timezone-conversion limits still raise errors.
+/// Returns a Python int directly without constructing a datetime, so results
+/// are not limited to years 1..9999 or 64-bit integer storage. Sub-unit
+/// remainders are floored toward negative infinity.
 ///
 /// Parameters
 /// ----------
-/// dtobj : object
-///     One supported date/time input: text, a Python date/datetime, numeric epoch
-///     seconds, or a NumPy datetime64 scalar. With Polars installed, a one-value
-///     Datetime Series is also accepted. NaT, null values and longer Series are
-///     rejected. Polars remains an optional dependency.
-///     Series inputs read their actual native column, including its independent
-///     validity and complete int64 tick range. A subclass's to_numpy/cast
-///     override is not an input conversion; call it explicitly when intended.
-///     Real str subclasses use their native stored text, as in parse_str and
-///     parse; __str__ is not called. Use str(value) explicitly to request
-///     conversion before parsing.
+/// dtobj : str | datetime | date | int | float | numpy.datetime64 | polars.Series
+///     Date/time text, Python date or datetime, numeric epoch ticks
+///     (integers or floats; bool rejected), NumPy datetime64 scalar, or a
+///     one-element Polars Datetime Series (when Polars is installed). NaN,
+///     NaT, null values, and multi-element Series are rejected.
 /// unit : str, default 'us'
-///     Output tick resolution: s, ms, us or ns. A finer remainder is floored,
-///     including for dates before 1970.
+///     Output tick resolution: 's', 'ms', 'us', or 'ns'. Finer remainders
+///     are floored, including for dates before 1970.
 /// default : date-like | None, default None
-///     An independently complete date used to fill missing year, month and day
-///     only. Date/datetime subclasses, complete date text, numeric epoch seconds
-///     and NumPy datetime64 are supported. A datetime also supplies its stored
-///     fold; its clock and timezone are not defaults. Pandas NaT is rejected.
-///     Complete defaults need not fit the standard datetime year range.
+///     Complete fallback date used when dtobj is text missing year, month, or
+///     day. A datetime default also supplies fold; otherwise fold=0.
 /// yearfirst : bool | None, default None
-///     Prefer a year in the first position of an ambiguous numeric date. None uses
-///     Configs when this parser option is optional.
+///     Prefer a leading year in ambiguous numeric date text. None uses cfg
+///     (or True when cfg is None).
 /// dayfirst : bool | None, default None
-///     Prefer a day before a month in an ambiguous numeric date. None uses Configs
-///     when this parser option is optional.
+///     Prefer day before month in ambiguous numeric date text. None uses cfg
+///     (or False when cfg is None).
 /// ignoretz : bool, default False
-///     False applies timezone offsets to obtain UTC epoch ticks. True uses local
-///     clock fields without their offset, including for aware Python datetime,
-///     pandas Timestamp and Polars Datetime inputs. Naive values and numeric or
-///     NumPy ticks have no timezone offset to discard.
+///     False applies timezone offsets to compute UTC epoch ticks. True reads
+///     local clock fields without subtracting the timezone offset (applies
+///     to text, aware datetime, pandas Timestamp, and Polars Datetime).
 /// isoformat : bool, default True
-///     Try ISO date/time forms before the general grammar. This does not restrict
-///     input to ISO text.
+///     For text, try ISO 8601 forms before the general grammar.
 /// strict : bool, default False
-///     True rejects explicit invalid fields, conflicting repeated fields and a
-///     weekday inconsistent with a full written date. False clips invalid fields
-///     without carrying and allows later conflicting fields to win. A two-digit
-///     year requires False and a complete default date.
+///     For text, True rejects invalid or conflicting fields, inconsistent
+///     weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
+///     fields without carrying.
 /// cfg : Configs | None, default None
-///     Optional Configs vocabulary and ordering rules for text. None uses the
-///     library defaults.
+///     Optional vocabulary, timezone-name, and date-order rules for text.
 /// input_unit : str, default 's'
-///     Resolution of numeric input ticks only: s, ms, us or ns. The default s means
-///     a number such as 1 denotes one epoch second; native temporal values keep
-///     their own unit.
+///     Resolution of numeric dtobj inputs only: 's', 'ms', 'us', or 'ns'.
+///     Temporal objects (datetime, datetime64, Series) keep their own unit.
 ///
 /// Returns
 /// -------
 /// int
-///     Integer ticks since 1970-01-01T00:00:00. Naive dates use the same epoch
-///     without a host-local conversion; Python integers are not restricted to int64
-///     storage.
+///     Integer ticks since 1970-01-01T00:00:00 in the requested unit. Naive
+///     inputs use the same epoch without host-local timezone conversion.
 ///
 /// Raises
 /// ------
 /// TypeError
-///     An argument has an unsupported type.
+///     dtobj or an option has an unsupported type (including bool for dtobj).
 /// ParseError
-///     Text cannot be interpreted under the requested rules.
+///     Text cannot be interpreted, a required date part is missing, or a
+///     strict rule fails.
 /// ValueError
-///     A numeric scalar is NaN or a date input is missing.
+///     unit or input_unit is invalid, dtobj or default is NaN/NaT/null, or a
+///     Polars Series does not have length 1.
 /// OverflowError
-///     An integer conversion or result exceeds the supported range.
+///     An intermediate calculation or numeric epoch exceeds the supported
+///     range.
 ///
 /// Notes
 /// -----
-/// Native NumPy, pandas and Polars values retain their supported fine precision.
-/// Python datetime retains its microsecond precision. Numeric data is converted
-/// directly at nanosecond precision before selecting the requested output unit;
-/// coarser units select the earlier boundary. Numeric defaults retain their
-/// microsecond date role. Boolean options accept only bool and numpy.bool_.
+/// Native NumPy, pandas, and Polars inputs keep their fine precision
+/// (including valid i64::MIN ticks on Polars Series); Python datetime keeps
+/// microsecond precision; numeric inputs are converted at nanosecond
+/// precision before flooring to unit. Numeric defaults keep microsecond date
+/// conversion.
+///
+/// Boolean options accept only bool values; other values raise TypeError.
+/// yearfirst and dayfirst also accept None to inherit the Configs or library
+/// default.
 ///
 /// Examples
 /// --------
+/// >>> from datetime import datetime, timedelta, timezone
 /// >>> from rstimes import parse_to_epoch
 /// >>> parse_to_epoch(1, unit="ms")
 /// 1000
-/// >>> from datetime import datetime, timezone, timedelta
 /// >>> value = datetime(1970, 1, 1, 8, tzinfo=timezone(timedelta(hours=8)))
 /// >>> parse_to_epoch(value)
 /// 0
 /// >>> parse_to_epoch(value, ignoretz=True)
 /// 28800000000
 /// >>> parse_to_epoch(1, "ms", input_unit="ms")
+/// 1
+/// >>> parse_to_epoch(1e-9, unit="ns")
 /// 1
 /// >>> parse_to_epoch("10000-01-02", "ns") > 2**63
 /// True

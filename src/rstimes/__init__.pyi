@@ -1,64 +1,78 @@
-"""Public exports and typed Unix millisecond conversion signatures."""
+"""Parse, shift, and inspect dates and timestamps across Python, pandas, and Polars."""
 from .pydt import Pydt as Pydt
 from datetime import datetime
 from .delta import Delta as Delta
 
 def to_unix_ms(value: datetime) -> int:
-    """Floor an aware datetime to integer Unix milliseconds.
+    """Convert an aware datetime to integer Unix milliseconds, rounding down.
+
+    Uses exact integer arithmetic in UTC without consulting the host local
+    timezone. Any sub-millisecond remainder is floored toward negative
+    infinity (for example, one microsecond before 1970-01-01T00:00:00Z
+    returns -1, not 0).
 
     Parameters
     ----------
     value : datetime
-        An aware datetime to convert.
+        Timezone-aware datetime (including Pydt and other datetime subclasses).
 
     Returns
     -------
     int
-        Unix milliseconds, floored when there is a sub-millisecond remainder.
+        Whole milliseconds since 1970-01-01T00:00:00Z, floored when value has
+        a sub-millisecond remainder.
 
     Raises
     ------
     TypeError
-        An argument has an unsupported type.
+        value is not a datetime instance.
     ValueError
-        The datetime is timezone-naive.
+        value is timezone-naive.
     OverflowError
-        The conversion exceeds the supported UTC datetime range.
+        Converting value to UTC exceeds Python's supported datetime range.
 
     Examples
     --------
-    >>> from rstimes import to_unix_ms
     >>> from datetime import datetime, timezone
+    >>> from rstimes import to_unix_ms
     >>> to_unix_ms(datetime(1970, 1, 1, tzinfo=timezone.utc))
     0
+    >>> to_unix_ms(datetime(1969, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc))
+    -1
     """
     ...
 
 def from_unix_ms(value: int) -> datetime:
-    """Return a UTC-aware datetime for integer Unix milliseconds.
+    """Convert integer Unix milliseconds to a UTC-aware datetime.
+
+    Negative values represent instants before 1970-01-01T00:00:00Z. Accepted
+    values span -62135596800000 through 253402300799999 inclusive (UTC years
+    1 through 9999).
 
     Parameters
     ----------
     value : int
-        Integer Unix milliseconds. bool and non-int inputs are rejected.
+        Integer milliseconds since 1970-01-01T00:00:00Z. Booleans are rejected.
 
     Returns
     -------
     datetime
-        A standard datetime with timezone.utc attached.
+        A standard-library datetime with timezone.utc attached.
 
     Raises
     ------
     TypeError
-        An argument has an unsupported type.
+        value is a bool or not an integer.
     OverflowError
-        The milliseconds are outside years 1 through 9999.
+        value falls outside Python's supported datetime range (years 1..9999).
 
     Examples
     --------
     >>> from rstimes import from_unix_ms, to_unix_ms
     >>> from_unix_ms(0).isoformat()
     '1970-01-01T00:00:00+00:00'
+    >>> to_unix_ms(from_unix_ms(-1))
+    -1
     """
     ...
 from .parser import Configs as Configs, parse_str as parse_str, parse as parse

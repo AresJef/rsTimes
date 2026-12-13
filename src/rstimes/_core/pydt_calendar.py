@@ -24,19 +24,34 @@ class _CalendarMethods(_CalendarBase):
     __slots__ = ()
 
     def isoyear(self) -> int:
-        """ISO week-numbering year. It can differ from the calendar year near New Year."""
+        """Return the ISO week-numbering year.
+
+        Near January 1 or December 31, the ISO year can differ by one from the
+        Gregorian calendar year.
+
+        Returns
+        -------
+        int
+            ISO week-numbering year.
+
+        Examples
+        --------
+        >>> from rstimes import Pydt
+        >>> (Pydt(2021, 1, 1).year, Pydt(2021, 1, 1).isoyear())
+        (2021, 2020)
+        """
         try:
             return _pydt_iso(self, True)
         except Exception as error:
             _raise_argument_context(error, "Pydt.isoyear", "arguments", None)
 
     def isoweek(self) -> int:
-        """Return the ISO week number, from 1 through 53.
+        """Return the ISO week number (1..53).
 
         Returns
         -------
         int
-            the ISO week number, from 1 through 53.
+            ISO week number from 1 through 53.
         """
         try:
             return _pydt_iso(self, False)
@@ -45,28 +60,24 @@ class _CalendarMethods(_CalendarBase):
 
 
     def is_year(self, year: SupportsIndex) -> bool:
-        """Return whether the year equals year.
+        """Return True if this datetime's calendar year equals year.
 
         Parameters
         ----------
         year : int
-            Integer year to compare with the stored value; a nonmatching integer returns
-            False.
+            Calendar year to compare against. Booleans and floats are rejected.
 
         Returns
         -------
         bool
-            Whether the stated condition holds. A legitimate nonmatch returns False;
-            invalid inputs raise the documented error.
+            True if self.year == year; False otherwise.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
-        ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
+            year is not an int (booleans are rejected).
         OverflowError
-            An integer conversion or result exceeds the supported range.
+            year exceeds the supported integer range.
         """
         try:
             return _pydt_matches(self, 0, year)
@@ -74,26 +85,29 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.is_year", "arguments", None)
 
     def leap_bt_year(self, year: SupportsIndex) -> int:
-        """Count leap years in the half-open interval between the two years.
+        """Count leap years in the half-open interval between self.year and year.
+
+        Returns a positive count when year > self.year, a negative count when
+        year < self.year, and 0 when equal.
 
         Parameters
         ----------
-        year : number
-            Year field in 1 through 9999.
+        year : int
+            Target year in 1 through 9999. Booleans and floats are rejected.
 
         Returns
         -------
         int
-            Count leap years in the half-open interval between the two years.
+            Signed count of leap years between self.year and year.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            year is not an int (booleans are rejected).
         ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
+            year is outside 1..9999.
         OverflowError
-            An integer conversion or result exceeds the supported range.
+            year exceeds the supported integer range.
         """
         try:
             return _pydt_leaps(self, year)
@@ -115,27 +129,25 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.quarter", "arguments", None)
 
     def is_quarter(self, quarter: SupportsIndex) -> bool:
-        """Return whether this value belongs to the requested quarter.
+        """Return True if this datetime falls in the given calendar quarter (1..4).
 
         Parameters
         ----------
         quarter : int
-            Quarter number to compare with the stored calendar quarter, 1 through 4.
+            Quarter number to compare against (1 through 4). Non-matching
+            integers return False; booleans and floats raise TypeError.
 
         Returns
         -------
         bool
-            Whether the stated condition holds. A legitimate nonmatch returns False;
-            invalid inputs raise the documented error.
+            True if self.quarter == quarter; False otherwise.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
-        ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
+            quarter is not an int (booleans are rejected).
         OverflowError
-            An integer conversion or result exceeds the supported range.
+            quarter exceeds the supported integer range.
         """
         try:
             return _pydt_matches(self, 1, quarter)
@@ -143,29 +155,28 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.is_quarter", "arguments", None)
 
     def is_month(self, month: SupportsIndex | str) -> bool:
-        """Test a month number or a name in the library's default vocabulary.
+        """Return True if this datetime's month matches a month number or name.
 
         Parameters
         ----------
         month : int | str
-            Integer month to compare with the stored value; a nonmatching integer
-            returns False. A stored name is also accepted; unknown or empty names raise
-            ValueError.
+            Month number (1..12) or a month name in rsTimes's default
+            vocabulary (for example, "Feb" or "February"). Non-matching
+            integers return False; unknown or empty names raise ValueError.
 
         Returns
         -------
         bool
-            Whether the stated condition holds. A legitimate nonmatch returns False;
-            invalid inputs raise the documented error.
+            True if the calendar month matches month; False otherwise.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            month is neither an int nor a str (booleans are rejected).
         ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
+            month is an unknown or empty month name.
         OverflowError
-            An integer conversion or result exceeds the supported range.
+            An integer month exceeds the supported range.
         """
         try:
             return _pydt_name_matches(self, month, False)
@@ -173,29 +184,29 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.is_month", "month", month)
 
     def is_weekday(self, weekday: SupportsIndex | str) -> bool:
-        """Test a weekday number (Monday=0) or a default weekday name.
+        """Return True if this datetime's weekday matches a number (0=Monday) or name.
 
         Parameters
         ----------
         weekday : int | str
-            Integer weekday to compare with the stored value; a nonmatching integer
-            returns False. A stored name is also accepted; unknown or empty names raise
+            Weekday number (0=Monday through 6=Sunday) or a weekday name in
+            rsTimes's default vocabulary (for example, "Mon" or "Monday").
+            Non-matching integers return False; unknown or empty names raise
             ValueError.
 
         Returns
         -------
         bool
-            Whether the stated condition holds. A legitimate nonmatch returns False;
-            invalid inputs raise the documented error.
+            True if the weekday matches weekday; False otherwise.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            weekday is neither an int nor a str (booleans are rejected).
         ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
+            weekday is an unknown or empty weekday name.
         OverflowError
-            An integer conversion or result exceeds the supported range.
+            An integer weekday exceeds the supported range.
         """
         try:
             return _pydt_name_matches(self, weekday, True)
@@ -203,28 +214,25 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.is_weekday", "weekday", weekday)
 
     def is_day(self, day: SupportsIndex) -> bool:
-        """Return whether the day of month equals day.
+        """Return True if this datetime's day of the month equals day.
 
         Parameters
         ----------
         day : int
-            Integer day to compare with the stored value; a nonmatching integer returns
-            False.
+            Day of month to compare against. Non-matching integers return
+            False; booleans and floats raise TypeError.
 
         Returns
         -------
         bool
-            Whether the stated condition holds. A legitimate nonmatch returns False;
-            invalid inputs raise the documented error.
+            True if self.day == day; False otherwise.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
-        ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
+            day is not an int (booleans are rejected).
         OverflowError
-            An integer conversion or result exceeds the supported range.
+            day exceeds the supported integer range.
         """
         try:
             return _pydt_matches(self, 2, day)
@@ -232,27 +240,25 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.is_day", "arguments", None)
 
     def month_name(self, locale: str | None=None) -> str:
-        """Return the full month name in the requested language.
+        """Return the full month name in the requested locale (default English).
 
         Parameters
         ----------
         locale : str | None, default None
-            CLDR locale identifier, for example 'en_US' or 'zh_CN'. None uses English.
-            An unknown identifier raises ValueError; other input types raise TypeError.
+            CLDR locale identifier (for example, 'en_US' or 'zh_CN'). None
+            returns the English name.
 
         Returns
         -------
         str
-            the full month name in the requested language.
+            Full localized month name.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            locale is neither None nor a str.
         ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
-        OverflowError
-            An integer conversion or result exceeds the supported range.
+            locale is not a recognized CLDR locale identifier.
         """
         try:
             return _localized_name(self, locale, False)
@@ -260,27 +266,25 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.month_name", "locale", locale)
 
     def weekday_name(self, locale: str | None=None) -> str:
-        """Return the full weekday name in the requested language.
+        """Return the full weekday name in the requested locale (default English).
 
         Parameters
         ----------
         locale : str | None, default None
-            CLDR locale identifier, for example 'en_US' or 'zh_CN'. None uses English.
-            An unknown identifier raises ValueError; other input types raise TypeError.
+            CLDR locale identifier (for example, 'en_US' or 'zh_CN'). None
+            returns the English name.
 
         Returns
         -------
         str
-            the full weekday name in the requested language.
+            Full localized weekday name.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            locale is neither None nor a str.
         ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
-        OverflowError
-            An integer conversion or result exceeds the supported range.
+            locale is not a recognized CLDR locale identifier.
         """
         try:
             return _localized_name(self, locale, True)
@@ -327,12 +331,12 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.is_long_year", "arguments", None)
 
     def days_in_year(self) -> int:
-        """Return the number of days in this year.
+        """Return the total number of days in this datetime's calendar year (365 or 366).
 
         Returns
         -------
         int
-            the number of days in this year.
+            366 in a leap year, or 365 otherwise.
         """
         try:
             return _pydt_calendar(self, 1)
@@ -340,12 +344,12 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.days_in_year", "arguments", None)
 
     def days_bf_year(self) -> int:
-        """Return the number of days before this year, starting at year 1.
+        """Return the total number of calendar days before January 1 of this year, from year 1.
 
         Returns
         -------
         int
-            the number of days before this year, starting at year 1.
+            Zero-based day count from 0001-01-01 to the start of self.year.
         """
         try:
             return _pydt_calendar(self, 2)
@@ -354,12 +358,13 @@ class _CalendarMethods(_CalendarBase):
 
 
     def days_in_quarter(self) -> int:
-        """Return the number of days in this quarter.
+        """Return the total number of days in this datetime's calendar quarter (90..92).
 
         Returns
         -------
         int
-            the number of days in this quarter.
+            Number of days in self.quarter (90 to 92 depending on quarter and
+            leap year).
         """
         try:
             return _pydt_calendar(self, 4)
@@ -367,12 +372,12 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.days_in_quarter", "arguments", None)
 
     def days_bf_quarter(self) -> int:
-        """Return the number of days in the year before this quarter.
+        """Return the number of days in this year before the start of this quarter.
 
         Returns
         -------
         int
-            the number of days in the year before this quarter.
+            Elapsed days in self.year prior to the first day of self.quarter.
         """
         try:
             return _pydt_calendar(self, 5)
@@ -380,12 +385,12 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.days_bf_quarter", "arguments", None)
 
     def day_of_quarter(self) -> int:
-        """Return the day number within this quarter, starting at 1.
+        """Return the one-based day number within this calendar quarter (1..92).
 
         Returns
         -------
         int
-            the day number within this quarter, starting at 1.
+            Day number within self.quarter, starting at 1.
         """
         try:
             return _pydt_calendar(self, 6)
@@ -394,12 +399,12 @@ class _CalendarMethods(_CalendarBase):
 
 
     def days_bf_month(self) -> int:
-        """Return the number of days in the year before this month.
+        """Return the number of days in this year before the first day of this month.
 
         Returns
         -------
         int
-            the number of days in the year before this month.
+            Elapsed days in self.year prior to the first day of self.month.
         """
         try:
             return _pydt_calendar(self, 8)
@@ -407,12 +412,12 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.days_bf_month", "arguments", None)
 
     def day_of_month(self) -> int:
-        """Return the day number within this month.
+        """Return the one-based day of the month (1..31).
 
         Returns
         -------
         int
-            the day number within this month.
+            Day number within self.month (same value as self.day).
         """
         try:
             return _pydt_calendar(self, 9)

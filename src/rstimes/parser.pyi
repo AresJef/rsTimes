@@ -1,9 +1,4 @@
-"""Read date and time values, epoch ticks, and standalone numeric text.
-
-Date text inputs and string defaults accept real str subclasses and read
-their native stored content, without calling __str__ or overridden sequence
-methods. Call str(value) explicitly when conversion is intended.
-"""
+"""Parse date and time values, epoch ticks, and standalone numeric text."""
 import datetime
 import numpy as np
 from typing import Any, Callable, TypeVar, overload, final, SupportsIndex
@@ -17,7 +12,51 @@ _EpochInput = _Default | _PolarsSeries
 
 @final
 class Configs:
-    """Editable token rules and date-order preferences for the parsing functions.
+    """Editable token vocabulary and date-order defaults for rsTimes parsers.
+
+    Starts with multilingual month, weekday, clock-unit, AM/PM, and timezone
+    rules. Customize token tables with the add_*, del_*, and set_* methods,
+    then pass the Configs instance to parse_str, parse, parse_to_epoch, or
+    container parse methods.
+
+    Parameters
+    ----------
+    yearfirst : bool, default True
+        Prefer a leading year in ambiguous numeric dates (for example,
+        24/05/06). Booleans only.
+    dayfirst : bool, default False
+        Prefer day before month in ambiguous numeric dates (with
+        yearfirst=True, selects Y/D/M). Booleans only.
+
+    Returns
+    -------
+    Configs
+        A new independently editable parser configuration with default
+        multilingual rules.
+
+    Raises
+    ------
+    TypeError
+        yearfirst or dayfirst is not a bool.
+
+    Notes
+    -----
+    Configs is final and cannot be subclassed. Ordering flags (yearfirst and
+    dayfirst) are fixed at creation and read-only; create a new Configs for
+    different defaults or override them per parse call. Calling __init__
+    again leaves an existing configuration unchanged.
+
+    Property accessors (such as cfg.month or cfg.tzone) return independent
+    copies; mutating them does not edit cfg. Word tokens are stored in
+    lowercase and matched in lowercase, uppercase, and titlecase. Jump words
+    may overlap other tables; conflicts between non-jump tables raise
+    ConfigError. Regional timezone names registered with add_tzone are exact,
+    case-sensitive ZoneInfo keys.
+
+    copy.copy, copy.deepcopy, and pickle round trips produce independent
+    configurations. Concurrent read-only parsing is supported across threads;
+    finish edits before sharing an instance across threads, or overlapping
+    edits and reads may raise RuntimeError.
 
     Examples
     --------
@@ -27,57 +66,27 @@ class Configs:
     True
     >>> parse_str("7 harvest 2024", cfg=cfg).isoformat()
     '2024-10-07T00:00:00'
-
-    Parameters
-    ----------
-    yearfirst : bool or numpy.bool_, default True
-        Prefer a year in the first position of an ambiguous numeric date.
-    dayfirst : bool or numpy.bool_, default False
-        Prefer a day before a month in an ambiguous numeric date.
-
-    Returns
-    -------
-    Configs
-        A completed instance of this class.
-
-    Notes
-    -----
-    Ordering flags accept only Python bool or NumPy boolean scalars; other types raise TypeError.
-
-    __new__ validates the flags and returns a complete default configuration.
-    yearfirst and dayfirst cannot be assigned directly. Calling __init__ again
-    does not change flags or rules. Create another Configs for different flags,
-    or override the ordering for one parse call. Rule tables remain editable;
-    reset_settings restores default tables while preserving the ordering flags.
-
-    Configs cannot be subclassed. Copies and restored snapshots are independently editable. Returned dictionaries and sets are independent snapshots, so edit the configuration with add_*, del_* and set_*.
-
-    Concurrent read-only parsing is supported, including first lookup-cache preparation. Finish business edits before sharing an instance between threads. Concurrent edits on separate instances are supported; overlapping edits or edit/read operations on the same instance can raise RuntimeError. Same-thread callbacks retain their supported reentry behavior. Internal read-only cache publication is not a business edit.
-
-    Words use the stored lowercase, uppercase and titlecase forms; arbitrary mixed case is not inferred. Word namespaces reject conflicting tokens except that jump words may overlap. Region names are exact, case-sensitive ZoneInfo keys validated when registered. Restoring a missing region keeps its key and warns; using an unavailable region raises an error.
     """
 
     def __new__(cls: type[Configs], yearfirst: bool | np.bool_=True, dayfirst: bool | np.bool_=False) -> Configs:
-        """Create a complete configuration with multilingual default rules.
+        """Allocate and initialize a Configs instance with default multilingual rules.
 
         Parameters
         ----------
-        yearfirst : bool or numpy.bool_, default True
-            Prefer year in the first position of an ambiguous numeric date.
-        dayfirst : bool or numpy.bool_, default False
-            Prefer day before month; with yearfirst=True, select Y/D/M.
+        yearfirst : bool, default True
+            Prefer a leading year in ambiguous numeric dates.
+        dayfirst : bool, default False
+            Prefer day before month; with yearfirst=True, selects Y/D/M.
 
         Returns
         -------
         Configs
-            A fully initialized, independently editable configuration. Direct calls to
-            __new__ have the same argument validation and default rules as Configs().
+            A fully initialized, independently editable configuration.
 
         Raises
         ------
         TypeError
-            A flag is not a Python bool or NumPy boolean scalar, or arguments cannot
-            be bound. None, integers, text and other truth-value objects are rejected.
+            yearfirst or dayfirst is not a bool, or arguments cannot be bound.
 
         Examples
         --------
@@ -89,21 +98,23 @@ class Configs:
         ...
 
     def __init__(self, yearfirst: bool | np.bool_=True, dayfirst: bool | np.bool_=False) -> None:
-        """Leave the configuration already created by __new__ unchanged.
+        """Leave an already constructed Configs instance unchanged.
+
+        Ordering flags are fixed in __new__. Calling __init__ again on an
+        existing configuration does not change its flags, token tables, or
+        registered timezones.
 
         Parameters
         ----------
-        yearfirst : bool or numpy.bool_, default True
-            Validated and applied during construction in __new__. A direct repeated
-            __init__ call does not read or apply this value again.
-        dayfirst : bool or numpy.bool_, default False
-            Validated and applied during construction in __new__; not reapplied here.
+        yearfirst : bool, default True
+            Applied in __new__; ignored on repeated __init__ calls.
+        dayfirst : bool, default False
+            Applied in __new__; ignored on repeated __init__ calls.
 
         Returns
         -------
         None
-            No return value or state change. Token tables, registered regions and
-            ordering flags remain unchanged. Use add/del/set/reset methods for rules.
+            Always returns None without modifying the configuration.
 
         Examples
         --------
@@ -118,1069 +129,1114 @@ class Configs:
         ...
 
     def __copy__(self) -> Configs:
-        """Return an independently editable copy of these rules.
+        """Return an independent copy of this configuration.
 
-Returns
--------
-Configs
-    An independently editable copy of these rules."""
+        Later edits to either copy do not affect the other.
+
+        Returns
+        -------
+        Configs
+            A new Configs with the same ordering flags, token tables, and
+            registered timezones.
+        """
         ...
 
     def __deepcopy__(self, memo: dict[int, Any]) -> Configs:
-        """Return an independent copy using the deepcopy memo.
+        """Return an independent copy of this configuration and register it in memo.
 
-Parameters
-----------
-memo : dict[int, Any]
-    The deepcopy memo mapping used to preserve shared references and handle
-    cycles.
+        Parameters
+        ----------
+        memo : dict[int, Any]
+            Memo dictionary passed by copy.deepcopy.
 
-Returns
--------
-Configs
-    An independent copy using the deepcopy memo."""
+        Returns
+        -------
+        Configs
+            A new independently editable Configs recorded in memo.
+        """
         ...
 
     def __reduce__(self) -> tuple[Any, ...]:
-        """Return the versioned configuration snapshot used by pickle.
+        """Return the pickle reconstruction recipe for this configuration.
 
-Returns
--------
-tuple[Any, ...]
-    Reconstruction data consumed by pickle; use pickle rather than editing this
-    state."""
+        Returns
+        -------
+        tuple[Any, ...]
+            Versioned reconstruction tuple consumed by pickle.
+
+        Notes
+        -----
+        Use pickle rather than editing this tuple manually. Only unpickle
+        data from trusted sources.
+        """
         ...
 
     def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[Any, ...]:
-        """Return the versioned configuration snapshot for the requested pickle protocol.
+        """Return the pickle reconstruction recipe for the requested protocol.
 
-Parameters
-----------
-protocol : int
-    Pickle protocol requested by the caller. Reconstruction uses this package's
-    validated state format.
+        Parameters
+        ----------
+        protocol : int
+            Pickle protocol version requested by the caller.
 
-Returns
--------
-tuple[Any, ...]
-    Reconstruction data consumed by pickle; use pickle rather than editing this
-    state."""
+        Returns
+        -------
+        tuple[Any, ...]
+            Versioned reconstruction tuple consumed by pickle.
+
+        Notes
+        -----
+        Use pickle rather than editing this tuple manually. Only unpickle
+        data from trusted sources.
+        """
         ...
 
     def __setstate__(self, state: tuple[Any, ...]) -> None:
-        """Restore a validated configuration snapshot and rebuild its lookup rules.
-        
+        """Restore a validated configuration snapshot and rebuild its lookup tables.
+
+        If validation fails, the existing configuration is left unchanged.
+
         Parameters
         ----------
         state : tuple[Any, ...]
-            A supported versioned state produced by this package. Invalid field values
-            or malformed state are rejected; restoring metadata does not mutate an
-            existing date/delta value.
-        
+            Versioned state tuple produced by rsTimes serialization.
+
         Returns
         -------
         None
-            No return value; validated rules replace this configuration.
-        
+            Replaces this configuration's flags, token tables, and registered
+            timezones in place.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            state or one of its entries has an unsupported container or value
+            type.
         ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
+            state is malformed or uses an unsupported legacy format.
         ConfigError
-            The snapshot has the right shape but contains invalid token rules.
+            state contains an invalid token, offset, or cross-table conflict.
         OverflowError
-            An integer conversion or result exceeds the supported range."""
+            A numeric offset or code exceeds the supported integer range.
+        """
         ...
 
     @classmethod
     def from_parserinfo(cls, info: parserinfo) -> Configs:
-        """Copy vocabulary and calendar-order flags from dateutil parserinfo.
-        
+        """Build a Configs from a dateutil.parser.parserinfo instance.
+
+        Requires the optional python-dateutil package (install rsTimes[dateutil]
+        and restart Python if it is not installed). Copies vocabulary tables
+        and ordering flags only; custom parserinfo methods and internal caches
+        are not copied.
+
         Parameters
         ----------
         info : dateutil.parser.parserinfo
-            An instance or real subclass supplying the vocabulary and ordering flags.
-            Custom parsing methods and internal parserinfo caches are not copied.
-        
+            Source parserinfo instance providing vocabulary tables and
+            yearfirst/dayfirst flags.
+
         Returns
         -------
         Configs
-            An independent configuration using the imported rules.
-        
+            A new independent Configs loaded with the imported rules.
+
         Raises
         ------
         ImportError
             python-dateutil is not installed. Install rsTimes[dateutil] and
-            restart Python before importing a parserinfo instance.
+            restart Python.
         TypeError
-            The source is not a parserinfo instance or a non-None vocabulary table
-            has an unsupported outer container. The message identifies the table.
+            info is not a parserinfo instance, an ordering flag is not a bool,
+            or a vocabulary table has an unsupported container type.
         ConfigError
-            A token, mapped value or cross-table combination is invalid.
+            A token, mapped value, or cross-table combination is invalid.
         OverflowError
             A numeric configuration value exceeds the supported integer range.
-        
+
         Notes
         -----
-        JUMP, PERTAIN and UTCZONE accept list, tuple or set; TZOFFSET accepts dict.
-        MONTHS, WEEKDAYS, HMS and AMPM accept list or tuple. Real subclasses of these
-        containers are accepted. None leaves that table empty; it does not restore
-        its default vocabulary. Other outer types, including generators and empty
-        containers of the wrong type, raise TypeError before iteration.
-        
-        Ordering flags accept only Python bool or NumPy boolean scalars. Numeric
-        values, None and arbitrary truth-conversion objects raise TypeError.
+        - JUMP, PERTAIN, and UTCZONE accept list, tuple, or set; TZOFFSET
+          accepts dict (UTC offsets in seconds); MONTHS, WEEKDAYS, HMS, and
+          AMPM accept list or tuple.
+        - None leaves that table empty rather than restoring rsTimes defaults.
+        - Unsupported outer container types (including generators) raise
+          TypeError before iteration.
+        - Later edits to info do not affect the returned Configs.
 
-        Each source table is read once in its established order. A string row is one
-        complete alias. Existing alias collections, value ranges, case variants and
-        conflict checks apply. The imported configuration does not depend on later
-        changes to the source. TZOFFSET values are UTC offsets in seconds.
-        
         Examples
         --------
         >>> from dateutil.parser import parserinfo
         >>> from rstimes import Configs
         >>> cfg = Configs.from_parserinfo(parserinfo(dayfirst=True))
         >>> cfg.dayfirst
-        True"""
+        True
+        """
         ...
 
     @property
     def yearfirst(self) -> bool:
-        """Whether ambiguous numeric dates prefer a leading year.
+        """Whether ambiguous numeric dates prefer a leading year (read-only).
+
+        Set at construction time via Configs(yearfirst=...), or override per
+        call on parse_str, parse, or parse_to_epoch.
 
         Returns
         -------
         bool
-            The read-only year-order preference chosen for this configuration.
-
-        Notes
-        -----
-        Set this preference when creating Configs, or pass yearfirst to a parse
-        call to override it for that call. Direct assignment is not supported.
-"""
+            True if a leading year is preferred; False otherwise.
+        """
         ...
 
     @property
     def dayfirst(self) -> bool:
-        """Whether ambiguous numeric dates prefer a day before the month.
+        """Whether ambiguous numeric dates prefer day before month (read-only).
+
+        Set at construction time via Configs(dayfirst=...), or override per
+        call on parse_str, parse, or parse_to_epoch. When yearfirst is also
+        True, selects Y/D/M.
 
         Returns
         -------
         bool
-            The read-only day-order preference chosen for this configuration.
-
-        Notes
-        -----
-        Set this preference when creating Configs, or pass dayfirst to a parse
-        call to override it for that call. Direct assignment is not supported.
+            True if day precedes month; False otherwise.
         """
         ...
 
     def order_hint(self) -> str:
-        """Describe the current numeric date order.
+        """Return the numeric date order implied by yearfirst and dayfirst.
 
-Returns
--------
-str
-    One of Y/D/M, Y/M/D, D/M/Y or M/D/Y, reflecting both order flags."""
+        Returns
+        -------
+        str
+            One of "Y/D/M", "Y/M/D", "D/M/Y", or "M/D/Y".
+
+        Examples
+        --------
+        >>> from rstimes import Configs
+        >>> Configs(yearfirst=False, dayfirst=True).order_hint()
+        'D/M/Y'
+        """
         ...
 
     @property
     def jump(self) -> set[str]:
-        """Return an independent snapshot of words that may be skipped.
+        """Independent copy of lowercase tokens the parser skips during tokenization.
 
-Returns
--------
-set[str]
-    An independent container. Editing it does not change the Configs instance."""
+        Mutating the returned set does not change this configuration; use
+        add_jump, del_jump, or set_jump to edit it.
+
+        Returns
+        -------
+        set[str]
+            Lowercase skip words (for example, "at" or ",").
+        """
         ...
 
     def add_jump(self, token: str) -> bool:
-        """Add or update a rule for words that may be skipped.
-        
+        """Add a skip word to jump and return True.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        
+            Nonempty word token. Stored in lowercase and matched in lowercase,
+            uppercase, and titlecase. Jump words may overlap other tables.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the edit succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            token is empty or contains invalid characters.
+        """
         ...
 
     def del_jump(self, token: str) -> bool:
-        """Delete a rule for words that may be skipped.
-        
+        """Remove a skip word from jump and return whether it was present.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        
+            Nonempty word token (matched case-insensitively).
+
         Returns
         -------
         bool
-            True when a rule existed and was removed; False when it was absent.
-        
+            True if the token existed and was removed; False if it was absent.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            token is empty.
+        """
         ...
 
     def set_jump(self, tokens: set[str] | None=None) -> bool:
-        """Replace the rules for words that may be skipped.
-        
+        """Replace the jump skip-word table and return True.
+
         Parameters
         ----------
         tokens : set[str] | None, default None
-            Replacement set of strings. None restores this namespace's defaults; an
-            empty set removes its rules. Invalid replacements leave the previous rules
-            intact.
-        
+            Set of nonempty strings to install. None restores the default skip
+            words; an empty set removes all skip words. Invalid inputs leave
+            the previous table unchanged.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the replacement succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            tokens is neither None nor a set of str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            An entry is empty or invalid.
+        """
         ...
 
     @property
     def pertain(self) -> set[str]:
-        """Return an independent snapshot of date-joining words such as of.
+        """Independent copy of lowercase relationship words such as "of".
 
-Returns
--------
-set[str]
-    An independent container. Editing it does not change the Configs instance."""
+        Mutating the returned set does not change this configuration; use
+        add_pertain, del_pertain, or set_pertain to edit it.
+
+        Returns
+        -------
+        set[str]
+            Lowercase joining words.
+        """
         ...
 
     def add_pertain(self, token: str) -> bool:
-        """Add or update a rule for date-joining words such as of.
-        
+        """Add a date-joining word (such as "of") to pertain and return True.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        
+            Nonempty word token. Stored in lowercase and matched in lowercase,
+            uppercase, and titlecase. Must not conflict with non-jump tables.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the edit succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            token is empty or conflicts with another non-jump table.
+        """
         ...
 
     def del_pertain(self, token: str) -> bool:
-        """Delete a rule for date-joining words such as of.
-        
+        """Remove a date-joining word from pertain and return whether it was present.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        
+            Nonempty word token (matched case-insensitively).
+
         Returns
         -------
         bool
-            True when a rule existed and was removed; False when it was absent.
-        
+            True if the token existed and was removed; False if it was absent.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            token is empty.
+        """
         ...
 
     def set_pertain(self, tokens: set[str] | None=None) -> bool:
-        """Replace the rules for date-joining words such as of.
-        
+        """Replace the pertain date-joining word table and return True.
+
         Parameters
         ----------
         tokens : set[str] | None, default None
-            Replacement set of strings. None restores this namespace's defaults; an
-            empty set removes its rules. Invalid replacements leave the previous rules
-            intact.
-        
+            Set of nonempty strings to install. None restores defaults; an
+            empty set clears the table. Invalid inputs leave the previous
+            table unchanged.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the replacement succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            tokens is neither None nor a set of str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            An entry is empty or conflicts with another non-jump table.
+        """
         ...
 
     @property
     def utc(self) -> set[str]:
-        """Return an independent snapshot of zero-offset timezone aliases.
+        """Independent copy of lowercase tokens recognized as UTC (zero offset).
 
-Returns
--------
-set[str]
-    An independent container. Editing it does not change the Configs instance."""
+        Mutating the returned set does not change this configuration; use
+        add_utc, del_utc, or set_utc to edit it.
+
+        Returns
+        -------
+        set[str]
+            Lowercase UTC alias tokens (for example, "utc", "gmt", "z").
+        """
         ...
 
     def add_utc(self, token: str) -> bool:
-        """Add or update a rule for zero-offset timezone aliases.
-        
+        """Add a UTC (zero-offset) alias token and return True.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        
+            Nonempty word token. Stored in lowercase and matched in lowercase,
+            uppercase, and titlecase. Must not conflict with non-jump tables.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the edit succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            token is empty or conflicts with another non-jump table.
+        """
         ...
 
     def del_utc(self, token: str) -> bool:
-        """Delete a rule for zero-offset timezone aliases.
-        
+        """Remove a UTC alias token and return whether it was present.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        
+            Nonempty word token (matched case-insensitively).
+
         Returns
         -------
         bool
-            True when a rule existed and was removed; False when it was absent.
-        
+            True if the token existed and was removed; False if it was absent.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            token is empty.
+        """
         ...
 
     def set_utc(self, tokens: set[str] | None=None) -> bool:
-        """Replace the rules for zero-offset timezone aliases.
-        
+        """Replace the UTC alias table and return True.
+
         Parameters
         ----------
         tokens : set[str] | None, default None
-            Replacement set of strings. None restores this namespace's defaults; an
-            empty set removes its rules. Invalid replacements leave the previous rules
-            intact.
-        
+            Set of nonempty strings to install. None restores defaults; an
+            empty set clears the table. Invalid inputs leave the previous
+            table unchanged.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the replacement succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            tokens is neither None nor a set of str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            An entry is empty or conflicts with another non-jump table.
+        """
         ...
 
     @property
     def tzoffset(self) -> dict[str, int]:
-        """Return an independent snapshot of timezone aliases and fixed offsets in seconds.
+        """Independent copy mapping lowercase timezone aliases to fixed UTC offsets in seconds.
 
-Returns
--------
-dict[str, int]
-    An independent container. Editing it does not change the Configs instance."""
+        Mutating the returned dictionary does not change this configuration;
+        use add_tzoffset, del_tzoffset, or set_tzoffset to edit it.
+
+        Returns
+        -------
+        dict[str, int]
+            Lowercase alias names mapped to signed UTC offsets in seconds
+            (-86399..86399).
+        """
         ...
 
     def add_tzoffset(self, token: str, hours: SupportsIndex=0, minutes: SupportsIndex=0, seconds: SupportsIndex=0) -> bool:
-        """Add or update a rule for timezone aliases and fixed offsets in seconds.
-        
+        """Add or update a fixed-offset timezone alias and return True.
+
+        The total UTC offset is hours * 3600 + minutes * 60 + seconds and must
+        be strictly between -24 hours and +24 hours (-86399..86399 seconds).
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        hours : int, default 0
-            Signed hours contributing to the fixed UTC offset. The combined offset must
-            be strictly between -24 and +24 hours; only integers are accepted.
-        minutes : int, default 0
-            Signed minutes contributing to the fixed UTC offset. The combined offset
-            must be strictly between -24 and +24 hours; only integers are accepted.
-        seconds : int, default 0
-            Signed seconds contributing to the fixed UTC offset. The combined offset
-            must be strictly between -24 and +24 hours; only integers are accepted.
-        
+            Nonempty alias token. Stored in lowercase and matched in lowercase,
+            uppercase, and titlecase. Must not conflict with non-jump tables.
+        hours, minutes, seconds : int, default 0
+            Signed offset components. Booleans, floats, and None are rejected
+            (use minutes=30 for a half-hour offset).
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the edit succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str, or an offset component is not an int (booleans
+            are rejected).
         ConfigError
-            A token, mapped value or combination of rules is invalid.
+            token is empty or conflicts with another non-jump table, or the
+            combined offset is outside -86399..86399 seconds.
         OverflowError
-            An integer conversion or result exceeds the supported range."""
+            An offset integer exceeds the supported range.
+        """
         ...
 
     def del_tzoffset(self, token: str) -> bool:
-        """Delete a rule for timezone aliases and fixed offsets in seconds.
-        
+        """Remove a fixed-offset timezone alias and return whether it was present.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        
+            Nonempty alias token (matched case-insensitively).
+
         Returns
         -------
         bool
-            True when a rule existed and was removed; False when it was absent.
-        
+            True if the alias existed and was removed; False if it was absent.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            token is empty.
+        """
         ...
 
     def set_tzoffset(self, mapping: dict[str, _MapValue] | None=None) -> bool:
-        """Replace the rules for timezone aliases and fixed offsets in seconds.
-        
+        """Replace the fixed-offset timezone alias table and return True.
+
         Parameters
         ----------
         mapping : dict | None, default None
-            A dictionary with string keys and integer values. Values can be Python
-            or NumPy integers or objects implementing __index__. Boolean values,
-            floats, and numeric text raise TypeError. Values follow the same bounds
-            as the corresponding add method. None restores the defaults. An empty
-            dictionary clears these rules.
-        
+            Dictionary with string keys and integer values representing UTC
+            offsets in seconds (-86399..86399). Booleans, floats, and numeric
+            text raise TypeError. None restores defaults; an empty dictionary
+            clears the table. Invalid inputs leave the previous table unchanged.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the replacement succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            mapping is neither None nor a dict with string keys and integer
+            values.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
+            A token is empty or conflicts with another non-jump table, or an
+            offset is outside -86399..86399 seconds.
         OverflowError
-            An integer conversion or result exceeds the supported range."""
+            An offset integer exceeds the supported range.
+        """
         ...
 
     @property
     def tzone(self) -> set[str]:
-        """Return an independent snapshot of registered case-sensitive ZoneInfo names.
+        """Independent copy of registered case-sensitive IANA ZoneInfo keys.
 
-Returns
--------
-set[str]
-    An independent container. Editing it does not change the Configs instance."""
+        Mutating the returned set does not change this configuration; use
+        add_tzone, del_tzone, or set_tzone to edit it. A key restored from
+        pickle may be unavailable on the current machine (a warning is emitted
+        at unpickle time).
+
+        Returns
+        -------
+        set[str]
+            Exact case-sensitive ZoneInfo keys (for example, "Asia/Shanghai").
+        """
         ...
 
     def add_tzone(self, key: str) -> bool:
-        """Add or update a rule for registered case-sensitive ZoneInfo names.
-        
+        """Register a case-sensitive IANA ZoneInfo key and return True.
+
+        Validates and loads the ZoneInfo object immediately so later parse
+        calls reuse it without repeated lookups. Failed registration leaves
+        the configuration unchanged.
+
         Parameters
         ----------
         key : str
-            Case-sensitive ZoneInfo key, for example Asia/Shanghai. It is loaded and
-            validated when registered, not on every parse.
-        
+            Exact case-sensitive ZoneInfo key (for example, "Asia/Shanghai").
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the timezone is registered.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            key is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            key is empty or invalid.
+        zoneinfo.ZoneInfoNotFoundError
+            No timezone database entry exists for key on this system.
+        """
         ...
 
     def del_tzone(self, key: str) -> bool:
-        """Delete a rule for registered case-sensitive ZoneInfo names.
-        
+        """Remove a registered ZoneInfo key and return whether it was present.
+
         Parameters
         ----------
         key : str
-            Case-sensitive ZoneInfo key, for example Asia/Shanghai. It is loaded and
-            validated when registered, not on every parse.
-        
+            Exact case-sensitive ZoneInfo key to remove.
+
         Returns
         -------
         bool
-            True when a rule existed and was removed; False when it was absent.
-        
+            True if the key was registered and removed; False if it was absent.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            key is not a str.
+        """
         ...
 
     def set_tzone(self, keys: set[str] | None=None) -> bool:
-        """Replace the rules for registered case-sensitive ZoneInfo names.
-        
+        """Replace all registered case-sensitive ZoneInfo keys and return True.
+
+        Validates and loads every key before committing the replacement; if any
+        key fails, the previous registrations remain unchanged.
+
         Parameters
         ----------
         keys : set[str] | None, default None
-            Replacement set of case-sensitive ZoneInfo keys. None or an empty set clears
-            all regional registrations. Names are fixed and validated before loading.
-            The whole replacement is applied only after all names load successfully.
-        
+            Set of exact ZoneInfo keys to register. None or an empty set clears
+            all registered timezones.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the replacement succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            keys is neither None nor a set of str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            A key is empty or invalid.
+        zoneinfo.ZoneInfoNotFoundError
+            Any key cannot be found in the system timezone database.
+        """
         ...
 
     @property
     def month(self) -> dict[str, int]:
-        """Return an independent snapshot of month names and numbers from 1 through 12.
+        """Independent copy mapping lowercase month aliases to month numbers (1..12).
 
-Returns
--------
-dict[str, int]
-    An independent container. Editing it does not change the Configs instance."""
+        Mutating the returned dictionary does not change this configuration;
+        use add_month, del_month, or set_month to edit it.
+
+        Returns
+        -------
+        dict[str, int]
+            Lowercase month aliases mapped to integers from 1 (January)
+            through 12 (December).
+        """
         ...
 
     def add_month(self, token: str, month: SupportsIndex) -> bool:
-        """Add or update a rule for month names and numbers from 1 through 12.
-        
+        """Add or update a month alias mapping to 1..12 and return True.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
+            Nonempty month alias. Stored in lowercase and matched in lowercase,
+            uppercase, and titlecase. Must not conflict with non-jump tables.
         month : int
-            1 through 12. Values must implement the integer index protocol; floats are
-            rejected.
-        
+            Month number from 1 (January) through 12 (December). Booleans and
+            floats are rejected.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the edit succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str, or month is not an int (booleans are rejected).
         ConfigError
-            A token, mapped value or combination of rules is invalid.
+            token is empty or conflicts with another non-jump table, or month
+            is outside 1..12.
         OverflowError
-            An integer conversion or result exceeds the supported range."""
+            month exceeds the supported integer range.
+        """
         ...
 
     def del_month(self, token: str) -> bool:
-        """Delete a rule for month names and numbers from 1 through 12.
-        
+        """Remove a month alias and return whether it was present.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        
+            Nonempty month alias (matched case-insensitively).
+
         Returns
         -------
         bool
-            True when a rule existed and was removed; False when it was absent.
-        
+            True if the alias existed and was removed; False if it was absent.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            token is empty.
+        """
         ...
 
     def set_month(self, mapping: dict[str, _MapValue] | None=None) -> bool:
-        """Replace the rules for month names and numbers from 1 through 12.
-        
+        """Replace the month alias table and return True.
+
         Parameters
         ----------
         mapping : dict | None, default None
-            A dictionary with string keys and integer values. Values can be Python
-            or NumPy integers or objects implementing __index__. Boolean values,
-            floats, and numeric text raise TypeError. Values follow the same bounds
-            as the corresponding add method. None restores the defaults. An empty
-            dictionary clears these rules.
-        
+            Dictionary with string keys and integer values from 1 (January)
+            through 12 (December). Booleans, floats, and numeric text raise
+            TypeError. None restores defaults; an empty dictionary clears the
+            table. Invalid inputs leave the previous table unchanged.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the replacement succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            mapping is neither None nor a dict with string keys and integer
+            values.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
+            A token is empty or conflicts with another non-jump table, or a
+            month number is outside 1..12.
         OverflowError
-            An integer conversion or result exceeds the supported range."""
+            A month integer exceeds the supported range.
+        """
         ...
 
     @property
     def weekday(self) -> dict[str, int]:
-        """Return an independent snapshot of weekday names and numbers, Monday=0 through Sunday=6.
+        """Independent copy mapping lowercase weekday aliases to numbers (0=Monday..6=Sunday).
 
-Returns
--------
-dict[str, int]
-    An independent container. Editing it does not change the Configs instance."""
+        Mutating the returned dictionary does not change this configuration;
+        use add_weekday, del_weekday, or set_weekday to edit it.
+
+        Returns
+        -------
+        dict[str, int]
+            Lowercase weekday aliases mapped to 0 (Monday) through 6 (Sunday).
+        """
         ...
 
     def add_weekday(self, token: str, weekday: SupportsIndex) -> bool:
-        """Add or update a rule for weekday names and numbers, Monday=0 through Sunday=6.
-        
+        """Add or update a weekday alias mapping to 0..6 and return True.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
+            Nonempty weekday alias. Stored in lowercase and matched in
+            lowercase, uppercase, and titlecase. Must not conflict with
+            non-jump tables.
         weekday : int
-            0 (Monday) through 6 (Sunday). Values must implement the integer index
-            protocol; floats are rejected.
-        
+            Weekday number from 0 (Monday) through 6 (Sunday). Booleans and
+            floats are rejected.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the edit succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str, or weekday is not an int (booleans are
+            rejected).
         ConfigError
-            A token, mapped value or combination of rules is invalid.
+            token is empty or conflicts with another non-jump table, or weekday
+            is outside 0..6.
         OverflowError
-            An integer conversion or result exceeds the supported range."""
+            weekday exceeds the supported integer range.
+        """
         ...
 
     def del_weekday(self, token: str) -> bool:
-        """Delete a rule for weekday names and numbers, Monday=0 through Sunday=6.
-        
+        """Remove a weekday alias and return whether it was present.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        
+            Nonempty weekday alias (matched case-insensitively).
+
         Returns
         -------
         bool
-            True when a rule existed and was removed; False when it was absent.
-        
+            True if the alias existed and was removed; False if it was absent.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            token is empty.
+        """
         ...
 
     def set_weekday(self, mapping: dict[str, _MapValue] | None=None) -> bool:
-        """Replace the rules for weekday names and numbers, Monday=0 through Sunday=6.
-        
+        """Replace the weekday alias table and return True.
+
         Parameters
         ----------
         mapping : dict | None, default None
-            A dictionary with string keys and integer values. Values can be Python
-            or NumPy integers or objects implementing __index__. Boolean values,
-            floats, and numeric text raise TypeError. Values follow the same bounds
-            as the corresponding add method. None restores the defaults. An empty
-            dictionary clears these rules.
-        
+            Dictionary with string keys and integer values from 0 (Monday)
+            through 6 (Sunday). Booleans, floats, and numeric text raise
+            TypeError. None restores defaults; an empty dictionary clears the
+            table. Invalid inputs leave the previous table unchanged.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the replacement succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            mapping is neither None nor a dict with string keys and integer
+            values.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
+            A token is empty or conflicts with another non-jump table, or a
+            weekday number is outside 0..6.
         OverflowError
-            An integer conversion or result exceeds the supported range."""
+            A weekday integer exceeds the supported range.
+        """
         ...
 
     @property
     def hms(self) -> dict[str, int]:
-        """Return a copy of the vocabulary for clock units.
+        """Independent copy mapping lowercase clock-unit aliases to codes (0=h, 1=m, 2=s).
 
-        Values are 0 for hours, 1 for minutes and 2 for seconds.
-        Use add_hms, del_hms or set_hms to edit the configuration.
+        Mutating the returned dictionary does not change this configuration;
+        use add_hms, del_hms, or set_hms to edit it.
+
+        Returns
+        -------
+        dict[str, int]
+            Lowercase clock-unit aliases mapped to 0 (hours), 1 (minutes), or
+            2 (seconds).
         """
         ...
 
     def add_hms(self, token: str, flag: SupportsIndex) -> bool:
-        """Add or update a rule for clock-unit names: 0 for hours, 1 for minutes and 2 for seconds.
-        
+        """Add or update a clock-unit alias (0=hours, 1=minutes, 2=seconds) and return True.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
+            Nonempty clock-unit alias. Stored in lowercase and matched in
+            lowercase, uppercase, and titlecase. Must not conflict with
+            non-jump tables.
         flag : int
-            0 for hours, 1 for minutes, 2 for seconds.
-        
+            0 for hours, 1 for minutes, or 2 for seconds. Booleans and floats
+            are rejected.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the edit succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str, or flag is not an int (booleans are rejected).
         ConfigError
-            A token, mapped value or combination of rules is invalid.
+            token is empty or conflicts with another non-jump table, or flag is
+            not 0, 1, or 2.
         OverflowError
-            An integer conversion or result exceeds the supported range."""
+            flag exceeds the supported integer range.
+        """
         ...
 
     def del_hms(self, token: str) -> bool:
-        """Delete a rule for clock-unit names: 0 for hours, 1 for minutes and 2 for seconds.
-        
+        """Remove a clock-unit alias and return whether it was present.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        
+            Nonempty clock-unit alias (matched case-insensitively).
+
         Returns
         -------
         bool
-            True when a rule existed and was removed; False when it was absent.
-        
+            True if the alias existed and was removed; False if it was absent.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            token is empty.
+        """
         ...
 
     def set_hms(self, mapping: dict[str, _MapValue] | None=None) -> bool:
-        """Replace the rules for clock-unit names: 0 for hours, 1 for minutes and 2 for seconds.
-        
+        """Replace the clock-unit alias table and return True.
+
         Parameters
         ----------
         mapping : dict | None, default None
-            A dictionary with string keys and integer values. Values can be Python
-            or NumPy integers or objects implementing __index__. Boolean values,
-            floats, and numeric text raise TypeError. Values follow the same bounds
-            as the corresponding add method. None restores the defaults. An empty
-            dictionary clears these rules.
-        
+            Dictionary with string keys and integer values (0 for hours, 1 for
+            minutes, 2 for seconds). Booleans, floats, and numeric text raise
+            TypeError. None restores defaults; an empty dictionary clears the
+            table. Invalid inputs leave the previous table unchanged.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the replacement succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            mapping is neither None nor a dict with string keys and integer
+            values.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
+            A token is empty or conflicts with another non-jump table, or a
+            code is not 0, 1, or 2.
         OverflowError
-            An integer conversion or result exceeds the supported range."""
+            A code integer exceeds the supported range.
+        """
         ...
 
     @property
     def ampm(self) -> dict[str, int]:
-        """Return a copy of the vocabulary for AM and PM.
+        """Independent copy mapping lowercase AM/PM aliases to codes (0=AM, 1=PM).
 
-        Values are 0 for AM and 1 for PM.
-        Use add_ampm, del_ampm or set_ampm to edit the configuration.
+        Mutating the returned dictionary does not change this configuration;
+        use add_ampm, del_ampm, or set_ampm to edit it.
+
+        Returns
+        -------
+        dict[str, int]
+            Lowercase AM/PM aliases mapped to 0 (AM) or 1 (PM).
         """
         ...
 
     def add_ampm(self, token: str, flag: SupportsIndex) -> bool:
-        """Add or update a rule for AM/PM names: 0 for AM and 1 for PM.
-        
+        """Add or update an AM/PM alias (0=AM, 1=PM) and return True.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
+            Nonempty AM/PM alias. Stored in lowercase and matched in lowercase,
+            uppercase, and titlecase. Must not conflict with non-jump tables.
         flag : int
-            0 for AM or 1 for PM.
-        
+            0 for AM or 1 for PM. Booleans and floats are rejected.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the edit succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str, or flag is not an int (booleans are rejected).
         ConfigError
-            A token, mapped value or combination of rules is invalid.
+            token is empty or conflicts with another non-jump table, or flag is
+            not 0 or 1.
         OverflowError
-            An integer conversion or result exceeds the supported range."""
+            flag exceeds the supported integer range.
+        """
         ...
 
     def del_ampm(self, token: str) -> bool:
-        """Delete a rule for AM/PM names: 0 for AM and 1 for PM.
-        
+        """Remove an AM/PM alias and return whether it was present.
+
         Parameters
         ----------
         token : str
-            Nonempty word token. Exact strings are normalized to lowercase and expanded
-            to the stored lowercase, uppercase and titlecase forms. Unrelated word
-            namespaces must not conflict after the three forms are generated; jump words may overlap.
-        
+            Nonempty AM/PM alias (matched case-insensitively).
+
         Returns
         -------
         bool
-            True when a rule existed and was removed; False when it was absent.
-        
+            True if the alias existed and was removed; False if it was absent.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            token is not a str.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
-        OverflowError
-            An integer conversion or result exceeds the supported range."""
+            token is empty.
+        """
         ...
 
     def set_ampm(self, mapping: dict[str, _MapValue] | None=None) -> bool:
-        """Replace the rules for AM/PM names: 0 for AM and 1 for PM.
-        
+        """Replace the AM/PM alias table and return True.
+
         Parameters
         ----------
         mapping : dict | None, default None
-            A dictionary with string keys and integer values. Values can be Python
-            or NumPy integers or objects implementing __index__. Boolean values,
-            floats, and numeric text raise TypeError. Values follow the same bounds
-            as the corresponding add method. None restores the defaults. An empty
-            dictionary clears these rules.
-        
+            Dictionary with string keys and integer values (0 for AM, 1 for
+            PM). Booleans, floats, and numeric text raise TypeError. None
+            restores defaults; an empty dictionary clears the table. Invalid
+            inputs leave the previous table unchanged.
+
         Returns
         -------
         bool
-            True after the validated edit succeeds. A failed edit raises an error and
-            keeps the previous rules.
-        
+            True after the replacement succeeds.
+
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            mapping is neither None nor a dict with string keys and integer
+            values.
         ConfigError
-            A token, mapped value or combination of rules is invalid.
+            A token is empty or conflicts with another non-jump table, or a
+            code is not 0 or 1.
         OverflowError
-            An integer conversion or result exceeds the supported range."""
+            A code integer exceeds the supported range.
+        """
         ...
 
     def clear_settings(self) -> bool:
-        """Remove all word and region rules while preserving date-order flags.
+        """Clear all word tables and registered timezones while keeping date-order flags.
 
-Returns
--------
-bool
-    True after the validated edit succeeds. A failed edit raises an error and
-    keeps the previous rules."""
+        Detaches cleared tables from any existing copies of this configuration.
+
+        Returns
+        -------
+        bool
+            True after all tables are cleared.
+        """
         ...
 
     def reset_settings(self) -> bool:
-        """Restore default word rules and clear registered regions; preserve date-order flags.
+        """Restore default word tables and clear registered timezones, keeping date-order flags.
 
-Returns
--------
-bool
-    True after the validated edit succeeds. A failed edit raises an error and
-    keeps the previous rules."""
+        Detaches reset tables from any existing copies of this configuration.
+
+        Returns
+        -------
+        bool
+            True after default rules are restored.
+        """
         ...
 
     def __repr__(self) -> str:
-        """Return a string summary of the current parser configuration."""
+        """Return a summary of the date-order flags and vocabulary table sizes.
+
+        Returns
+        -------
+        str
+            Readable representation showing the order hint, yearfirst/dayfirst
+            flags, and entry count of each word table.
+        """
         ...
 
 @overload
 def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: None=None) -> datetime.datetime:
-    """Parse date/time text into the requested datetime class.
+    """Parse date or datetime text into a datetime.datetime.
 
-    The parser recognizes fields and forwards timezone and fold to the output constructor. It does not repair or reject missing regional times itself. A default datetime supplies fold; otherwise fold=0. Explicit invalid fields follow strict, and the chosen output type decides its representable date range.
+    Recognizes ISO and natural-language date/time fields and forwards any
+    retained timezone and fold to datetime.datetime. Missing regional local
+    times are not repaired or rejected by the parser itself.
 
     Parameters
     ----------
     dtstr : str
-        Date/time text, including real str subclasses. Native string content is
-        read directly; __str__ and overridden sequence methods are not called.
-    default : date-like input | None, default None
-        An independently complete date used to fill missing year, month and day
-        only. Date/datetime subclasses, complete date text, numeric epoch seconds
-        and NumPy datetime64 are supported. A datetime also supplies its stored
-        fold; its clock and timezone are not defaults. Pandas NaT is rejected.
-        The fallback date does not impose the output datetime's year range.
+        Date or datetime text to parse.
+    default : date-like | None, default None
+        Complete fallback date used to fill missing year, month, and day only
+        (accepts date, datetime, complete date text, epoch seconds, or
+        numpy.datetime64; rejects NaT). A datetime default also supplies its
+        fold; otherwise fold=0.
     yearfirst : bool | None, default None
-        Prefer a year in the first position of an ambiguous numeric date. None uses
-        Configs when this parser option is optional.
+        Prefer a leading year in ambiguous numeric dates. None uses cfg (or
+        True when cfg is None).
     dayfirst : bool | None, default None
-        Prefer a day before a month in an ambiguous numeric date. None uses Configs
-        when this parser option is optional.
+        Prefer day before month in ambiguous numeric dates. None uses cfg (or
+        False when cfg is None).
     ignoretz : bool, default True
-        For text, True discards recognized timezone information without changing the
-        clock. False retains the timezone. Existing datetime objects retain their
-        own timezone.
+        True discards recognized timezone offsets and names without changing
+        the clock; False attaches the recognized timezone.
     isoformat : bool, default True
-        Try ISO date/time forms before the general grammar. This does not restrict
-        input to ISO text.
+        Try ISO 8601 forms before the general grammar (does not restrict
+        input to ISO text).
     strict : bool, default False
-        With AM/PM, strict mode requires hours 1 through 12. Non-strict mode limits
-        the original hour to 1 through 12 before applying AM/PM. True also rejects
-        explicit invalid fields, conflicting repeated fields and a
-        weekday inconsistent with a full written date. False clips invalid fields
-        without carrying and allows later conflicting fields to win. A two-digit
-        year requires False and a complete default date.
+        True rejects out-of-range fields, conflicting repeated fields, a
+        weekday inconsistent with the full date, and hours outside 1..12 with
+        AM/PM. False clamps out-of-range fields without carrying and lets
+        later conflicting fields win. Two-digit years require strict=False
+        and a complete default date.
     cfg : Configs | None, default None
-        Optional Configs vocabulary and ordering rules for text. None uses the
-        library defaults.
+        Optional vocabulary, timezone-name, and date-order rules. None uses
+        the library defaults.
     dtclass : None, default None
-        Constructor for the completed datetime fields. None selects
-        datetime.datetime. Regional existence and repeated-time policy belong to
-        this constructor; Pydt rejects missing local times.
+        None constructs a standard-library datetime.datetime.
 
     Returns
     -------
     datetime.datetime
-        The requested datetime result. A custom constructor may return None when
-        permitted by its overload.
+        Parsed standard-library datetime.
 
     Raises
     ------
     TypeError
-        An argument has an unsupported type.
+        dtstr is not a str, or an option has an unsupported type.
     ParseError
-        Text cannot be interpreted, a strict field is invalid or conflicts with another,
-        or a required date field is missing.
+        Text cannot be interpreted, a required date part is missing, or a
+        strict rule fails.
     ValueError
-        A numeric scalar is NaN, a date value is missing, or the chosen output
-        constructor rejects the completed fields. Callback errors propagate unchanged.
+        default is NaN/NaT, or datetime.datetime rejects the completed fields.
     OverflowError
-        An integer conversion or result exceeds the supported range.
+        An integer field or year exceeds the supported range.
+
+    Notes
+    -----
+    Boolean options accept only bool values; other values raise TypeError.
+    yearfirst and dayfirst also accept None to inherit the Configs or library
+    default.
 
     Examples
     --------
@@ -1189,495 +1245,447 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
     59
     >>> parse_str("2024-05-07T15:30+08:00", ignoretz=False).isoformat()
     '2024-05-07T15:30:00+08:00'
-
-    Notes
-    -----
-    Boolean options accept only bool or numpy.bool_. Other values raise TypeError
-    without calling their truth-conversion methods. yearfirst and dayfirst also
-    accept None to use the corresponding Configs preference.
     """
     ...
 
 @overload
 def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: type[_DT]=...) -> _DT:
-    """Parse date/time text into the requested datetime class.
+    """Parse date or datetime text into an instance of dtclass.
 
-    The parser recognizes fields and forwards timezone and fold to the output constructor. It does not repair or reject missing regional times itself. A default datetime supplies fold; otherwise fold=0. Explicit invalid fields follow strict, and the chosen output type decides its representable date range.
+    Recognizes fields and forwards timezone and fold to dtclass. Regional
+    existence and repeated-time policy belong to dtclass (for example, Pydt
+    rejects nonexistent local times).
 
     Parameters
     ----------
     dtstr : str
-        Date/time text, including real str subclasses. Native string content is
-        read directly; __str__ and overridden sequence methods are not called.
-    default : date-like input | None, default None
-        An independently complete date used to fill missing year, month and day
-        only. Date/datetime subclasses, complete date text, numeric epoch seconds
-        and NumPy datetime64 are supported. A datetime also supplies its stored
-        fold; its clock and timezone are not defaults. Pandas NaT is rejected.
-        The fallback date does not impose the output datetime's year range.
+        Date or datetime text to parse.
+    default : date-like | None, default None
+        Complete fallback date used to fill missing year, month, and day only
+        (accepts date, datetime, complete date text, epoch seconds, or
+        numpy.datetime64; rejects NaT). A datetime default also supplies its
+        fold; otherwise fold=0.
     yearfirst : bool | None, default None
-        Prefer a year in the first position of an ambiguous numeric date. None uses
-        Configs when this parser option is optional.
+        Prefer a leading year in ambiguous numeric dates. None uses cfg (or
+        True when cfg is None).
     dayfirst : bool | None, default None
-        Prefer a day before a month in an ambiguous numeric date. None uses Configs
-        when this parser option is optional.
+        Prefer day before month in ambiguous numeric dates. None uses cfg (or
+        False when cfg is None).
     ignoretz : bool, default True
-        For text, True discards recognized timezone information without changing the
-        clock. False retains the timezone. Existing datetime objects retain their
-        own timezone.
+        True discards recognized timezone offsets and names without changing
+        the clock; False attaches the recognized timezone.
     isoformat : bool, default True
-        Try ISO date/time forms before the general grammar. This does not restrict
-        input to ISO text.
+        Try ISO 8601 forms before the general grammar (does not restrict
+        input to ISO text).
     strict : bool, default False
-        With AM/PM, strict mode requires hours 1 through 12. Non-strict mode limits
-        the original hour to 1 through 12 before applying AM/PM. True also rejects
-        explicit invalid fields, conflicting repeated fields and a
-        weekday inconsistent with a full written date. False clips invalid fields
-        without carrying and allows later conflicting fields to win. A two-digit
-        year requires False and a complete default date.
+        True rejects out-of-range fields, conflicting repeated fields, a
+        weekday inconsistent with the full date, and hours outside 1..12 with
+        AM/PM. False clamps out-of-range fields without carrying and lets
+        later conflicting fields win. Two-digit years require strict=False
+        and a complete default date.
     cfg : Configs | None, default None
-        Optional Configs vocabulary and ordering rules for text. None uses the
-        library defaults.
-    dtclass : Callable[..., datetime subclass], optional
-        Constructor for the completed datetime fields. None selects
-        datetime.datetime. Regional existence and repeated-time policy belong to
-        this constructor; Pydt rejects missing local times.
+        Optional vocabulary, timezone-name, and date-order rules. None uses
+        the library defaults.
+    dtclass : type[datetime]
+        Datetime subclass to construct (for example, Pydt).
 
     Returns
     -------
     datetime subclass
-        The requested datetime result. A custom constructor may return None when
-        permitted by its overload.
+        An instance of dtclass.
 
     Raises
     ------
     TypeError
-        An argument has an unsupported type.
+        dtstr is not a str, or an option has an unsupported type.
     ParseError
-        Text cannot be interpreted, a strict field is invalid or conflicts with another,
-        or a required date field is missing.
+        Text cannot be interpreted, a required date part is missing, or a
+        strict rule fails.
     ValueError
-        A numeric scalar is NaN, a date value is missing, or the chosen output
-        constructor rejects the completed fields. Callback errors propagate unchanged.
+        default is NaN/NaT, or dtclass rejects the completed fields. Errors
+        raised by dtclass propagate unchanged.
     OverflowError
-        An integer conversion or result exceeds the supported range.
+        An integer field or year exceeds the supported range.
 
     Notes
     -----
-        Boolean options accept only bool or numpy.bool_. Other values raise TypeError
-    without calling their truth-conversion methods. yearfirst and dayfirst also
-    accept None to use the corresponding Configs preference.
+    Boolean options accept only bool values; other values raise TypeError.
+    yearfirst and dayfirst also accept None to inherit the Configs or library
+    default.
 
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-one-date-string
+    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-str-dtclass-type
     """
     ...
 
 @overload
 def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: Callable[..., _DT | None]=...) -> _DT | None:
-    """Parse date/time text into the requested datetime class.
+    """Parse date or datetime text using a custom dtclass callable.
 
-    The parser recognizes fields and forwards timezone and fold to the output constructor. It does not repair or reject missing regional times itself. A default datetime supplies fold; otherwise fold=0. Explicit invalid fields follow strict, and the chosen output type decides its representable date range.
+    Recognizes fields and passes year, month, day, hour, minute, second,
+    microsecond, tzinfo, and fold to dtclass, returning whatever dtclass
+    returns (including None).
 
     Parameters
     ----------
     dtstr : str
-        Date/time text, including real str subclasses. Native string content is
-        read directly; __str__ and overridden sequence methods are not called.
-    default : date-like input | None, default None
-        An independently complete date used to fill missing year, month and day
-        only. Date/datetime subclasses, complete date text, numeric epoch seconds
-        and NumPy datetime64 are supported. A datetime also supplies its stored
-        fold; its clock and timezone are not defaults. Pandas NaT is rejected.
-        The fallback date does not impose the output datetime's year range.
+        Date or datetime text to parse.
+    default : date-like | None, default None
+        Complete fallback date used to fill missing year, month, and day only
+        (accepts date, datetime, complete date text, epoch seconds, or
+        numpy.datetime64; rejects NaT). A datetime default also supplies its
+        fold; otherwise fold=0.
     yearfirst : bool | None, default None
-        Prefer a year in the first position of an ambiguous numeric date. None uses
-        Configs when this parser option is optional.
+        Prefer a leading year in ambiguous numeric dates. None uses cfg (or
+        True when cfg is None).
     dayfirst : bool | None, default None
-        Prefer a day before a month in an ambiguous numeric date. None uses Configs
-        when this parser option is optional.
+        Prefer day before month in ambiguous numeric dates. None uses cfg (or
+        False when cfg is None).
     ignoretz : bool, default True
-        For text, True discards recognized timezone information without changing the
-        clock. False retains the timezone. Existing datetime objects retain their
-        own timezone.
+        True discards recognized timezone offsets and names without changing
+        the clock; False forwards the recognized timezone.
     isoformat : bool, default True
-        Try ISO date/time forms before the general grammar. This does not restrict
-        input to ISO text.
+        Try ISO 8601 forms before the general grammar (does not restrict
+        input to ISO text).
     strict : bool, default False
-        With AM/PM, strict mode requires hours 1 through 12. Non-strict mode limits
-        the original hour to 1 through 12 before applying AM/PM. True also rejects
-        explicit invalid fields, conflicting repeated fields and a
-        weekday inconsistent with a full written date. False clips invalid fields
-        without carrying and allows later conflicting fields to win. A two-digit
-        year requires False and a complete default date.
+        True rejects out-of-range fields, conflicting repeated fields, a
+        weekday inconsistent with the full date, and hours outside 1..12 with
+        AM/PM. False clamps out-of-range fields without carrying and lets
+        later conflicting fields win. Two-digit years require strict=False
+        and a complete default date.
     cfg : Configs | None, default None
-        Optional Configs vocabulary and ordering rules for text. None uses the
-        library defaults.
-    dtclass : Callable[..., datetime subclass | None], optional
-        Constructor for the completed datetime fields. None selects
-        datetime.datetime. Regional existence and repeated-time policy belong to
-        this constructor; Pydt rejects missing local times.
+        Optional vocabulary, timezone-name, and date-order rules. None uses
+        the library defaults.
+    dtclass : Callable[..., datetime subclass | None]
+        Callable that constructs and returns a datetime subclass instance or
+        None from the parsed fields.
 
     Returns
     -------
     datetime subclass | None
-        The requested datetime result. A custom constructor may return None when
-        permitted by its overload.
+        Value returned by dtclass, or None.
 
     Raises
     ------
     TypeError
-        An argument has an unsupported type.
+        dtstr is not a str, or an option has an unsupported type.
     ParseError
-        Text cannot be interpreted, a strict field is invalid or conflicts with another,
-        or a required date field is missing.
+        Text cannot be interpreted, a required date part is missing, or a
+        strict rule fails.
     ValueError
-        A numeric scalar is NaN, a date value is missing, or the chosen output
-        constructor rejects the completed fields. Callback errors propagate unchanged.
+        default is NaN/NaT, or dtclass rejects the completed fields. Errors
+        raised by dtclass propagate unchanged.
     OverflowError
-        An integer conversion or result exceeds the supported range.
+        An integer field or year exceeds the supported range.
 
     Notes
     -----
-        Boolean options accept only bool or numpy.bool_. Other values raise TypeError
-    without calling their truth-conversion methods. yearfirst and dayfirst also
-    accept None to use the corresponding Configs preference.
+    Boolean options accept only bool values; other values raise TypeError.
+    yearfirst and dayfirst also accept None to inherit the Configs or library
+    default.
 
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-one-date-string
+    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-str-dtclass-callable
     """
     ...
 
 @overload
 def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.datetime64, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: None=None) -> datetime.datetime:
-    """Convert text or a supported scalar date/time value into the requested datetime class.
+    """Convert text or a scalar date/time value into a datetime.datetime.
 
-    The parser recognizes fields and forwards timezone and fold to the output constructor. It does not repair or reject missing regional times itself. A default datetime supplies fold; otherwise fold=0. Explicit invalid fields follow strict, and the chosen output type decides its representable date range.
+    Accepts date/datetime text, Python date or datetime, numeric epoch seconds
+    (integers and floats, rejecting bool), or a NumPy datetime64 scalar.
+    Text inputs follow parse_str; existing datetime objects keep their own
+    timezone and fold; date objects become midnight (00:00:00).
 
     Parameters
     ----------
-    dtobj : str | datetime.datetime | datetime.date | int | float | np.datetime64
-        One supported date/time input: text, a Python date/datetime, numeric epoch
-        seconds, or a NumPy datetime64 scalar. NaT and unsupported containers are
-        rejected.
-    default : date-like input | None, default None
-        An independently complete date used to fill missing year, month and day
-        only. Date/datetime subclasses, complete date text, numeric epoch seconds
-        and NumPy datetime64 are supported. A datetime also supplies its stored
-        fold; its clock and timezone are not defaults. Pandas NaT is rejected.
-        The fallback date does not impose the output datetime's year range.
+    dtobj : str | datetime.datetime | datetime.date | int | float | numpy.datetime64
+        Scalar date/time input to convert. Booleans, NaN, NaT, and sequences
+        or arrays are rejected.
+    default : date-like | None, default None
+        Complete fallback date used when dtobj is text missing year, month, or
+        day. A datetime default also supplies fold; otherwise fold=0.
     yearfirst : bool | None, default None
-        Prefer a year in the first position of an ambiguous numeric date. None uses
-        Configs when this parser option is optional.
+        Prefer a leading year in ambiguous numeric date text. None uses cfg
+        (or True when cfg is None).
     dayfirst : bool | None, default None
-        Prefer a day before a month in an ambiguous numeric date. None uses Configs
-        when this parser option is optional.
+        Prefer day before month in ambiguous numeric date text. None uses cfg
+        (or False when cfg is None).
     ignoretz : bool, default True
-        For text, True discards recognized timezone information without changing the
-        clock. False retains the timezone. Existing datetime objects retain their
-        own timezone.
+        For text, True discards recognized timezone offsets and names without
+        changing the clock; False attaches the recognized timezone. Existing
+        datetime inputs keep their own timezone regardless of ignoretz.
     isoformat : bool, default True
-        Try ISO date/time forms before the general grammar. This does not restrict
-        input to ISO text.
+        For text, try ISO 8601 forms before the general grammar.
     strict : bool, default False
-        With AM/PM, strict mode requires hours 1 through 12. Non-strict mode limits
-        the original hour to 1 through 12 before applying AM/PM. True also rejects
-        explicit invalid fields, conflicting repeated fields and a
-        weekday inconsistent with a full written date. False clips invalid fields
-        without carrying and allows later conflicting fields to win. A two-digit
-        year requires False and a complete default date.
+        For text, True rejects invalid or conflicting fields, inconsistent
+        weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
+        fields without carrying.
     cfg : Configs | None, default None
-        Optional Configs vocabulary and ordering rules for text. None uses the
-        library defaults.
+        Optional vocabulary, timezone-name, and date-order rules for text
+        inputs. Validated even for non-text inputs.
     dtclass : None, default None
-        Constructor for the completed datetime fields. None selects
-        datetime.datetime. Regional existence and repeated-time policy belong to
-        this constructor; Pydt rejects missing local times.
+        None constructs a standard-library datetime.datetime.
 
     Returns
     -------
     datetime.datetime
-        The requested datetime result. A custom constructor may return None when
-        permitted by its overload.
+        Converted standard-library datetime.
 
     Raises
     ------
     TypeError
-        An argument has an unsupported type.
+        dtobj or an option has an unsupported type (including bool for dtobj).
     ParseError
-        Text cannot be interpreted, a strict field is invalid or conflicts with another,
-        or a required date field is missing.
+        Text cannot be interpreted, a required date part is missing, or a
+        strict rule fails.
     ValueError
-        A numeric scalar is NaN, a date value is missing, or the chosen output
-        constructor rejects the completed fields. Callback errors propagate unchanged.
+        dtobj or default is NaN or NaT, or datetime.datetime rejects the
+        completed fields.
     OverflowError
-        An integer conversion or result exceeds the supported range.
+        An epoch value or year exceeds Python's supported datetime range.
+
+    Notes
+    -----
+    Boolean options accept only bool values; other values raise TypeError.
+    yearfirst and dayfirst also accept None to inherit the Configs or library
+    default.
 
     Examples
     --------
     >>> from rstimes import parse
     >>> parse(1.1).isoformat()
     '1970-01-01T00:00:01.100000'
-
-    Notes
-    -----
-    Boolean options accept only bool or numpy.bool_. Other values raise TypeError
-    without calling their truth-conversion methods. yearfirst and dayfirst also
-    accept None to use the corresponding Configs preference.
     """
     ...
 
 @overload
 def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.datetime64, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: type[_DT]=...) -> _DT:
-    """Convert text or a supported scalar date/time value into the requested datetime class.
+    """Convert text or a scalar date/time value into an instance of dtclass.
 
-    The parser recognizes fields and forwards timezone and fold to the output constructor. It does not repair or reject missing regional times itself. A default datetime supplies fold; otherwise fold=0. Explicit invalid fields follow strict, and the chosen output type decides its representable date range.
+    Accepts date/datetime text, Python date or datetime, numeric epoch seconds
+    (integers and floats, rejecting bool), or a NumPy datetime64 scalar, and
+    constructs the result using dtclass. Regional existence and repeated-time
+    policy belong to dtclass (for example, Pydt rejects nonexistent local
+    times).
 
     Parameters
     ----------
-    dtobj : str | datetime.datetime | datetime.date | int | float | np.datetime64
-        One supported date/time input: text, a Python date/datetime, numeric epoch
-        seconds, or a NumPy datetime64 scalar. NaT and unsupported containers are
-        rejected.
-    default : date-like input | None, default None
-        An independently complete date used to fill missing year, month and day
-        only. Date/datetime subclasses, complete date text, numeric epoch seconds
-        and NumPy datetime64 are supported. A datetime also supplies its stored
-        fold; its clock and timezone are not defaults. Pandas NaT is rejected.
-        The fallback date does not impose the output datetime's year range.
+    dtobj : str | datetime.datetime | datetime.date | int | float | numpy.datetime64
+        Scalar date/time input to convert. Booleans, NaN, NaT, and sequences
+        or arrays are rejected.
+    default : date-like | None, default None
+        Complete fallback date used when dtobj is text missing year, month, or
+        day. A datetime default also supplies fold; otherwise fold=0.
     yearfirst : bool | None, default None
-        Prefer a year in the first position of an ambiguous numeric date. None uses
-        Configs when this parser option is optional.
+        Prefer a leading year in ambiguous numeric date text. None uses cfg
+        (or True when cfg is None).
     dayfirst : bool | None, default None
-        Prefer a day before a month in an ambiguous numeric date. None uses Configs
-        when this parser option is optional.
+        Prefer day before month in ambiguous numeric date text. None uses cfg
+        (or False when cfg is None).
     ignoretz : bool, default True
-        For text, True discards recognized timezone information without changing the
-        clock. False retains the timezone. Existing datetime objects retain their
-        own timezone.
+        For text, True discards recognized timezone offsets and names without
+        changing the clock; False attaches the recognized timezone. Existing
+        datetime inputs keep their own timezone regardless of ignoretz.
     isoformat : bool, default True
-        Try ISO date/time forms before the general grammar. This does not restrict
-        input to ISO text.
+        For text, try ISO 8601 forms before the general grammar.
     strict : bool, default False
-        With AM/PM, strict mode requires hours 1 through 12. Non-strict mode limits
-        the original hour to 1 through 12 before applying AM/PM. True also rejects
-        explicit invalid fields, conflicting repeated fields and a
-        weekday inconsistent with a full written date. False clips invalid fields
-        without carrying and allows later conflicting fields to win. A two-digit
-        year requires False and a complete default date.
+        For text, True rejects invalid or conflicting fields, inconsistent
+        weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
+        fields without carrying.
     cfg : Configs | None, default None
-        Optional Configs vocabulary and ordering rules for text. None uses the
-        library defaults.
-    dtclass : Callable[..., datetime subclass], optional
-        Constructor for the completed datetime fields. None selects
-        datetime.datetime. Regional existence and repeated-time policy belong to
-        this constructor; Pydt rejects missing local times.
+        Optional vocabulary, timezone-name, and date-order rules for text
+        inputs. Validated even for non-text inputs.
+    dtclass : type[datetime]
+        Datetime subclass to construct (for example, Pydt).
 
     Returns
     -------
     datetime subclass
-        The requested datetime result. A custom constructor may return None when
-        permitted by its overload.
+        An instance of dtclass.
 
     Raises
     ------
     TypeError
-        An argument has an unsupported type.
+        dtobj or an option has an unsupported type (including bool for dtobj).
     ParseError
-        Text cannot be interpreted, a strict field is invalid or conflicts with another,
-        or a required date field is missing.
+        Text cannot be interpreted, a required date part is missing, or a
+        strict rule fails.
     ValueError
-        A numeric scalar is NaN, a date value is missing, or the chosen output
-        constructor rejects the completed fields. Callback errors propagate unchanged.
+        dtobj or default is NaN or NaT, or dtclass rejects the completed
+        fields. Errors raised by dtclass propagate unchanged.
     OverflowError
-        An integer conversion or result exceeds the supported range.
+        An epoch value or year exceeds the supported range.
 
     Notes
     -----
-        Boolean options accept only bool or numpy.bool_. Other values raise TypeError
-    without calling their truth-conversion methods. yearfirst and dayfirst also
-    accept None to use the corresponding Configs preference.
+    Boolean options accept only bool values; other values raise TypeError.
+    yearfirst and dayfirst also accept None to inherit the Configs or library
+    default.
 
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.2/guides/parser-interop.html#parser-date-to-midnight
+    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-dtclass-type
     """
     ...
 
 @overload
 def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.datetime64, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: Callable[..., _DT | None]=...) -> _DT | None:
-    """Convert text or a supported scalar date/time value into the requested datetime class.
+    """Convert text or a scalar date/time value using a custom dtclass callable.
 
-    The parser recognizes fields and forwards timezone and fold to the output constructor. It does not repair or reject missing regional times itself. A default datetime supplies fold; otherwise fold=0. Explicit invalid fields follow strict, and the chosen output type decides its representable date range.
+    Accepts date/datetime text, Python date or datetime, numeric epoch seconds
+    (integers and floats, rejecting bool), or a NumPy datetime64 scalar, and
+    passes the completed fields to dtclass, returning whatever dtclass returns
+    (including None).
 
     Parameters
     ----------
-    dtobj : str | datetime.datetime | datetime.date | int | float | np.datetime64
-        One supported date/time input: text, a Python date/datetime, numeric epoch
-        seconds, or a NumPy datetime64 scalar. NaT and unsupported containers are
-        rejected.
-    default : date-like input | None, default None
-        An independently complete date used to fill missing year, month and day
-        only. Date/datetime subclasses, complete date text, numeric epoch seconds
-        and NumPy datetime64 are supported. A datetime also supplies its stored
-        fold; its clock and timezone are not defaults. Pandas NaT is rejected.
-        The fallback date does not impose the output datetime's year range.
+    dtobj : str | datetime.datetime | datetime.date | int | float | numpy.datetime64
+        Scalar date/time input to convert. Booleans, NaN, NaT, and sequences
+        or arrays are rejected.
+    default : date-like | None, default None
+        Complete fallback date used when dtobj is text missing year, month, or
+        day. A datetime default also supplies fold; otherwise fold=0.
     yearfirst : bool | None, default None
-        Prefer a year in the first position of an ambiguous numeric date. None uses
-        Configs when this parser option is optional.
+        Prefer a leading year in ambiguous numeric date text. None uses cfg
+        (or True when cfg is None).
     dayfirst : bool | None, default None
-        Prefer a day before a month in an ambiguous numeric date. None uses Configs
-        when this parser option is optional.
+        Prefer day before month in ambiguous numeric date text. None uses cfg
+        (or False when cfg is None).
     ignoretz : bool, default True
-        For text, True discards recognized timezone information without changing the
-        clock. False retains the timezone. Existing datetime objects retain their
-        own timezone.
+        For text, True discards recognized timezone offsets and names without
+        changing the clock; False forwards the recognized timezone. Existing
+        datetime inputs keep their own timezone regardless of ignoretz.
     isoformat : bool, default True
-        Try ISO date/time forms before the general grammar. This does not restrict
-        input to ISO text.
+        For text, try ISO 8601 forms before the general grammar.
     strict : bool, default False
-        With AM/PM, strict mode requires hours 1 through 12. Non-strict mode limits
-        the original hour to 1 through 12 before applying AM/PM. True also rejects
-        explicit invalid fields, conflicting repeated fields and a
-        weekday inconsistent with a full written date. False clips invalid fields
-        without carrying and allows later conflicting fields to win. A two-digit
-        year requires False and a complete default date.
+        For text, True rejects invalid or conflicting fields, inconsistent
+        weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
+        fields without carrying.
     cfg : Configs | None, default None
-        Optional Configs vocabulary and ordering rules for text. None uses the
-        library defaults.
-    dtclass : Callable[..., datetime subclass | None], optional
-        Constructor for the completed datetime fields. None selects
-        datetime.datetime. Regional existence and repeated-time policy belong to
-        this constructor; Pydt rejects missing local times.
+        Optional vocabulary, timezone-name, and date-order rules for text
+        inputs. Validated even for non-text inputs.
+    dtclass : Callable[..., datetime subclass | None]
+        Callable that constructs and returns a datetime subclass instance or
+        None from the parsed fields.
 
     Returns
     -------
     datetime subclass | None
-        The requested datetime result. A custom constructor may return None when
-        permitted by its overload.
+        Value returned by dtclass, or None.
 
     Raises
     ------
     TypeError
-        An argument has an unsupported type.
+        dtobj or an option has an unsupported type (including bool for dtobj).
     ParseError
-        Text cannot be interpreted, a strict field is invalid or conflicts with another,
-        or a required date field is missing.
+        Text cannot be interpreted, a required date part is missing, or a
+        strict rule fails.
     ValueError
-        A numeric scalar is NaN, a date value is missing, or the chosen output
-        constructor rejects the completed fields. Callback errors propagate unchanged.
+        dtobj or default is NaN or NaT, or dtclass rejects the completed
+        fields. Errors raised by dtclass propagate unchanged.
     OverflowError
-        An integer conversion or result exceeds the supported range.
+        An epoch value or year exceeds the supported range.
 
     Notes
     -----
-        Boolean options accept only bool or numpy.bool_. Other values raise TypeError
-    without calling their truth-conversion methods. yearfirst and dayfirst also
-    accept None to use the corresponding Configs preference.
+    Boolean options accept only bool values; other values raise TypeError.
+    yearfirst and dayfirst also accept None to inherit the Configs or library
+    default.
 
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.2/guides/parser-interop.html#parser-date-to-midnight
+    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-dtclass-callable
     """
     ...
 
 def parse_to_epoch(dtobj: _EpochInput, unit: str='us', default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=False, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, *, input_unit: str='s') -> int:
-    """Convert one supported date/time value to integer epoch ticks.
+    """Convert a scalar date/time value directly to integer ticks since 1970-01-01.
 
-    Returns a Python int directly, without selecting a datetime result class. Regional wall times use their timezone offset and fold without repairing or rejecting missing local times. A datetime default supplies its stored fold; otherwise fold=0. Explicit invalid fields follow strict. The integer result is not limited by datetime years or NumPy integer storage; actual arithmetic and timezone-conversion limits still raise errors.
+    Returns a Python int directly without constructing a datetime, so results
+    are not limited to years 1..9999 or 64-bit integer storage. Sub-unit
+    remainders are floored toward negative infinity.
 
     Parameters
     ----------
-    dtobj : date-like or Polars Series
-        One supported date/time input: text, a Python date/datetime, numeric epoch
-        seconds, or a NumPy datetime64 scalar. With Polars installed, a one-value
-        Datetime Series is also accepted. NaT, null values and longer Series are
-        rejected. Polars remains an optional dependency.
-        A Series input reads its actual native column and independent validity;
-        every valid int64 tick, including the minimum, remains a value. Subclass
-        to_numpy/cast overrides are used only when you call them explicitly
-        before passing their result to this function.
+    dtobj : str | datetime | date | int | float | numpy.datetime64 | polars.Series
+        Date/time text, Python date or datetime, numeric epoch ticks
+        (integers or floats; bool rejected), NumPy datetime64 scalar, or a
+        one-element Polars Datetime Series (when Polars is installed). NaN,
+        NaT, null values, and multi-element Series are rejected.
     unit : str, default 'us'
-        Output tick resolution: s, ms, us or ns. A finer remainder is floored,
-        including for dates before 1970.
+        Output tick resolution: 's', 'ms', 'us', or 'ns'. Finer remainders
+        are floored, including for dates before 1970.
     default : date-like | None, default None
-        An independently complete date used to fill missing year, month and day
-        only. Date/datetime subclasses, complete date text, numeric epoch seconds
-        and NumPy datetime64 are supported. A datetime also supplies its stored
-        fold; its clock and timezone are not defaults. Pandas NaT is rejected.
-        The fallback date does not impose the output datetime's year range.
+        Complete fallback date used when dtobj is text missing year, month, or
+        day. A datetime default also supplies fold; otherwise fold=0.
     yearfirst : bool | None, default None
-        Prefer a year in the first position of an ambiguous numeric date. None uses
-        Configs when this parser option is optional.
+        Prefer a leading year in ambiguous numeric date text. None uses cfg
+        (or True when cfg is None).
     dayfirst : bool | None, default None
-        Prefer a day before a month in an ambiguous numeric date. None uses Configs
-        when this parser option is optional.
+        Prefer day before month in ambiguous numeric date text. None uses cfg
+        (or False when cfg is None).
     ignoretz : bool, default False
-        False applies timezone offsets to obtain UTC epoch ticks. True uses local
-        clock fields without their offset, including for aware Python datetime,
-        pandas Timestamp and Polars Datetime inputs. Naive values and numeric or
-        NumPy ticks have no timezone offset to discard.
+        False applies timezone offsets to compute UTC epoch ticks. True reads
+        local clock fields without subtracting the timezone offset (applies
+        to text, aware datetime, pandas Timestamp, and Polars Datetime).
     isoformat : bool, default True
-        Try ISO date/time forms before the general grammar. This does not restrict
-        input to ISO text.
+        For text, try ISO 8601 forms before the general grammar.
     strict : bool, default False
-        With AM/PM, strict mode requires hours 1 through 12. Non-strict mode limits
-        the original hour to 1 through 12 before applying AM/PM. True also rejects
-        explicit invalid fields, conflicting repeated fields and a
-        weekday inconsistent with a full written date. False clips invalid fields
-        without carrying and allows later conflicting fields to win. A two-digit
-        year requires False and a complete default date.
+        For text, True rejects invalid or conflicting fields, inconsistent
+        weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
+        fields without carrying.
     cfg : Configs | None, default None
-        Optional Configs vocabulary and ordering rules for text. None uses the
-        library defaults.
+        Optional vocabulary, timezone-name, and date-order rules for text.
     input_unit : str, default 's'
-        Resolution of numeric input ticks only: s, ms, us or ns. The default s means
-        a number such as 1 denotes one epoch second; native temporal values keep
-        their own unit.
+        Resolution of numeric dtobj inputs only: 's', 'ms', 'us', or 'ns'.
+        Temporal objects (datetime, datetime64, Series) keep their own unit.
 
     Returns
     -------
     int
-        Integer ticks since 1970-01-01T00:00:00. Naive dates use the same epoch
-        without a host-local conversion; Python integers are not restricted to int64
-        storage.
+        Integer ticks since 1970-01-01T00:00:00 in the requested unit. Naive
+        inputs use the same epoch without host-local timezone conversion.
 
     Raises
     ------
     TypeError
-        An argument has an unsupported type.
+        dtobj or an option has an unsupported type (including bool for dtobj).
     ParseError
-        Text cannot be interpreted, a strict field is invalid or conflicts with another,
-        or a required date field is missing.
+        Text cannot be interpreted, a required date part is missing, or a
+        strict rule fails.
     ValueError
-        A numeric scalar is NaN, a date value is missing, or the chosen output
-        constructor rejects the completed fields. Callback errors propagate unchanged.
+        unit or input_unit is invalid, dtobj or default is NaN/NaT/null, or a
+        Polars Series does not have length 1.
     OverflowError
-        An integer conversion or result exceeds the supported range.
+        An intermediate calculation or numeric epoch exceeds the supported
+        range.
 
     Notes
     -----
-    Native NumPy, pandas and Polars values retain their supported fine precision.
-    Numeric input is converted directly at the requested precision; a coarser unit
-    selects the earlier boundary. Python datetime retains its microsecond precision.
-    Numeric default values keep their established microsecond conversion.
+    Native NumPy, pandas, and Polars inputs keep their fine precision
+    (including valid i64::MIN ticks on Polars Series); Python datetime keeps
+    microsecond precision; numeric inputs are converted at nanosecond
+    precision before flooring to unit. Numeric defaults keep microsecond date
+    conversion.
 
-    Boolean options accept only bool or numpy.bool_. Other values raise TypeError
-    without calling their truth-conversion methods. yearfirst and dayfirst also
-    accept None to use the corresponding Configs preference.
+    Boolean options accept only bool values; other values raise TypeError.
+    yearfirst and dayfirst also accept None to inherit the Configs or library
+    default.
 
     Examples
     --------
+    >>> from datetime import datetime, timedelta, timezone
     >>> from rstimes import parse_to_epoch
     >>> parse_to_epoch(1, unit="ms")
     1000
-    >>> from datetime import datetime, timezone, timedelta
     >>> value = datetime(1970, 1, 1, 8, tzinfo=timezone(timedelta(hours=8)))
     >>> parse_to_epoch(value)
     0
@@ -1694,35 +1702,36 @@ def parse_to_epoch(dtobj: _EpochInput, unit: str='us', default: _Default | None=
 
 
 def parse_to_integer(token: str, *, strict: bool | np.bool_ = True, allow_grouping: bool | np.bool_ = False) -> int:
-    """Parse an integer token or extract the first contiguous integer fragment.
+    """Parse an integer string or extract the first contiguous integer fragment.
 
     Parameters
     ----------
     token : str
-        Text or a real str subclass, read without custom string callbacks.
-        Numeric characters are ASCII digits with an optional adjacent sign.
-    strict : bool | numpy.bool_, default True
-        Require a complete match, without stripping whitespace. False skips
-        nonnumeric prefix text and stops at the first non-integer character.
-    allow_grouping : bool | numpy.bool_, default False
-        Accept consistent dot or comma groups: first group 1..3 digits and all
-        following groups exactly 3. Invalid groups and complete decimal/exponent
-        candidates raise even in loose mode. No floating-point truncation occurs.
+        Text containing ASCII digits with an optional adjacent + or - sign.
+    strict : bool, default True
+        True requires the entire string to match (whitespace is not stripped).
+        False skips a non-numeric prefix and stops at the first non-integer
+        character.
+    allow_grouping : bool, default False
+        Accept consistent dot or comma thousands groups (first group 1..3
+        digits, every following group exactly 3). Malformed groups and
+        decimal/exponent forms raise ValueError even when strict=False.
 
     Returns
     -------
     int
-        A Python integer in the inclusive range -2**127 through 2**127-1.
+        Parsed Python integer in [-2**127, 2**127 - 1], with no float
+        conversion.
 
     Raises
     ------
     TypeError
-        token is not str, or an option is not bool or numpy.bool_.
+        token is not a str, or strict/allow_grouping is not a bool.
     ValueError
-        No ASCII integer is found, grouping is invalid, or strict input has
-        additional characters. Empty input does not silently return zero.
+        No ASCII integer is found, grouping is malformed, or strict=True sees
+        extra characters. Empty strings raise ValueError.
     OverflowError
-        The parsed integer exceeds signed 128-bit capacity in either mode.
+        The parsed integer exceeds signed 128-bit range in either mode.
 
     Examples
     --------
@@ -1738,39 +1747,40 @@ def parse_to_integer(token: str, *, strict: bool | np.bool_ = True, allow_groupi
 
 
 def parse_to_float(token: str, *, strict: bool | np.bool_ = True, allow_grouping: bool | np.bool_ = False) -> float:
-    """Parse a float token or extract the first complete floating-point fragment.
+    """Parse a floating-point string or extract the first numeric fragment.
 
     Parameters
     ----------
     token : str
-        Text or a real str subclass. ASCII digits, an adjacent sign, dot/comma
-        decimal and an optional complete e/E exponent are supported.
-    strict : bool | numpy.bool_, default True
-        Require the complete token without whitespace stripping. False skips a
-        nonnumeric prefix and extracts the first complete numeric prefix.
-    allow_grouping : bool | numpy.bool_, default False
-        Validate three-digit groups. A single dot/comma prefers a decimal;
-        repeated identical marks are integer grouping. With both marks, the last
-        is decimal and preceding groups must be valid. Invalid grouped candidates
-        raise in both modes. Without grouping, a second decimal mark ends a loose
-        fragment. This option never guesses a locale or modifies global settings.
+        Text containing ASCII digits, an optional adjacent + or - sign, a dot
+        or comma decimal separator, and an optional e/E exponent.
+    strict : bool, default True
+        True requires the entire string to match (whitespace is not stripped).
+        False skips a non-numeric prefix and extracts the first complete
+        numeric fragment.
+    allow_grouping : bool, default False
+        Validate three-digit thousands groups without guessing a locale. A
+        single dot or comma is treated as a decimal separator (so "1,234"
+        becomes 1.234); repeated identical marks are thousands groups; mixed
+        marks treat the final mark as decimal and validate preceding groups.
+        Malformed groups raise ValueError in both modes.
 
     Returns
     -------
     float
-        The correctly rounded binary64 result, preserving signed zero and normal
-        underflow. One ambiguous separator means decimal: 1,234 becomes 1.234.
+        Correctly rounded 64-bit float preserving signed zero and normal
+        underflow.
 
     Raises
     ------
     TypeError
-        token is not str, or an option is not bool or numpy.bool_.
+        token is not a str, or strict/allow_grouping is not a bool.
     ValueError
-        No ASCII number is found, syntax/grouping is invalid, or strict input
-        contains other characters. NaN/inf are not numeric token syntax.
+        No ASCII number is found, syntax or grouping is invalid, or
+        strict=True sees extra characters. "nan" and "inf" are rejected.
     OverflowError
-        Numeric text exceeds the finite float range. Loose mode does not suppress
-        capacity checks or return a shorter fitting prefix.
+        The number exceeds the finite 64-bit float range (even when
+        strict=False).
 
     Examples
     --------

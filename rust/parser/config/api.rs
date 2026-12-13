@@ -46,11 +46,11 @@ macro_rules! config_methods {
                     display(slf, $index)
                 }
 
-                #[doc = concat!("Replace the ", stringify!($name), " namespace and return True.\n\n",
+                #[doc = concat!("Replace the ", stringify!($name), " table and return True.\n\n",
                     "Pass ", $table_doc, ", or None to restore defaults. ",
-                    "An empty container removes all rules. Tokens are normalized to lowercase. ",
-                    "Invalid input or conflicts leave the configuration unchanged. ",
-                    "Copied configurations retain their previous rules.")]
+                    "An empty container clears this table. Tokens are stored in lowercase. ",
+                    "Invalid inputs or cross-table conflicts leave the previous table unchanged. ",
+                    "Existing copies keep their own rules.")]
                 #[pyo3(signature=($table=None))]
                 fn $set(slf: &Bound<'_, Self>, $table: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
                     const ENTRY: &str = concat!("Configs.", stringify!($set));
@@ -58,9 +58,8 @@ macro_rules! config_methods {
                     replace(slf, $index, $table).map_err(|error| edit_error(slf, ENTRY, error))
                 }
 
-                #[doc = concat!("Remove a ", stringify!($name), " token and return whether it existed.\n\n",
-                    "The token must be a nonempty str. Removal is case-insensitive. ",
-                    "Real str subclasses use their stored text.")]
+                #[doc = concat!("Remove a ", stringify!($name), " token and return whether it was present.\n\n",
+                    "token must be a nonempty str (matched case-insensitively).")]
                 fn $del(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
                     const ENTRY: &str = concat!("Configs.", stringify!($del));
                     let _edit = edit(slf, ENTRY)?;
@@ -69,9 +68,9 @@ macro_rules! config_methods {
 
                 $(
                     #[doc = concat!("Add or update a ", stringify!($name), " token and return True.\n\n",
-                        "The token must be a nonempty str. Real str subclasses use their stored text. ",
-                        "The parser recognizes lowercase, uppercase, and titlecase forms. ",
-                        "Conflicts are rejected except for overlaps with jump tokens." $(, " ", $code_doc)?)]
+                        "token must be a nonempty str. Stored in lowercase and matched in ",
+                        "lowercase, uppercase, and titlecase. Conflicts with non-jump tables ",
+                        "raise ConfigError." $(, " ", $code_doc)?)]
                     fn $add(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny> $(, $code: &Bound<'_, PyAny>)?) -> PyResult<bool> {
                         const ENTRY: &str = concat!("Configs.", stringify!($add));
                         let _edit = edit(slf, ENTRY)?;
@@ -87,71 +86,75 @@ macro_rules! config_methods {
 
 config_methods! {
     0: jump, set_jump(tokens, "a set of strings"), del_jump, add_jump;
-    /// Return an independent set of tokens the parser may skip.
+    /// Independent copy of lowercase tokens the parser skips during tokenization.
     ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_jump, del_jump, or set_jump to edit its rules.
+    /// Mutating the returned set does not change this configuration; use
+    /// add_jump, del_jump, or set_jump to edit it.
     1: pertain, set_pertain(tokens, "a set of strings"), del_pertain, add_pertain;
-    /// Return an independent set of relationship tokens such as "of".
+    /// Independent copy of lowercase relationship words such as "of".
     ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_pertain, del_pertain, or set_pertain to edit its rules.
+    /// Mutating the returned set does not change this configuration; use
+    /// add_pertain, del_pertain, or set_pertain to edit it.
     2: utc, set_utc(tokens, "a set of strings"), del_utc, add_utc;
-    /// Return an independent set of tokens denoting UTC.
+    /// Independent copy of lowercase tokens recognized as UTC (zero offset).
     ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_utc, del_utc, or set_utc to edit its rules.
-    3: tzoffset, set_tzoffset(mapping, "a dict with string keys and integer indices in the namespace range"), del_tzoffset;
-    /// Return an independent map from lowercase timezone aliases to seconds.
-    /// Changes to this copy do not alter the configuration.
-    4: month, set_month(mapping, "a dict with string keys and integer indices in the namespace range"), del_month, add_month(month, "Month number from 1 (January) through 12 (December).");
-    /// Return an independent dict of month aliases and numbers from 1 through 12.
+    /// Mutating the returned set does not change this configuration; use
+    /// add_utc, del_utc, or set_utc to edit it.
+    3: tzoffset, set_tzoffset(mapping, "a dict with string keys and integer values in -86399..86399"), del_tzoffset;
+    /// Independent copy mapping lowercase timezone aliases to fixed UTC offsets in seconds.
     ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_month, del_month, or set_month to edit its rules.
+    /// Mutating the returned dictionary does not change this configuration;
+    /// use add_tzoffset, del_tzoffset, or set_tzoffset to edit it.
+    4: month, set_month(mapping, "a dict with string keys and integer values in 1..12"), del_month, add_month(month, "Month number from 1 (January) through 12 (December).");
+    /// Independent copy mapping lowercase month aliases to month numbers (1..12).
+    ///
+    /// Mutating the returned dictionary does not change this configuration;
+    /// use add_month, del_month, or set_month to edit it.
 
-    5: weekday, set_weekday(mapping, "a dict with string keys and integer indices in the namespace range"), del_weekday, add_weekday(weekday, "Weekday number from 0 (Monday) through 6 (Sunday).");
-    /// Return an independent dict of weekday aliases and numbers from 0 (Monday) through 6 (Sunday).
+    5: weekday, set_weekday(mapping, "a dict with string keys and integer values in 0..6"), del_weekday, add_weekday(weekday, "Weekday number from 0 (Monday) through 6 (Sunday).");
+    /// Independent copy mapping lowercase weekday aliases to numbers (0=Monday..6=Sunday).
     ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_weekday, del_weekday, or set_weekday to edit its rules.
+    /// Mutating the returned dictionary does not change this configuration;
+    /// use add_weekday, del_weekday, or set_weekday to edit it.
 
-    6: hms, set_hms(mapping, "a dict with string keys and integer indices in the namespace range"), del_hms, add_hms(flag, "0 for hours, 1 for minutes, or 2 for seconds.");
-    /// Return a copy of the vocabulary for clock units.
+    6: hms, set_hms(mapping, "a dict with string keys and integer values (0=hours, 1=minutes, 2=seconds)"), del_hms, add_hms(flag, "0 for hours, 1 for minutes, or 2 for seconds.");
+    /// Independent copy mapping lowercase clock-unit aliases to codes (0=h, 1=m, 2=s).
     ///
-    /// Values are 0 for hours, 1 for minutes and 2 for seconds.
-    ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_hms, del_hms, or set_hms to edit its rules.
+    /// Mutating the returned dictionary does not change this configuration;
+    /// use add_hms, del_hms, or set_hms to edit it.
 
-    7: ampm, set_ampm(mapping, "a dict with string keys and integer indices in the namespace range"), del_ampm, add_ampm(flag, "0 for AM or 1 for PM.");
-    /// Return a copy of the vocabulary for AM and PM.
+    7: ampm, set_ampm(mapping, "a dict with string keys and integer values (0=AM, 1=PM)"), del_ampm, add_ampm(flag, "0 for AM or 1 for PM.");
+    /// Independent copy mapping lowercase AM/PM aliases to codes (0=AM, 1=PM).
     ///
-    /// Values are 0 for AM and 1 for PM.
-    ///
-    /// Keys are stored in lowercase. Mutating the returned container does not change this Configs.
-    /// Use add_ampm, del_ampm, or set_ampm to edit its rules.
+    /// Mutating the returned dictionary does not change this configuration;
+    /// use add_ampm, del_ampm, or set_ampm to edit it.
 
     methods {
-    /// Create a complete configuration with default rules and ordering flags.
+    /// Allocate and initialize a Configs instance with default multilingual rules.
     ///
     /// Parameters
     /// ----------
-    /// yearfirst : bool or numpy.bool_, default True
-    ///     Prefer a year in the first position of ambiguous numeric dates.
-    /// dayfirst : bool or numpy.bool_, default False
-    ///     Prefer day before month; together with yearfirst, select Y/D/M.
+    /// yearfirst : bool, default True
+    ///     Prefer a leading year in ambiguous numeric dates.
+    /// dayfirst : bool, default False
+    ///     Prefer day before month; with yearfirst=True, selects Y/D/M.
     ///
     /// Returns
     /// -------
     /// Configs
-    ///     A fully initialized, independently editable configuration. Direct
-    ///     __new__ calls have the same validation and default rules as Configs().
+    ///     A fully initialized, independently editable configuration.
     ///
     /// Raises
     /// ------
     /// TypeError
-    ///     A flag is not a Python/NumPy boolean, or arguments cannot be bound.
+    ///     yearfirst or dayfirst is not a bool, or arguments cannot be bound.
+    ///
+    /// Examples
+    /// --------
+    /// >>> from rstimes import Configs
+    /// >>> cfg = Configs.__new__(Configs, yearfirst=False, dayfirst=True)
+    /// >>> (cfg.yearfirst, cfg.dayfirst, cfg.month['jan'])
+    /// (False, True, 1)
     #[new]
     #[pyo3(signature=(yearfirst=None, dayfirst=None), text_signature="(yearfirst=True, dayfirst=False)")]
     fn new(
@@ -170,13 +173,33 @@ config_methods! {
             zones: Arc::new(ZoneMap::new()),
         })
     }
-    /// Leave the already-constructed configuration unchanged.
+    /// Leave an already constructed Configs instance unchanged.
+    ///
+    /// Ordering flags are fixed in __new__. Calling __init__ again on an
+    /// existing configuration does not change its flags, token tables, or
+    /// registered timezones.
+    ///
+    /// Parameters
+    /// ----------
+    /// yearfirst : bool, default True
+    ///     Applied in __new__; ignored on repeated __init__ calls.
+    /// dayfirst : bool, default False
+    ///     Applied in __new__; ignored on repeated __init__ calls.
     ///
     /// Returns
     /// -------
     /// None
-    ///     No fields or token rules are changed. Create another Configs to use
-    ///     different ordering flags; use add/del/set/reset methods to edit rules.
+    ///     Always returns None without modifying the configuration.
+    ///
+    /// Examples
+    /// --------
+    /// >>> from rstimes import Configs
+    /// >>> cfg = Configs(dayfirst=True)
+    /// >>> cfg.add_month('harvest', 10)
+    /// True
+    /// >>> cfg.__init__(dayfirst=False)
+    /// >>> (cfg.dayfirst, cfg.month['harvest'])
+    /// (True, 10)
     #[pyo3(signature=(*args,**kwargs))]
     fn __init__(
         _slf: &Bound<'_, Self>,
@@ -185,47 +208,46 @@ config_methods! {
     ) {
         let _ = (args, kwargs);
     }
-    /// Copy vocabulary and calendar-order flags from dateutil parserinfo.
+    /// Build a Configs from a dateutil.parser.parserinfo instance.
     ///
-    /// Requires optional python-dateutil; install rsTimes[dateutil] and restart Python.
+    /// Requires the optional python-dateutil package (install rsTimes[dateutil]
+    /// and restart Python if it is not installed). Copies vocabulary tables
+    /// and ordering flags only; custom parserinfo methods and internal caches
+    /// are not copied.
     ///
     /// Parameters
     /// ----------
     /// info : dateutil.parser.parserinfo
-    ///     An instance or real subclass supplying the vocabulary and ordering flags.
-    ///     Custom parsing methods and internal parserinfo caches are not copied.
+    ///     Source parserinfo instance providing vocabulary tables and
+    ///     yearfirst/dayfirst flags.
     ///
     /// Returns
     /// -------
     /// Configs
-    ///     An independent configuration using the imported rules.
+    ///     A new independent Configs loaded with the imported rules.
     ///
     /// Raises
     /// ------
     /// ImportError
-    ///     python-dateutil is not installed; install rsTimes[dateutil] and restart Python.
+    ///     python-dateutil is not installed. Install rsTimes[dateutil] and
+    ///     restart Python.
     /// TypeError
-    ///     The source is not a parserinfo instance or a non-None vocabulary table
-    ///     has an unsupported outer container, or an ordering flag is not a Python
-    ///     bool or NumPy boolean scalar. Integers such as 0 and 1, text and other
-    ///     truth-value objects are not accepted. The message identifies the field.
+    ///     info is not a parserinfo instance, an ordering flag is not a bool,
+    ///     or a vocabulary table has an unsupported container type.
     /// ConfigError
-    ///     A token, mapped value or cross-table combination is invalid.
+    ///     A token, mapped value, or cross-table combination is invalid.
     /// OverflowError
     ///     A numeric configuration value exceeds the supported integer range.
     ///
     /// Notes
     /// -----
-    /// JUMP, PERTAIN and UTCZONE accept list, tuple or set; TZOFFSET accepts dict.
-    /// MONTHS, WEEKDAYS, HMS and AMPM accept list or tuple. Real subclasses of these
-    /// containers are accepted. None leaves that table empty; it does not restore
-    /// its default vocabulary. Other outer types, including generators and empty
-    /// containers of the wrong type, raise TypeError before iteration.
-    ///
-    /// Each source table is read once in its established order. A string row is one
-    /// complete alias. Existing alias collections, value ranges, case variants and
-    /// conflict checks apply. The imported configuration does not depend on later
-    /// changes to the source. TZOFFSET values are UTC offsets in seconds.
+    /// - JUMP, PERTAIN, and UTCZONE accept list, tuple, or set; TZOFFSET
+    ///   accepts dict (UTC offsets in seconds); MONTHS, WEEKDAYS, HMS, and
+    ///   AMPM accept list or tuple.
+    /// - None leaves that table empty rather than restoring rsTimes defaults.
+    /// - Unsupported outer container types (including generators) raise
+    ///   TypeError before iteration.
+    /// - Later edits to info do not affect the returned Configs.
     ///
     /// Examples
     /// --------
@@ -269,37 +291,106 @@ config_methods! {
         })();
         result.map_err(|error| error_context::argument(py, error, FROM_PARSERINFO, "arguments", py.None().bind(py)))
     }
-    /// Return a configuration whose later edits do not affect the source.
+    /// Return an independent copy of this configuration.
+    ///
+    /// Later edits to either copy do not affect the other.
+    ///
+    /// Returns
+    /// -------
+    /// Configs
+    ///     A new Configs with the same ordering flags, token tables, and
+    ///     registered timezones.
     fn __copy__(slf: &Bound<'_, Self>) -> PyResult<Self> {
         Ok(read(slf)?.independent())
     }
-    /// Return independent token namespaces and record the copy in memo.
+    /// Return an independent copy of this configuration and register it in memo.
+    ///
+    /// Parameters
+    /// ----------
+    /// memo : dict[int, Any]
+    ///     Memo dictionary passed by copy.deepcopy.
+    ///
+    /// Returns
+    /// -------
+    /// Configs
+    ///     A new independently editable Configs recorded in memo.
     fn __deepcopy__(slf: &Bound<'_, Self>, memo: &Bound<'_, PyDict>) -> PyResult<Py<Self>> {
         let out = read(slf)?.independent();
         let out = Py::new(slf.py(), out)?;
         memo.set_item(slf.as_ptr() as usize, &out)?;
         Ok(out)
     }
-    /// Return reconstruction information with an independent versioned snapshot.
+    /// Return the pickle reconstruction recipe for this configuration.
+    ///
+    /// Returns
+    /// -------
+    /// tuple[Any, ...]
+    ///     Versioned reconstruction tuple consumed by pickle.
+    ///
+    /// Notes
+    /// -----
+    /// Use pickle rather than editing this tuple manually. Only unpickle
+    /// data from trusted sources.
     fn __reduce__(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
         reduction(slf)
     }
-    /// Return reconstruction information for the requested pickle protocol.
+    /// Return the pickle reconstruction recipe for the requested protocol.
+    ///
+    /// Parameters
+    /// ----------
+    /// protocol : int
+    ///     Pickle protocol version requested by the caller.
+    ///
+    /// Returns
+    /// -------
+    /// tuple[Any, ...]
+    ///     Versioned reconstruction tuple consumed by pickle.
+    ///
+    /// Notes
+    /// -----
+    /// Use pickle rather than editing this tuple manually. Only unpickle
+    /// data from trusted sources.
     fn __reduce_ex__(slf: &Bound<'_, Self>, protocol: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let _ = protocol;
         reduction(slf)
     }
-    /// Restore a versioned snapshot after validating every namespace.
+    /// Restore a validated configuration snapshot and rebuild its lookup tables.
     ///
-    /// Invalid states leave this configuration unchanged. Legacy state layouts
-    /// are rejected. Restored rules do not share the input containers.
+    /// If validation fails, the existing configuration is left unchanged.
+    ///
+    /// Parameters
+    /// ----------
+    /// state : tuple[Any, ...]
+    ///     Versioned state tuple produced by rsTimes serialization.
+    ///
+    /// Returns
+    /// -------
+    /// None
+    ///     Replaces this configuration's flags, token tables, and registered
+    ///     timezones in place.
+    ///
+    /// Raises
+    /// ------
+    /// TypeError
+    ///     state or one of its entries has an unsupported container or value
+    ///     type.
+    /// ValueError
+    ///     state is malformed or uses an unsupported legacy format.
+    /// ConfigError
+    ///     state contains an invalid token, offset, or cross-table conflict.
+    /// OverflowError
+    ///     A numeric offset or code exceeds the supported integer range.
     fn __setstate__(slf: &Bound<'_, Self>, state: &Bound<'_, PyAny>) -> PyResult<()> {
         Self::restore_state(slf, state)
     }
-    /// Clear all token namespaces and return True.
+    /// Clear all word tables and registered timezones while keeping date-order flags.
     ///
-    /// The yearfirst and dayfirst flags are preserved. Each cleared namespace becomes
-    /// independent of all existing copies.
+    /// Detaches cleared tables from any existing copies of this configuration.
+    ///
+    /// Returns
+    /// -------
+    /// bool
+    ///     True after all tables are cleared.
     fn clear_settings(slf: &Bound<'_, Self>) -> PyResult<bool> {
         let _edit = edit(slf, "Configs.clear_settings")?;
         let incoming = empty_owners();
@@ -316,10 +407,14 @@ config_methods! {
         drop(retired);
         Ok(true)
     }
-    /// Restore all default token rules and return True.
+    /// Restore default word tables and clear registered timezones, keeping date-order flags.
     ///
-    /// The yearfirst and dayfirst flags are preserved. Resetting detaches the token
-    /// namespaces from existing shallow copies.
+    /// Detaches reset tables from any existing copies of this configuration.
+    ///
+    /// Returns
+    /// -------
+    /// bool
+    ///     True after default rules are restored.
     fn reset_settings(slf: &Bound<'_, Self>) -> PyResult<bool> {
         let _edit = edit(slf, "Configs.reset_settings")?;
         let incoming = std::array::from_fn(|i| defaults()[i].clone());
@@ -337,22 +432,47 @@ config_methods! {
         Ok(true)
     }
 
-    /// Return the registered time zone names as an independent set.
+    /// Independent copy of registered case-sensitive IANA ZoneInfo keys.
     ///
-    /// Names use exact ZoneInfo keys, such as "Asia/Shanghai". Editing this
-    /// returned set does not change the configuration. A restored name may be
-    /// unavailable on this machine; restoring warns about those names.
+    /// Mutating the returned set does not change this configuration; use
+    /// add_tzone, del_tzone, or set_tzone to edit it. A key restored from
+    /// pickle may be unavailable on the current machine (a warning is emitted
+    /// at unpickle time).
+    ///
+    /// Returns
+    /// -------
+    /// set[str]
+    ///     Exact case-sensitive ZoneInfo keys (for example, "Asia/Shanghai").
     #[getter]
     fn tzone<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PySet>> {
         let zones = read(slf)?.zones.clone();
         zones::names(slf.py(), &zones)
     }
 
-    /// Register a time zone and return True.
+    /// Register a case-sensitive IANA ZoneInfo key and return True.
     ///
-    /// The name is loaded with ZoneInfo now and reused by parse. Names are case
-    /// sensitive. Missing time zone support or data raises an error and leaves
+    /// Validates and loads the ZoneInfo object immediately so later parse
+    /// calls reuse it without repeated lookups. Failed registration leaves
     /// the configuration unchanged.
+    ///
+    /// Parameters
+    /// ----------
+    /// key : str
+    ///     Exact case-sensitive ZoneInfo key (for example, "Asia/Shanghai").
+    ///
+    /// Returns
+    /// -------
+    /// bool
+    ///     True after the timezone is registered.
+    ///
+    /// Raises
+    /// ------
+    /// TypeError
+    ///     key is not a str.
+    /// ConfigError
+    ///     key is empty or invalid.
+    /// zoneinfo.ZoneInfoNotFoundError
+    ///     No timezone database entry exists for key on this system.
     fn add_tzone(slf: &Bound<'_, Self>, key: &Bound<'_, PyAny>) -> PyResult<bool> {
         let _edit = edit(slf, "Configs.add_tzone")?;
         let result: PyResult<bool> = (|| {
@@ -368,7 +488,22 @@ config_methods! {
         result.map_err(|error| edit_error(slf, "Configs.add_tzone", error))
     }
 
-    /// Delete one registered time zone and return whether it existed.
+    /// Remove a registered ZoneInfo key and return whether it was present.
+    ///
+    /// Parameters
+    /// ----------
+    /// key : str
+    ///     Exact case-sensitive ZoneInfo key to remove.
+    ///
+    /// Returns
+    /// -------
+    /// bool
+    ///     True if the key was registered and removed; False if it was absent.
+    ///
+    /// Raises
+    /// ------
+    /// TypeError
+    ///     key is not a str.
     fn del_tzone(slf: &Bound<'_, Self>, key: &Bound<'_, PyAny>) -> PyResult<bool> {
         let _edit = edit(slf, "Configs.del_tzone")?;
         let result: PyResult<bool> = (|| {
@@ -381,12 +516,30 @@ config_methods! {
         result.map_err(|error| edit_error(slf, "Configs.del_tzone", error))
     }
 
-    /// Replace all registered time zones and return True.
+    /// Replace all registered case-sensitive ZoneInfo keys and return True.
     ///
-    /// Pass a set of exact ZoneInfo names. None or an empty set removes all
-    /// registrations. Names are fixed and validated before loading begins.
-    /// The complete replacement is committed only after every load succeeds;
-    /// an invalid or unavailable name leaves the old configuration unchanged.
+    /// Validates and loads every key before committing the replacement; if any
+    /// key fails, the previous registrations remain unchanged.
+    ///
+    /// Parameters
+    /// ----------
+    /// keys : set[str] | None, default None
+    ///     Set of exact ZoneInfo keys to register. None or an empty set clears
+    ///     all registered timezones.
+    ///
+    /// Returns
+    /// -------
+    /// bool
+    ///     True after the replacement succeeds.
+    ///
+    /// Raises
+    /// ------
+    /// TypeError
+    ///     keys is neither None nor a set of str.
+    /// ConfigError
+    ///     A key is empty or invalid.
+    /// zoneinfo.ZoneInfoNotFoundError
+    ///     Any key cannot be found in the system timezone database.
     #[pyo3(signature=(keys=None))]
     fn set_tzone(slf: &Bound<'_, Self>, keys: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
         let _edit = edit(slf, "Configs.set_tzone")?;
@@ -399,22 +552,41 @@ config_methods! {
         result.map_err(|error| edit_error(slf, "Configs.set_tzone", error))
     }
 
-    /// Whether the first value of an ambiguous calendar triple is interpreted as year.
+    /// Whether ambiguous numeric dates prefer a leading year (read-only).
     ///
-    /// This read-only flag defaults to True and takes precedence over dayfirst.
+    /// Set at construction time via Configs(yearfirst=...), or override per
+    /// call on parse_str, parse, or parse_to_epoch.
+    ///
+    /// Returns
+    /// -------
+    /// bool
+    ///     True if a leading year is preferred; False otherwise.
     #[getter]
     fn yearfirst(slf: &Bound<'_, Self>) -> PyResult<bool> {
         Ok(read(slf)?.yearfirst)
     }
-    /// Whether the first non-year value of an ambiguous calendar triple is interpreted as day.
+    /// Whether ambiguous numeric dates prefer day before month (read-only).
     ///
-    /// This read-only flag defaults to False. When yearfirst is True, it selects Y/D/M.
+    /// Set at construction time via Configs(dayfirst=...), or override per
+    /// call on parse_str, parse, or parse_to_epoch. When yearfirst is also
+    /// True, selects Y/D/M.
+    ///
+    /// Returns
+    /// -------
+    /// bool
+    ///     True if day precedes month; False otherwise.
     #[getter]
     fn dayfirst(slf: &Bound<'_, Self>) -> PyResult<bool> {
         Ok(read(slf)?.dayfirst)
     }
 
-    /// Return the configuration class, calendar-order flags, and namespace sizes.
+    /// Return a summary of the date-order flags and vocabulary table sizes.
+    ///
+    /// Returns
+    /// -------
+    /// str
+    ///     Readable representation showing the order hint, yearfirst/dayfirst
+    ///     flags, and entry count of each word table.
     fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
         let cfg = read(slf)?;
         let [jump, pertain, utc, tzoffset, month, weekday, hms, ampm] =
@@ -435,10 +607,18 @@ config_methods! {
         ))
     }
 
-    /// Return the order used to interpret an ambiguous calendar triple.
+    /// Return the numeric date order implied by yearfirst and dayfirst.
     ///
-    /// The result is "Y/D/M", "Y/M/D", "D/M/Y", or "M/D/Y", according to the
-    /// current yearfirst and dayfirst flags.
+    /// Returns
+    /// -------
+    /// str
+    ///     One of "Y/D/M", "Y/M/D", "D/M/Y", or "M/D/Y".
+    ///
+    /// Examples
+    /// --------
+    /// >>> from rstimes import Configs
+    /// >>> Configs(yearfirst=False, dayfirst=True).order_hint()
+    /// 'D/M/Y'
     fn order_hint<'py>(slf: &Bound<'py, Self>) -> PyResult<&'py Bound<'py, PyString>> {
         let py = slf.py();
         let index = read(slf)?.order_hint_index();
@@ -451,19 +631,35 @@ config_methods! {
 
 
 
-    /// Add or update a timezone alias and return True.
+    /// Add or update a fixed-offset timezone alias and return True.
     ///
-    /// :param token: A nonempty str, normalized to lowercase; real str subclasses use their stored text.
-    /// :param hours: Signed hour component of the UTC offset; defaults to 0.
-    /// :param minutes: Signed minute component; defaults to 0.
-    /// :param seconds: Signed second component; defaults to 0.
-    /// Numeric components must be integers; floats and explicit None are not accepted. Use minutes=30 for a half hour.
-    /// The total offset is hours * 3600 + minutes * 60 + seconds and must be within
-    /// -86399 through 86399 seconds. Offsets outside this range raise
-    /// ConfigError. Integers too large to convert raise OverflowError.
-    /// The alias is recognized in lowercase, uppercase, and titlecase.
-    /// Conflicts between recognized case forms are rejected; overlap with jump is allowed.
-    /// Changes affect this configuration only; copied configurations remain independent.
+    /// The total UTC offset is hours * 3600 + minutes * 60 + seconds and must
+    /// be strictly between -24 hours and +24 hours (-86399..86399 seconds).
+    ///
+    /// Parameters
+    /// ----------
+    /// token : str
+    ///     Nonempty alias token. Stored in lowercase and matched in lowercase,
+    ///     uppercase, and titlecase. Must not conflict with non-jump tables.
+    /// hours, minutes, seconds : int, default 0
+    ///     Signed offset components. Booleans, floats, and None are rejected
+    ///     (use minutes=30 for a half-hour offset).
+    ///
+    /// Returns
+    /// -------
+    /// bool
+    ///     True after the edit succeeds.
+    ///
+    /// Raises
+    /// ------
+    /// TypeError
+    ///     token is not a str, or an offset component is not an int (booleans
+    ///     are rejected).
+    /// ConfigError
+    ///     token is empty or conflicts with another non-jump table, or the
+    ///     combined offset is outside -86399..86399 seconds.
+    /// OverflowError
+    ///     An offset integer exceeds the supported range.
     #[pyo3(signature=(token, hours=None, minutes=None, seconds=None), text_signature="(self, token, hours=0, minutes=0, seconds=0)")]
     fn add_tzoffset(
         slf: &Bound<'_, Self>,

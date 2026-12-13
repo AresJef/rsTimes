@@ -1,4 +1,4 @@
-"""Add calendar and clock changes to Python dates or date columns."""
+"""Shift dates, datetimes, and rsTimes columns by calendar or clock adjustments."""
 from datetime import date, datetime, timedelta
 from typing import ClassVar, Iterable, TypeVar, overload, SupportsIndex
 import numpy as np
@@ -10,360 +10,271 @@ _State = tuple[str, int, tuple[int, ...], _Metadata]
 _FixedAmount = SupportsIndex | float | np.float16 | np.float32 | np.float64
 
 class Delta:
-    """An immutable calendar increment with relative amounts and optional field settings.
+    """Immutable calendar and clock adjustment for dates, datetimes, and rsTimes columns.
 
-    Examples
-    --------
-    >>> from rstimes import Delta
-    >>> from datetime import date
-    >>> date(2024, 1, 31) + Delta(months=1)
-    datetime.date(2024, 2, 29)
-
-    >>> Delta(hour=None).hour is None
-    True
-    >>> Delta(hour=0).hour
-    0
+    Plural parameters shift a date or clock by a relative amount (such as
+    months=1 or hours=-2). Singular parameters replace specific fields in the
+    result (such as day=15 or hour=0).
 
     Parameters
     ----------
-    years : int or SupportsIndex, default 0
-        Signed calendar years to add. Negative values reverse that direction; zero
-        is a real zero increment.
-    quarters : int or SupportsIndex, default 0
-        Signed calendar quarters to add. Negative values reverse that direction;
-        zero is a real zero increment.
-    months : int or SupportsIndex, default 0
-        Signed calendar months to add. Negative values reverse that direction; zero
-        is a real zero increment.
-    weeks : int, float or numpy.float16/float32/float64, default 0
-        Signed weeks to add. Negative values reverse that direction; zero is a real
-        zero increment. Fixed-duration floats are combined and rounded once to
-        nanoseconds.
-    days : int, float or numpy.float16/float32/float64, default 0
-        Signed days to add. Negative values reverse that direction; zero is a real
-        zero increment. Fixed-duration floats are combined and rounded once to
-        nanoseconds.
-    hours : int, float or numpy.float16/float32/float64, default 0
-        Signed hours to add. Negative values reverse that direction; zero is a real
-        zero increment. Fixed-duration floats are combined and rounded once to
-        nanoseconds.
-    minutes : int, float or numpy.float16/float32/float64, default 0
-        Signed minutes to add. Negative values reverse that direction; zero is a
-        real zero increment. Fixed-duration floats are combined and rounded once to
-        nanoseconds.
-    seconds : int, float or numpy.float16/float32/float64, default 0
-        Signed seconds to add. Negative values reverse that direction; zero is a
-        real zero increment. Fixed-duration floats are combined and rounded once to
-        nanoseconds.
-    milliseconds : int, float or numpy.float16/float32/float64, default 0
-        Signed milliseconds to add. Negative values reverse that direction; zero is
-        a real zero increment. Fixed-duration floats are combined and rounded once
-        to nanoseconds.
-    microseconds : int, float or numpy.float16/float32/float64, default 0
-        Signed microseconds to add. Negative values reverse that direction; zero is
-        a real zero increment. Fixed-duration floats are combined and rounded once
-        to nanoseconds.
-    nanoseconds : int, float or numpy.float16/float32/float64, keyword-only, default 0
-        Relative nanoseconds, combined exactly with all fixed-duration fields.
-    year : int | None, default None
-        Absolute year replacement. None leaves it unset; explicit integers must be
-        positive. Values above 9999 are limited to that maximum.
-    month : int | None, default None
-        Absolute month replacement. None leaves it unset; explicit integers must be
-        positive. Values above 12 are limited to that maximum.
-    day : int | None, default None
-        Absolute day replacement. None leaves it unset; explicit integers must be
-        positive. Values above 31 are limited to that maximum.
+    years, quarters, months : int, default 0
+        Calendar units to add or subtract. Require integers (booleans and
+        floats are rejected).
+    weeks, days, hours, minutes, seconds, milliseconds, microseconds : int | float, default 0
+        Fixed-duration units to add or subtract. Integer inputs stay exact;
+        float fractions are combined and rounded once to the nearest
+        nanosecond, with ties to even. Booleans are rejected.
+    nanoseconds : int | float, keyword-only, default 0
+        Relative nanoseconds combined with the other fixed-duration units.
+    year, month, day : int | None, default None
+        Replace the date's year, month, or day. Must be positive integers when
+        set; values above 9999, 12, or 31 are clamped to those upper bounds.
+        None leaves the field unchanged.
     weekday : int | None, default None
-        Absolute weekday replacement in 0 (Monday) through 6 (Sunday). None leaves
-        it unset; zero is an actual setting. Floats and out-of-range numbers are
-        rejected.
-    hour : int | None, default None
-        Absolute hour replacement in 0 through 23. None leaves it unset; zero is an
-        actual setting. Floats and out-of-range numbers are rejected.
-    minute : int | None, default None
-        Absolute minute replacement in 0 through 59. None leaves it unset; zero is
-        an actual setting. Floats and out-of-range numbers are rejected.
-    second : int | None, default None
-        Absolute second replacement in 0 through 59. None leaves it unset; zero is
-        an actual setting. Floats and out-of-range numbers are rejected.
-    millisecond : int | None, default None
-        Absolute millisecond replacement in 0 through 999. None leaves it unset;
-        zero is an actual setting. Floats and out-of-range numbers are rejected.
+        Move the result to a weekday in its ISO week: 0 (Monday) through
+        6 (Sunday). None leaves the weekday unchanged.
+    hour, minute, second, millisecond : int | None, default None
+        Replace clock fields: hour (0..23), minute (0..59), second (0..59),
+        and millisecond (0..999). None leaves a field unchanged; 0 sets it
+        explicitly to zero.
     microsecond : int | None, default None
-        Absolute microsecond replacement in 0 through 999999. None leaves it unset;
-        zero is an actual setting. Floats and out-of-range numbers are rejected. If
-        millisecond is also set, only the final three microsecond digits are used.
+        Replace the microsecond field (0..999999). When millisecond is also
+        set, only the last three digits of microsecond are used. Setting
+        microsecond without nanosecond clears any sub-microsecond tail on the
+        target.
     nanosecond : int | None, keyword-only, default None
-        Absolute tail after the six microsecond digits, in 0..999. None leaves
-        this field unset; zero explicitly clears the source tail. Setting only
-        microsecond also clears the source tail when applied to a date.
+        Replace the sub-microsecond tail after the six microsecond digits
+        (0..999). None leaves the tail unchanged; 0 clears it explicitly.
 
     Returns
     -------
     Delta
-        A completed instance of this class.
+        A new immutable Delta with normalized relative fields and any explicit
+        field replacements.
+
+    Raises
+    ------
+    TypeError
+        A numeric argument is a bool, a float is passed to a calendar or
+        absolute field, or an unsupported numeric type is supplied.
+    ValueError
+        A float argument is NaN, or an absolute field is outside its valid
+        range.
+    OverflowError
+        A numeric value or normalized total exceeds the supported 64-bit
+        range.
 
     Notes
     -----
-    Relative amounts add or subtract time; singular fields replace date or clock fields. None leaves an absolute field unset, while an explicit clock zero sets that field to zero. Positive year/month/day selections keep their upper limiting and month-end behavior. Other absolute fields require their stated ranges. Integer-like values such as NumPy integers are accepted for absolute fields; floats are rejected.
+    When applied to a date or datetime, Delta replaces absolute fields first,
+    adds relative calendar and clock amounts second, and adjusts weekday last.
+    Moving into a shorter month clamps the day to that month's last day, so
+    adding a month and subtracting a month may not return to the start date.
 
-    Fixed-duration fractions are combined and rounded once to nanoseconds, with halfway cases rounded to an even nanosecond. Relative years, quarters and months require the integer index protocol; floats are rejected. Public numeric fields reject boolean values. Fixed-duration inputs accept the listed real floating types and integer index values, not arbitrary numeric conversions. Calendar month moves need not be reversible: January 31 plus one month and then minus one month may finish on January 29.
+    Target precision depends on the operand:
 
-    Applying to datetime or Pydt rounds the complete target to microseconds
-    once, with ties to even. A date selects the containing calendar day.
-    Timestamp and column adapters retain nanoseconds; existing Pddt and Pldt
-    values keep their fixed unit and reject an inexact or overflowing result.
+    - Python datetime and Pydt round the complete result once to microseconds
+      (ties to even).
+    - Python date selects the calendar day of the exact result from midnight.
+    - pandas Timestamp, Pddt, Pldt, and Expr.pldt retain nanosecond precision;
+      existing Pddt and Pldt columns keep their fixed unit and raise
+      ValueError if the result does not fit without rounding.
 
-    Values compare and hash by their fields with other Delta values. Fields cannot be changed in place; calling __init__ again leaves the existing value unchanged.
+    Delta values are immutable, hashable, and comparable for equality only
+    (ordering with < or > raises TypeError). Calling __init__ again leaves an
+    existing instance unchanged.
+
+    Examples
+    --------
+    >>> from datetime import date, datetime
+    >>> from rstimes import Delta
+    >>> date(2024, 1, 31) + Delta(months=1)
+    datetime.date(2024, 2, 29)
+    >>> date(2024, 1, 31) + Delta(months=1, day=15)
+    datetime.date(2024, 2, 15)
+    >>> datetime(2024, 1, 1, microsecond=1) + Delta(nanoseconds=500)
+    datetime.datetime(2024, 1, 1, 0, 0, 0, 2)
+    >>> (Delta(hour=None).hour is None, Delta(hour=0).hour)
+    (True, 0)
     """
 
     # Priority used in binary operations with NumPy arrays and scalars.
     __array_priority__: ClassVar[float]
 
     def __new__(cls: type[_DeltaT], years: SupportsIndex=0, quarters: SupportsIndex=0, months: SupportsIndex=0, weeks: _FixedAmount=0, days: _FixedAmount=0, hours: _FixedAmount=0, minutes: _FixedAmount=0, seconds: _FixedAmount=0, milliseconds: _FixedAmount=0, microseconds: _FixedAmount=0, year: SupportsIndex | None=None, month: SupportsIndex | None=None, day: SupportsIndex | None=None, weekday: SupportsIndex | None=None, hour: SupportsIndex | None=None, minute: SupportsIndex | None=None, second: SupportsIndex | None=None, millisecond: SupportsIndex | None=None, microsecond: SupportsIndex | None=None, *, nanoseconds: _FixedAmount=0, nanosecond: SupportsIndex | None=None) -> _DeltaT:
-        """Create a fully initialized exact Delta value.
+        """Allocate and initialize an immutable Delta (or subclass) instance.
+
+        Accepts the same relative and absolute field parameters as Delta(...).
+        All validation and normalization happen here; calling __new__ directly
+        returns a complete instance with no separate empty initialization step.
 
         Parameters
         ----------
-        years : int or SupportsIndex, default 0
-            Signed calendar years to add. Negative values reverse that direction; zero
-            is a real zero increment.
-        quarters : int or SupportsIndex, default 0
-            Signed calendar quarters to add. Negative values reverse that direction;
-            zero is a real zero increment.
-        months : int or SupportsIndex, default 0
-            Signed calendar months to add. Negative values reverse that direction; zero
-            is a real zero increment.
-        weeks : int, float or numpy.float16/float32/float64, default 0
-            Signed weeks to add. Negative values reverse that direction; zero is a real
-            zero increment. Fixed-duration floats are combined and rounded once to
-            nanoseconds.
-        days : int, float or numpy.float16/float32/float64, default 0
-            Signed days to add. Negative values reverse that direction; zero is a real
-            zero increment. Fixed-duration floats are combined and rounded once to
-            nanoseconds.
-        hours : int, float or numpy.float16/float32/float64, default 0
-            Signed hours to add. Negative values reverse that direction; zero is a real
-            zero increment. Fixed-duration floats are combined and rounded once to
-            nanoseconds.
-        minutes : int, float or numpy.float16/float32/float64, default 0
-            Signed minutes to add. Negative values reverse that direction; zero is a
-            real zero increment. Fixed-duration floats are combined and rounded once to
-            nanoseconds.
-        seconds : int, float or numpy.float16/float32/float64, default 0
-            Signed seconds to add. Negative values reverse that direction; zero is a
-            real zero increment. Fixed-duration floats are combined and rounded once to
-            nanoseconds.
-        milliseconds : int, float or numpy.float16/float32/float64, default 0
-            Signed milliseconds to add. Negative values reverse that direction; zero is
-            a real zero increment. Fixed-duration floats are combined and rounded once
-            to nanoseconds.
-        microseconds : int, float or numpy.float16/float32/float64, default 0
-            Signed microseconds to add. Negative values reverse that direction; zero is
-            a real zero increment. Fixed-duration floats are combined and rounded once
-            to nanoseconds.
-        nanoseconds : int, float or numpy.float16/float32/float64, keyword-only, default 0
-            Relative nanoseconds, combined exactly with all fixed-duration fields.
-        year : int | None, default None
-            Absolute year replacement. None leaves it unset; explicit integers must be
-            positive. Values above 9999 are limited to that maximum.
-        month : int | None, default None
-            Absolute month replacement. None leaves it unset; explicit integers must be
-            positive. Values above 12 are limited to that maximum.
-        day : int | None, default None
-            Absolute day replacement. None leaves it unset; explicit integers must be
-            positive. Values above 31 are limited to that maximum.
+        years, quarters, months : int, default 0
+            Calendar units to add or subtract. Booleans and floats are rejected.
+        weeks, days, hours, minutes, seconds, milliseconds, microseconds : int | float, default 0
+            Fixed-duration units to add or subtract. Fractions are rounded once
+            to nanoseconds (ties to even). Booleans are rejected.
+        nanoseconds : int | float, keyword-only, default 0
+            Relative nanoseconds combined with the other fixed-duration units.
+        year, month, day : int | None, default None
+            Positive integer replacements clamped to 9999, 12, and 31, or None.
         weekday : int | None, default None
-            Absolute weekday replacement in 0 (Monday) through 6 (Sunday). None leaves
-            it unset; zero is an actual setting. Floats and out-of-range numbers are
-            rejected.
-        hour : int | None, default None
-            Absolute hour replacement in 0 through 23. None leaves it unset; zero is an
-            actual setting. Floats and out-of-range numbers are rejected.
-        minute : int | None, default None
-            Absolute minute replacement in 0 through 59. None leaves it unset; zero is
-            an actual setting. Floats and out-of-range numbers are rejected.
-        second : int | None, default None
-            Absolute second replacement in 0 through 59. None leaves it unset; zero is
-            an actual setting. Floats and out-of-range numbers are rejected.
-        millisecond : int | None, default None
-            Absolute millisecond replacement in 0 through 999. None leaves it unset;
-            zero is an actual setting. Floats and out-of-range numbers are rejected.
+            ISO weekday replacement (0=Monday through 6=Sunday), or None.
+        hour, minute, second, millisecond : int | None, default None
+            Clock field replacements (0..23, 0..59, 0..59, 0..999), or None.
         microsecond : int | None, default None
-            Absolute microsecond replacement in 0 through 999999. None leaves it unset;
-            zero is an actual setting. Floats and out-of-range numbers are rejected. If
-            millisecond is also set, only the final three microsecond digits are used.
+            Microsecond replacement (0..999999), or None.
         nanosecond : int | None, keyword-only, default None
-            Absolute tail after the six microsecond digits, in 0..999. None leaves
-            this field unset; zero explicitly clears the source tail. Setting only
-            microsecond also clears the source tail when applied to a date.
+            Sub-microsecond replacement (0..999), or None.
 
         Returns
         -------
         Delta
-            A complete immutable instance of cls. See Delta for target precision and calendar rules.
+            A complete immutable instance of cls.
+
+        Raises
+        ------
+        TypeError
+            A numeric argument is a bool, a float is passed to an integer-only
+            field, or an unsupported numeric type is supplied.
+        ValueError
+            A float argument is NaN, or an absolute field is out of range.
+        OverflowError
+            A numeric value or normalized total exceeds 64-bit storage.
         """
         ...
 
     def __init__(self, years: SupportsIndex=0, quarters: SupportsIndex=0, months: SupportsIndex=0, weeks: _FixedAmount=0, days: _FixedAmount=0, hours: _FixedAmount=0, minutes: _FixedAmount=0, seconds: _FixedAmount=0, milliseconds: _FixedAmount=0, microseconds: _FixedAmount=0, year: SupportsIndex | None=None, month: SupportsIndex | None=None, day: SupportsIndex | None=None, weekday: SupportsIndex | None=None, hour: SupportsIndex | None=None, minute: SupportsIndex | None=None, second: SupportsIndex | None=None, millisecond: SupportsIndex | None=None, microsecond: SupportsIndex | None=None, *, nanoseconds: _FixedAmount=0, nanosecond: SupportsIndex | None=None) -> None:
-        """Leave the already constructed immutable value unchanged.
+        """Leave an already constructed immutable Delta unchanged.
+
+        Delta fields are validated and frozen in __new__. Calling __init__
+        again on an existing instance ignores the supplied arguments and
+        preserves its fields and hash.
 
         Parameters
         ----------
-        years : int or SupportsIndex, default 0
-            Signed calendar years to add. Negative values reverse that direction; zero
-            is a real zero increment.
-        quarters : int or SupportsIndex, default 0
-            Signed calendar quarters to add. Negative values reverse that direction;
-            zero is a real zero increment.
-        months : int or SupportsIndex, default 0
-            Signed calendar months to add. Negative values reverse that direction; zero
-            is a real zero increment.
-        weeks : int, float or numpy.float16/float32/float64, default 0
-            Signed weeks to add. Negative values reverse that direction; zero is a real
-            zero increment. Fixed-duration floats are combined and rounded once to
-            nanoseconds.
-        days : int, float or numpy.float16/float32/float64, default 0
-            Signed days to add. Negative values reverse that direction; zero is a real
-            zero increment. Fixed-duration floats are combined and rounded once to
-            nanoseconds.
-        hours : int, float or numpy.float16/float32/float64, default 0
-            Signed hours to add. Negative values reverse that direction; zero is a real
-            zero increment. Fixed-duration floats are combined and rounded once to
-            nanoseconds.
-        minutes : int, float or numpy.float16/float32/float64, default 0
-            Signed minutes to add. Negative values reverse that direction; zero is a
-            real zero increment. Fixed-duration floats are combined and rounded once to
-            nanoseconds.
-        seconds : int, float or numpy.float16/float32/float64, default 0
-            Signed seconds to add. Negative values reverse that direction; zero is a
-            real zero increment. Fixed-duration floats are combined and rounded once to
-            nanoseconds.
-        milliseconds : int, float or numpy.float16/float32/float64, default 0
-            Signed milliseconds to add. Negative values reverse that direction; zero is
-            a real zero increment. Fixed-duration floats are combined and rounded once
-            to nanoseconds.
-        microseconds : int, float or numpy.float16/float32/float64, default 0
-            Signed microseconds to add. Negative values reverse that direction; zero is
-            a real zero increment. Fixed-duration floats are combined and rounded once
-            to nanoseconds.
-        nanoseconds : int, float or numpy.float16/float32/float64, keyword-only, default 0
-            Relative nanoseconds, combined exactly with all fixed-duration fields.
-        year : int | None, default None
-            Absolute year replacement. None leaves it unset; explicit integers must be
-            positive. Values above 9999 are limited to that maximum.
-        month : int | None, default None
-            Absolute month replacement. None leaves it unset; explicit integers must be
-            positive. Values above 12 are limited to that maximum.
-        day : int | None, default None
-            Absolute day replacement. None leaves it unset; explicit integers must be
-            positive. Values above 31 are limited to that maximum.
-        weekday : int | None, default None
-            Absolute weekday replacement in 0 (Monday) through 6 (Sunday). None leaves
-            it unset; zero is an actual setting. Floats and out-of-range numbers are
-            rejected.
-        hour : int | None, default None
-            Absolute hour replacement in 0 through 23. None leaves it unset; zero is an
-            actual setting. Floats and out-of-range numbers are rejected.
-        minute : int | None, default None
-            Absolute minute replacement in 0 through 59. None leaves it unset; zero is
-            an actual setting. Floats and out-of-range numbers are rejected.
-        second : int | None, default None
-            Absolute second replacement in 0 through 59. None leaves it unset; zero is
-            an actual setting. Floats and out-of-range numbers are rejected.
-        millisecond : int | None, default None
-            Absolute millisecond replacement in 0 through 999. None leaves it unset;
-            zero is an actual setting. Floats and out-of-range numbers are rejected.
-        microsecond : int | None, default None
-            Absolute microsecond replacement in 0 through 999999. None leaves it unset;
-            zero is an actual setting. Floats and out-of-range numbers are rejected. If
-            millisecond is also set, only the final three microsecond digits are used.
+        years, quarters, months : int, default 0
+            Applied in __new__; ignored on repeated __init__ calls.
+        weeks, days, hours, minutes, seconds, milliseconds, microseconds : int | float, default 0
+            Applied in __new__; ignored on repeated __init__ calls.
+        nanoseconds : int | float, keyword-only, default 0
+            Applied in __new__; ignored on repeated __init__ calls.
+        year, month, day, weekday, hour, minute, second, millisecond, microsecond : int | None, default None
+            Applied in __new__; ignored on repeated __init__ calls.
         nanosecond : int | None, keyword-only, default None
-            Absolute tail after the six microsecond digits, in 0..999. None leaves
-            this field unset; zero explicitly clears the source tail. Setting only
-            microsecond also clears the source tail when applied to a date.
+            Applied in __new__; ignored on repeated __init__ calls.
 
         Returns
         -------
         None
-            No return value. Repeated direct initialization never changes fields or hash.
+            Always returns None without modifying the instance.
         """
         ...
 
     @classmethod
     def from_relativedelta(cls, rd: relativedelta) -> Delta:
-        """Create a Delta from supported relativedelta fields.
+        """Convert a dateutil.relativedelta into a Delta.
 
-        Source date zero means no absolute replacement; clock zero remains an explicit setting. Relative years/months are interpreted before limiting the destination day. Unsupported or unrepresentable rules raise ValueError instead of silently changing their meaning.
-
-        Reads the source fields directly, including real subclass attributes, without calling normalized(). Fractional fixed durations use the same exact nanosecond preparation as Delta construction. The returned Delta follows Delta's date, fold and arithmetic rules; conversion does not promise that every operation can replace the source object unchanged.
-
-        This adapter requires the optional python-dateutil package. Install
-        rsTimes[dateutil] and restart Python after adding the dependency.
+        Requires the optional python-dateutil package (install rsTimes[dateutil]
+        and restart Python if it is not already available). Rules that Delta
+        cannot represent accurately, such as weekday selectors or nonzero leapdays,
+        raise ValueError instead of being silently dropped.
 
         Parameters
         ----------
         rd : relativedelta
-            A dateutil.relativedelta whose supported date meaning can be represented
-            exactly. A nonempty weekday or nonzero leapdays is not supported.
+            A dateutil.relativedelta instance whose relative amounts and absolute
+            field settings can be represented by Delta.
 
         Returns
         -------
         Delta
-            A Delta from supported relativedelta fields.
+            A new Delta (always the base Delta type, even when called on a
+            subclass).
 
         Raises
         ------
         ImportError
-            python-dateutil is not installed; install rsTimes[dateutil].
+            python-dateutil is not installed. Install rsTimes[dateutil] and
+            restart Python.
         TypeError
-            An argument has an unsupported type.
+            rd is not a dateutil.relativedelta instance.
         ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
+            rd sets weekday or nonzero leapdays, or contains an out-of-range
+            field value.
         OverflowError
-            An integer conversion or result exceeds the supported range.
+            A converted field or normalized total exceeds the supported 64-bit
+            range.
+
+        Notes
+        -----
+        - Source fields are read directly without calling rd.normalized().
+        - Following dateutil's conventions, zero on an absolute date field (year,
+          month, day) means unset, whereas zero on a clock field (hour, minute,
+          second, microsecond) is an explicit replacement.
+        - Fractional fixed durations (days through microseconds) are combined and
+          rounded once to nanoseconds, matching Delta(...).
+        - The returned Delta uses Delta's own date, fold, and arithmetic rules;
+          it is not a drop-in substitute for every relativedelta behavior.
 
         Examples
         --------
-        >>> from rstimes import Delta
         >>> from dateutil.relativedelta import relativedelta
-        >>> Delta.from_relativedelta(relativedelta(months=1)).months
-        1
+        >>> from rstimes import Delta
+        >>> change = Delta.from_relativedelta(relativedelta(months=1, hours=1.5))
+        >>> (change.months, change.hours, change.minutes)
+        (1, 1, 30)
         """
         ...
 
     def to_timedelta(self, start: date | datetime | None=None) -> timedelta:
-        """Convert this Delta to a standard-library time span.
+        """Convert this Delta to a datetime.timedelta, measured from start when needed.
+
+        Call with no arguments when this Delta contains only fixed-duration units
+        (weeks through nanoseconds). Pass start whenever years, months, or
+        absolute field settings are present so the length can be measured from a
+        concrete date or timestamp.
 
         Parameters
         ----------
         start : date | datetime | None, default None
-            Date/datetime anchor for calendar years, months or absolute settings. With
-            an anchor the result is (start + this Delta) - start, returned as standard
-            timedelta after the final microsecond rounding. Ordinary datetime anchors
-            use Python subtraction rules, including wall-clock subtraction with the same
-            timezone object. Standard pandas Timestamp anchors use the elapsed instant
-            difference, retain nanoseconds until the final rounding and support spans
-            beyond pandas Timedelta storage when standard timedelta can hold them.
-            Custom arithmetic methods still control their own results.
+            Starting date or datetime used to compute (start + self) - start.
+            Required when this Delta sets years, months, or any absolute field.
 
         Returns
         -------
         timedelta
-            A standard-library timedelta representing the stated difference or fixed
-            span. Genuine pandas spans retain their precision until one final rounding
-            to the nearest microsecond, with ties to even. A result outside the standard
-            timedelta range raises OverflowError.
+            A standard-library datetime.timedelta. Any sub-microsecond remainder
+            is rounded once at the end to the nearest microsecond, with ties to
+            even.
 
         Raises
         ------
-        TypeError
-            An argument has an unsupported type.
         ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
+            start is None while this Delta contains years, months, or an absolute
+            field; or applying this Delta to start fails validation (for example,
+            pandas NaT).
+        TypeError
+            start is neither None nor a date/datetime instance, or custom
+            arithmetic on start does not return a timedelta.
         OverflowError
-            An integer conversion or result exceeds the supported range.
+            The resulting span exceeds datetime.timedelta's supported range.
+
+        Notes
+        -----
+        - A date anchor produces whole days.
+        - A Python datetime anchor uses Python's standard subtraction rules
+          (wall-clock subtraction when both endpoints share the same tzinfo
+          object).
+        - A pandas Timestamp anchor measures elapsed instant time, retains
+          nanosecond precision until the single final microsecond rounding, and
+          supports spans larger than pandas Timedelta if datetime.timedelta can
+          hold them.
+        - Months are never approximated as a fixed number of days. Custom
+          subclasses that override arithmetic keep control of their results and
+          exceptions.
 
         Examples
         --------
@@ -373,649 +284,862 @@ class Delta:
         datetime.timedelta(days=1, seconds=3600)
         >>> Delta(months=1).to_timedelta(date(2024, 1, 31))
         datetime.timedelta(days=29)
+        >>> Delta(nanoseconds=1500).to_timedelta()
+        datetime.timedelta(microseconds=2)
         """
         ...
 
     def apply_many(self, values: Iterable[object]) -> list[object]:
-        """Add this Delta to each value and return the results in order.
+        """Add this Delta to every item in values and return a list in input order.
 
-        NumPy inputs keep the return types and exceptions of ordinary value + Delta.
+        Each item is evaluated with the same rules, return types, and exceptions
+        as value + self, including Python dates, datetimes, timedeltas, Deltas,
+        and supported NumPy scalars.
 
         Parameters
         ----------
         values : Iterable[object]
-            An iterable of operands supporting value + this Delta. Order is retained;
-            errors stop the call without returning a partial result.
+            Iterable of items supporting value + self (for example, a list,
+            tuple, or generator).
 
         Returns
         -------
         list[object]
-            One result per supplied operand, in input order; each result follows
-            ordinary value + Delta semantics.
+            Results in input order, matching [value + self for value in values].
+            An empty iterable returns [].
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type.
+            values is not iterable, or an item does not support value + self.
         ValueError
-            An input is invalid or cannot retain the requested date/time meaning.
+            An item fails date or NaT validation during value + self.
         OverflowError
-            An integer conversion or result exceeds the supported range.
+            An item's result overflows its target date or duration range.
+        Exception
+            Errors raised by iteration or a custom __add__ method propagate
+            unchanged. No partial list is returned, and an iterator stays
+            consumed up to the failing item.
 
         Examples
         --------
         >>> from datetime import date
         >>> from rstimes import Delta
-        >>> Delta(days=1).apply_many([date(2024, 1, 1), date(2024, 1, 2)])
-        [datetime.date(2024, 1, 2), datetime.date(2024, 1, 3)]
+        >>> Delta(months=1).apply_many([date(2024, 1, 31), date(2024, 5, 31)])
+        [datetime.date(2024, 2, 29), datetime.date(2024, 6, 30)]
         """
         ...
 
     @property
     def years(self) -> int:
-        """int: Normalized relative years; months are carried into this value.
+        """Normalized relative years, including whole years carried from months and quarters.
 
-Returns
--------
-int
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def months(self) -> int:
-        """int: Relative months after grouping years, in 0..11.
-
-Returns
--------
-int
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def days(self) -> int:
-        """int: Relative days, including normalized weeks and clock carries.
-
-Returns
--------
-int
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def hours(self) -> int:
-        """int: Normalized relative hours, in 0..23.
-
-Returns
--------
-int
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def minutes(self) -> int:
-        """int: Normalized relative minutes, in 0..59.
-
-Returns
--------
-int
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def seconds(self) -> int:
-        """int: Normalized relative seconds, in 0..59.
-
-Returns
--------
-int
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def microseconds(self) -> int:
-        """int: Normalized relative microseconds, in 0..999999.
-
-Returns
--------
-int
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def nanoseconds(self) -> int:
-        """Return the normalized relative tail after microseconds.
+        Negative calendar totals borrow from years so months stays in 0..11.
 
         Returns
         -------
         int
-            An integer from 0 through 999. Negative durations borrow from the
-            day group; for example Delta(nanoseconds=-1).nanoseconds is 999.
+            Signed whole years.
+        """
+        ...
+
+    @property
+    def months(self) -> int:
+        """Normalized relative months remaining after whole years (0..11).
+
+        Negative month totals borrow from years, so months is always non-negative.
+
+        Returns
+        -------
+        int
+            Integer from 0 through 11.
+        """
+        ...
+
+    @property
+    def days(self) -> int:
+        """Normalized relative days, including weeks and whole days carried from clock units.
+
+        Negative fixed durations borrow from days so sub-day fields (hours
+        through nanoseconds) remain non-negative.
+
+        Returns
+        -------
+        int
+            Signed whole days.
+        """
+        ...
+
+    @property
+    def hours(self) -> int:
+        """Normalized relative hours remaining after whole days (0..23).
+
+        Returns
+        -------
+        int
+            Integer from 0 through 23.
+        """
+        ...
+
+    @property
+    def minutes(self) -> int:
+        """Normalized relative minutes remaining after whole hours (0..59).
+
+        Returns
+        -------
+        int
+            Integer from 0 through 59.
+        """
+        ...
+
+    @property
+    def seconds(self) -> int:
+        """Normalized relative seconds remaining after whole minutes (0..59).
+
+        Returns
+        -------
+        int
+            Integer from 0 through 59.
+        """
+        ...
+
+    @property
+    def microseconds(self) -> int:
+        """Normalized relative microseconds remaining after whole seconds (0..999999).
+
+        Returns
+        -------
+        int
+            Integer from 0 through 999999.
+        """
+        ...
+
+    @property
+    def nanoseconds(self) -> int:
+        """Normalized relative nanoseconds remaining after whole microseconds (0..999).
+
+        Negative fixed durations borrow from days, so sub-day fields (hours
+        through nanoseconds) are always non-negative.
+
+        Returns
+        -------
+        int
+            Integer from 0 through 999.
+
+        Examples
+        --------
+        >>> from rstimes import Delta
+        >>> Delta(nanoseconds=1500).nanoseconds
+        500
+        >>> (Delta(nanoseconds=-1).days, Delta(nanoseconds=-1).nanoseconds)
+        (-1, 999)
         """
         ...
 
     @property
     def year(self) -> int | None:
-        """int | None: Absolute year replacement, or None when unset.
-
-Returns
--------
-int | None
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def month(self) -> int | None:
-        """int | None: Absolute month replacement (1..12), or None when unset.
-
-Returns
--------
-int | None
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def day(self) -> int | None:
-        """int | None: Absolute day replacement (1..31), or None when unset.
-
-Returns
--------
-int | None
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def weekday(self) -> int | None:
-        """int | None: Absolute weekday replacement (Monday=0 to Sunday=6), or None.
-
-Returns
--------
-int | None
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def hour(self) -> int | None:
-        """int | None: Absolute hour replacement (0..23), or None when unset.
-
-Returns
--------
-int | None
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def minute(self) -> int | None:
-        """int | None: Absolute minute replacement (0..59), or None when unset.
-
-Returns
--------
-int | None
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def second(self) -> int | None:
-        """int | None: Absolute second replacement (0..59), or None when unset.
-
-Returns
--------
-int | None
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def microsecond(self) -> int | None:
-        """int | None: Absolute microsecond replacement (0..999999), or None.
-
-Returns
--------
-int | None
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
-        ...
-
-    @property
-    def nanosecond(self) -> int | None:
-        """Return the independently present absolute nanosecond tail.
+        """Absolute year replacement (1..9999), or None when unset.
 
         Returns
         -------
         int | None
-            None when unset, otherwise an integer from 0 through 999. An explicit zero is a setting
-            and makes Delta truthy; it is different from None.
+            Positive integer up to 9999 when set, or None when unset.
+        """
+        ...
+
+    @property
+    def month(self) -> int | None:
+        """Absolute month replacement (1..12), or None when unset.
+
+        Returns
+        -------
+        int | None
+            Integer from 1 through 12 when set, or None when unset.
+        """
+        ...
+
+    @property
+    def day(self) -> int | None:
+        """Absolute day-of-month replacement (1..31), or None when unset.
+
+        Returns
+        -------
+        int | None
+            Integer from 1 through 31 when set, or None when unset.
+        """
+        ...
+
+    @property
+    def weekday(self) -> int | None:
+        """Absolute ISO weekday replacement (0=Monday through 6=Sunday), or None.
+
+        Returns
+        -------
+        int | None
+            Integer from 0 through 6 when set, or None when unset.
+        """
+        ...
+
+    @property
+    def hour(self) -> int | None:
+        """Absolute hour replacement (0..23), or None when unset.
+
+        Returns
+        -------
+        int | None
+            Integer from 0 through 23 when set, or None when unset.
+        """
+        ...
+
+    @property
+    def minute(self) -> int | None:
+        """Absolute minute replacement (0..59), or None when unset.
+
+        Returns
+        -------
+        int | None
+            Integer from 0 through 59 when set, or None when unset.
+        """
+        ...
+
+    @property
+    def second(self) -> int | None:
+        """Absolute second replacement (0..59), or None when unset.
+
+        Returns
+        -------
+        int | None
+            Integer from 0 through 59 when set, or None when unset.
+        """
+        ...
+
+    @property
+    def microsecond(self) -> int | None:
+        """Absolute microsecond replacement (0..999999), or None when unset.
+
+        Returns
+        -------
+        int | None
+            Integer from 0 through 999999 when set, or None when unset.
+        """
+        ...
+
+    @property
+    def nanosecond(self) -> int | None:
+        """Absolute nanosecond replacement after the microsecond digits (0..999), or None.
+
+        None leaves a target's sub-microsecond tail unchanged (unless microsecond
+        is set without nanosecond). Setting nanosecond=0 explicitly clears the
+        tail and makes the Delta truthy.
+
+        Returns
+        -------
+        int | None
+            Integer from 0 through 999 when set, or None when unset.
+
+        Examples
+        --------
+        >>> from rstimes import Delta
+        >>> (Delta().nanosecond is None, Delta(nanosecond=0).nanosecond)
+        (True, 0)
+        >>> bool(Delta(nanosecond=0))
+        True
         """
         ...
 
     @overload
     def __add__(self, o: _DateT, /) -> _DateT:
-        """Add a Delta, timedelta, relativedelta, date/datetime or NumPy scalar.
+        """Apply this Delta to a Python date or datetime, keeping its concrete type.
 
-Parameters
-----------
-o : date subclass
-    The right operand in the original expression.
+        Replaces absolute fields first, adds relative calendar and clock amounts
+        second, and adjusts weekday last. Datetime results preserve tzinfo and
+        fold and round any sub-microsecond total once to microseconds (ties to
+        even); date results select the calendar day of the exact midnight-based
+        result.
 
-Returns
--------
-date subclass
-    The adjusted date or datetime, with the input's concrete type.
+        Parameters
+        ----------
+        o : date subclass
+            Date or datetime (including Pydt and pandas Timestamp) to adjust.
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Returns
+        -------
+        date subclass
+            Adjusted value with the same concrete type as o. pandas Timestamp
+            retains nanoseconds unless an absolute millisecond or microsecond
+            setting replaces the fractional second.
+
+        Raises
+        ------
+        ValueError
+            o is pandas NaT, or the adjusted date is invalid for its type.
+        OverflowError
+            The adjusted date exceeds the target type's supported year range.
+
+        Examples
+        --------
+        >>> from datetime import date
+        >>> from rstimes import Delta
+        >>> Delta(months=1, day=15) + date(2024, 1, 31)
+        datetime.date(2024, 2, 15)
+        """
         ...
 
     @overload
     def __add__(self, o: timedelta | Delta | relativedelta | np.timedelta64, /) -> Delta:
-        """Add a Delta, timedelta, relativedelta, date/datetime or NumPy scalar.
+        """Combine this Delta with another duration into a new Delta.
 
-Parameters
-----------
-o : timedelta | Delta | relativedelta | np.timedelta64
-    The right operand in the original expression.
+        Relative calendar and fixed-duration amounts are added together. When
+        both operands set the same absolute field, the right-hand operand wins;
+        unset fields on the right keep the left-hand setting.
 
-Returns
--------
-Delta
-    A new Delta with the resulting relative and absolute fields.
+        Parameters
+        ----------
+        o : timedelta | Delta | relativedelta | numpy.timedelta64
+            Duration or relative adjustment to add.
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Returns
+        -------
+        Delta
+            A new base Delta with combined relative amounts and merged absolute
+            fields.
+
+        Raises
+        ------
+        TypeError
+            o uses an unsupported NumPy timedelta64 unit (ps, fs, or as).
+        ValueError
+            o is NumPy NaT, or a relativedelta sets weekday or nonzero leapdays.
+        OverflowError
+            The combined relative total exceeds the supported 64-bit range.
+
+        Examples
+        --------
+        >>> from rstimes import Delta
+        >>> Delta(months=2, hour=9) + Delta(months=1, hour=0)
+        <'Delta' (months=3, hour=0)>
+        """
         ...
 
     @overload
     def __add__(self, o: np.datetime64, /) -> datetime:
-        """Add a Delta, timedelta, relativedelta, date/datetime or NumPy scalar.
+        """Apply this Delta to a NumPy datetime64 scalar, returning a naive datetime.
 
-Parameters
-----------
-o : np.datetime64
-    The right operand in the original expression.
+        Applies the same order as Python dates (absolute fields, relative
+        amounts, then weekday) and rounds the final result once to microseconds
+        (ties to even).
 
-Returns
--------
-datetime
-    A standard datetime adjusted by this Delta.
+        Parameters
+        ----------
+        o : numpy.datetime64
+            Scalar NumPy timestamp (arrays are not supported).
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Returns
+        -------
+        datetime
+            A naive standard-library datetime. (Note: putting a coarse
+            datetime64 unit such as 'D' on the left, o + delta, returns a
+            datetime.date instead.)
+
+        Raises
+        ------
+        ValueError
+            o is NumPy NaT or falls outside Python's 1..9999 year range.
+        OverflowError
+            The intermediate or final date calculation overflows.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from rstimes import Delta
+        >>> Delta(days=1) + np.datetime64("2024-01-31")
+        datetime.datetime(2024, 2, 1, 0, 0)
+        """
         ...
 
     @overload
     def __radd__(self, o: _DateT, /) -> _DateT:
-        """Apply reflected addition using the same date and duration rules as __add__.
+        """Apply this Delta to a left-hand Python date or datetime (o + self).
 
-NumPy may convert a scalar on the left before reflected dispatch. Thus an
-expression such as value + delta may pass a different type than a direct
-delta.__radd__(value) call.
+        Follows the same application order and precision rules as __add__.
 
-Parameters
-----------
-o : date subclass
-    The left operand in the original expression, with this Delta on the right.
+        Parameters
+        ----------
+        o : date subclass
+            Left-hand date or datetime (including Pydt and pandas Timestamp).
 
-Returns
--------
-date subclass
-    The adjusted date or datetime, with the input's concrete type.
+        Returns
+        -------
+        date subclass
+            Adjusted value with the same concrete type as o.
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Raises
+        ------
+        ValueError
+            o is pandas NaT, or the adjusted date is invalid for its type.
+        OverflowError
+            The adjusted date exceeds the target type's supported year range.
+
+        Examples
+        --------
+        >>> from datetime import date
+        >>> from rstimes import Delta
+        >>> date(2024, 1, 31) + Delta(months=1)
+        datetime.date(2024, 2, 29)
+        """
         ...
 
     @overload
     def __radd__(self, o: timedelta | relativedelta | np.timedelta64, /) -> Delta:
-        """Apply reflected addition using the same date and duration rules as __add__.
+        """Combine a left-hand duration with this Delta (o + self) into a new Delta.
 
-NumPy may convert a scalar on the left before reflected dispatch. Thus an
-expression such as value + delta may pass a different type than a direct
-delta.__radd__(value) call.
+        Relative amounts are added together, and right-hand absolute fields on
+        self take precedence over left-hand settings on the same field.
 
-Parameters
-----------
-o : timedelta | relativedelta | np.timedelta64
-    The left operand in the original expression, with this Delta on the right.
+        Parameters
+        ----------
+        o : timedelta | relativedelta | numpy.timedelta64
+            Left-hand duration or relative adjustment.
 
-Returns
--------
-Delta
-    A new Delta with the resulting relative and absolute fields.
+        Returns
+        -------
+        Delta
+            A new base Delta with combined relative amounts and merged absolute
+            fields.
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Raises
+        ------
+        TypeError
+            o uses an unsupported NumPy timedelta64 unit (ps, fs, or as).
+        ValueError
+            o is NumPy NaT, or a relativedelta sets weekday or nonzero leapdays.
+        OverflowError
+            The combined relative total exceeds the supported 64-bit range.
+
+        Examples
+        --------
+        >>> from datetime import timedelta
+        >>> from rstimes import Delta
+        >>> timedelta(hours=12) + Delta(hours=14)
+        <'Delta' (days=1, hours=2)>
+        """
         ...
 
     @overload
     def __radd__(self, o: np.datetime64, /) -> datetime:
-        """Apply reflected addition using the same date and duration rules as __add__.
+        """Apply this Delta to a left-hand NumPy datetime64 scalar (o + self).
 
-NumPy may convert a scalar on the left before reflected dispatch. Thus an
-expression such as value + delta may pass a different type than a direct
-delta.__radd__(value) call.
+        NumPy may convert a left-hand datetime64 scalar before reflected
+        dispatch (for example, a day-unit scalar may become a datetime.date),
+        so o + self can differ in return type from a direct self.__radd__(o).
 
-Parameters
-----------
-o : np.datetime64
-    The left operand in the original expression, with this Delta on the right.
+        Parameters
+        ----------
+        o : numpy.datetime64
+            Left-hand scalar NumPy timestamp (arrays are not supported).
 
-Returns
--------
-datetime
-    A standard datetime adjusted by this Delta.
+        Returns
+        -------
+        datetime
+            A naive standard-library datetime when called directly with
+            numpy.datetime64.
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Raises
+        ------
+        ValueError
+            o is NumPy NaT or falls outside Python's 1..9999 year range.
+        OverflowError
+            The intermediate or final date calculation overflows.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from rstimes import Delta
+        >>> np.datetime64("2024-01-31T12:00") + Delta(hours=2)
+        datetime.datetime(2024, 1, 31, 14, 0)
+        """
         ...
 
     def __sub__(self, o: timedelta | Delta | relativedelta | np.timedelta64, /) -> Delta:
-        """Subtract Delta, timedelta, relativedelta or NumPy timedelta64 from this Delta.
+        """Subtract another duration from this Delta, returning a new base Delta.
 
-Parameters
-----------
-o : timedelta | Delta | relativedelta | np.timedelta64
-    The right operand in the original expression.
+        Subtracts the right-hand relative amounts from self. Dates and
+        datetimes cannot be subtracted from a Delta (use date - delta instead).
 
-Returns
--------
-Delta
-    A new Delta with the resulting relative and absolute fields.
+        Parameters
+        ----------
+        o : timedelta | Delta | relativedelta | numpy.timedelta64
+            Duration or relative adjustment to subtract.
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Returns
+        -------
+        Delta
+            A new base Delta with subtracted relative amounts and merged
+            absolute fields.
+
+        Raises
+        ------
+        TypeError
+            o is an unsupported type or uses an unsupported NumPy timedelta64
+            unit (ps, fs, or as).
+        ValueError
+            o is NaT, or a relativedelta sets weekday or nonzero leapdays.
+        OverflowError
+            Subtraction or normalization exceeds the supported 64-bit range.
+
+        Examples
+        --------
+        >>> from rstimes import Delta
+        >>> Delta(days=3, hours=2) - Delta(hours=5)
+        <'Delta' (days=2, hours=21)>
+        """
         ...
 
     @overload
     def __rsub__(self, o: _DateT, /) -> _DateT:
-        """Subtract this Delta from a date/datetime, timedelta or supported NumPy scalar.
+        """Subtract this Delta from a left-hand Python date or datetime (o - self).
 
-Parameters
-----------
-o : date subclass
-    The left operand in the original expression, with this Delta on the right.
+        Replaces absolute fields first, subtracts relative calendar and clock
+        amounts second, and adjusts weekday last.
 
-Returns
--------
-date subclass
-    The adjusted date or datetime, with the input's concrete type.
+        Parameters
+        ----------
+        o : date subclass
+            Left-hand date or datetime (including Pydt and pandas Timestamp).
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Returns
+        -------
+        date subclass
+            Adjusted value with the same concrete type as o.
+
+        Raises
+        ------
+        ValueError
+            o is pandas NaT, or the adjusted date is invalid for its type.
+        OverflowError
+            Negating relative fields or adjusting the date overflows.
+
+        Examples
+        --------
+        >>> from datetime import date
+        >>> from rstimes import Delta
+        >>> date(2024, 3, 31) - Delta(months=1)
+        datetime.date(2024, 2, 29)
+        """
         ...
 
     @overload
     def __rsub__(self, o: timedelta | relativedelta | np.timedelta64, /) -> Delta:
-        """Subtract this Delta from a date/datetime, timedelta or supported NumPy scalar.
+        """Subtract this Delta from a left-hand duration (o - self), returning a Delta.
 
-Parameters
-----------
-o : timedelta | relativedelta | np.timedelta64
-    The left operand in the original expression, with this Delta on the right.
+        Parameters
+        ----------
+        o : timedelta | relativedelta | numpy.timedelta64
+            Left-hand duration or relative adjustment.
 
-Returns
--------
-Delta
-    A new Delta with the resulting relative and absolute fields.
+        Returns
+        -------
+        Delta
+            A new base Delta representing o - self.
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Raises
+        ------
+        TypeError
+            o uses an unsupported NumPy timedelta64 unit (ps, fs, or as).
+        ValueError
+            o is NumPy NaT, or a relativedelta sets weekday or nonzero leapdays.
+        OverflowError
+            Subtraction or normalization exceeds the supported 64-bit range.
+
+        Examples
+        --------
+        >>> from datetime import timedelta
+        >>> from rstimes import Delta
+        >>> timedelta(days=2) - Delta(hours=6)
+        <'Delta' (days=1, hours=18)>
+        """
         ...
 
     @overload
     def __rsub__(self, o: np.datetime64, /) -> datetime:
-        """Subtract this Delta from a date/datetime, timedelta or supported NumPy scalar.
+        """Subtract this Delta from a left-hand NumPy datetime64 scalar (o - self).
 
-Parameters
-----------
-o : np.datetime64
-    The left operand in the original expression, with this Delta on the right.
+        Parameters
+        ----------
+        o : numpy.datetime64
+            Left-hand scalar NumPy timestamp (arrays are not supported).
 
-Returns
--------
-datetime
-    A standard datetime adjusted by this Delta.
+        Returns
+        -------
+        datetime
+            A naive standard-library datetime when called directly with
+            numpy.datetime64.
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Raises
+        ------
+        ValueError
+            o is NumPy NaT or falls outside Python's 1..9999 year range.
+        OverflowError
+            Negation or date calculation overflows.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from rstimes import Delta
+        >>> np.datetime64("2024-03-01T00:00") - Delta(days=1)
+        datetime.datetime(2024, 2, 29, 0, 0)
+        """
         ...
 
     def __neg__(self) -> Delta:
-        """Negate relative components and retain absolute replacements in a new Delta.
+        """Negate all relative fields while keeping absolute field replacements unchanged.
 
-Returns
--------
-Delta
-    A new Delta with negated relative components and the same absolute fields."""
+        Returns
+        -------
+        Delta
+            A new base Delta with negated relative amounts and the same
+            absolute field settings.
+
+        Raises
+        ------
+        OverflowError
+            Negating a minimum-boundary years or days value overflows 64-bit
+            storage.
+
+        Examples
+        --------
+        >>> from rstimes import Delta
+        >>> -Delta(days=2, hours=3, hour=9)
+        <'Delta' (days=-3, hours=21, hour=9)>
+        """
         ...
 
     def __abs__(self) -> Delta:
-        """Return a new Delta with the grouped-sign absolute-value behavior.
+        """Make the calendar group and fixed-duration group non-negative independently.
 
-Returns
--------
-Delta
-    A new Delta with the grouped-sign absolute-value behavior."""
+        If the normalized calendar total (years and months) is negative, it is
+        negated as a group; if the normalized fixed-duration total (days through
+        nanoseconds) is negative, it is negated as a group. Absolute field
+        settings (year through nanosecond) are kept unchanged.
+
+        Returns
+        -------
+        Delta
+            A new Delta whose calendar total and fixed-duration total are both
+            non-negative, with all absolute field settings preserved.
+
+        Raises
+        ------
+        OverflowError
+            Negating a minimum-boundary years or days value overflows 64-bit
+            storage.
+
+        Examples
+        --------
+        >>> from rstimes import Delta
+        >>> abs(Delta(days=-2, hours=3))
+        <'Delta' (days=1, hours=21)>
+        >>> abs(Delta(months=-1, days=2))
+        <'Delta' (months=1, days=2)>
+        """
         ...
 
     def __eq__(self, o: object, /) -> bool:
-        """Compare the values of two Delta objects.
+        """Return True if another Delta has identical normalized fields.
 
-A subclass that inherits the value equality implementation retains it when
-__hash__ is None or only __ne__ is overridden. A real __eq__ override and its
-NotImplemented result or exception keep Python's actual comparison protocol.
+        Compares all 8 relative fields and all 9 absolute fields; subclass
+        attributes do not affect equality. Non-Delta operands return
+        NotImplemented (so Python evaluates o != self as False for ==).
 
-Parameters
-----------
-o : object
-    The right-hand operand for this operation. Its accepted types and the result
-    type are given by this overload.
+        Parameters
+        ----------
+        o : object
+            Object to compare against this Delta.
 
-Returns
--------
-bool
-    Whether the stated condition holds. A legitimate nonmatch returns False;
-    invalid inputs raise the documented error.
+        Returns
+        -------
+        bool
+            True if o is a Delta with identical relative and absolute fields;
+            False otherwise (or NotImplemented for non-Delta types when called
+            directly).
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Notes
+        -----
+        A subclass that inherits __eq__ keeps value equality even when
+        __hash__ is set to None or only __ne__ is overridden. A subclass that
+        defines its own __eq__ keeps standard Python comparison dispatch.
+        """
         ...
 
     def __ne__(self, o: object, /) -> bool:
-        """Compare two Delta values for inequality.
+        """Return True if another object is not an equal Delta.
 
-A subclass that defines __eq__ and inherits this method uses the opposite of
-its equality result. Its own __ne__, when defined, takes precedence. A direct
-call preserves NotImplemented and exceptions from the equality method.
+        Parameters
+        ----------
+        o : object
+            Object to compare against this Delta.
 
-Parameters
-----------
-o : object
-    The right-hand operand for this operation. Its accepted types and the result
-    type are given by this overload.
+        Returns
+        -------
+        bool
+            True if o is not a Delta or differs in any normalized field; False
+            if all relative and absolute fields match.
 
-Returns
--------
-bool
-    Whether the stated condition holds. A legitimate nonmatch returns False;
-    invalid inputs raise the documented error.
-
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Notes
+        -----
+        A subclass that overrides __eq__ without overriding __ne__ delegates
+        here to the negation of its own __eq__, preserving NotImplemented and
+        any exception raised by __eq__.
+        """
         ...
 
     def __bool__(self) -> bool:
-        """Return whether a relative field is nonzero or an absolute field is set.
+        """Return True if any relative amount is nonzero or any absolute field is set.
 
-Returns
--------
-bool
-    Whether the stated condition holds. A legitimate nonmatch returns False;
-    invalid inputs raise the documented error."""
+        An explicit zero on an absolute field (such as hour=0 or nanosecond=0) is
+        a real setting, so it makes the Delta truthy. Only an empty Delta with
+        all relative amounts equal to zero and all absolute fields unset is False.
+
+        Returns
+        -------
+        bool
+            True if applying this Delta can change a date or clock; False if it
+            is a no-op Delta().
+
+        Examples
+        --------
+        >>> from rstimes import Delta
+        >>> (bool(Delta()), bool(Delta(hour=0)), bool(Delta(nanosecond=0)))
+        (False, True, True)
+        """
         ...
 
     def __repr__(self) -> str:
-        """Return the runtime class name and set fields in the display order.
+        """Return a readable summary of the class name and all active fields.
 
-Returns
--------
-str
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
+        Zero relative fields and unset absolute fields are omitted; weekday is
+        shown as MO through SU. str(delta) returns the same string.
+
+        Returns
+        -------
+        str
+            Summary in the form <'Delta' (field=value, ...)>.
+
+        Examples
+        --------
+        >>> from rstimes import Delta
+        >>> repr(Delta(days=2, weekday=0))
+        "<'Delta' (days=2, weekday=MO)>"
+        """
         ...
 
     def __hash__(self) -> int:
-        """Return a stable hash based on the Delta value.
+        """Return a hash derived from the normalized relative and absolute fields.
 
-Returns
--------
-int
-    The value described above, in the stated type and units; None represents an
-    absent optional field or offset where indicated."""
+        Equal Delta instances always share the same hash. Additional subclass
+        attributes are not included in the hash.
+
+        Returns
+        -------
+        int
+            Integer hash value for dictionary keys and set membership.
+        """
         ...
 
     def __getstate__(self) -> _State:
-        """Return the saved fields and additional attributes used by this package.
+        """Return the version 2 serialization tuple used by pickle and copy.
 
-Returns
--------
-tuple
-    Version 2 state with four items: the tag "rstimes.delta", version 2,
-    a tuple of 17 core fields, and the business attributes, if any.
-    Derived caches are excluded. Version 1 and older byte formats are rejected."""
+        Returns
+        -------
+        tuple[str, int, tuple[int, ...], dict[str, object] | tuple[dict[str, object] | None, dict[str, object]] | None]
+            A four-item tuple: ("rstimes.delta", 2, fields, subclass_attrs),
+            where fields is a tuple of 17 normalized integers (8 relative fields
+            followed by 9 absolute fields, using -1 for unset absolute fields)
+            and subclass_attrs holds any subclass __dict__ or slot attributes
+            (None for a plain Delta). Derived caches are excluded.
+
+        Notes
+        -----
+        Use pickle or copy rather than editing this tuple manually. Only unpickle
+        data from trusted sources. Version 1 and older microsecond-only state
+        formats are rejected when restoring; re-save values with the current
+        version instead.
+
+        Examples
+        --------
+        >>> from rstimes import Delta
+        >>> tag, version, fields, attrs = Delta(days=1, nanosecond=0).__getstate__()
+        >>> (tag, version, len(fields), fields[2], fields[-1], attrs)
+        ('rstimes.delta', 2, 17, 1, 0, None)
+        """
         ...
 
     def __setstate__(self, state: object) -> None:
-        """Restore saved extra attributes while keeping this Delta value.
+        """Restore saved subclass attributes while keeping this Delta's fields unchanged.
 
-Parameters
-----------
-state : object
-    A supported versioned state produced by this package. Invalid field values
-    or malformed state are rejected; restoring metadata does not mutate an
-    existing date/delta value. Slot entries are retained before setters run;
-    later changes to the supplied mapping do not extend this restoration.
+        Parameters
+        ----------
+        state : object
+            Version 2 state tuple produced by __getstate__, or subclass attribute
+            state passed by pickle.
 
-Returns
--------
-None
-    No return value.
+        Returns
+        -------
+        None
+            Restores subclass attributes in place without modifying the Delta's
+            frozen relative or absolute fields.
 
-Raises
-------
-TypeError
-    An argument has an unsupported type.
-ValueError
-    An input is invalid or cannot retain the requested date/time meaning.
-OverflowError
-    An integer conversion or result exceeds the supported range."""
+        Raises
+        ------
+        TypeError
+            state has an unsupported container or field type.
+        ValueError
+            state is malformed, uses an unsupported version, or does not match
+            this Delta's existing fields.
+        OverflowError
+            A saved field integer exceeds 64-bit storage.
+
+        Notes
+        -----
+        Only unpickle data from trusted sources. Slot entries are captured
+        before attribute setters run, and errors raised by subclass attribute
+        setters propagate unchanged.
+        """
         ...
 
     def __reduce__(self) -> tuple[object, ...]:
-        """Return the reconstruction recipe used by pickle.
+        """Return the pickle reconstruction recipe for this Delta.
 
-Returns
--------
-tuple[object, ...]
-    Reconstruction data consumed by pickle; use pickle rather than editing this
-    state."""
+        Returns
+        -------
+        tuple[object, ...]
+            Pickle reconstruction tuple preserving all 17 normalized fields and
+            any subclass attributes.
+
+        Notes
+        -----
+        Use pickle or copy rather than editing this tuple manually. Only
+        unpickle data from trusted sources.
+        """
         ...
 
     def __reduce_ex__(self, protocol: SupportsIndex, /) -> tuple[object, ...]:
-        """Return the recipe used by pickle to save this Delta.
+        """Return the pickle reconstruction recipe for the requested protocol.
 
-Parameters
-----------
-protocol : int
-    Pickle protocol requested by the caller. Reconstruction uses this package's
-    validated state format.
+        Parameters
+        ----------
+        protocol : int
+            Pickle protocol version requested by the caller.
 
-Returns
--------
-tuple[object, ...]
-    Reconstruction data consumed by pickle; use pickle rather than editing this
-    state."""
+        Returns
+        -------
+        tuple[object, ...]
+            Pickle reconstruction tuple preserving all 17 normalized fields and
+            any subclass attributes.
+
+        Notes
+        -----
+        Use pickle or copy rather than editing this tuple manually. Only
+        unpickle data from trusted sources.
+        """
         ...

@@ -1,13 +1,11 @@
-"""Read date and time values, epoch ticks, and standalone numeric text.
+"""Parse date and time values, epoch ticks, and standalone numeric text.
 
-Use parse_str for text and parse for supported date/time objects or text.
-Configs provides vocabulary and date ordering for string parsing.
-parse_to_integer and parse_to_float use independent numeric grammars, with
-whole-token validation or first-fragment extraction and optional grouping.
-
-Date text inputs and string defaults accept real str subclasses and read
-their native stored content, without calling __str__ or overridden sequence
-methods. Call str(value) explicitly when conversion is intended.
+Use parse_str for date or datetime text and parse for text or supported scalar
+date/time objects. Configs customizes vocabulary words, timezone names, and
+ambiguous numeric date order. parse_to_epoch converts supported inputs directly
+to integer epoch ticks without a datetime year limit. parse_to_integer and
+parse_to_float parse standalone numeric text with strict or first-fragment
+matching and optional digit grouping.
 """
 # Native readers recognize pandas and Polars types from already loaded modules,
 # without importing optional dependencies or requiring an adapter.

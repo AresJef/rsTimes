@@ -1,8 +1,9 @@
-"""Parsing and configuration failures and optional dependency warnings.
+"""Library exception types and optional-dependency warning classes.
 
-Import these classes from ``rstimes.errors``. Other failures use standard
-Python exceptions. A user callback keeps its original exception object; an
-entry note may explain which public call was being performed.
+Import these classes from rstimes.errors. Other failures raise standard Python
+exceptions (TypeError, ValueError, OverflowError). Exceptions raised by host
+libraries or user callbacks keep their original type and message; an attached
+note may record which rsTimes call was in progress.
 """
 
 from __future__ import annotations
@@ -17,54 +18,62 @@ _Error = TypeVar("_Error", bound=BaseException)
 
 
 class RstimesError(Exception):
-    """Base class for rsTimes-specific parsing and configuration failures.
+    """Base exception for rsTimes parsing and configuration failures.
 
     Parameters
     ----------
     *args : object
-        Details describing the failure, as for a standard exception.
+        Failure details, as for a standard Python exception.
 
     Notes
     -----
-    This class does not catch every error raised during a library call.
-    TypeError, ValueError, OverflowError and callback exceptions retain their
-    usual meanings unless they are one of the domain errors below.
+    RstimesError is the parent of ParseError and ConfigError. It does not catch
+    every failure from a library call: TypeError, ValueError, OverflowError,
+    and host or callback exceptions keep their own exception types.
     """
 
 
 class ParseError(RstimesError, ValueError):
-    """The parser could not interpret text under the requested rules.
+    """Raised when rsTimes cannot interpret text under the requested parsing rules.
 
     Parameters
     ----------
     *args : object
-        Details naming the failed call and the known field or input.
+        Details naming the public call and the failing field or input preview.
 
     Notes
     -----
-    Invalid strict fields, conflicting fields and missing required date
-    information use this class. A failure inside the chosen result constructor
-    retains that constructor's exception instead.
+    Subclasses both RstimesError and ValueError. Raised for unrecognized text,
+    missing required date parts, invalid or conflicting fields in strict mode,
+    and unregistered timezone names. Errors raised later by the target result
+    constructor (such as datetime or Pydt) keep that constructor's exception
+    type instead.
     """
 
 
 class ConfigError(RstimesError, ValueError):
-    """A configuration token, rule or value cannot be used.
+    """Raised when a Configs token, mapping, timezone key, or rule combination is invalid.
 
     Parameters
     ----------
     *args : object
-        Details describing the invalid rule and, when known, how to fix it.
+        Details describing the rejected rule and how to correct it.
 
     Notes
     -----
-    An unsupported object type raises TypeError. Errors inside user callbacks
-    keep their original exception; they are not automatically ConfigError.
+    Subclasses both RstimesError and ValueError. Unsupported argument types
+    raise TypeError instead, and exceptions from user callbacks keep their
+    original type.
     """
 
 
 class DependencyWarning(UserWarning):
-    """An adapter is using an optional dependency below its supported version.
+    """Warned when an optional adapter runs with a dependency older than supported.
+
+    Notes
+    -----
+    Subclasses UserWarning, so it can be filtered with Python's warnings
+    module (for example, warnings.filterwarnings("ignore", category=DependencyWarning)).
 
     Examples
     --------

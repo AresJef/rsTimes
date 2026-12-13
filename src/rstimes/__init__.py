@@ -1,10 +1,10 @@
-"""Calendar datetimes, deltas, configurable date parsing and Unix milliseconds.
+"""Parse, shift, and inspect dates and timestamps across Python, pandas, and Polars.
 
-``Pydt`` extends datetime with calendar and timezone conveniences.
-``Delta`` is implemented by the Rust extension and exported here and from
-``rstimes.delta`` as the same class. The two timestamp helpers use integer
-arithmetic, require explicit UTC offsets, and never consult local timezone
-settings. See each object's docstring for accepted inputs and errors.
+Pydt extends datetime.datetime with calendar, boundary, and timezone helpers.
+Delta applies calendar and clock adjustments to Python dates, datetimes, and
+rsTimes columns. Configs and the parse* functions read date text, objects, and
+standalone numbers. to_unix_ms and from_unix_ms convert between aware datetimes
+and integer Unix milliseconds without consulting the host local timezone.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -20,32 +20,40 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 def to_unix_ms(value: datetime) -> int:
-    """Return Unix milliseconds, flooring any sub-millisecond remainder.
+    """Convert an aware datetime to integer Unix milliseconds, rounding down.
 
-    ``value`` must be timezone-aware and representable in UTC. For example,
-    one microsecond before the epoch returns -1, not 0. All arithmetic is
-    integer-based; the host's local timezone is never used.
+    Uses exact integer arithmetic in UTC without consulting the host local
+    timezone. Any sub-millisecond remainder is floored toward negative
+    infinity (for example, one microsecond before 1970-01-01T00:00:00Z
+    returns -1, not 0).
 
-    Args:
-        value (datetime): A timezone-aware datetime, including datetime subclasses.
+    Parameters
+    ----------
+    value : datetime
+        Timezone-aware datetime (including Pydt and other datetime subclasses).
 
-    Returns:
-        int: Milliseconds since 1970-01-01T00:00:00Z, rounded toward negative
-        infinity when the input has a fractional millisecond.
+    Returns
+    -------
+    int
+        Whole milliseconds since 1970-01-01T00:00:00Z, floored when value has
+        a sub-millisecond remainder.
 
-    Raises:
-        TypeError: If value is not a datetime.
-        ValueError: If value is timezone-naive.
-        OverflowError: If conversion exceeds the supported UTC datetime range.
+    Raises
+    ------
+    TypeError
+        value is not a datetime instance.
+    ValueError
+        value is timezone-naive.
+    OverflowError
+        Converting value to UTC exceeds Python's supported datetime range.
 
     Examples
     --------
-    >>> from rstimes import to_unix_ms
     >>> from datetime import datetime, timezone
+    >>> from rstimes import to_unix_ms
     >>> to_unix_ms(datetime(1970, 1, 1, tzinfo=timezone.utc))
     0
-    >>> to_unix_ms(datetime(1969, 12, 31, 23, 59, 59, 999999,
-    ...                     tzinfo=timezone.utc))
+    >>> to_unix_ms(datetime(1969, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc))
     -1
     """
     try:
@@ -67,20 +75,28 @@ def to_unix_ms(value: datetime) -> int:
 
 
 def from_unix_ms(value: int) -> datetime:
-    """Return a UTC-aware datetime for integer Unix milliseconds.
+    """Convert integer Unix milliseconds to a UTC-aware datetime.
 
-    Negative values represent instants before 1970-01-01T00:00:00Z.
-    The accepted range is -62135596800000 through 253402300799999, inclusive.
+    Negative values represent instants before 1970-01-01T00:00:00Z. Accepted
+    values span -62135596800000 through 253402300799999 inclusive (UTC years
+    1 through 9999).
 
-    Args:
-        value (int): Unix milliseconds; bool is explicitly rejected.
+    Parameters
+    ----------
+    value : int
+        Integer milliseconds since 1970-01-01T00:00:00Z. Booleans are rejected.
 
-    Returns:
-        datetime: An aware builtin datetime whose timezone is UTC.
+    Returns
+    -------
+    datetime
+        A standard-library datetime with timezone.utc attached.
 
-    Raises:
-        TypeError: If value is not an int, or is a bool.
-        OverflowError: If value is outside Python's datetime range (years 1–9999).
+    Raises
+    ------
+    TypeError
+        value is a bool or not an integer.
+    OverflowError
+        value falls outside Python's supported datetime range (years 1..9999).
 
     Examples
     --------

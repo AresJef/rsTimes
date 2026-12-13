@@ -233,73 +233,78 @@ fn construct<'py>(
         .map(Bound::unbind)
 }
 
-/// Parse date/time text into the requested datetime class.
+/// Parse date or datetime text into a datetime.datetime (or dtclass) instance.
 ///
-/// The parser recognizes fields and forwards timezone and fold to the output constructor. It does not repair or reject missing regional times itself. A default datetime supplies fold; otherwise fold=0. Explicit invalid fields follow strict, and the chosen output type decides its representable date range.
+/// Recognizes ISO and natural-language date/time fields and forwards any
+/// retained timezone and fold to the target constructor. Missing regional
+/// local times are not repaired or rejected by the parser itself (for
+/// example, Pydt rejects nonexistent local times).
 ///
 /// Parameters
 /// ----------
 /// dtstr : str
-///     Date/time text to parse. Real str subclasses are read from their native
-///     string storage, without calling __str__ or overridden sequence methods.
-/// default : date-like input | None, default None
-///     An independently complete date used to fill missing year, month and day
-///     only. Date/datetime subclasses, complete date text, numeric epoch seconds
-///     and NumPy datetime64 are supported. A datetime also supplies its stored
-///     fold; its clock and timezone are not defaults. Pandas NaT is rejected.
-///     The fallback date does not impose the output datetime's year range.
+///     Date or datetime text to parse.
+/// default : date-like | None, default None
+///     Complete fallback date used to fill missing year, month, and day only
+///     (accepts date, datetime, complete date text, epoch seconds, or
+///     numpy.datetime64; rejects NaT). A datetime default also supplies its
+///     fold; otherwise fold=0.
 /// yearfirst : bool | None, default None
-///     Prefer a year in the first position of an ambiguous numeric date. None uses
-///     Configs when this parser option is optional.
+///     Prefer a leading year in ambiguous numeric dates. None uses cfg (or
+///     True when cfg is None).
 /// dayfirst : bool | None, default None
-///     Prefer a day before a month in an ambiguous numeric date. None uses Configs
-///     when this parser option is optional.
+///     Prefer day before month in ambiguous numeric dates. None uses cfg (or
+///     False when cfg is None).
 /// ignoretz : bool, default True
-///     For text, True discards recognized timezone information without changing the
-///     clock. False retains the timezone. Existing datetime objects retain their
-///     own timezone.
+///     True discards recognized timezone offsets and names without changing
+///     the clock; False attaches the recognized timezone.
 /// isoformat : bool, default True
-///     Try ISO date/time forms before the general grammar. This does not restrict
-///     input to ISO text.
+///     Try ISO 8601 forms before the general grammar (does not restrict
+///     input to ISO text).
 /// strict : bool, default False
-///     True rejects explicit invalid fields, conflicting repeated fields and a
-///     weekday inconsistent with a full written date. False clips invalid fields
-///     without carrying and allows later conflicting fields to win. A two-digit
-///     year requires False and a complete default date.
+///     True rejects out-of-range fields, conflicting repeated fields, a
+///     weekday inconsistent with the full date, and hours outside 1..12 with
+///     AM/PM. False clamps out-of-range fields without carrying and lets
+///     later conflicting fields win. Two-digit years require strict=False
+///     and a complete default date.
 /// cfg : Configs | None, default None
-///     Optional Configs vocabulary and ordering rules for text. None uses the
-///     library defaults.
-/// dtclass : Callable[..., datetime subclass | None], optional
-///     Constructor for the completed datetime fields. None selects
-///     datetime.datetime. Regional existence and repeated-time policy belong to
-///     this constructor; Pydt rejects missing local times.
+///     Optional vocabulary, timezone-name, and date-order rules. None uses
+///     the library defaults.
+/// dtclass : type[datetime] | Callable[..., datetime subclass | None] | None, default None
+///     Target datetime class or callable constructor. None constructs a
+///     standard-library datetime.datetime.
 ///
 /// Returns
 /// -------
-/// datetime subclass | None
-///     The requested datetime result. A custom constructor may return None when
-///     permitted by its overload.
+/// datetime.datetime | datetime subclass | None
+///     Parsed datetime.datetime when dtclass is None, an instance of dtclass
+///     when dtclass is a datetime subclass, or the value returned by a custom
+///     dtclass callable (which may be None).
 ///
 /// Raises
 /// ------
 /// TypeError
-///     An argument has an unsupported type.
+///     dtstr is not a str, or an option has an unsupported type.
 /// ParseError
-///     Text cannot be interpreted under the requested rules.
+///     Text cannot be interpreted, a required date part is missing, or a
+///     strict rule fails.
 /// ValueError
-///     A numeric scalar is NaN or a date input is missing; output constructor errors retain their original type.
+///     default is NaN/NaT, or the target constructor rejects the completed
+///     fields. Errors raised by dtclass propagate unchanged.
 /// OverflowError
-///     An integer conversion or result exceeds the supported range.
-///
+///     An integer field or year exceeds the supported range.
 ///
 /// Notes
 /// -----
-/// Boolean options accept Python bool and numpy.bool_. yearfirst and dayfirst
-/// also accept None to use the Configs or library default for that option.
+/// Boolean options accept only bool values; other values raise TypeError.
+/// yearfirst and dayfirst also accept None to inherit the Configs or library
+/// default.
 ///
 /// Examples
 /// --------
 /// >>> from rstimes import parse_str
+/// >>> parse_str("2024-01-02 12:99").minute
+/// 59
 /// >>> parse_str("2024-05-07T15:30+08:00", ignoretz=False).isoformat()
 /// '2024-05-07T15:30:00+08:00'
 // Parameter order includes the approved strict position before cfg.
@@ -367,73 +372,69 @@ fn parse_string<'py>(
     }
 }
 
-/// Convert text or a supported scalar date/time value into the requested datetime class.
+/// Convert text or a scalar date/time value into a datetime.datetime (or dtclass) instance.
 ///
-/// The parser recognizes fields and forwards timezone and fold to the output constructor. It does not repair or reject missing regional times itself. A default datetime supplies fold; otherwise fold=0. Explicit invalid fields follow strict, and the chosen output type decides its representable date range.
+/// Accepts date/datetime text, Python date or datetime, numeric epoch seconds
+/// (integers and floats, rejecting bool), or a NumPy datetime64 scalar.
+/// Text inputs follow parse_str; existing datetime objects keep their own
+/// timezone and fold; date objects become midnight (00:00:00).
 ///
 /// Parameters
 /// ----------
-/// dtobj : str | datetime.datetime | datetime.date | int | float | np.datetime64
-///     One supported date/time input: text, a Python date/datetime, numeric epoch
-///     seconds, or a NumPy datetime64 scalar. NaT and unsupported containers are
-///     rejected.
-///     Real str subclasses use their stored text, as in parse_str and
-///     parse_to_epoch; __str__ is not called. Use str(value) explicitly to
-///     request conversion before parsing.
-/// default : date-like input | None, default None
-///     An independently complete date used to fill missing year, month and day
-///     only. Date/datetime subclasses, complete date text, numeric epoch seconds
-///     and NumPy datetime64 are supported. A datetime also supplies its stored
-///     fold; its clock and timezone are not defaults. Pandas NaT is rejected.
-///     The fallback date does not impose the output datetime's year range.
+/// dtobj : str | datetime.datetime | datetime.date | int | float | numpy.datetime64
+///     Scalar date/time input to convert. Booleans, NaN, NaT, and sequences
+///     or arrays are rejected.
+/// default : date-like | None, default None
+///     Complete fallback date used when dtobj is text missing year, month, or
+///     day. A datetime default also supplies fold; otherwise fold=0.
 /// yearfirst : bool | None, default None
-///     Prefer a year in the first position of an ambiguous numeric date. None uses
-///     Configs when this parser option is optional.
+///     Prefer a leading year in ambiguous numeric date text. None uses cfg
+///     (or True when cfg is None).
 /// dayfirst : bool | None, default None
-///     Prefer a day before a month in an ambiguous numeric date. None uses Configs
-///     when this parser option is optional.
+///     Prefer day before month in ambiguous numeric date text. None uses cfg
+///     (or False when cfg is None).
 /// ignoretz : bool, default True
-///     For text, True discards recognized timezone information without changing the
-///     clock. False retains the timezone. Existing datetime objects retain their
-///     own timezone.
+///     For text, True discards recognized timezone offsets and names without
+///     changing the clock; False attaches the recognized timezone. Existing
+///     datetime inputs keep their own timezone regardless of ignoretz.
 /// isoformat : bool, default True
-///     Try ISO date/time forms before the general grammar. This does not restrict
-///     input to ISO text.
+///     For text, try ISO 8601 forms before the general grammar.
 /// strict : bool, default False
-///     True rejects explicit invalid fields, conflicting repeated fields and a
-///     weekday inconsistent with a full written date. False clips invalid fields
-///     without carrying and allows later conflicting fields to win. A two-digit
-///     year requires False and a complete default date.
+///     For text, True rejects invalid or conflicting fields, inconsistent
+///     weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
+///     fields without carrying.
 /// cfg : Configs | None, default None
-///     Optional Configs vocabulary and ordering rules for text. None uses the
-///     library defaults.
-/// dtclass : Callable[..., datetime subclass | None], optional
-///     Constructor for the completed datetime fields. None selects
-///     datetime.datetime. Regional existence and repeated-time policy belong to
-///     this constructor; Pydt rejects missing local times.
+///     Optional vocabulary, timezone-name, and date-order rules for text
+///     inputs. Validated even for non-text inputs.
+/// dtclass : type[datetime] | Callable[..., datetime subclass | None] | None, default None
+///     Target datetime class or callable constructor. None constructs a
+///     standard-library datetime.datetime.
 ///
 /// Returns
 /// -------
-/// datetime subclass | None
-///     The requested datetime result. A custom constructor may return None when
-///     permitted by its overload.
+/// datetime.datetime | datetime subclass | None
+///     Converted datetime.datetime when dtclass is None, an instance of
+///     dtclass when dtclass is a datetime subclass, or the value returned by a
+///     custom dtclass callable (which may be None).
 ///
 /// Raises
 /// ------
 /// TypeError
-///     An argument has an unsupported type.
+///     dtobj or an option has an unsupported type (including bool for dtobj).
 /// ParseError
-///     Text cannot be interpreted under the requested rules.
+///     Text cannot be interpreted, a required date part is missing, or a
+///     strict rule fails.
 /// ValueError
-///     A numeric scalar is NaN or a date input is missing; output constructor errors retain their original type.
+///     dtobj or default is NaN or NaT, or the target constructor rejects the
+///     completed fields. Errors raised by dtclass propagate unchanged.
 /// OverflowError
-///     An integer conversion or result exceeds the supported range.
-///
+///     An epoch value or year exceeds the supported range.
 ///
 /// Notes
 /// -----
-/// Boolean options accept Python bool and numpy.bool_. yearfirst and dayfirst
-/// also accept None to use the Configs or library default for that option.
+/// Boolean options accept only bool values; other values raise TypeError.
+/// yearfirst and dayfirst also accept None to inherit the Configs or library
+/// default.
 ///
 /// Examples
 /// --------
