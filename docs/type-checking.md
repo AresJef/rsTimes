@@ -10,7 +10,7 @@ and [Polars namespaces API](https://aresjef.github.io/rsTimes/1.1.2/api/namespac
 
 ## Scalar compatibility and conceptual types in documentation
 
-Where docstrings and user guides write conceptual scalar types (`int`, `int | float`, `bool`, `str`), the runtime and shipped `.pyi` stubs also accept compatible NumPy scalars (`numpy.integer`, `numpy.floating`, `numpy.bool_`), Python index-protocol integers (`SupportsIndex`), and real `str` subclasses (reading native stored string content directly). Numeric parameters always reject `bool` and `numpy.bool_`. Refer to the shipped `.pyi` stubs and inline annotations for exact static type signatures.
+Where docstrings and user guides write conceptual scalar types (`int`, `int | float`, `bool`, `str`), rsTimes-owned scalar parameters in the runtime and shipped `.pyi` stubs generally also accept compatible NumPy scalars (`numpy.integer`, `numpy.floating`, `numpy.bool_`), Python index-protocol integers (`SupportsIndex`), and real `str` subclasses (reading native stored string content directly). Numeric parameters always reject `bool` and `numpy.bool_`. Exact acceptance is governed per parameter by the shipped `.pyi` stubs and inline annotations (for example, the NumPy protocol method `Pldt.__array__(copy=...)` accepts only `bool | None`, not `numpy.bool_`).
 
 Install `requirements-typing.txt` in an isolated Python environment, install the
 actual rsTimes wheel to be checked, and prepare the pinned checker:

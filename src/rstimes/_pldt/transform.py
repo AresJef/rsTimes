@@ -304,11 +304,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -335,7 +346,9 @@ class _TransformMethods:
         return _date_operation(self, "adjust", (year, month, day, hour, minute, second, microsecond, nanosecond), "to_datetime")
 
     def to_date(self, year: _ExprOptionalField=None, month: _ExprOptionalField=None, day: _ExprOptionalField=None) -> Pldt | pl.Expr:
-        """Set selected calendar fields and keep the time of day.
+        """Set selected calendar fields, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Parameters
         ----------
@@ -356,11 +369,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -402,11 +426,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -443,11 +478,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -456,6 +502,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "year", (offset, month, day), "to_year")
@@ -484,11 +531,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -497,6 +555,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "quarter", (offset, month, day), "to_quarter")
@@ -522,11 +581,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -535,6 +605,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "month", (offset, day), "to_month")
@@ -560,11 +631,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -573,12 +655,15 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "weekday", (offset, weekday), "to_weekday")
 
     def to_day(self, offset: _ExprIntegerInput) -> Pldt | pl.Expr:
-        """Move by calendar days, keeping the time of day.
+        """Move by calendar days, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Parameters
         ----------
@@ -595,11 +680,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -632,11 +728,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -645,6 +752,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "year", (0, month, day), "to_curr_year")
@@ -669,11 +777,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -682,6 +801,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "year", (-1, month, day), "to_prev_year")
@@ -706,11 +826,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -719,6 +850,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "year", (1, month, day), "to_next_year")
@@ -744,11 +876,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -757,6 +900,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "quarter", (0, month, day), "to_curr_quarter")
@@ -782,11 +926,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -795,6 +950,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "quarter", (-1, month, day), "to_prev_quarter")
@@ -820,11 +976,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -833,6 +1000,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "quarter", (1, month, day), "to_next_quarter")
@@ -855,11 +1023,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -868,6 +1047,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "month", (0, day), "to_curr_month")
@@ -890,11 +1070,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -903,6 +1094,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "month", (-1, day), "to_prev_month")
@@ -925,11 +1117,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -938,6 +1141,7 @@ class _TransformMethods:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
 
         Examples
@@ -972,11 +1176,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -1004,11 +1219,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -1036,11 +1262,22 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or regional calendar
+            rule is invalid. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid values, length mismatches, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -1051,7 +1288,9 @@ class _TransformMethods:
         return _date_operation(self, "weekday", (1, weekday), "to_next_weekday")
 
     def to_monday(self) -> Pldt | pl.Expr:
-        """Move to Monday of the current calendar week, keeping the time of day.
+        """Move to Monday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -1080,7 +1319,9 @@ class _TransformMethods:
         return _date_operation(self, "weekday", (0, 0), "to_monday")
 
     def to_tuesday(self) -> Pldt | pl.Expr:
-        """Move to Tuesday of the current calendar week, keeping the time of day.
+        """Move to Tuesday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -1109,7 +1350,9 @@ class _TransformMethods:
         return _date_operation(self, "weekday", (0, 1), "to_tuesday")
 
     def to_wednesday(self) -> Pldt | pl.Expr:
-        """Move to Wednesday of the current calendar week, keeping the time of day.
+        """Move to Wednesday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -1138,7 +1381,9 @@ class _TransformMethods:
         return _date_operation(self, "weekday", (0, 2), "to_wednesday")
 
     def to_thursday(self) -> Pldt | pl.Expr:
-        """Move to Thursday of the current calendar week, keeping the time of day.
+        """Move to Thursday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -1167,7 +1412,9 @@ class _TransformMethods:
         return _date_operation(self, "weekday", (0, 3), "to_thursday")
 
     def to_friday(self) -> Pldt | pl.Expr:
-        """Move to Friday of the current calendar week, keeping the time of day.
+        """Move to Friday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -1196,7 +1443,9 @@ class _TransformMethods:
         return _date_operation(self, "weekday", (0, 4), "to_friday")
 
     def to_saturday(self) -> Pldt | pl.Expr:
-        """Move to Saturday of the current calendar week, keeping the time of day.
+        """Move to Saturday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -1225,7 +1474,9 @@ class _TransformMethods:
         return _date_operation(self, "weekday", (0, 5), "to_saturday")
 
     def to_sunday(self) -> Pldt | pl.Expr:
-        """Move to Sunday of the current calendar week, keeping the time of day.
+        """Move to Sunday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -1254,7 +1505,9 @@ class _TransformMethods:
         return _date_operation(self, "weekday", (0, 6), "to_sunday")
 
     def to_yesterday(self) -> Pldt | pl.Expr:
-        """Move to the previous local calendar day, keeping the time of day.
+        """Move to the previous local calendar day, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -1283,7 +1536,9 @@ class _TransformMethods:
         return _date_operation(self, "day", (-1,), "to_yesterday")
 
     def to_tomorrow(self) -> Pldt | pl.Expr:
-        """Move to the next local calendar day, keeping the time of day.
+        """Move to the next local calendar day, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -1359,11 +1614,23 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            An increment cannot be represented at the current unit without
+            precision loss, or a field or collection length/shape is invalid.
+            On Expr.pldt, invalid Python option values fail when the
+            expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            precision loss, invalid values, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----
@@ -1471,11 +1738,23 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            An increment cannot be represented at the current unit without
+            precision loss, or a field or collection length/shape is invalid.
+            On Expr.pldt, invalid Python option values fail when the
+            expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity. On Expr.pldt, out-of-range literal Python
+            integers fail when the expression is created.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            precision loss, invalid values, regional range errors, or unit
+            overflow fail during select or collect.
 
         Notes
         -----

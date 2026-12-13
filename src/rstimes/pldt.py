@@ -238,10 +238,10 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Raises
         ------
         TypeError
-            An input type, scalar protocol, shape or parameter role is unsupported.
+            An input type, element type, or option type is unsupported.
         ValueError
-            A field, precision conversion, target timezone or localization policy
-            is invalid or unsupported.
+            An input is not one-dimensional, or a field, precision conversion,
+            target timezone, or localization policy is invalid or unsupported.
         OverflowError
             A true value cannot be represented at the chosen unit.
 
@@ -342,10 +342,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -414,10 +412,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -461,10 +457,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -494,10 +488,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -527,10 +519,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -580,10 +570,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -644,10 +632,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -695,10 +681,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -739,10 +723,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -793,10 +775,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -848,10 +828,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -908,10 +886,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -966,10 +942,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -994,9 +968,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             represent the result. An explicit missing component makes a missing row; it is not a preserve
             sentinel.
         week : integer or one-dimensional integer collection or None
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer ISO week number, scalar or equal-length column. Values below 1
+            raise ValueError; values above the year's last ISO week select that
+            last week. An explicit missing component makes a missing row.
         weekday : integer or one-dimensional integer collection or None
             ISO weekday: Monday 1 through Sunday 7. Values below 1 fail, values above 7 select Sunday; an
             explicit missing component makes a missing row.
@@ -1027,10 +1001,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1059,9 +1031,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             represent the result. An explicit missing component makes a missing row; it is not a preserve
             sentinel.
         doy : integer or one-dimensional integer collection or None
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer one-based day of year, scalar or equal-length column. Values
+            below 1 raise ValueError; values above the year's last day select that
+            last day. An explicit missing component makes a missing row.
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
@@ -1089,10 +1061,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1151,10 +1121,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1211,10 +1179,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1301,10 +1267,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1384,10 +1348,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1421,10 +1383,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1466,10 +1426,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1517,10 +1475,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1676,6 +1632,8 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             An export option has an unsupported type.
         OverflowError
             A valid int64 MIN tick collides with NumPy NaT while allow_nat_collision=False.
+        RuntimeError
+            allow_copy=False was requested when exporting requires a copy.
 
         Examples
         --------
@@ -1875,9 +1833,11 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Raises
         ------
         TypeError
-            A supported operand has incompatible shape or invalid elements.
+            A supported collection contains an invalid element type.
         ValueError
-            A field, precision conversion, or regional rule cannot be applied.
+            A collection is not one-dimensional or does not match this column's
+            length, or a field, precision conversion, or regional rule cannot be
+            applied.
         OverflowError
             The resulting date exceeds the current unit's capacity.
         """
@@ -1901,9 +1861,11 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Raises
         ------
         TypeError
-            A supported operand has incompatible shape or invalid elements.
+            A supported collection contains an invalid element type.
         ValueError
-            A field, precision conversion, or regional rule cannot be applied.
+            A collection is not one-dimensional or does not match this column's
+            length, or a field, precision conversion, or regional rule cannot be
+            applied.
         OverflowError
             The resulting date exceeds the current unit's capacity.
         """
@@ -1922,18 +1884,22 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Returns
         -------
         Self | pl.Series | NotImplementedType
-            Adjusted Pldt when subtracting a Delta or duration, a Polars
-            Duration Series when subtracting dates, or NotImplemented for
+            Adjusted Pldt at this column's fixed unit when subtracting a Delta
+            or duration, a Polars Duration Series at the finer common date
+            resolution when subtracting dates, or NotImplemented for
             unsupported operands.
 
         Raises
         ------
         TypeError
-            Operands mix naive and aware dates or have incompatible shapes.
+            Operands mix naive and aware dates or a supported collection contains
+            an invalid element type.
         ValueError
-            A field, precision conversion, or regional rule cannot be applied.
+            A collection is not one-dimensional or does not match this column's
+            length, or a field, precision conversion, or regional rule cannot be
+            applied.
         OverflowError
-            The resulting date or duration exceeds the current unit's capacity.
+            The resulting date or duration exceeds unit capacity.
         """
         return _binary_eager(self, other, subtract=True)
 

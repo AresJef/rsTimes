@@ -766,7 +766,7 @@ class _QueryMethods:
             Unsupported Python arguments, including a literal None target, fail
             when the expression is created. Eager calls also raise TypeError for a missing target.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A target value, name, or collection length/shape is invalid.
         OverflowError
             The true final result exceeds the current unit/target capacity.
         polars.exceptions.ComputeError
@@ -799,11 +799,20 @@ class _QueryMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A target value, name, or collection length or shape is invalid. On
+            Expr.pldt, invalid Python option values fail when the expression is
+            created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid target values, length mismatches, or regional range errors
+            fail during select or collect.
 
         Notes
         -----
@@ -832,7 +841,7 @@ class _QueryMethods:
             Unsupported Python arguments, including a literal None target, fail
             when the expression is created. Eager calls also raise TypeError for a missing target.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A target value, name, or collection length/shape is invalid.
         OverflowError
             The true final result exceeds the current unit/target capacity.
         polars.exceptions.ComputeError
@@ -865,11 +874,20 @@ class _QueryMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or eager source dtype has an unsupported type, or a
+            numeric argument received a boolean. On Expr.pldt, invalid Python
+            option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A target value, name, or collection length or shape is invalid. On
+            Expr.pldt, invalid Python option values fail when the expression is
+            created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            invalid target values, length mismatches, or regional range errors
+            fail during select or collect.
 
         Notes
         -----
@@ -900,7 +918,7 @@ class _QueryMethods:
             Unsupported Python arguments, including a literal None target, fail
             when the expression is created. Eager calls also raise TypeError for a missing target.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A target value, name, or collection length/shape is invalid.
         OverflowError
             The true final result exceeds the current unit/target capacity.
         polars.exceptions.ComputeError
@@ -959,7 +977,7 @@ class _QueryMethods:
             Unsupported Python arguments, including a literal None target, fail
             when the expression is created. Eager calls also raise TypeError for a missing target.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A target value, name, or collection length/shape is invalid.
         OverflowError
             The true final result exceeds the current unit/target capacity.
         polars.exceptions.ComputeError

@@ -154,19 +154,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -182,7 +182,9 @@ class Pldt(pl.Series):
         ...
 
     def to_date(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None) -> Self:
-        """Set selected calendar fields and keep the time of day.
+        """Set selected calendar fields, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Parameters
         ----------
@@ -197,19 +199,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -241,19 +243,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -280,23 +282,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -319,23 +322,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -355,23 +359,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -391,29 +396,32 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
 
     def to_day(self, offset: _IntegerInput) -> Self:
-        """Move by calendar days, keeping the time of day.
+        """Move by calendar days, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Parameters
         ----------
@@ -424,19 +432,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -459,23 +467,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -494,23 +503,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -529,23 +539,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -565,23 +576,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -601,23 +613,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -637,23 +650,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -670,23 +684,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -703,23 +718,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -736,23 +752,24 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
 
         Examples
@@ -774,19 +791,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
@@ -802,19 +819,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
@@ -830,226 +847,226 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_monday(self) -> Self:
-        """Move to Monday of the current calendar week, keeping the time of day.
+        """Move to Monday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_tuesday(self) -> Self:
-        """Move to Tuesday of the current calendar week, keeping the time of day.
+        """Move to Tuesday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_wednesday(self) -> Self:
-        """Move to Wednesday of the current calendar week, keeping the time of day.
+        """Move to Wednesday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_thursday(self) -> Self:
-        """Move to Thursday of the current calendar week, keeping the time of day.
+        """Move to Thursday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_friday(self) -> Self:
-        """Move to Friday of the current calendar week, keeping the time of day.
+        """Move to Friday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_saturday(self) -> Self:
-        """Move to Saturday of the current calendar week, keeping the time of day.
+        """Move to Saturday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_sunday(self) -> Self:
-        """Move to Sunday of the current calendar week, keeping the time of day.
+        """Move to Sunday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_yesterday(self) -> Self:
-        """Move to the previous local calendar day, keeping the time of day.
+        """Move to the previous local calendar day, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_tomorrow(self) -> Self:
-        """Move to the next local calendar day, keeping the time of day.
+        """Move to the next local calendar day, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
@@ -1095,19 +1112,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -1169,19 +1186,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -1204,19 +1221,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day has no
+            valid local datetime.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Examples
         --------
@@ -1237,17 +1254,18 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Examples
         --------
@@ -1270,19 +1288,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day has no
+            valid local datetime.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Examples
         --------
@@ -1303,17 +1321,18 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
         """
         ...
 
@@ -1331,19 +1350,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day has no
+            valid local datetime.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Examples
         --------
@@ -1364,17 +1383,18 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Examples
         --------
@@ -1397,19 +1417,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day has no
+            valid local datetime.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Examples
         --------
@@ -1430,17 +1450,18 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
         """
         ...
 
@@ -1452,20 +1473,18 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
@@ -1481,19 +1500,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day has no
+            valid local datetime.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -1526,19 +1545,19 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Examples
         --------
@@ -1554,15 +1573,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1575,15 +1593,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1596,15 +1613,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1617,15 +1633,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1638,15 +1653,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1659,15 +1673,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1680,17 +1693,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -1701,17 +1711,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -1722,15 +1729,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1743,15 +1749,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1764,15 +1769,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1785,15 +1789,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1806,17 +1809,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -1827,15 +1827,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1852,9 +1851,7 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1866,15 +1863,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1886,15 +1882,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1906,15 +1901,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1926,15 +1920,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1946,15 +1939,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1966,15 +1958,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1986,15 +1977,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2006,15 +1996,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2026,15 +2015,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2052,8 +2040,9 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -2084,17 +2073,19 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
         """
         ...
 
@@ -2109,8 +2100,9 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -2141,17 +2133,19 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
         """
         ...
 
@@ -2167,8 +2161,9 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -2193,15 +2188,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2220,8 +2214,9 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -2246,15 +2241,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2266,15 +2260,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2286,17 +2279,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -2306,17 +2296,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -2365,9 +2352,7 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2384,11 +2369,7 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -2404,17 +2385,17 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The utc argument or source dtype has an unsupported type.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the converted value exceeds the output numeric capacity.
 
         Examples
         --------
@@ -2439,17 +2420,17 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The utc argument or source dtype has an unsupported type.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the converted value exceeds the output numeric capacity.
 
         Examples
         --------
@@ -2465,15 +2446,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2485,8 +2465,9 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -2514,8 +2495,9 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -2534,8 +2516,9 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -2554,15 +2537,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2582,17 +2564,20 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            A formatting option or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A formatting option (such as sep, timespec, format, or locale) is invalid
+            or unsupported.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone or
+            formatter year bounds.
         """
         ...
 
@@ -2609,17 +2594,20 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            A formatting option or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A formatting option (such as sep, timespec, format, or locale) is invalid
+            or unsupported.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone or
+            formatter year bounds.
 
         Examples
         --------
@@ -2635,15 +2623,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2661,17 +2648,20 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            A formatting option or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A formatting option (such as sep, timespec, format, or locale) is invalid
+            or unsupported.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone or
+            formatter year bounds.
         """
         ...
 
@@ -2687,17 +2677,20 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            A formatting option or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A formatting option (such as sep, timespec, format, or locale) is invalid
+            or unsupported.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone or
+            formatter year bounds.
         """
         ...
 
@@ -2707,15 +2700,14 @@ class Pldt(pl.Series):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2876,10 +2868,10 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An input type, scalar protocol, shape or parameter role is unsupported.
+            An input type, element type, or option type is unsupported.
         ValueError
-            A field, precision conversion, target timezone or localization policy
-            is invalid or unsupported.
+            An input is not one-dimensional, or a field, precision conversion,
+            target timezone, or localization policy is invalid or unsupported.
         OverflowError
             A true value cannot be represented at the chosen unit.
 
@@ -2954,10 +2946,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3020,10 +3010,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3066,10 +3054,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3099,10 +3085,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3132,10 +3116,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3185,10 +3167,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3248,10 +3228,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3298,10 +3276,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3341,10 +3317,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3394,10 +3368,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3448,10 +3420,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3507,10 +3477,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3564,10 +3532,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3591,9 +3557,9 @@ class Pldt(pl.Series):
             represent the result. An explicit missing component makes a missing row; it is not a preserve
             sentinel.
         week : integer or one-dimensional integer collection or None
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer ISO week number, scalar or equal-length column. Values below 1
+            raise ValueError; values above the year's last ISO week select that
+            last week. An explicit missing component makes a missing row.
         weekday : integer or one-dimensional integer collection or None
             ISO weekday: Monday 1 through Sunday 7. Values below 1 fail, values above 7 select Sunday; an
             explicit missing component makes a missing row.
@@ -3624,10 +3590,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3655,9 +3619,9 @@ class Pldt(pl.Series):
             represent the result. An explicit missing component makes a missing row; it is not a preserve
             sentinel.
         doy : integer or one-dimensional integer collection or None
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer one-based day of year, scalar or equal-length column. Values
+            below 1 raise ValueError; values above the year's last day select that
+            last day. An explicit missing component makes a missing row.
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
@@ -3685,10 +3649,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3746,10 +3708,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3805,10 +3765,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3894,10 +3852,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -3973,10 +3929,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -4010,10 +3964,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -4055,10 +4007,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -4106,10 +4056,8 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -4262,6 +4210,8 @@ class Pldt(pl.Series):
             An export option has an unsupported type.
         OverflowError
             A valid int64 MIN tick collides with NumPy NaT while allow_nat_collision=False.
+        RuntimeError
+            allow_copy=False was requested when exporting requires a copy.
 
         Examples
         --------
@@ -4407,9 +4357,11 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            A supported operand has incompatible shape or invalid elements.
+            A supported collection contains an invalid element type.
         ValueError
-            A field, precision conversion, or regional rule cannot be applied.
+            A collection is not one-dimensional or does not match this column's
+            length, or a field, precision conversion, or regional rule cannot be
+            applied.
         OverflowError
             The resulting date exceeds the current unit's capacity.
         """
@@ -4451,9 +4403,11 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            A supported operand has incompatible shape or invalid elements.
+            A supported collection contains an invalid element type.
         ValueError
-            A field, precision conversion, or regional rule cannot be applied.
+            A collection is not one-dimensional or does not match this column's
+            length, or a field, precision conversion, or regional rule cannot be
+            applied.
         OverflowError
             The resulting date exceeds the current unit's capacity.
         """
@@ -4488,7 +4442,9 @@ class Pldt(pl.Series):
         Returns
         -------
         polars.Series
-            Duration at the source unit, with original missing positions.
+            Polars Duration Series at the finer common resolution required by the two
+            date operands (without discarding a nonzero sub-unit tail), preserving
+            original missing positions.
         """
         ...
 
@@ -4506,18 +4462,22 @@ class Pldt(pl.Series):
         Returns
         -------
         Self | pl.Series | NotImplementedType
-            Adjusted Pldt when subtracting a Delta or duration, a Polars
-            Duration Series when subtracting dates, or NotImplemented for
+            Adjusted Pldt at this column's fixed unit when subtracting a Delta
+            or duration, a Polars Duration Series at the finer common date
+            resolution when subtracting dates, or NotImplemented for
             unsupported operands.
 
         Raises
         ------
         TypeError
-            Operands mix naive and aware dates or have incompatible shapes.
+            Operands mix naive and aware dates or a supported collection contains
+            an invalid element type.
         ValueError
-            A field, precision conversion, or regional rule cannot be applied.
+            A collection is not one-dimensional or does not match this column's
+            length, or a field, precision conversion, or regional rule cannot be
+            applied.
         OverflowError
-            The resulting date or duration exceeds the current unit's capacity.
+            The resulting date or duration exceeds unit capacity.
         """
         ...
 
@@ -4527,8 +4487,8 @@ class Pldt(pl.Series):
 
         Returns
         -------
-        _SeriesNamespace[Self]
-            Native date operations; ordinary replace/round/diff stay Polars methods.
+        Series.pldt accessor
+            Eager date accessor on this Pldt; ordinary replace/round/diff stay Polars methods.
 
         Examples
         --------
@@ -4547,7 +4507,7 @@ class _SeriesNamespace(Generic[_PldtT]):
 
     Returns
     -------
-    _SeriesNamespace
+    Series.pldt accessor
         Date results are Pldt; actual Pldt subclass receivers retain their class.
 
     Notes
@@ -4591,19 +4551,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -4619,7 +4579,9 @@ class _SeriesNamespace(Generic[_PldtT]):
         ...
 
     def to_date(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None) -> _PldtT:
-        """Set selected calendar fields and keep the time of day.
+        """Set selected calendar fields, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Parameters
         ----------
@@ -4634,19 +4596,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -4678,19 +4640,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -4717,23 +4679,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -4756,23 +4719,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -4792,23 +4756,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -4828,29 +4793,32 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
 
     def to_day(self, offset: _IntegerInput) -> _PldtT:
-        """Move by calendar days, keeping the time of day.
+        """Move by calendar days, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Parameters
         ----------
@@ -4861,19 +4829,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -4896,23 +4864,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -4931,23 +4900,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -4966,23 +4936,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -5002,23 +4973,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -5038,23 +5010,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -5074,23 +5047,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -5107,23 +5081,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -5140,23 +5115,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -5173,23 +5149,24 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
 
         Examples
@@ -5211,19 +5188,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
@@ -5239,19 +5216,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
@@ -5267,226 +5244,226 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_monday(self) -> _PldtT:
-        """Move to Monday of the current calendar week, keeping the time of day.
+        """Move to Monday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_tuesday(self) -> _PldtT:
-        """Move to Tuesday of the current calendar week, keeping the time of day.
+        """Move to Tuesday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_wednesday(self) -> _PldtT:
-        """Move to Wednesday of the current calendar week, keeping the time of day.
+        """Move to Wednesday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_thursday(self) -> _PldtT:
-        """Move to Thursday of the current calendar week, keeping the time of day.
+        """Move to Thursday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_friday(self) -> _PldtT:
-        """Move to Friday of the current calendar week, keeping the time of day.
+        """Move to Friday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_saturday(self) -> _PldtT:
-        """Move to Saturday of the current calendar week, keeping the time of day.
+        """Move to Saturday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_sunday(self) -> _PldtT:
-        """Move to Sunday of the current calendar week, keeping the time of day.
+        """Move to Sunday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_yesterday(self) -> _PldtT:
-        """Move to the previous local calendar day, keeping the time of day.
+        """Move to the previous local calendar day, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
     def to_tomorrow(self) -> _PldtT:
-        """Move to the next local calendar day, keeping the time of day.
+        """Move to the next local calendar day, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
@@ -5532,19 +5509,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -5610,19 +5587,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -5645,19 +5622,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day has no
+            valid local datetime.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Examples
         --------
@@ -5678,17 +5655,18 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Examples
         --------
@@ -5711,19 +5689,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day has no
+            valid local datetime.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Examples
         --------
@@ -5744,17 +5722,18 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
         """
         ...
 
@@ -5772,19 +5751,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day has no
+            valid local datetime.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Examples
         --------
@@ -5805,17 +5784,18 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Examples
         --------
@@ -5838,19 +5818,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day has no
+            valid local datetime.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Examples
         --------
@@ -5871,17 +5851,18 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
         """
         ...
 
@@ -5893,20 +5874,18 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An unsupported source dtype cannot be read as a date column.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            The selected local day has no valid regional datetime.
         OverflowError
-            A date falls outside the supported range of its named time zone.
-            The result may also exceed its unit's capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
         """
         ...
 
@@ -5922,19 +5901,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day has no
+            valid local datetime.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Notes
         -----
@@ -5969,19 +5948,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, selector, collection length/shape, or precision conversion is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the result exceeds its unit's capacity.
 
         Examples
         --------
@@ -5997,15 +5976,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6018,15 +5996,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6039,15 +6016,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6060,15 +6036,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6081,15 +6056,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6102,15 +6076,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6123,17 +6096,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -6144,17 +6114,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -6165,15 +6132,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6186,15 +6152,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6207,15 +6172,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6228,15 +6192,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6249,17 +6212,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -6270,15 +6230,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6295,9 +6254,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6309,15 +6266,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6329,15 +6285,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6349,15 +6304,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6369,15 +6323,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6389,15 +6342,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6409,15 +6361,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6429,15 +6380,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6449,15 +6399,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6469,15 +6418,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6495,8 +6443,9 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -6527,17 +6476,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
         """
         ...
 
@@ -6552,8 +6503,9 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -6584,17 +6536,19 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone.
         """
         ...
 
@@ -6610,8 +6564,9 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -6636,15 +6591,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6663,8 +6617,9 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -6689,15 +6644,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6709,15 +6663,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6729,17 +6682,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -6749,17 +6699,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -6809,9 +6756,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6828,11 +6773,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit or target capacity.
+            An unsupported source dtype cannot be read as a date column.
         """
         ...
 
@@ -6848,17 +6789,17 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The utc argument or source dtype has an unsupported type.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the converted value exceeds the output numeric capacity.
 
         Examples
         --------
@@ -6883,17 +6824,17 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The utc argument or source dtype has an unsupported type.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone,
+            or the converted value exceeds the output numeric capacity.
 
         Examples
         --------
@@ -6912,15 +6853,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6932,8 +6872,9 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -6964,8 +6905,9 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -6984,8 +6926,9 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -7004,15 +6947,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -7032,17 +6974,20 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            A formatting option or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A formatting option (such as sep, timespec, format, or locale) is invalid
+            or unsupported.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone or
+            formatter year bounds.
         """
         ...
 
@@ -7059,17 +7004,20 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            A formatting option or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A formatting option (such as sep, timespec, format, or locale) is invalid
+            or unsupported.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone or
+            formatter year bounds.
 
         Examples
         --------
@@ -7088,15 +7036,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -7114,17 +7061,20 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            A formatting option or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A formatting option (such as sep, timespec, format, or locale) is invalid
+            or unsupported.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone or
+            formatter year bounds.
         """
         ...
 
@@ -7140,17 +7090,20 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            A formatting option or source dtype has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A formatting option (such as sep, timespec, format, or locale) is invalid
+            or unsupported.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside the supported range of its named time zone or
+            formatter year bounds.
         """
         ...
 
@@ -7160,15 +7113,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -7291,8 +7243,9 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         pl.Series
-            Native result Series with the operation's dtype and original row order/null role; it is not
-            wrapped as Pldt.
+            Plain Polars Series (not wrapped as Pldt) preserving the input column name
+            and row order (boolean predicates return False for null dates; other
+            operations propagate null).
 
         Raises
         ------
@@ -7333,10 +7286,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -7367,10 +7318,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -7401,10 +7350,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -7548,10 +7495,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -7631,10 +7576,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -7686,10 +7629,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -7736,10 +7677,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -7758,9 +7697,9 @@ class _SeriesNamespace(Generic[_PldtT]):
         Parameters
         ----------
         week : integer or one-dimensional integer collection or None
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer ISO week number, scalar or equal-length column. Values below 1
+            raise ValueError; values above the year's last ISO week select that
+            last week. An explicit missing component makes a missing row.
         weekday : integer or one-dimensional integer collection or None
             ISO weekday: Monday 1 through Sunday 7. Values below 1 fail, values above 7 select Sunday; an
             explicit missing component makes a missing row.
@@ -7788,10 +7727,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -7810,9 +7747,9 @@ class _SeriesNamespace(Generic[_PldtT]):
         Parameters
         ----------
         doy : integer or one-dimensional integer collection or None
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer one-based day of year, scalar or equal-length column. Values
+            below 1 raise ValueError; values above the year's last day select that
+            last day. An explicit missing component makes a missing row.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -7837,10 +7774,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -7906,10 +7841,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -7968,10 +7901,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -8068,10 +7999,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -8114,10 +8043,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -8153,10 +8080,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -8198,10 +8123,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -8243,10 +8166,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -8323,10 +8244,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -8360,10 +8279,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -8405,10 +8322,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -8456,10 +8371,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -8487,7 +8400,7 @@ class _ExprNamespace:
 
     Returns
     -------
-    _ExprNamespace
+    Expr.pldt accessor
         Operations return native pl.Expr, with schema fixed before execution.
 
     Notes
@@ -8536,11 +8449,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8560,7 +8480,9 @@ class _ExprNamespace:
         ...
 
     def to_date(self, year: _ExprOptionalField=None, month: _ExprOptionalField=None, day: _ExprOptionalField=None) -> pl.Expr:
-        """Set selected calendar fields and keep the time of day.
+        """Set selected calendar fields, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Parameters
         ----------
@@ -8580,11 +8502,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8625,11 +8554,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8665,11 +8601,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8678,6 +8621,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -8705,11 +8649,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8718,6 +8669,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -8742,11 +8694,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8755,6 +8714,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -8779,11 +8739,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8792,12 +8759,15 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
 
     def to_day(self, offset: _ExprIntegerInput) -> pl.Expr:
-        """Move by calendar days, keeping the time of day.
+        """Move by calendar days, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Parameters
         ----------
@@ -8813,11 +8783,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8849,11 +8826,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8862,6 +8846,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -8885,11 +8870,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8898,6 +8890,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -8921,11 +8914,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8934,6 +8934,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -8958,11 +8959,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -8971,6 +8979,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -8995,11 +9004,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -9008,6 +9024,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -9032,11 +9049,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -9045,6 +9069,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -9066,11 +9091,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -9079,6 +9111,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -9100,11 +9133,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -9113,6 +9153,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         ...
@@ -9134,11 +9175,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -9147,6 +9195,7 @@ class _ExprNamespace:
         An execution error can report a position within its input batch.
 
         Optional selectors use None to keep the source position when it fits.
+        The time of day is kept when it exists on the target day; when a regional DST gap skips that clock, it adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
 
         Examples
@@ -9173,11 +9222,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -9204,11 +9260,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -9235,11 +9298,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python field, selector,
+            or collection length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values, length
+            mismatches, regional range errors, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -9250,7 +9320,9 @@ class _ExprNamespace:
         ...
 
     def to_monday(self) -> pl.Expr:
-        """Move to Monday of the current calendar week, keeping the time of day.
+        """Move to Monday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -9271,7 +9343,9 @@ class _ExprNamespace:
         ...
 
     def to_tuesday(self) -> pl.Expr:
-        """Move to Tuesday of the current calendar week, keeping the time of day.
+        """Move to Tuesday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -9292,7 +9366,9 @@ class _ExprNamespace:
         ...
 
     def to_wednesday(self) -> pl.Expr:
-        """Move to Wednesday of the current calendar week, keeping the time of day.
+        """Move to Wednesday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -9313,7 +9389,9 @@ class _ExprNamespace:
         ...
 
     def to_thursday(self) -> pl.Expr:
-        """Move to Thursday of the current calendar week, keeping the time of day.
+        """Move to Thursday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -9334,7 +9412,9 @@ class _ExprNamespace:
         ...
 
     def to_friday(self) -> pl.Expr:
-        """Move to Friday of the current calendar week, keeping the time of day.
+        """Move to Friday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -9355,7 +9435,9 @@ class _ExprNamespace:
         ...
 
     def to_saturday(self) -> pl.Expr:
-        """Move to Saturday of the current calendar week, keeping the time of day.
+        """Move to Saturday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -9376,7 +9458,9 @@ class _ExprNamespace:
         ...
 
     def to_sunday(self) -> pl.Expr:
-        """Move to Sunday of the current calendar week, keeping the time of day.
+        """Move to Sunday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -9397,7 +9481,9 @@ class _ExprNamespace:
         ...
 
     def to_yesterday(self) -> pl.Expr:
-        """Move to the previous local calendar day, keeping the time of day.
+        """Move to the previous local calendar day, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -9418,7 +9504,9 @@ class _ExprNamespace:
         ...
 
     def to_tomorrow(self) -> pl.Expr:
-        """Move to the next local calendar day, keeping the time of day.
+        """Move to the next local calendar day, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day, the clock adjusts across the gap in the direction of the move (forward when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -9485,11 +9573,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric increment.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python increment or collection
+            length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; precision loss at the
+            column's unit, invalid values, regional range errors, or unit overflow
+            fail during select or collect.
 
         Notes
         -----
@@ -9568,11 +9663,18 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric increment.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python increment or collection
+            length/shape.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python integer exceeds the supported native range when creating
+            the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; precision loss at the
+            column's unit, invalid values, regional range errors, or unit overflow
+            fail during select or collect.
 
         Notes
         -----
@@ -9604,11 +9706,12 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported unit argument type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an unknown or invalid unit name.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; missing regional days,
+            regional range errors, or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -9640,11 +9743,12 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported unit argument type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an unknown or invalid unit name.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; regional range errors
+            fail during select or collect.
 
         Notes
         -----
@@ -9678,11 +9782,12 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported unit argument type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an unknown or invalid unit name.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; missing regional days,
+            regional range errors, or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -9714,11 +9819,12 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported unit argument type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an unknown or invalid unit name.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; regional range errors
+            fail during select or collect.
 
         Notes
         -----
@@ -9747,11 +9853,12 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported unit argument type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an unknown or invalid unit name.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; missing regional days,
+            regional range errors, or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -9783,11 +9890,12 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported unit argument type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an unknown or invalid unit name.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; regional range errors
+            fail during select or collect.
 
         Notes
         -----
@@ -9821,11 +9929,12 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported unit argument type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an unknown or invalid unit name.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; missing regional days,
+            regional range errors, or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -9857,11 +9966,12 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported unit argument type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an unknown or invalid unit name.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; regional range errors
+            fail during select or collect.
 
         Notes
         -----
@@ -9911,11 +10021,12 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported unit argument type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an unknown or invalid unit name.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; missing regional days,
+            regional range errors, or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -9959,11 +10070,13 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported precision type, including
+            a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects a negative precision value.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; regional range errors or
+            unit overflow fail during select or collect.
 
         Notes
         -----
@@ -10517,12 +10630,11 @@ class _ExprNamespace:
             Unsupported Python arguments, including a literal None target, fail
             when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A target value or collection length/shape is invalid.
         polars.exceptions.ComputeError
-            If a target expression with a valid dtype yields a null, Polars raises this
-            error while evaluating the rows in select or collect.
+            Unsupported input dtypes fail during planning; if a target expression
+            yields a null or a date falls outside its named time zone's range,
+            Polars raises this error during select or collect.
 
         Notes
         -----
@@ -10549,11 +10661,13 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python target type,
+            including a boolean passed to a numeric target.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an invalid target value, name, or shape.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid target values,
+            length mismatches, or regional range errors fail during select or collect.
 
         Notes
         -----
@@ -10582,12 +10696,11 @@ class _ExprNamespace:
             Unsupported Python arguments, including a literal None target, fail
             when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A target value, month name, or collection length/shape is invalid.
         polars.exceptions.ComputeError
-            If a target expression with a valid dtype yields a null, Polars raises this
-            error while evaluating the rows in select or collect.
+            Unsupported input dtypes fail during planning; if a target expression
+            yields a null or a date falls outside its named time zone's range,
+            Polars raises this error during select or collect.
 
         Notes
         -----
@@ -10614,11 +10727,13 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python target type,
+            including a boolean passed to a numeric target.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an invalid target value, name, or shape.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid target values,
+            length mismatches, or regional range errors fail during select or collect.
 
         Notes
         -----
@@ -10649,12 +10764,11 @@ class _ExprNamespace:
             Unsupported Python arguments, including a literal None target, fail
             when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A target value or collection length/shape is invalid.
         polars.exceptions.ComputeError
-            If a target expression with a valid dtype yields a null, Polars raises this
-            error while evaluating the rows in select or collect.
+            Unsupported input dtypes fail during planning; if a target expression
+            yields a null or a date falls outside its named time zone's range,
+            Polars raises this error during select or collect.
 
         Notes
         -----
@@ -10704,12 +10818,14 @@ class _ExprNamespace:
             Unsupported Python arguments, including a literal None target, fail
             when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A target value or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python year exceeds the supported native range when creating
+            the expression.
         polars.exceptions.ComputeError
-            If a target expression with a valid dtype yields a null, Polars raises this
-            error while evaluating the rows in select or collect.
+            Unsupported input dtypes fail during planning; if a target expression
+            yields a null, a date falls outside its named time zone's range, or a
+            count overflows, Polars raises this error during select or collect.
 
         Notes
         -----
@@ -10899,11 +11015,10 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an unsupported utc option type.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; regional range errors or
+            numeric overflow fail during select or collect.
 
         Notes
         -----
@@ -10940,11 +11055,10 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an unsupported utc option type.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; regional range errors or
+            numeric overflow fail during select or collect.
 
         Notes
         -----
@@ -11104,11 +11218,13 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an invalid formatting option (such as sep,
+            timespec, format, locale, or an eager-only strftime directive).
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; regional range or
+            formatting errors fail during select or collect.
 
         Notes
         -----
@@ -11136,11 +11252,13 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an invalid formatting option (such as sep,
+            timespec, format, locale, or an eager-only strftime directive).
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; regional range or
+            formatting errors fail during select or collect.
 
         Notes
         -----
@@ -11198,11 +11316,13 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an invalid formatting option (such as sep,
+            timespec, format, locale, or an eager-only strftime directive).
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; regional range or
+            formatting errors fail during select or collect.
 
         Notes
         -----
@@ -11229,11 +11349,13 @@ class _ExprNamespace:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            Creating the expression rejects an unsupported Python option type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
+            Creating the expression rejects an invalid formatting option (such as sep,
+            timespec, format, locale, or an eager-only strftime directive).
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; regional range or
+            formatting errors fail during select or collect.
 
         Notes
         -----
@@ -11747,7 +11869,8 @@ class _ExprNamespace:
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
+            Some unsupported input dtypes fail during planning, while other
+            unsupported dtypes (such as string columns), invalid values,
             precision loss, localization failures, or unit overflow fail during
             select or collect.
 
@@ -11806,9 +11929,10 @@ class _ExprNamespace:
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes fail during planning, while others
+            (such as string or floating-point columns) are checked during
+            evaluation; invalid values, precision loss, localization failures,
+            or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -11824,9 +11948,9 @@ class _ExprNamespace:
         Parameters
         ----------
         week : integer or one-dimensional integer collection or None or polars.Expr
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer ISO week number, scalar or equal-length column. Values below 1
+            raise ValueError; values above the year's last ISO week select that
+            last week. An explicit missing component makes a missing row.
         weekday : integer or one-dimensional integer collection or None or polars.Expr
             ISO weekday: Monday 1 through Sunday 7. Values below 1 fail, values above 7 select Sunday; an
             explicit missing component makes a missing row.
@@ -11867,9 +11991,10 @@ class _ExprNamespace:
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes fail during planning, while others
+            (such as string or floating-point columns) are checked during
+            evaluation; invalid values, precision loss, localization failures,
+            or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -11885,9 +12010,9 @@ class _ExprNamespace:
         Parameters
         ----------
         doy : integer or one-dimensional integer collection or None or polars.Expr
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer one-based day of year, scalar or equal-length column. Values
+            below 1 raise ValueError; values above the year's last day select that
+            last day. An explicit missing component makes a missing row.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -11925,9 +12050,10 @@ class _ExprNamespace:
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes fail during planning, while others
+            (such as string or floating-point columns) are checked during
+            evaluation; invalid values, precision loss, localization failures,
+            or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -11997,9 +12123,11 @@ class _ExprNamespace:
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Missing required options for a source dtype (such as String input
+            without an explicit unit) fail during planning; other unsupported
+            dtypes (such as floating-point columns), invalid text, precision
+            loss, localization failures, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -12117,6 +12245,20 @@ class _ExprNamespace:
             A native expression that evaluates to dates with the source column name
             and null positions.
 
+        Raises
+        ------
+        TypeError
+            Creating the expression rejects an unsupported Python option type.
+        ValueError
+            Creating the expression rejects an invalid unit, timezone, or
+            localization policy.
+        polars.exceptions.ComputeError
+            Some unsupported input dtypes or missing required options (such as a
+            floating-point source with unit=None) fail during planning, while
+            other unsupported dtypes (such as string columns), invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
+
         Notes
         -----
         A requested unit must represent every result exactly. Use a finer unit
@@ -12180,9 +12322,10 @@ class _ExprNamespace:
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes fail during planning, while others
+            (such as string or floating-point columns) are checked during
+            evaluation; invalid values, precision loss, localization failures,
+            or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -12236,9 +12379,10 @@ class _ExprNamespace:
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes or missing required options (such as a
+            floating-point source with unit=None) fail during planning, while
+            other unsupported dtypes (such as string columns), invalid values,
+            precision loss, or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -12285,9 +12429,10 @@ class _ExprNamespace:
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes or missing required options (such as a
+            floating-point source with unit=None) fail during planning, while
+            other unsupported dtypes (such as string columns), invalid values,
+            precision loss, or unit overflow fail during select or collect.
 
         Notes
         -----

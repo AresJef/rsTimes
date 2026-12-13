@@ -154,11 +154,17 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The utc argument or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the converted value
+            exceeds the output numeric capacity.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            regional range errors or numeric overflow fail during select or
+            collect.
 
         Notes
         -----
@@ -216,11 +222,17 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The utc argument or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the converted value
+            exceeds the output numeric capacity.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            regional range errors or numeric overflow fail during select or
+            collect.
 
         Notes
         -----
@@ -438,11 +450,19 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            A formatting option or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A formatting option (sep, timespec, format, or locale) is invalid
+            or unsupported. On Expr.pldt, invalid Python option values fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone or formatter year bounds.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            regional range or formatting errors fail during select or collect.
 
         Notes
         -----
@@ -471,11 +491,19 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            A formatting option or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The format string is invalid or uses an eager-only directive in an
+            Expr query. On Expr.pldt, invalid format strings fail when the
+            expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone or formatter year bounds.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            regional range or formatting errors fail during select or collect.
 
         Notes
         -----
@@ -555,11 +583,18 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The locale option or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The locale identifier is unknown or unsupported. On Expr.pldt,
+            invalid locale values fail when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            regional range errors fail during select or collect.
 
         Notes
         -----
@@ -587,11 +622,18 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The locale option or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The locale identifier is unknown or unsupported. On Expr.pldt,
+            invalid locale values fail when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            regional range errors fail during select or collect.
 
         Notes
         -----

@@ -42,29 +42,154 @@ Self
     Date result at the original fixed unit, with genuine subclass rules.'''
 self-date-result = '''
 Self
-    Date result with the requested metadata and validity. Existing operations keep their unit
-    except explicit as_unit; source nulls remain missing and explicit localization policies may
-    add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-    Python's copy and state protocols.'''
+    Date column preserving the receiver's concrete Pldt class, storage unit
+    (unless changed explicitly), column name, and source null positions.'''
 series-result = '''
 pl.Series
-    Native result Series with the operation's dtype and original row order/null role; it is not
-    wrapped as Pldt.'''
+    Plain Polars Series (not wrapped as Pldt) preserving the input column name
+    and row order (boolean predicates return False for null dates; other
+    operations propagate null).'''
 type-errors = '''
 TypeError
-    An argument has an unsupported type, or a numeric argument received a boolean.
+    An argument or source dtype has an unsupported type, or a numeric argument
+    received a boolean.
 ValueError
-    A field, shape, precision reduction, or localization rule is invalid.
+    A field, selector, collection length/shape, or precision conversion is invalid.
 OverflowError
-    A date falls outside the supported range of its named time zone.
-    The result may also exceed its unit's capacity.'''
+    A date falls outside the supported range of its named time zone,
+    or the result exceeds its unit's capacity.'''
 value-errors = '''
 TypeError
-    An argument has an unsupported type, or a numeric argument received a boolean.
+    An argument or source dtype has an unsupported type, or a numeric argument
+    received a boolean.
 ValueError
-    A field, shape, precision reduction, or localization rule is invalid.
+    A target value, selector, or collection length/shape is invalid.
 OverflowError
     A date falls outside the supported range of its named time zone.'''
+noarg-move-errors = '''
+TypeError
+    An unsupported source dtype cannot be read as a date column.
+ValueError
+    The selected local day has no valid regional datetime.
+OverflowError
+    A date falls outside the supported range of its named time zone,
+    or the result exceeds its unit's capacity.'''
+noarg-query-regional-errors = '''
+TypeError
+    An unsupported source dtype cannot be read as a date column.
+OverflowError
+    A date falls outside the supported range of its named time zone.'''
+noarg-query-errors = '''
+TypeError
+    An unsupported source dtype cannot be read as a date column.'''
+period-move-errors = '''
+TypeError
+    The unit argument or source dtype has an unsupported type.
+ValueError
+    The unit name is unknown or invalid, or a selected regional day has no
+    valid local datetime.
+OverflowError
+    A date falls outside the supported range of its named time zone,
+    or the result exceeds its unit's capacity.'''
+period-test-errors = '''
+TypeError
+    The unit argument or source dtype has an unsupported type.
+ValueError
+    The unit name is unknown or invalid.
+OverflowError
+    A date falls outside the supported range of its named time zone.'''
+bool-opt-output-errors = '''
+TypeError
+    The utc argument or source dtype has an unsupported type.
+OverflowError
+    A date falls outside the supported range of its named time zone,
+    or the converted value exceeds the output numeric capacity.'''
+format-output-errors = '''
+TypeError
+    A formatting option or source dtype has an unsupported type.
+ValueError
+    A formatting option (such as sep, timespec, format, or locale) is invalid
+    or unsupported.
+OverflowError
+    A date falls outside the supported range of its named time zone or
+    formatter year bounds.'''
+expr-calendar-errors = '''
+TypeError
+    Creating the expression rejects an unsupported Python option type,
+    including a boolean passed to a numeric option.
+ValueError
+    Creating the expression rejects an invalid Python field, selector,
+    or collection length/shape.
+OverflowError
+    A literal Python integer exceeds the supported native range when creating
+    the expression.
+polars.exceptions.ComputeError
+    Unsupported input dtypes fail during planning; invalid values, length
+    mismatches, regional range errors, or unit overflow fail during select
+    or collect.'''
+expr-add-sub-errors = '''
+TypeError
+    Creating the expression rejects an unsupported Python option type,
+    including a boolean passed to a numeric increment.
+ValueError
+    Creating the expression rejects an invalid Python increment or collection
+    length/shape.
+OverflowError
+    A literal Python integer exceeds the supported native range when creating
+    the expression.
+polars.exceptions.ComputeError
+    Unsupported input dtypes fail during planning; precision loss at the
+    column's unit, invalid values, regional range errors, or unit overflow
+    fail during select or collect.'''
+expr-period-move-errors = '''
+TypeError
+    Creating the expression rejects an unsupported unit argument type.
+ValueError
+    Creating the expression rejects an unknown or invalid unit name.
+polars.exceptions.ComputeError
+    Unsupported input dtypes fail during planning; missing regional days,
+    regional range errors, or unit overflow fail during select or collect.'''
+expr-period-test-errors = '''
+TypeError
+    Creating the expression rejects an unsupported unit argument type.
+ValueError
+    Creating the expression rejects an unknown or invalid unit name.
+polars.exceptions.ComputeError
+    Unsupported input dtypes fail during planning; regional range errors
+    fail during select or collect.'''
+expr-fsp-errors = '''
+TypeError
+    Creating the expression rejects an unsupported precision type, including
+    a boolean.
+ValueError
+    Creating the expression rejects a negative precision value.
+polars.exceptions.ComputeError
+    Unsupported input dtypes fail during planning; regional range errors or
+    unit overflow fail during select or collect.'''
+expr-query-arg-errors = '''
+TypeError
+    Creating the expression rejects an unsupported Python target type,
+    including a boolean passed to a numeric target.
+ValueError
+    Creating the expression rejects an invalid target value, name, or shape.
+polars.exceptions.ComputeError
+    Unsupported input dtypes fail during planning; invalid target values,
+    length mismatches, or regional range errors fail during select or collect.'''
+expr-bool-opt-output-errors = '''
+TypeError
+    Creating the expression rejects an unsupported utc option type.
+polars.exceptions.ComputeError
+    Unsupported input dtypes fail during planning; regional range errors or
+    numeric overflow fail during select or collect.'''
+expr-format-output-errors = '''
+TypeError
+    Creating the expression rejects an unsupported Python option type.
+ValueError
+    Creating the expression rejects an invalid formatting option (such as sep,
+    timespec, format, locale, or an eager-only strftime directive).
+polars.exceptions.ComputeError
+    Unsupported input dtypes fail during planning; regional range or
+    formatting errors fail during select or collect.'''
 
 [series.isocalendar]
 Summary = "Read the ISO week fields from a Polars date Series."
@@ -94,12 +219,11 @@ TypeError
     Unsupported Python arguments, including a literal None target, fail
     when the expression is created.
 ValueError
-    A field, shape, precision reduction or localization rule is invalid.
-OverflowError
-    The true final result exceeds the current unit/target capacity.
+    A target value or collection length/shape is invalid.
 polars.exceptions.ComputeError
-    If a target expression with a valid dtype yields a null, Polars raises this
-    error while evaluating the rows in select or collect.'''
+    Unsupported input dtypes fail during planning; if a target expression
+    yields a null or a date falls outside its named time zone's range,
+    Polars raises this error during select or collect.'''
 [expr.is_month]
 Returns = "[[expr-boolean-result]]"
 Raises = '''
@@ -107,12 +231,11 @@ TypeError
     Unsupported Python arguments, including a literal None target, fail
     when the expression is created.
 ValueError
-    A field, shape, precision reduction or localization rule is invalid.
-OverflowError
-    The true final result exceeds the current unit/target capacity.
+    A target value, month name, or collection length/shape is invalid.
 polars.exceptions.ComputeError
-    If a target expression with a valid dtype yields a null, Polars raises this
-    error while evaluating the rows in select or collect.'''
+    Unsupported input dtypes fail during planning; if a target expression
+    yields a null or a date falls outside its named time zone's range,
+    Polars raises this error during select or collect.'''
 [expr.is_day]
 Returns = "[[expr-boolean-result]]"
 Raises = '''
@@ -120,12 +243,11 @@ TypeError
     Unsupported Python arguments, including a literal None target, fail
     when the expression is created.
 ValueError
-    A field, shape, precision reduction or localization rule is invalid.
-OverflowError
-    The true final result exceeds the current unit/target capacity.
+    A target value or collection length/shape is invalid.
 polars.exceptions.ComputeError
-    If a target expression with a valid dtype yields a null, Polars raises this
-    error while evaluating the rows in select or collect.'''
+    Unsupported input dtypes fail during planning; if a target expression
+    yields a null or a date falls outside its named time zone's range,
+    Polars raises this error during select or collect.'''
 [expr.leap_bt_year]
 Returns = '''
 pl.Expr
@@ -135,12 +257,14 @@ TypeError
     Unsupported Python arguments, including a literal None target, fail
     when the expression is created.
 ValueError
-    A field, shape, precision reduction or localization rule is invalid.
+    A target value or collection length/shape is invalid.
 OverflowError
-    The true final result exceeds the current unit/target capacity.
+    A literal Python year exceeds the supported native range when creating
+    the expression.
 polars.exceptions.ComputeError
-    If a target expression with a valid dtype yields a null, Polars raises this
-    error while evaluating the rows in select or collect.'''
+    Unsupported input dtypes fail during planning; if a target expression
+    yields a null, a date falls outside its named time zone's range, or a
+    count overflows, Polars raises this error during select or collect.'''
 [expr.isocalendar]
 Summary = "Build an expression that returns the ISO week fields for each date."
 Returns = '''
@@ -182,12 +306,212 @@ A local date beyond the native Date range fails during evaluation.'''
 
 [expr.sub_delta]
 
+[expr.to_datetime]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_date]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_time]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_year]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_quarter]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_month]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_weekday]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_day]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_curr_year]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_prev_year]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_next_year]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_curr_quarter]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_prev_quarter]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_next_quarter]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_curr_month]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_prev_month]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_next_month]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_curr_weekday]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_prev_weekday]
+Raises = "[[expr-calendar-errors]]"
+[expr.to_next_weekday]
+Raises = "[[expr-calendar-errors]]"
+[expr.add]
+Raises = "[[expr-add-sub-errors]]"
+[expr.sub]
+Raises = "[[expr-add-sub-errors]]"
+[expr.to_first_of]
+Raises = "[[expr-period-move-errors]]"
+[expr.to_last_of]
+Raises = "[[expr-period-move-errors]]"
+[expr.to_start_of]
+Raises = "[[expr-period-move-errors]]"
+[expr.to_end_of]
+Raises = "[[expr-period-move-errors]]"
+[expr.snap]
+Raises = "[[expr-period-move-errors]]"
+[expr.is_first_of]
+Raises = "[[expr-period-test-errors]]"
+[expr.is_last_of]
+Raises = "[[expr-period-test-errors]]"
+[expr.is_start_of]
+Raises = "[[expr-period-test-errors]]"
+[expr.is_end_of]
+Raises = "[[expr-period-test-errors]]"
+[expr.fsp]
+Raises = "[[expr-fsp-errors]]"
+[expr.is_quarter]
+Raises = "[[expr-query-arg-errors]]"
+[expr.is_weekday]
+Raises = "[[expr-query-arg-errors]]"
+[expr.toseconds]
+Raises = "[[expr-bool-opt-output-errors]]"
+[expr.tomicroseconds]
+Raises = "[[expr-bool-opt-output-errors]]"
+[expr.isoformat]
+Raises = "[[expr-format-output-errors]]"
+[expr.strftime]
+Raises = "[[expr-format-output-errors]]"
+[expr.month_name]
+Raises = "[[expr-format-output-errors]]"
+[expr.weekday_name]
+Raises = "[[expr-format-output-errors]]"
+
 # Receiver-specific contract details for eager calls and generated declarations.
+
+[pldt.to_monday]
+Raises = "[[noarg-move-errors]]"
+[pldt.to_tuesday]
+Raises = "[[noarg-move-errors]]"
+[pldt.to_wednesday]
+Raises = "[[noarg-move-errors]]"
+[pldt.to_thursday]
+Raises = "[[noarg-move-errors]]"
+[pldt.to_friday]
+Raises = "[[noarg-move-errors]]"
+[pldt.to_saturday]
+Raises = "[[noarg-move-errors]]"
+[pldt.to_sunday]
+Raises = "[[noarg-move-errors]]"
+[pldt.to_yesterday]
+Raises = "[[noarg-move-errors]]"
+[pldt.to_tomorrow]
+Raises = "[[noarg-move-errors]]"
+[pldt.normalize]
+Raises = "[[noarg-move-errors]]"
+
+[pldt.year]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.month]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.day]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.hour]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.minute]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.second]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.weekday]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.day_of_year]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.days_in_month]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.quarter]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.is_leap_year]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.isoweek]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.isoweekday]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.days_in_year]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.days_bf_year]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.days_in_quarter]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.days_bf_quarter]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.day_of_quarter]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.days_bf_month]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.day_of_month]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.is_long_year]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.is_dst]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.utcoffset_seconds]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.toordinal]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.time]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.ctime]
+Raises = "[[noarg-query-regional-errors]]"
+[pldt.tzname]
+Raises = "[[noarg-query-regional-errors]]"
+
+[pldt.millisecond]
+Raises = "[[noarg-query-errors]]"
+[pldt.microsecond]
+Raises = "[[noarg-query-errors]]"
+[pldt.nanosecond]
+Raises = "[[noarg-query-errors]]"
+[pldt.is_past]
+Raises = "[[noarg-query-errors]]"
+[pldt.is_future]
+Raises = "[[noarg-query-errors]]"
+
+[pldt.to_first_of]
+Raises = "[[period-move-errors]]"
+[pldt.to_last_of]
+Raises = "[[period-move-errors]]"
+[pldt.to_start_of]
+Raises = "[[period-move-errors]]"
+[pldt.to_end_of]
+Raises = "[[period-move-errors]]"
+[pldt.snap]
+Raises = "[[period-move-errors]]"
+[pldt.is_first_of]
+Raises = "[[period-test-errors]]"
+[pldt.is_last_of]
+Raises = "[[period-test-errors]]"
+[pldt.is_start_of]
+Raises = "[[period-test-errors]]"
+[pldt.is_end_of]
+Raises = "[[period-test-errors]]"
+[pldt.toseconds]
+Raises = "[[bool-opt-output-errors]]"
+[pldt.tomicroseconds]
+Raises = "[[bool-opt-output-errors]]"
+[pldt.isoformat]
+Raises = "[[format-output-errors]]"
+[pldt.strftime]
+Raises = "[[format-output-errors]]"
+[pldt.month_name]
+Raises = "[[format-output-errors]]"
+[pldt.weekday_name]
+Raises = "[[format-output-errors]]"
 
 [pldt.isoyear]
 Returns = '''
 pl.Series
     A native Int64 Series with the input column name and nulls for missing dates.'''
+Raises = "[[noarg-query-regional-errors]]"
 
 [pldt.is_year]
 Parameters = '''
@@ -247,11 +571,13 @@ OverflowError
 Returns = '''
 polars.DataFrame
     A Polars DataFrame with one column for each of the nine fields.'''
+Raises = "[[noarg-query-regional-errors]]"
 
 [pldt.utctimedf]
 Returns = '''
 pl.DataFrame
     Native nine-column time table with fixed child dtypes; source nulls remain null.'''
+Raises = "[[noarg-query-errors]]"
 
 [pldt.timestamp]
 Raises = '''
@@ -294,13 +620,15 @@ other : date-like scalar or column
     Actual date values; naive and aware domains cannot be mixed.'''
 Returns = '''
 polars.Series
-    Duration at the source unit, with original missing positions.'''
+    Polars Duration Series at the finer common resolution required by the two
+    date operands (without discarding a nonzero sub-unit tail), preserving
+    original missing positions.'''
 
 [pldt.pldt]
 Summary = "Registered eager date namespace, retaining the concrete Pldt class."
 Returns = '''
-_SeriesNamespace[Self]
-    Native date operations; ordinary replace/round/diff stay Polars methods.'''
+Series.pldt accessor
+    Eager date accessor on this Pldt; ordinary replace/round/diff stay Polars methods.'''
 Examples = '''
 See the complete example at
 https://aresjef.github.io/rsTimes/{version}/guides/pldt.html#ref-pldt-native-registered-accessor'''
@@ -311,7 +639,7 @@ Parameters = '''
 series : pl.Series
     Actual native eager receiver.'''
 Returns = '''
-_SeriesNamespace
+Series.pldt accessor
     Date results are Pldt; actual Pldt subclass receivers retain their class.'''
 Examples = '''
 See the complete example at
@@ -323,7 +651,7 @@ Parameters = '''
 expr : pl.Expr
     Native expression receiver.'''
 Returns = '''
-_ExprNamespace
+Expr.pldt accessor
     Operations return native pl.Expr, with schema fixed before execution.'''
 Examples = '''
 See the complete example at
@@ -371,7 +699,7 @@ fromisocalendar = ["Raises"]
 fromdayofyear = ["Raises"]
 parse = ["Summary", "Raises", "Examples", "Parameters.unit", "Parameters.tz", "Parameters.default", "Parameters.cfg"]
 strptime = ["Summary", "Raises", "Examples", "Parameters.fmt", "Parameters.tz", "Parameters.unit", "Parameters.cfg"]
-fromseconds = ["Summary", "Returns", "Notes", "Examples", "Parameters.unit", "Parameters.ambiguous"]
+fromseconds = ["Summary", "Returns", "Raises", "Notes", "Examples", "Parameters.unit", "Parameters.ambiguous"]
 frommicroseconds = ["Raises", "Examples", "Parameters.unit"]
 fromtimestamp = ["Raises", "Examples", "Parameters.unit"]
 utcfromtimestamp = ["Raises", "Parameters.unit"]

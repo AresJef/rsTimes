@@ -147,10 +147,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -182,10 +180,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -217,10 +213,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -366,10 +360,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -450,10 +442,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -508,10 +498,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -561,10 +549,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -585,9 +571,9 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Parameters
         ----------
         week : integer or one-dimensional integer collection or None
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer ISO week number, scalar or equal-length column. Values below 1
+            raise ValueError; values above the year's last ISO week select that
+            last week. An explicit missing component makes a missing row.
         weekday : integer or one-dimensional integer collection or None
             ISO weekday: Monday 1 through Sunday 7. Values below 1 fail, values above 7 select Sunday; an
             explicit missing component makes a missing row.
@@ -615,10 +601,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -639,9 +623,9 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Parameters
         ----------
         doy : integer or one-dimensional integer collection or None
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer one-based day of year, scalar or equal-length column. Values
+            below 1 raise ValueError; values above the year's last day select that
+            last day. An explicit missing component makes a missing row.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -666,10 +650,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -737,10 +719,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -807,10 +787,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -908,10 +886,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -954,10 +930,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -993,10 +967,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1038,10 +1010,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1084,10 +1054,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1166,10 +1134,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1204,10 +1170,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1250,10 +1214,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1302,10 +1264,8 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Returns
         -------
         Pldt
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
-            Python's copy and state protocols.
+            Date column preserving the receiver's concrete Pldt class, storage unit
+            (unless changed explicitly), column name, and source null positions.
 
         Raises
         ------
@@ -1834,7 +1794,8 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
+            Some unsupported input dtypes fail during planning, while other
+            unsupported dtypes (such as string columns), invalid values,
             precision loss, localization failures, or unit overflow fail during
             select or collect.
 
@@ -1895,9 +1856,10 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes fail during planning, while others
+            (such as string or floating-point columns) are checked during
+            evaluation; invalid values, precision loss, localization failures,
+            or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -1914,9 +1876,9 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Parameters
         ----------
         week : integer or one-dimensional integer collection or None or polars.Expr
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer ISO week number, scalar or equal-length column. Values below 1
+            raise ValueError; values above the year's last ISO week select that
+            last week. An explicit missing component makes a missing row.
         weekday : integer or one-dimensional integer collection or None or polars.Expr
             ISO weekday: Monday 1 through Sunday 7. Values below 1 fail, values above 7 select Sunday; an
             explicit missing component makes a missing row.
@@ -1957,9 +1919,10 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes fail during planning, while others
+            (such as string or floating-point columns) are checked during
+            evaluation; invalid values, precision loss, localization failures,
+            or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -1976,9 +1939,9 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Parameters
         ----------
         doy : integer or one-dimensional integer collection or None or polars.Expr
-            Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
-            approved upper convenience selection is retained. An explicit missing component makes a
-            missing row.
+            Integer one-based day of year, scalar or equal-length column. Values
+            below 1 raise ValueError; values above the year's last day select that
+            last day. An explicit missing component makes a missing row.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -2016,9 +1979,10 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes fail during planning, while others
+            (such as string or floating-point columns) are checked during
+            evaluation; invalid values, precision loss, localization failures,
+            or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -2089,9 +2053,11 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Missing required options for a source dtype (such as String input
+            without an explicit unit) fail during planning; other unsupported
+            dtypes (such as floating-point columns), invalid text, precision
+            loss, localization failures, or unit overflow fail during select
+            or collect.
 
         Notes
         -----
@@ -2213,6 +2179,20 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             A native expression that evaluates to dates with the source column name
             and null positions.
 
+        Raises
+        ------
+        TypeError
+            Creating the expression rejects an unsupported Python option type.
+        ValueError
+            Creating the expression rejects an invalid unit, timezone, or
+            localization policy.
+        polars.exceptions.ComputeError
+            Some unsupported input dtypes or missing required options (such as a
+            floating-point source with unit=None) fail during planning, while
+            other unsupported dtypes (such as string columns), invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
+
         Notes
         -----
         A requested unit must represent every result exactly. Use a finer unit
@@ -2276,9 +2256,10 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes fail during planning, while others
+            (such as string or floating-point columns) are checked during
+            evaluation; invalid values, precision loss, localization failures,
+            or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -2332,9 +2313,10 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes or missing required options (such as a
+            floating-point source with unit=None) fail during planning, while
+            other unsupported dtypes (such as string columns), invalid values,
+            precision loss, or unit overflow fail during select or collect.
 
         Notes
         -----
@@ -2381,9 +2363,10 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Unsupported input dtypes fail during planning; invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Some unsupported input dtypes or missing required options (such as a
+            floating-point source with unit=None) fail during planning, while
+            other unsupported dtypes (such as string columns), invalid values,
+            precision loss, or unit overflow fail during select or collect.
 
         Notes
         -----

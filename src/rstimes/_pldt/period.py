@@ -100,11 +100,21 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day
+            has no valid local datetime. On Expr.pldt, invalid unit names fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            missing regional days, regional range errors, or unit overflow
+            fail during select or collect.
 
         Notes
         -----
@@ -144,11 +154,18 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid. On Expr.pldt, invalid unit
+            names fail when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            regional range errors fail during select or collect.
 
         Notes
         -----
@@ -190,11 +207,21 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day
+            has no valid local datetime. On Expr.pldt, invalid unit names fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            missing regional days, regional range errors, or unit overflow
+            fail during select or collect.
 
         Notes
         -----
@@ -234,11 +261,18 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid. On Expr.pldt, invalid unit
+            names fail when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            regional range errors fail during select or collect.
 
         Notes
         -----
@@ -268,11 +302,21 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day
+            has no valid local datetime. On Expr.pldt, invalid unit names fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            missing regional days, regional range errors, or unit overflow
+            fail during select or collect.
 
         Notes
         -----
@@ -312,11 +356,18 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid. On Expr.pldt, invalid unit
+            names fail when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            regional range errors fail during select or collect.
 
         Notes
         -----
@@ -358,11 +409,21 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day
+            has no valid local datetime. On Expr.pldt, invalid unit names fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            missing regional days, regional range errors, or unit overflow
+            fail during select or collect.
 
         Notes
         -----
@@ -402,11 +463,18 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid. On Expr.pldt, invalid unit
+            names fail when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            regional range errors fail during select or collect.
 
         Notes
         -----
@@ -465,11 +533,21 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The unit argument or eager source dtype has an unsupported type.
+            On Expr.pldt, invalid Python option types fail when the expression
+            is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The unit name is unknown or invalid, or a selected regional day
+            has no valid local datetime. On Expr.pldt, invalid unit names fail
+            when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            missing regional days, regional range errors, or unit overflow
+            fail during select or collect.
 
         Notes
         -----
@@ -528,11 +606,20 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            The precision argument or eager source dtype has an unsupported
+            type, or precision received a boolean. On Expr.pldt, invalid
+            Python option types fail when the expression is created.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The precision value is negative. On Expr.pldt, invalid precision
+            values fail when the expression is created.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            For eager Pldt and Series.pldt calls, a date falls outside the
+            supported range of its named time zone, or the result exceeds the
+            current unit's capacity.
+        polars.exceptions.ComputeError
+            On Expr.pldt, unsupported input dtypes fail during planning, and
+            regional range errors or unit overflow fail during select or
+            collect.
 
         Notes
         -----

@@ -1782,7 +1782,11 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.to_datetime", "arguments", None)
 
     def to_date(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None) -> Self:
-        """Select calendar fields while retaining the clock and subsecond tail.
+        """Select calendar fields while keeping the clock and subsecond tail when that local time exists.
+
+        When a regional DST gap skips the source time of day on the target day,
+        the clock adjusts across the gap in the direction of the move (forward
+        when moving later, backward when moving earlier).
 
         Parameters
         ----------
@@ -1935,7 +1939,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Dates with the original clock, unit, name and missing positions.
+            Dates at the original unit, name, and missing positions; the local
+            clock is kept when it exists on the target day, and adjusts across a
+            regional DST gap in the direction of the move (forward when moving
+            later, backward when moving earlier).
         """
         return _moved(self, 'year', offset, month, day, 'Pddt.to_year')
 
@@ -1954,7 +1961,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Dates with the original clock, unit, name and missing positions.
+            Dates at the original unit, name, and missing positions; the local
+            clock is kept when it exists on the target day, and adjusts across a
+            regional DST gap in the direction of the move (forward when moving
+            later, backward when moving earlier).
         """
         return _moved(self, 'quarter', offset, month, day, 'Pddt.to_quarter')
 
@@ -1971,12 +1981,15 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Dates with the original clock, unit, name and missing positions.
+            Dates at the original unit, name, and missing positions; the local
+            clock is kept when it exists on the target day, and adjusts across a
+            regional DST gap in the direction of the move (forward when moving
+            later, backward when moving earlier).
         """
         return _moved(self, 'month', offset, None, day, 'Pddt.to_month')
 
     def to_weekday(self, offset: _IntegerArgument, weekday: _StoredSelection=None) -> Self:
-        """Move by whole calendar weeks, then choose a weekday and retain the time of day.
+        """Move by whole calendar weeks and optionally choose a weekday, keeping the time of day when it exists.
 
         Parameters
         ----------
@@ -1988,12 +2001,15 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Dates with the original clock, unit, name and missing positions.
+            Dates at the original unit, name, and missing positions; the local
+            clock is kept when it exists on the target day, and adjusts across a
+            regional DST gap in the direction of the move (forward when moving
+            later, backward when moving earlier).
         """
         return _moved(self, 'weekday', offset, weekday, None, 'Pddt.to_weekday')
 
     def to_day(self, offset: _IntegerArgument) -> Self:
-        """Move by whole calendar days, keeping the time of day.
+        """Move by whole calendar days, keeping the time of day when it exists.
 
         Parameters
         ----------
@@ -2003,7 +2019,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Dates with the original clock, unit, name and missing positions.
+            Dates at the original unit, name, and missing positions; the local
+            clock is kept when it exists on the target day, and adjusts across a
+            regional DST gap in the direction of the move (forward when moving
+            later, backward when moving earlier).
         """
         return _moved(self, 'day', offset, None, None, 'Pddt.to_day')
 
@@ -2020,7 +2039,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
         """
         return _moved(self, 'year', 0, month, day, 'Pddt.to_curr_year')
 
@@ -2037,7 +2059,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
         """
         return _moved(self, 'year', -1, month, day, 'Pddt.to_prev_year')
 
@@ -2054,7 +2079,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
         """
         return _moved(self, 'year', 1, month, day, 'Pddt.to_next_year')
 
@@ -2071,7 +2099,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
         """
         return _moved(self, 'quarter', 0, month, day, 'Pddt.to_curr_quarter')
 
@@ -2088,7 +2119,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
         """
         return _moved(self, 'quarter', -1, month, day, 'Pddt.to_prev_quarter')
 
@@ -2105,7 +2139,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
         """
         return _moved(self, 'quarter', 1, month, day, 'Pddt.to_next_quarter')
 
@@ -2120,7 +2157,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
         """
         return _moved(self, 'month', 0, None, day, 'Pddt.to_curr_month')
 
@@ -2135,7 +2175,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
         """
         return _moved(self, 'month', -1, None, day, 'Pddt.to_prev_month')
 
@@ -2150,7 +2193,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
 
         Examples
         --------
@@ -2160,7 +2206,7 @@ class Pddt(pd.DatetimeIndex):
         return _moved(self, 'month', 1, None, day, 'Pddt.to_next_month')
 
     def to_curr_weekday(self, weekday: _StoredSelection=None) -> Self:
-        """Select a weekday in the current calendar week and keep the time of day.
+        """Select a weekday in the current calendar week and keep the time of day when it exists.
 
         Parameters
         ----------
@@ -2170,12 +2216,15 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
         """
         return _moved(self, 'weekday', 0, weekday, None, 'Pddt.to_curr_weekday')
 
     def to_prev_weekday(self, weekday: _StoredSelection=None) -> Self:
-        """Select a weekday in the previous calendar week and keep the time of day.
+        """Select a weekday in the previous calendar week and keep the time of day when it exists.
 
         Parameters
         ----------
@@ -2185,12 +2234,15 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
         """
         return _moved(self, 'weekday', -1, weekday, None, 'Pddt.to_prev_weekday')
 
     def to_next_weekday(self, weekday: _StoredSelection=None) -> Self:
-        """Select a weekday in the next calendar week and keep the time of day.
+        """Select a weekday in the next calendar week and keep the time of day when it exists.
 
         Parameters
         ----------
@@ -2200,12 +2252,19 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            Selected dates preserving clock, resolution, name and NaT positions.
+            Selected dates at the original resolution, name, and NaT positions;
+            the local clock is kept when it exists on the target day, and
+            adjusts across a regional DST gap in the direction of the move
+            (forward when moving later, backward when moving earlier).
         """
         return _moved(self, 'weekday', 1, weekday, None, 'Pddt.to_next_weekday')
 
     def to_monday(self) -> Self:
-        """Move to Monday of the current calendar week, keeping the time of day.
+        """Move to Monday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day,
+        the clock adjusts across the gap in the direction of the move (forward
+        when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -2215,7 +2274,11 @@ class Pddt(pd.DatetimeIndex):
         return _moved(self, 'weekday', 0, 0, None, 'Pddt.to_monday')
 
     def to_tuesday(self) -> Self:
-        """Move to Tuesday of the current calendar week, keeping the time of day.
+        """Move to Tuesday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day,
+        the clock adjusts across the gap in the direction of the move (forward
+        when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -2225,7 +2288,11 @@ class Pddt(pd.DatetimeIndex):
         return _moved(self, 'weekday', 0, 1, None, 'Pddt.to_tuesday')
 
     def to_wednesday(self) -> Self:
-        """Move to Wednesday of the current calendar week, keeping the time of day.
+        """Move to Wednesday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day,
+        the clock adjusts across the gap in the direction of the move (forward
+        when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -2235,7 +2302,11 @@ class Pddt(pd.DatetimeIndex):
         return _moved(self, 'weekday', 0, 2, None, 'Pddt.to_wednesday')
 
     def to_thursday(self) -> Self:
-        """Move to Thursday of the current calendar week, keeping the time of day.
+        """Move to Thursday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day,
+        the clock adjusts across the gap in the direction of the move (forward
+        when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -2245,7 +2316,11 @@ class Pddt(pd.DatetimeIndex):
         return _moved(self, 'weekday', 0, 3, None, 'Pddt.to_thursday')
 
     def to_friday(self) -> Self:
-        """Move to Friday of the current calendar week, keeping the time of day.
+        """Move to Friday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day,
+        the clock adjusts across the gap in the direction of the move (forward
+        when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -2255,7 +2330,11 @@ class Pddt(pd.DatetimeIndex):
         return _moved(self, 'weekday', 0, 4, None, 'Pddt.to_friday')
 
     def to_saturday(self) -> Self:
-        """Move to Saturday of the current calendar week, keeping the time of day.
+        """Move to Saturday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day,
+        the clock adjusts across the gap in the direction of the move (forward
+        when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -2265,7 +2344,11 @@ class Pddt(pd.DatetimeIndex):
         return _moved(self, 'weekday', 0, 5, None, 'Pddt.to_saturday')
 
     def to_sunday(self) -> Self:
-        """Move to Sunday of the current calendar week, keeping the time of day.
+        """Move to Sunday of the current calendar week, keeping the time of day when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the target day,
+        the clock adjusts across the gap in the direction of the move (forward
+        when moving later, backward when moving earlier).
 
         Returns
         -------
@@ -2275,7 +2358,10 @@ class Pddt(pd.DatetimeIndex):
         return _moved(self, 'weekday', 0, 6, None, 'Pddt.to_sunday')
 
     def to_yesterday(self) -> Self:
-        """Move one calendar day backward, keeping the clock.
+        """Move one calendar day backward, keeping the clock when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the previous
+        day, the clock adjusts backward across the gap.
 
         Returns
         -------
@@ -2285,7 +2371,10 @@ class Pddt(pd.DatetimeIndex):
         return _moved(self, 'day', -1, None, None, 'Pddt.to_yesterday')
 
     def to_tomorrow(self) -> Self:
-        """Move one calendar day forward, keeping the clock.
+        """Move one calendar day forward, keeping the clock when it exists on the target day.
+
+        When a regional DST gap skips the source time of day on the next day,
+        the clock adjusts forward across the gap.
 
         Returns
         -------
@@ -2320,36 +2409,46 @@ class Pddt(pd.DatetimeIndex):
         Parameters
         ----------
         other : object
-            Supported pandas Timedelta/DateOffset or equal-length temporal
-            collection. Other operands delegate to pandas.DatetimeIndex,
-            returning its result, NotImplemented (for example with a pandas
-            Series), or raising pandas' TypeError.
+            Supported pandas Timedelta or equal-length duration collection, or
+            an operand handled by pandas.DatetimeIndex (such as pandas
+            DateOffset). pandas Series and DataFrame return NotImplemented
+            directly for pandas dispatch; other unsupported operands delegate to
+            pandas.DatetimeIndex and raise pandas' TypeError.
 
         Returns
         -------
         Pddt, pandas.DatetimeIndex, or NotImplemented
-            Adjusted dates for supported operands, or NotImplemented when
-            pandas defers to the right-hand operand.
+            Pddt at this index's fixed unit for rsTimes-handled adjustments,
+            pandas' actual result type and unit (such as a plain
+            pandas.DatetimeIndex at a different unit for DateOffset) when
+            delegated to pandas.DatetimeIndex, or NotImplemented for pandas
+            Series/DataFrame dispatch.
         """
         ...
 
     def __add__(self, other: object) -> Self | pd.DatetimeIndex | NotImplementedType:
-        """Add a fixed elapsed duration, calendar Delta, or pandas DateOffset.
+        """Add a fixed elapsed duration, calendar Delta, or pandas-delegated operand.
 
         Parameters
         ----------
         other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, DateOffset, or equal-length temporal collection
-            Fixed durations move actual instants. Delta applies calendar fields;
-            Delta collections contain one Delta per date, without missing
-            increments. Other operands delegate to pandas.DatetimeIndex,
-            preserving DateOffset support, NotImplemented deferral (such as
-            pandas Series), and pandas' TypeError for unsupported types.
+            Fixed durations move actual instants and require exact precision at
+            this index's fixed unit (raising ValueError for finer durations).
+            Delta applies calendar fields; Delta collections contain one Delta
+            per date, without missing increments. pandas Series and DataFrame
+            return NotImplemented directly for host dispatch. Other operands
+            (including pandas DateOffset) delegate to pandas.DatetimeIndex,
+            returning pandas' own result type and unit or raising pandas'
+            TypeError for unsupported types.
 
         Returns
         -------
         Pddt, pandas.DatetimeIndex, or NotImplemented
-            Dates at this index's resolution, preserving name and NaT positions,
-            or NotImplemented when pandas defers to the right-hand operand.
+            Pddt at this index's fixed unit (preserving name and NaT positions)
+            for rsTimes-handled adjustments, pandas' actual result type and unit
+            when delegated to pandas.DatetimeIndex (for example, DateOffset may
+            return a plain pandas.DatetimeIndex at a different resolution), or
+            NotImplemented for pandas Series/DataFrame dispatch.
         """
         try:
             return _binary(self, other)
@@ -2379,32 +2478,38 @@ class Pddt(pd.DatetimeIndex):
         Parameters
         ----------
         other : object
-            Supported temporal collection or DateOffset. Other operands
-            delegate to pandas.DatetimeIndex, returning its result,
-            NotImplemented, or raising pandas' TypeError.
+            Supported duration collection or pandas-delegated operand such as
+            DateOffset. pandas Series and DataFrame return NotImplemented
+            directly; other unsupported operands delegate to
+            pandas.DatetimeIndex and raise pandas' TypeError.
 
         Returns
         -------
         Pddt, pandas.DatetimeIndex, or NotImplemented
-            Adjusted dates for supported operands, or NotImplemented when
-            pandas defers.
+            Pddt at this index's fixed unit for rsTimes-handled adjustments,
+            pandas' actual result type and unit when delegated to
+            pandas.DatetimeIndex, or NotImplemented for pandas Series/DataFrame.
         """
         ...
 
     def __radd__(self, other: object) -> Self | pd.DatetimeIndex | NotImplementedType:
-        """Add a duration or Delta on the left with the same date semantics.
+        """Add a duration, Delta, or pandas-delegated operand on the left.
 
         Parameters
         ----------
         other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, DateOffset, or equal-length temporal collection
-            The elapsed duration or calendar increment to apply. Other operands
-            delegate to pandas.DatetimeIndex.
+            Fixed durations and Delta follow rsTimes' fixed-unit semantics
+            (rejecting finer durations with ValueError). pandas Series and
+            DataFrame return NotImplemented directly. Other operands (including
+            pandas DateOffset) delegate to pandas.DatetimeIndex, returning
+            pandas' actual result type and unit or raising pandas' TypeError.
 
         Returns
         -------
         Pddt, pandas.DatetimeIndex, or NotImplemented
-            Adjusted dates at the original storage resolution, or
-            NotImplemented when pandas defers.
+            Pddt at this index's fixed unit for rsTimes-handled adjustments,
+            pandas' actual result type and unit when delegated to
+            pandas.DatetimeIndex, or NotImplemented for pandas Series/DataFrame.
         """
         try:
             return _binary(self, other, reflected=True)
@@ -2454,35 +2559,46 @@ class Pddt(pd.DatetimeIndex):
         Parameters
         ----------
         other : object
-            Supported duration/date collection or pandas DateOffset. Date
-            strings are not parsed here. Other operands delegate to
-            pandas.DatetimeIndex, returning its result, NotImplemented, or
-            raising pandas' TypeError.
+            Supported duration/date collection or pandas-delegated operand such
+            as DateOffset. Date strings are not parsed here. pandas Series and
+            DataFrame return NotImplemented directly; other unsupported
+            operands delegate to pandas.DatetimeIndex and raise pandas'
+            TypeError.
 
         Returns
         -------
         Pddt, pandas.DatetimeIndex, pandas.TimedeltaIndex, or NotImplemented
-            Adjusted dates, elapsed differences, or NotImplemented when pandas
-            defers.
+            Pddt at this index's fixed unit for rsTimes duration/Delta
+            adjustments, pandas.TimedeltaIndex for date differences, pandas'
+            actual result type and unit when delegated to pandas.DatetimeIndex
+            (such as DateOffset), or NotImplemented for pandas Series/DataFrame.
         """
         ...
 
     def __sub__(self, other: object) -> Self | pd.TimedeltaIndex | pd.DatetimeIndex | NotImplementedType:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY013; see tests/typing/pyright_exceptions.json.
-        """Subtract a duration, calendar Delta, or matching date values.
+        """Subtract a duration, calendar Delta, matching date values, or pandas-delegated operand.
 
         Parameters
         ----------
-        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, date-like scalar, or equal-length temporal collection
-            Durations move actual instants; Delta reverses relative increments.
-            Date values produce elapsed differences. Aware and naive valid
-            dates cannot be mixed. Date strings are not parsed here. Other
-            operands delegate to pandas.DatetimeIndex.
+        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, DateOffset, date-like scalar, or equal-length temporal collection
+            Durations move actual instants and require exact precision at this
+            index's fixed unit (raising ValueError for finer durations); Delta
+            reverses relative increments. Date values produce elapsed
+            differences; aware and naive valid dates cannot be mixed, and date
+            strings are not parsed here. pandas Series and DataFrame return
+            NotImplemented directly. Other operands (including pandas
+            DateOffset) delegate to pandas.DatetimeIndex, returning pandas'
+            actual result type and unit or raising pandas' TypeError.
 
         Returns
         -------
         Pddt, pandas.TimedeltaIndex, pandas.DatetimeIndex, or NotImplemented
-            Adjusted dates retain this index's unit. Date differences use the
+            rsTimes duration/Delta adjustments return Pddt at this index's
+            fixed unit. Date differences return a pandas.TimedeltaIndex at the
             finer source date resolution without discarding a nonzero tail.
+            pandas-delegated operands (such as DateOffset) return pandas'
+            actual result type and unit, and pandas Series/DataFrame return
+            NotImplemented.
         """
         try:
             return _binary(self, other, subtract=True)
@@ -2495,7 +2611,8 @@ class Pddt(pd.DatetimeIndex):
         Parameters
         ----------
         unit : str
-            Y, Q, M, W or a saved month name. The clock is retained.
+            Y, Q, M, W or a saved month name. The clock is kept when it exists
+            on the target day (adjusting across a regional DST gap if needed).
             Unknown or empty names raise ValueError. Regional boundaries stay
             inside the selected period; a wholly missing period is invalid.
 
@@ -2538,7 +2655,8 @@ class Pddt(pd.DatetimeIndex):
         Parameters
         ----------
         unit : str
-            Y, Q, M, W or a saved month name. The clock is retained.
+            Y, Q, M, W or a saved month name. The clock is kept when it exists
+            on the target day (adjusting across a regional DST gap if needed).
             Unknown or empty names raise ValueError. Regional boundaries stay
             inside the selected period; a wholly missing period is invalid.
 
