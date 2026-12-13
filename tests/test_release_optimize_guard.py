@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from textwrap import dedent
 
 import pytest
 
@@ -97,15 +98,38 @@ if __name__ == "__main__":
     _optimized_checks()
 
 
-@pytest.mark.parametrize("flags", [["-I", "-O"], ["-s"]])
-def test_public_identity_refuses_optimization(tmp_path, flags):
-    from textwrap import dedent
+@pytest.fixture(params=["publish.yml", "verify-published.yml"])
+def workflow_gate(request):
+    workflow = TOOLS.parent / ".github/workflows" / request.param
+    source = workflow.read_text(encoding="utf-8")
+    start = "<<'PYCODE'\n"
+    end = "          PYCODE\n"
+    assert source.count(start) == source.count(end) == 1
+    return dedent(source.split(start, 1)[1].split(end, 1)[0])
 
-    workflow = TOOLS.parent / ".github/workflows/verify-published.yml"
-    body = workflow.read_text().split("python - <<'PYCODE'\n", 1)[1].split("          PYCODE", 1)[0]
-    result = subprocess.run([sys.executable, "-B", *flags, "-c", dedent(body)],
+
+def test_workflow_gate_has_no_removable_assertions(workflow_gate):
+    tree = ast.parse(workflow_gate)
+    assert not [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+
+
+@pytest.mark.parametrize("flags", [["-I", "-O"], ["-s"]], ids=["explicit", "environment"])
+def test_workflow_gate_refuses_optimization_before_io(tmp_path, workflow_gate, flags):
+    probe = """
+import sys
+
+def reject_io(event, args):
+    if event == "open" and str(args[0]).endswith("release-manifest.json"):
+        raise AssertionError("Unexpected manifest read")
+    if event in {"urllib.Request", "socket.connect", "subprocess.Popen"}:
+        raise AssertionError("Unexpected release action")
+
+sys.addaudithook(reject_io)
+"""
+    result = subprocess.run([sys.executable, "-B", *flags, "-c", probe + workflow_gate],
                             cwd=tmp_path, capture_output=True, text=True,
                             env={**os.environ, "PYTHONOPTIMIZE": "1"})
     assert result.returncode != 0
-    assert "RuntimeError: Release checks" in result.stderr
+    error = "RuntimeError: Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE."
+    assert result.stderr.rstrip().endswith(error)
     assert not list(tmp_path.iterdir())

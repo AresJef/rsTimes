@@ -111,6 +111,8 @@ jobs:
           python3 - <<'PYCODE'
           import json, urllib.error, urllib.request
           from pathlib import Path
+          if not __debug__:
+              raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
           manifest = json.loads(Path('release-manifest.json').read_text())
           expected = {row['filename']: row['sha256'] for row in manifest['wheels'] + manifest['sdists']}
           try:
@@ -121,7 +123,8 @@ jobs:
                   raise
           else:
               for row in current['urls']:
-                  assert row['filename'] in expected and row['digests']['sha256'] == expected[row['filename']], row['filename']
+                  if not (row['filename'] in expected and row['digests']['sha256'] == expected[row['filename']]):
+                      raise AssertionError(row['filename'])
           PYCODE
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
         with:

@@ -136,12 +136,14 @@ def test_payload_gate_rejects_mixed_source_or_missing_files(tmp_path, change):
     elif change == "wrong-abi":
         rows[0]["tags"] = ["cp312-cp312t-win_amd64"]
     elif change == "wrong-version":
-        manifest["version"] = "0.2.0b3"
+        manifest["version"] = "0.2.0"
     elif change == "marked-prerelease":
         manifest["is_prerelease"] = True
     elif change == "missing-stability":
         del manifest["is_prerelease"]
     cert = seal_bundle(tmp_path, manifest)
+    # Keep the authorized version independent of the freshly hashed manifest.
+    cert["version"] = VERSION
     original = tmp_path / "release-manifest.json"
     if change == "wrong-manifest":
         original.write_text(original.read_text() + " ")
