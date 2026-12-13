@@ -4,9 +4,9 @@ Choose the parser function based on the input you have and the output type you w
 
 | Function | Accepted input | Default result |
 | --- | --- | --- |
-| `parse_str` | One date/time `str` | Standard Python `datetime` (microsecond precision) or custom `dtclass` |
-| `parse` | Strings, `date`, `datetime`, epoch numbers, `np.datetime64`, `pd.Timestamp`, or 1-element Polars `Datetime` `Series` | Standard Python `datetime` (reusing exact `datetime` inputs) or custom `dtclass` |
-| `parse_to_epoch` | Any scalar input accepted by `parse` | Python `int` ticks in `"s"`, `"ms"`, `"us"`, or `"ns"` |
+| `parse_str` | One date/time `str` | Standard Python `datetime` (microsecond precision), a `datetime` subclass via `dtclass`, or `datetime \| None` from a `dtclass` callable |
+| `parse` | Strings, `date`, `datetime`, epoch numbers, `np.datetime64`, or `pd.Timestamp` (rejects Polars `Series` with `TypeError`) | Standard Python `datetime` (reusing exact `datetime` inputs), a `datetime` subclass via `dtclass`, or `datetime \| None` from a `dtclass` callable |
+| `parse_to_epoch` | Any scalar accepted by `parse`, plus a 1-element non-null Polars `Datetime` `Series` | Python `int` ticks in `"s"`, `"ms"`, `"us"`, or `"ns"` |
 | `to_unix_ms` / `from_unix_ms` | Aware `datetime` ↔ Python `int` Unix milliseconds | Python `int` ↔ UTC `datetime` (years 1–9999) |
 | `parse_to_integer` / `parse_to_float` | Numeric text (`str`), with optional grouping or prefix scan | Standard Python `int` or `float` |
 
@@ -82,7 +82,7 @@ print(type(value).__name__, value.isoformat())
 Pydt 2024-05-07T12:30:00
 ```
 
-You can also pass any callable as `dtclass` to receive the parsed keyword fields (`year`, `month`, `day`, `hour`, `minute`, `second`, `microsecond`, `tzinfo`, `fold`). A callable may return a custom value or `None`, and any exception it raises propagates unchanged:
+You can also pass any callable as `dtclass` to receive the parsed keyword fields (`year`, `month`, `day`, `hour`, `minute`, `second`, `microsecond`, `tzinfo`, `fold`). The callable **must return a `datetime` (or `datetime` subclass) or `None`**—returning any other type (such as `str` or `int`) raises `TypeError` (`must be a datetime or None`), and any exception raised by the callable propagates unchanged:
 
 (parse-dtclass-callable)=
 ```python
@@ -298,7 +298,7 @@ Use `input_unit` when numeric inputs are already in a unit other than seconds. C
 
 ### Read nanoseconds from pandas `Timestamp` and 1-element Polars `Series`
 
-Native date scalars carry their own declared unit (`input_unit` only applies to raw numbers). Passing a pandas `Timestamp` or a single-element non-null Polars `Datetime` `Series` preserves full nanosecond precision:
+Native date scalars carry their own declared unit (`input_unit` only applies to raw numbers). Passing a pandas `Timestamp` or a single-element non-null Polars `Datetime` `Series` to `parse_to_epoch` preserves full nanosecond precision (`parse(...)` accepts `pandas.Timestamp`, but rejects Polars `Series` with `TypeError`):
 
 (parser-read-pandas-nanoseconds)=
 ```python

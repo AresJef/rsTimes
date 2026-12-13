@@ -28,7 +28,7 @@ python -m pip install "rsTimes[pandas]"
 python -m pip install "rsTimes[polars]"
 ```
 
-**Support summary**: 64-bit CPython 3.12–3.15 and free-threaded 3.14t/3.15t · core requires NumPy 2.5.3+ and `packaging>=22.0` (`tzdata` on Windows) · optional pandas (2.3.3+ / 3.0.6+), Polars (2.0.0+ / 2.1.0+ for free-threaded), and `python-dateutil`. See the [compatibility matrix](compatibility/index.md).
+**Support summary**: 64-bit CPython 3.12–3.15 and free-threaded 3.14t/3.15t · core requires NumPy 2.5.3+ and `packaging>=22.0` (`tzdata` on Windows) · optional pandas (`>=2.3.3`; `>=3.0.6` on Python 3.15 or Windows ARM64; `3.0.6` qualified for free-threaded), Polars (`>=2.0.0`; `2.1.0` qualified for free-threaded with a compatible upstream runtime), and `python-dateutil>=2.9`. See the [compatibility matrix](compatibility/index.md).
 
 ## Same calendar rule across every container
 

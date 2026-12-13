@@ -10,7 +10,7 @@ Every `Pddt` index holds one timezone across all rows. When parsing inputs with 
 
 ### Ambiguous (fall-back) local times
 
-The default `ambiguous="raise"` rejects unresolved repeated clocks. Pass `"NaT"`, `"infer"`, or a row-aligned boolean sequence (`True` = daylight-saving / earlier occurrence, `False` = standard-time / later occurrence):
+The default `ambiguous="raise"` rejects unresolved repeated clocks. Supported policies are `"raise"`, `"NaT"`, `"infer"`, a `bool` scalar, or a row-aligned boolean sequence (`"earliest"`, `"latest"`, and `"null"` raise `ValueError`). Following pandas convention, `True` selects the **earlier** (first) occurrence and `False` selects the **later** (second) occurrence: for a standard fall-back DST transition such as `"America/New_York"` on `2024-11-03 01:30`, `True` is daylight-saving time (`-04:00`) and `False` is standard time (`-05:00`), whereas for non-DST standard-time setbacks (such as `"Europe/Warsaw"` `1915-08-04 23:50`, where both `+01:24` and `+01:00` have `is_dst=False`, or `"Europe/Kyiv"` `1990-07-01 01:30`, where both `+04:00` and `+03:00` have `is_dst=True`), `True`/`False` still picks the earlier versus later offset:
 
 (pddt-select-dst-occurrences-by-row)=
 ```python
@@ -208,7 +208,7 @@ print(column.cast(pa.int64()).to_pylist())
 [123, None]
 ```
 
-To import a raw Arrow timestamp array, wrap it in a pandas `Series` with its Arrow timestamp dtype and pass it to `Pddt(...)`. One-dimensional NumPy `datetime64` arrays (including non-contiguous slices) keep their unit; pass `copy=True` to isolate from mutable source buffers. Supported Polars `Date`/`Datetime` Series can construct `Pddt` (a valid Polars `-(2**63)` tick raises `OverflowError` because pandas reserves `i64::MIN` for `NaT`; see [Core concepts](../getting-started/concepts.md)).
+To import a raw Arrow timestamp array, wrap it in a pandas `Series` with its Arrow timestamp dtype and pass it to `Pddt(...)`. One-dimensional NumPy `datetime64` arrays (including non-contiguous slices) are decoded using their source unit and multiplier into a supported `Pddt` storage unit (`"s"`, `"ms"`, `"us"`, `"ns"`—for example, `datetime64[3ms]` becomes `"ms"` with scaled ticks and `datetime64[D]` becomes `"s"`); pass `copy=True` to isolate from mutable source buffers. Supported Polars `Date`/`Datetime` Series can construct `Pddt` (a valid Polars `-(2**63)` tick raises `OverflowError` because pandas reserves `i64::MIN` for `NaT`; see [Core concepts](../getting-started/concepts.md)).
 
 ### Row-wise `Delta` arithmetic
 

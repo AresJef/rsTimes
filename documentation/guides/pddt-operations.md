@@ -8,7 +8,7 @@ Use `Pddt`'s calendar methods to move every timestamp in a pandas index while ke
 
 ### Positional per-row selectors (`to_date`, `to_datetime`, `to_time`)
 
-Pass a scalar field to apply one value to all rows, or a 1-D collection of the exact same length to pair **by position** (pandas Series index labels are ignored). `to_date` and `to_datetime` clamp days to the target month's last valid day; `None` keeps the existing field.
+Pass a scalar field to apply one value to all rows, or a 1-D collection of the exact same length to pair **by position** (pandas Series index labels are ignored). `to_date` and `to_datetime` clamp days within the valid `1..31` range to the target month's last valid day (values outside `1..31`, such as `day=0` or `day=32`, raise `ValueError`); `None` keeps the existing field.
 
 (pddt-pair-calendar-fields-positionally)=
 ```python
@@ -52,7 +52,7 @@ print(edited.strftime('%Y-%m-%d %H:%M').tolist()[0])
 
 ### Strict date-field replacement via `.pddt.replace(...)`
 
-Use `events.pddt.replace(...)` for strict calendar replacement (raising `ValueError` on invalid combinations) while leaving inherited pandas whole-value `.replace(...)` intact. Setting `microsecond` clears the nanosecond tail unless `nanosecond` is also passed; setting `nanosecond` alone preserves existing microseconds:
+Use `events.pddt.replace(...)` for strict calendar replacement (raising `ValueError` on invalid combinations); `pandas.DatetimeIndex` has no `.replace(...)` method, so calling `events.replace(...)` directly raises `AttributeError`. Setting `microsecond` clears the nanosecond tail unless `nanosecond` is also passed; setting `nanosecond` alone preserves existing microseconds:
 
 (pddt-set-microsecond-and-tail)=
 ```python
@@ -226,7 +226,7 @@ print(dates.snap('D').isoformat().tolist())
 
 ### Count crossed boundaries with `diff`
 
-`diff(other, unit, inclusive="one", absolute=False)` counts unit boundaries crossed between each row and a scalar or equal-length target (aware values use UTC coordinates; numeric targets are epoch seconds). Results with `NaT` rows return a nullable `Int64` `pandas.Index`; complete results return an ordinary integer `Index`.
+`diff(dtobj, unit, absolute=False, inclusive="one")` counts unit boundaries crossed between each row and a scalar or equal-length target (aware values use UTC coordinates; numeric targets are epoch seconds). Results with `NaT` rows return a nullable `Int64` `pandas.Index`; complete results return an ordinary integer `Index`.
 
 (pddt-count-midnights-with-missing-date)=
 ```python

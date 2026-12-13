@@ -25,7 +25,7 @@ print(events.strftime("%Y-%m-%d").tolist())
 ['2024-02-28', '2024-02-29']
 ```
 
-Indexing one element returns a `pandas.Timestamp`. `rsTimes` date operations preserve `unit`, `tz`, `name`, and `NaT` positions (and retain `freq` when still valid).
+Indexing a valid element returns a `pandas.Timestamp`, while indexing a missing position returns `pandas.NaT` (`events[1] is pd.NaT`). `rsTimes` date operations preserve `unit`, `tz`, `name`, and `NaT` positions (and retain `freq` when still valid).
 
 ### Initial `unit` selection and explicit `as_unit()`
 
@@ -82,7 +82,7 @@ Named factories skip generic type guessing and return a `Pddt`. Pass `size` when
 | Source | Factory | Notes |
 | --- | --- | --- |
 | Python `date` / `datetime` | `fromdate`, `fromdatetime` | `fromdatetime(..., tz=...)` reinterprets clock fields in `tz`. |
-| NumPy `datetime64` | `fromdatetime64` | Keeps declared unit and multiplier (including typed `NaT`). |
+| NumPy `datetime64` | `fromdatetime64` | Decodes the source unit and multiplier into a supported `Pddt` unit (`"s"`, `"ms"`, `"us"`, `"ns"`—for example, `datetime64[3ms]` decodes to `"ms"` with scaled ticks, and `datetime64[D]` maps to `"s"`), preserving typed `NaT` unit where supported. |
 | Unix epoch / wall coordinates | `fromtimestamp`, `utcfromtimestamp`, `fromseconds`, `frommicroseconds` | `fromtimestamp` reads UTC instants; `fromseconds`/`frommicroseconds` read naive 1970 wall coordinates. |
 | Calendar coordinates | `fromordinal`, `fromisocalendar`, `fromdayofyear` | Supports years beyond `9999` when the chosen `unit` has capacity. |
 | Separate dates & clocks | `combine(date, time)` | Pairs date column/scalar with clock column/scalar. |
@@ -283,7 +283,7 @@ for text in days.isoformat(timespec="us"):
 2024-01-02T00:00:00.000001
 ```
 
-Custom business offsets with `periods=0` follow pandas's endpoint rolling rules (a daily `periods=0` range is empty):
+Custom business offsets with `periods=0` follow pandas's endpoint rolling rules: here `CustomBusinessMonthEnd` rolls `2024-01-31` back to the prior business month-end (`2023-12-29`) and applies `offset=-1 day` (`2023-12-28`); because pandas sets both endpoints to that single rolled anchor on `periods=0`, the result contains `['2023-12-28']` (whereas a daily `periods=0` range is empty):
 
 (pddt-zero-custom-month-ends)=
 ```python

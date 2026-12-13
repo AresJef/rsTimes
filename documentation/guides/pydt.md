@@ -73,7 +73,7 @@ print(meeting.isoformat())
 | Python `date` | `Pydt.fromdate(d)` | Reads year, month, day at `00:00:00`. |
 | Python `datetime` | `Pydt.fromdatetime(dt, tz=...)` | Preserves clock; explicit `tz` reinterprets the wall clock in `tz`. |
 | NumPy `datetime64` | `Pydt.fromdatetime64(tick)` | Reads declared NumPy unit and floors to whole microseconds. |
-| Ordinal / ISO / day-of-year | `fromordinal`, `fromisocalendar`, `fromdayofyear` | Ordinal starts at `1` (`0001-01-01`); out-of-range ISO week/day or day-of-year clamps to the final valid value. |
+| Ordinal / ISO / day-of-year | `fromordinal`, `fromisocalendar`, `fromdayofyear` | Ordinal starts at `1` (`0001-01-01`). Values below `1` (such as `doy=0`, `week=0`, or `weekday=0`) raise `ValueError`; only upper out-of-range day-of-year or ISO week/weekday values clamp to the final valid day (for example, `fromdayofyear(2024, 367)` returns `2024-12-31`). |
 | Text | `parse`, `fromisoformat`, `strptime` | See [Parse dates](parsing.md). |
 | Current clock | `now(tz)`, `today()`, `utcnow()` | `now()`/`today()` return naive local time; `utcnow()` returns aware UTC. |
 
@@ -85,7 +85,7 @@ Integer factories and date fields accept integers (`int`) and reject `bool` and 
 
 ### Clamping selectors (`to_datetime`, `to_next_month`) versus strict `replace`
 
-Calendar selectors clamp invalid days to the target month's last valid day (`None` keeps the current field; `0` explicitly sets a clock field to zero). Standard `replace(...)` is strict and raises `ValueError` on invalid combinations such as February 31:
+Calendar selectors clamp days within the valid `1..31` field domain to the target month's last valid day (for example, `month=2, day=31` becomes `Feb 29`, while `day=0` or `day=32` raises `ValueError`; `None` keeps the current field and `0` explicitly sets a clock field to zero). Standard `replace(...)` is strict and raises `ValueError` on invalid combinations such as February 31:
 
 (pydt-select-day-in-short-month)=
 ```python
@@ -145,7 +145,7 @@ print(moved.isoformat())
 
 Keep three boundaries in mind:
 
-- **Year overflow**: Moving outside years `1` through `9999` raises `OverflowError`.
+- **Year range exceptions**: Moving outside years `1` through `9999` raises `OverflowError` on `Pydt` calendar methods (`add`, `sub`, `to_*`), whereas `Pydt + Delta(...)` and `Pydt - Delta(...)` raise `ValueError` (`year 10000 is out of range` or `year 0 is out of range`).
 - **DST spring-forward gap**: When a calendar move on a regional-timezone `Pydt` lands inside a nonexistent wall-clock gap, `Pydt` adjusts in the direction of movement (for example, moving forward across `2024-03-10 02:30` in `"America/New_York"` lands at `03:30-04:00`, while moving backward lands at `01:30-05:00`).
 - **Fractional shifts**: Use [`Delta`](delta.md) for fractional or nanosecond adjustments (`Pydt` rounds the final result once to microseconds, ties to even).
 
@@ -284,7 +284,7 @@ print(value.fsp(3).isoformat())
 
 ### Count crossed unit boundaries with `diff`
 
-Unlike subtraction (`late - early`, which returns an elapsed `timedelta`), `diff(other, unit)` subtracts `other`'s unit bucket from `self`'s (supported units: `Y`, `Q`, `M`, `W`, `D`, `h`, `m`/`min`, `s`, `ms`, `us`). Both operands must be naive or both aware (aware values compare UTC coordinates):
+Standard `late - early` follows Python `datetime` subtraction: when both `Pydt` values share the same `tzinfo` object, it measures wall-clock difference (`24h` between noon before and noon after a 23-hour spring-forward day), whereas converting both to UTC first (`late.tz_convert("UTC") - early.tz_convert("UTC")`) gives true elapsed time (`23h`). By contrast, `diff(dtobj, unit, absolute=False, inclusive="one")` subtracts `dtobj`'s unit bucket from `self`'s (supported units: `Y`, `Q`, `M`, `W`, `D`, `h`, `m`/`min`, `s`, `ms`, `us`) and compares aware values in UTC coordinates (`late.diff(early, "h")` returns `23`). Both operands must be naive or both aware:
 
 (pydt-count-crossed-midnights)=
 ```python

@@ -62,7 +62,7 @@ print(switched.isoformat())
 
 ### Handle DST fall-back folds and spring-forward gaps
 
-Use `fold=0` for the first occurrence and `fold=1` for the second occurrence of a repeated local hour. Constructing a nonexistent spring-forward wall clock directly (such as `2024-03-10 02:30` in `"America/New_York"`) raises `ValueError`:
+`Pydt` does not accept columnar `ambiguous` or `nonexistent` keywords (`TypeError`). Repeated fall-back local hours default to `fold=0` (the earlier occurrence); pass `fold=1` to select the second occurrence. Nonexistent spring-forward wall clocks (such as `2024-03-10 02:30` in `"America/New_York"`) always raise `ValueError`—even with `fold=1`, because `fold` selects repeated times only:
 
 (pydt-fall-back-folds)=
 ```python
@@ -235,7 +235,7 @@ print(difference)
 -1 day, 23:59:59.999998
 ```
 
-With the optional [dateutil extra](../getting-started/install.md), add a `dateutil.relativedelta` directly to a `Pydt` (unsupported `weekday` rules or nonzero `leapdays` raise `ValueError`; see [Delta](delta.md)):
+With the optional [dateutil extra](../getting-started/install.md), add a `dateutil.relativedelta` directly to a `Pydt`—direct addition delegates full `relativedelta` rules, including `weekday` selectors (for example, `Pydt(2024, 1, 31) + relativedelta(weekday=MO(1))` gives `2024-02-05`) and nonzero `leapdays` (`Pydt(2024, 3, 1) + relativedelta(leapdays=1)` gives `2024-03-02`). Converting through `Delta.from_relativedelta(...)` is narrower and rejects `weekday` rules or nonzero `leapdays` with `ValueError` (see [Delta](delta.md)):
 
 (pydt-add-dateutil-month)=
 ```python

@@ -59,8 +59,8 @@ Free-threaded builds (`cp314t` and `cp315t`) use a distinct ABI from ordinary CP
 - Always install the matching `t` wheel for your interpreter ABI; renaming or installing an ordinary wheel does not enable GIL-free execution.
 - All loaded native dependencies must also support free-threaded execution:
   - **Core** (`Delta`, `Pydt`, `Configs`, `parse*`): NumPy 2.5.3+ and `packaging>=22.0` (no pandas or Polars required).
-  - **`Pddt`**: pandas 3.0.6+ (pandas 2.3.3 is supported on ordinary interpreters outside Python 3.15 and Windows ARM64).
-  - **`Pldt` / `Expr.pldt`**: a compatible free-threaded Polars 2.1.0+ runtime (ordinary interpreters support Polars 2.0.0+).
+  - **`Pddt`**: package install floor is `pandas>=2.3.3` (`>=3.0.6` on Python 3.15 or Windows ARM64); free-threaded qualification uses **pandas 3.0.6**.
+  - **`Pldt` / `Expr.pldt`**: ordinary install floor is `polars>=2.0.0`; free-threaded qualification uses a compatible upstream **Polars 2.1.0** runtime built for that interpreter ABI (compatibility with arbitrary future versions is not guaranteed).
 
 See [Compatibility overview](../compatibility/index.md) for the full OS/ABI matrix and [Free-threaded Python](../compatibility/free-threaded.md) to verify GIL state before and after imports and calculations.
 

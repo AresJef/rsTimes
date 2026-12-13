@@ -174,5 +174,5 @@ D/M/Y
 
 ### Share safely across threads and Polars expressions
 
-- **Free-threaded & multi-threaded Python**: Finish all `add_*`/`del_*`/`set_*` edits before passing one `Configs` to worker threads. Concurrent read-only parsing on a shared `Configs` is thread-safe (including lazy cache initialization), whereas concurrent mutation and reading on the same instance raises `RuntimeError`. See [Free-threaded Python](../compatibility/free-threaded.md).
+- **Free-threaded & multi-threaded Python**: Finish all `add_*`/`del_*`/`set_*` edits before publishing a `Configs` instance to worker threads, synchronize external edits, or make independent copies beforehand with `copy.copy(cfg)` (`Configs` has no `.copy()` method). Concurrent read-only parsing on a shared `Configs` is thread-safe (including first-use cache initialization), whereas overlapping edits or concurrent mutation and reading on the same instance can conflict or raise `RuntimeError`—do not rely on `RuntimeError` to detect every race. See [Free-threaded Python](../compatibility/free-threaded.md).
 - **Polars `Expr.pldt`**: Expression methods capture a snapshot of `Configs` when the expression is constructed; editing `Configs` later does not alter an already-built expression. See [Polars expressions](expressions.md) and the [Parser API reference](../api/reference/rstimes/parser/index.rst).

@@ -1,6 +1,6 @@
 # Shift dates and clocks with Delta
 
-Use `Delta` when you need calendar-aware shifts—such as adding one month or pinning the 15th—or exact nanosecond clock adjustments across Python `date`/`datetime`, `Pydt`, `Pddt`, `Pldt`, and `Expr.pldt`. Use Python's `timedelta` when you only want a fixed elapsed duration at microsecond precision.
+Use `Delta` when you need calendar-aware shifts—such as adding one month or pinning the 15th—or exact nanosecond clock adjustments across Python `date`/`datetime`, `Pydt`, `Pddt`, `Pldt`, and `Expr.pldt`. Use Python's `timedelta` for fixed elapsed-duration arithmetic on aware `Pddt`/`Pldt` columns (where `+ timedelta(hours=24)` adds 24 elapsed UTC hours across DST, while `+ Delta(hours=24)` shifts wall-clock time) or for plain microsecond durations on Python `date`/`datetime` (note that on a single aware `datetime` or `Pydt`, adding either `timedelta(hours=24)` or `Delta(hours=24)` keeps Python's wall-clock rule across a same-`tzinfo` DST transition; convert to UTC first for elapsed time).
 
 A `Delta` is immutable and separates two kinds of parameters:
 
@@ -333,5 +333,6 @@ Use standard `pickle` to persist `Delta` instances, and unpickle data only from 
 | `Delta(months=1.0)` or `Delta(days=True)` | `TypeError`: calendar units require integers; all numeric fields reject `bool`. | Convert to an explicit `int` (or use fixed-duration units for fractional days/hours). |
 | `Delta.from_relativedelta(relativedelta(weekday=MO(1)))` | `ValueError`: `weekday` rules or nonzero `leapdays` cannot be represented by `Delta`. | Keep `relativedelta` for weekday recurrence rules, or map fixed weekdays to `Delta(weekday=0)` explicitly. |
 | `Delta(days=1) < Delta(days=2)` | `TypeError`: ordering is unsupported between `Delta` instances. | Compare `d1.to_timedelta(anchor) < d2.to_timedelta(anchor)` against a chosen starting date. |
+| `Pydt(9999, 12, 31) + Delta(days=1)` | `ValueError`: `year 10000 is out of range` (same for `Pydt(1, 1, 1) - Delta(days=1)`). | Keep Python `date`/`datetime`/`Pydt` results within years `1..9999`, or use `Pddt`/`Pldt` with a coarse unit (`"us"`/`"s"`) for wider years. |
 
 For the full parameter ranges and method list, see the [Delta API reference](../api/reference/rstimes/delta/index.rst), [API reference](../api/index.md), and [Troubleshooting](../troubleshooting.md).

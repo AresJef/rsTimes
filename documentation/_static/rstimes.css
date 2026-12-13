@@ -10,6 +10,9 @@ a { text-underline-offset: .15em; }
 .rstimes-version { white-space: nowrap; padding: .4rem .55rem; font-size: .875rem; }
 .rstimes-version span { color: var(--pst-color-text-muted); }
 table.indextable tr.cap { background-color: var(--pst-color-surface); }
+.navbar-header-items__center .bd-navbar-elements > li.nav-item:nth-child(n + 7) { display: none; }
+.rstimes-footer-link { color: var(--pst-color-text-muted); text-decoration: none; font-size: .875rem; }
+.rstimes-footer-link:hover { color: var(--pst-color-primary); text-decoration: underline; }
 .rstimes-hero-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0 1.25rem; }
 .rstimes-filter-bar { margin: 1rem 0 1.5rem; }
 .rstimes-filter-bar input[type="search"] {

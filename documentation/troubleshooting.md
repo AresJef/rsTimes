@@ -22,39 +22,41 @@ Diagnose errors by checking three things: the **failing phase** (creation, query
 
 **`ConfigError` or `RuntimeError` — invalid parser configuration or concurrent edit**
 
-- **Trigger**: Registering an invalid timezone offset or unknown vocabulary entry on `Configs`, or mutating one `Configs` instance from two threads at the same time.
-- **Phase**: Configuration mutation (`Configs.set_*`, `Configs.add_*`, `Configs.tzoffset`) or concurrent parse.
-- **Recovery & trade-off**: Fix the malformed token or offset range (`[-86399, 86399]` seconds) before parsing. In multi-threaded or free-threaded code, finish all `Configs` edits before sharing the instance across threads, or call `cfg.copy()` per thread ([Configure parsing rules](guides/configs.md) and [Free-threaded Python](compatibility/free-threaded.md)).
+- **Trigger**: Registering an invalid timezone offset or conflicting vocabulary entry via `Configs.add_*` / `Configs.set_*` (`Configs.tzoffset` is a read-only dictionary snapshot), or overlapping edits and reads on the same `Configs` instance from multiple threads.
+- **Phase**: Configuration mutation (`add_tzoffset`, `set_tzoffset`, `add_*`, `set_*`) or concurrent parse.
+- **Recovery & trade-off**: Fix the malformed token or offset range (`[-86399, 86399]` seconds) before parsing. In multi-threaded or free-threaded code, finish all `Configs` edits before publishing the instance to threads, synchronize external edits, or make independent copies beforehand with `copy.copy(cfg)` (`Configs` has no `.copy()` method). Concurrent edits can conflict or raise `RuntimeError`, so do not rely on exceptions to detect every race ([Configure parsing rules](guides/configs.md) and [Free-threaded Python](compatibility/free-threaded.md)).
 
 </div>
 
 <div class="rstimes-trouble-item" data-filter-row>
 
-**`ValueError` — fixed `unit` cannot represent a finer fraction**
+**`ValueError` — fixed `unit` cannot represent a finer fraction (operations vs `as_unit` vs `to_pydatetime`)**
 
-- **Trigger**: `Pddt([0], unit="us") + Delta(nanoseconds=1)` or converting a nanosecond `Pddt`/`Pldt` to a coarser unit that would drop nonzero sub-unit digits.
-- **Phase**: Operation or conversion (`+`, `-`, `as_unit`, `fromisoformat`, `to_pydatetime`).
-- **Recovery & trade-off**: Existing `Pddt` (`s`/`ms`/`us`/`ns`) and `Pldt` (`ms`/`us`/`ns`) objects never silently round or widen their `unit`. Call `col.as_unit("ns")` before the operation to keep nanoseconds (wider storage range trade-off), or explicitly floor/round/truncate sub-unit precision first ([Core concepts](getting-started/concepts.md)).
-
-</div>
-
-<div class="rstimes-trouble-item" data-filter-row>
-
-**`OverflowError` — date out of range or NumPy `NaT` collision**
-
-- **Trigger**: Calendar shift past `date.min`/`date.max` (`Pydt`) or past 64-bit storage bounds (`Pddt`/`Pldt`), or calling `Pldt.to_numpy()` on a column containing a valid `-(2**63)` timestamp.
-- **Phase**: Evaluation or export (`to_numpy()`, calendar move, `as_unit("ns")` on far dates).
-- **Recovery & trade-off**: For wide historical/future years, keep a coarser storage unit (`"us"` or `"ms"` instead of `"ns"`). For `Pldt` columns containing valid `-(2**63)`, export via `to_arrow()` to keep independent validity, or pass `allow_nat_collision=True` to `to_numpy()` if converting that tick to `NaT` is acceptable ({ref}`Exchange exact timestamps through Arrow <exchange-roundtrip-full-date-tick>`).
+- **Trigger**: In-unit operations such as `Pddt([0], unit="us") + Delta(nanoseconds=1)`, lossless `fromisoformat`/`parse` with sub-unit digits, or calling `as_unit("us", round_ok=False)` on a nanosecond column with nonzero sub-microsecond ticks. (By contrast, `as_unit("us")` with default `round_ok=True` floors toward the earlier tick—including negative timestamps—and `Pddt.to_pydatetime()` returns microsecond `datetime` values without raising `ValueError`.)
+- **Phase**: In-unit arithmetic/parsing (`+`, `-`, `fromisoformat`, `parse`) or checked conversion (`as_unit(..., round_ok=False)`).
+- **Recovery & trade-off**: Existing `Pddt` (`s`/`ms`/`us`/`ns`) and `Pldt` (`ms`/`us`/`ns`) objects never silently change their `unit`. Call `col.as_unit("ns")` before the operation to keep nanoseconds (trade-off: `"ns"` has a **narrower** representable year range than `"us"`, `"ms"`, or `"s"`, so distant dates such as year `10000` raise `OverflowError`), or explicitly floor/round/truncate sub-unit precision first ([Core concepts](getting-started/concepts.md)).
 
 </div>
 
 <div class="rstimes-trouble-item" data-filter-row>
 
-**DST `ambiguous` or `nonexistent` wall clock raises `ValueError`**
+**`OverflowError` or `ValueError` — date out of range or NumPy `NaT` collision**
 
-- **Trigger**: Localizing a spring-forward gap (`2024-03-10 02:30` in `"America/New_York"`) or fall-back overlap (`2024-11-03 01:30`) without an explicit policy.
-- **Phase**: Localization (`tz_localize`, `tz_switch`) or calendar shift across a regional timezone boundary.
-- **Recovery & trade-off**: Pass `ambiguous` (`"earliest"`, `"latest"`, `"infer"`, `"NaT"`/`"null"`, or a boolean mask) and `nonexistent` (`"shift_forward"`, `"shift_backward"`, `"NaT"`/`"null"`, or a fixed duration) explicitly. On `Pydt`, inspect or set `fold=0`/`1`. Shifting or masking alters either the local wall clock or missingness—see [Pydt timezones](guides/pydt-timezones-interop.md), [Pddt timezones](guides/pddt-timezones-interop.md), and [Pldt timezones](guides/pldt-timezones.md).
+- **Trigger**: `Pydt` calendar methods (`add`, `sub`, `to_*`) moving outside years `1..9999` (`OverflowError`), `Pydt + Delta(...)` / `Pydt - Delta(...)` moving outside years `1..9999` (`ValueError`, e.g. `year 10000 is out of range`), `Pddt`/`Pldt` overflowing 64-bit storage bounds (`OverflowError`, such as converting year `10000` to `"ns"`), or `Pldt.to_numpy()` encountering a valid `-(2**63)` tick (`OverflowError`).
+- **Phase**: Evaluation, unit conversion (`as_unit("ns")`), or export (`to_numpy()`).
+- **Recovery & trade-off**: For wide historical/future years on columns, keep a coarser storage unit (`"us"` or `"ms"` instead of `"ns"`). For `Pldt` columns containing valid `-(2**63)`, export via `to_arrow()` to keep independent validity, or pass `allow_nat_collision=True` to `to_numpy()` if converting that tick to `NaT` is acceptable ({ref}`Exchange exact timestamps through Arrow <exchange-roundtrip-full-date-tick>`).
+
+</div>
+
+<div class="rstimes-trouble-item" data-filter-row>
+
+**DST `ambiguous` or `nonexistent` wall clock raises `ValueError` (or `TypeError` on `Pydt`)**
+
+- **Trigger**: Localizing a spring-forward gap (`2024-03-10 02:30` in `"America/New_York"`) or fall-back overlap (`2024-11-03 01:30`) without a supported policy, or passing `ambiguous=`/`nonexistent=` to scalar `Pydt.tz_localize`.
+- **Phase**: Localization (`tz_localize`, `tz_switch`) or `Pydt` construction.
+- **Recovery & trade-off**:
+  - **`Pddt`, `Pldt`, and `Expr.pldt`**: pass `ambiguous` as `"raise"`, `"NaT"`, `"infer"`, a `bool`, or an equal-length boolean sequence, and `nonexistent` as `"raise"`, `"NaT"`, `"shift_forward"`, `"shift_backward"`, or a `timedelta`. Use the string `"NaT"` on both containers (`Pddt` produces `NaT`, `Pldt` produces Polars `null`); `"earliest"`, `"latest"`, and `"null"` are rejected with `ValueError`.
+  - **`Pydt`**: does not accept `ambiguous`/`nonexistent` (`TypeError`). Nonexistent wall times raise `ValueError` even with `fold=1`; repeated fall-back wall times default to `fold=0` and use `fold=0`/`1` to choose the occurrence. See [Pydt timezones](guides/pydt-timezones-interop.md), [Pddt timezones](guides/pddt-timezones-interop.md), and [Pldt timezones](guides/pldt-timezones.md).
 
 </div>
 
@@ -92,9 +94,9 @@ Diagnose errors by checking three things: the **failing phase** (creation, query
 
 **Unexpected return type, missing `.replace`, or month-end drift**
 
-- **Trigger**: Calling an inherited host method (returning a plain `datetime`, `DatetimeIndex`, or `polars.Series`), calling `Series.replace` instead of `.pldt.replace`, or adding then subtracting one month from January 31.
+- **Trigger**: Calling an inherited host method (returning a plain `datetime`, `DatetimeIndex`, or `polars.Series`), calling `Pddt.replace` (`AttributeError`, since `pandas.DatetimeIndex` has no `.replace`), calling `Pldt.replace` (inherited `Series.replace`) instead of `.pldt.replace`, or adding then subtracting one month from January 31.
 - **Phase**: Runtime result inspection.
-- **Recovery & trade-off**: Use `Pddt.pddt.replace(...)` or `Pldt.pldt.replace(...)` for date-field replacement (host `.replace` replaces values). Month-end clamping is not reversible (`Jan 31 + 1m → Feb 29`, `Feb 29 - 1m → Jan 29`). For static typing of registered `.pldt` accessors, see [Type checking](compatibility/type-checking.md); for host return rules, see [Core concepts](getting-started/concepts.md) and [API reference](api/index.md).
+- **Recovery & trade-off**: Use `Pddt.pddt.replace(...)` or `Pldt.pldt.replace(...)` for strict date-field replacement (on `Pldt`, inherited `Series.replace(...)` replaces whole values). Month-end clamping is not reversible (`Jan 31 + 1m → Feb 29`, `Feb 29 - 1m → Jan 29`). For static typing of registered `.pldt` accessors, see [Type checking](compatibility/type-checking.md); for host return rules, see [Core concepts](getting-started/concepts.md) and [API reference](api/index.md).
 
 </div>
 
