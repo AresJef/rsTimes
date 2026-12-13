@@ -1,7 +1,7 @@
 """Resolve an annotated rsTimes tag to one already verified CI bundle.
 
 This gate downloads existing files. It never builds, moves a tag or substitutes
-another run. The tag also carries the bounded local performance completion
+another run. The tag may also carry the bounded local performance completion
 receipt; full raw measurements remain in the project's audit evidence.
 """
 import hashlib
@@ -17,7 +17,6 @@ from packaging.version import Version
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from distribution_manifest import release_matrix, validate_matrix
-    from github_release import api, gh
 finally:
     sys.path.pop(0)
 
@@ -189,10 +188,30 @@ def verify_bundle(bundle, certificate):
     return manifest
 
 
+def validate_optional_performance(certificate, manifest):
+    """Return the validated receipt, or None only when both fields are absent."""
+    if not __debug__:
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+    if "performance" not in certificate and "performance_sha256" not in certificate:
+        return None
+    receipt = certificate.get("performance")
+    digest = certificate.get("performance_sha256")
+    if not (isinstance(receipt, dict) and receipt and isinstance(digest, str) and digest):
+        raise AssertionError("Expected both performance and performance_sha256")
+    validate_performance(receipt, certificate, manifest)
+    return receipt
+
+
 def main():
     """Download and validate the exact previous run authorized by this tag."""
     if not __debug__:
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+    # The publisher reuses the bundle and certificate validators above.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from github_release import api, gh
+    finally:
+        sys.path.pop(0)
     if os.environ["GITHUB_REPOSITORY"] != REPOSITORY:
         raise AssertionError()
     if os.environ["GITHUB_REF_TYPE"] != "tag":
@@ -233,8 +252,12 @@ def main():
     subprocess.run(["python3", "tools/distribution_manifest.py", "--directory", "bundle/dist",
                     "--wheels", str(len(release_matrix()["include"])), "--sdists", "1", "--complete", "--output",
                     "evidence/source-rechecked-manifest.json"], check=True)
-    validate_performance(certificate["performance"], certificate, manifest)
-    (bundle / "performance-receipt.json").write_text(json.dumps(certificate["performance"], indent=2) + "\n")
+    receipt = validate_optional_performance(certificate, manifest)
+    receipt_path = bundle / "performance-receipt.json"
+    if receipt_path.exists():
+        raise AssertionError("Unexpected performance receipt in CI bundle")
+    if receipt is not None:
+        receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
     Path("evidence/release-authorization.json").write_text(json.dumps(certificate, indent=2) + "\n")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         output.write("matrix=" + json.dumps(release_matrix(), separators=(",", ":")) + "\n")

@@ -12,7 +12,8 @@ import pytest
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 ENTRY_POINTS = {
-    "release_candidate": {"validate_ci": 3, "validate_performance": 3, "verify_bundle": 2},
+    "release_candidate": {"validate_ci": 3, "validate_performance": 3,
+                          "validate_optional_performance": 2, "verify_bundle": 2},
     "distribution_manifest": {
         "release_matrix": 0, "validate_requirements": 2, "archive_paths": 1,
         "check_wheel": 2, "check_sdist": 2, "matrix_key": 1, "validate_matrix": 1,
@@ -47,6 +48,8 @@ def test_optimized_cli_refuses_before_argument_parsing(name, tmp_path):
 
 def test_imported_gates_and_invalid_inputs_under_optimization(tmp_path):
     subprocess.run([sys.executable, "-O", "-I", "-B", __file__], cwd=tmp_path, check=True)
+    subprocess.run([sys.executable, "-B", "-s", __file__], cwd=tmp_path,
+                   env={**os.environ, "PYTHONOPTIMIZE": "1"}, check=True)
     assert not list(tmp_path.iterdir())
 
 
@@ -92,3 +95,17 @@ def _optimized_checks():
 
 if __name__ == "__main__":
     _optimized_checks()
+
+
+@pytest.mark.parametrize("flags", [["-I", "-O"], ["-s"]])
+def test_public_identity_refuses_optimization(tmp_path, flags):
+    from textwrap import dedent
+
+    workflow = TOOLS.parent / ".github/workflows/verify-published.yml"
+    body = workflow.read_text().split("python - <<'PYCODE'\n", 1)[1].split("          PYCODE", 1)[0]
+    result = subprocess.run([sys.executable, "-B", *flags, "-c", dedent(body)],
+                            cwd=tmp_path, capture_output=True, text=True,
+                            env={**os.environ, "PYTHONOPTIMIZE": "1"})
+    assert result.returncode != 0
+    assert "RuntimeError: Release checks" in result.stderr
+    assert not list(tmp_path.iterdir())

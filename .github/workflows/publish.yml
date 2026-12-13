@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: "3.13.17"
       - run: python -m pip install --index-url https://pypi.org/simple packaging==26.3
-      - name: Verify tag source, full CI, matrix and local performance receipt
+      - name: Verify tag source, full CI, matrix and certified artifacts
         id: resolve
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -48,7 +48,6 @@ jobs:
           path: |
             bundle/release-manifest.json
             bundle/SHA256SUMS
-            bundle/performance-receipt.json
           if-no-files-found: error
           retention-days: 7
       - if: always()

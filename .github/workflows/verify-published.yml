@@ -38,36 +38,69 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern release-manifest.json --pattern SHA256SUMS \
-            --pattern performance-receipt.json --dir bundle
           python - <<'PYCODE'
-          import hashlib,json,os,subprocess,sys
+          import hashlib
+          import json
+          import os
+          import subprocess
+          import sys
           from pathlib import Path
           from urllib.parse import quote
+
+          if not __debug__:
+              raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
           sys.path.insert(0, 'tools')
-          from distribution_manifest import release_matrix,validate_matrix
-          from github_release import api
-          from release_candidate import validate_performance
-          repo=os.environ['GITHUB_REPOSITORY']
-          assert repo=='AresJef/rsTimes'
-          tag=os.environ['RELEASE_TAG']
-          manifest_path=Path('bundle/release-manifest.json')
-          manifest=json.loads(manifest_path.read_text())
-          assert tag=='v'+manifest['version']
-          ref=api(f"repos/{repo}/git/ref/tags/{quote(tag,safe='')}")['object']
-          assert ref['type']=='tag'
-          annotated=api(f"repos/{repo}/git/tags/{ref['sha']}")
-          certificate=json.loads(annotated['message'])
-          assert certificate['schema']=='rstimes-verified-release-v1'
-          source=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-          assert annotated['object']['sha']==certificate['source_commit']==manifest['source_commit']==source
-          assert hashlib.sha256(manifest_path.read_bytes()).hexdigest()==certificate['manifest_sha256']
-          validate_matrix(manifest['wheels'],complete=True)
-          validate_performance(json.loads(Path('bundle/performance-receipt.json').read_text()),certificate,manifest)
-          with open(os.environ['GITHUB_OUTPUT'],'a') as output:
-              output.write('matrix='+json.dumps(release_matrix(),separators=(',',':'))+'\n')
-              output.write('source='+source+'\n')
+          from distribution_manifest import release_matrix, validate_matrix
+          from github_release import api, gh
+          # These imports must also work at historical tag checkouts.
+          from release_candidate import digest_json, validate_performance
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          tag = os.environ['RELEASE_TAG']
+          if repo != 'AresJef/rsTimes':
+              raise AssertionError(repo)
+          ref = api(f"repos/{repo}/git/ref/tags/{quote(tag, safe='')}")['object']
+          if ref['type'] != 'tag':
+              raise AssertionError("Expected an annotated tag")
+          annotated = api(f"repos/{repo}/git/tags/{ref['sha']}")
+          certificate = json.loads(annotated['message'])
+          if certificate['schema'] != 'rstimes-verified-release-v1' or tag != 'v' + certificate['version']:
+              raise AssertionError("Invalid certificate")
+          source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          if annotated['object']['type'] != 'commit' or not (
+              annotated['object']['sha'] == certificate['source_commit'] == source
+          ):
+              raise AssertionError("Wrong source")
+          has_receipt = 'performance' in certificate
+          if has_receipt != ('performance_sha256' in certificate):
+              raise AssertionError("Incomplete performance certificate")
+          if has_receipt:
+              receipt = certificate['performance']
+              if not isinstance(receipt, dict) or not receipt or digest_json(receipt) != certificate['performance_sha256']:
+                  raise AssertionError("Invalid certified receipt")
+
+          download = ('release', 'download', tag, '--repo', repo, '--dir', 'bundle')
+          gh(*download, '--pattern', 'release-manifest.json', '--pattern', 'SHA256SUMS')
+          data = Path('bundle/release-manifest.json').read_bytes()
+          if hashlib.sha256(data).hexdigest() != certificate['manifest_sha256']:
+              raise AssertionError("Manifest digest mismatch")
+          manifest = json.loads(data)
+          if manifest['source_commit'] != source or manifest['version'] != certificate['version']:
+              raise AssertionError("Wrong manifest")
+          validate_matrix(manifest['wheels'], complete=True)
+          if len(manifest['sdists']) != 1:
+              raise AssertionError("Expected one sdist")
+          rows = manifest['wheels'] + manifest['sdists']
+          sums = ''.join(row['sha256'] + '  dist/' + row['filename'] + '\n' for row in rows)
+          if Path('bundle/SHA256SUMS').read_text() != sums:
+              raise AssertionError("Checksum list mismatch")
+          if has_receipt:
+              gh(*download, '--pattern', 'performance-receipt.json')
+              asset = json.loads(Path('bundle/performance-receipt.json').read_bytes())
+              validate_performance(asset, certificate, manifest)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('matrix=' + json.dumps(release_matrix(), separators=(',', ':')) + '\n')
+              output.write('source=' + source + '\n')
           PYCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

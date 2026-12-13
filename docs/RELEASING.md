@@ -5,7 +5,7 @@ The current publication baseline is rsTimes v1.1.1. Its [manifest](releases/1.1.
 ## Authority and immutable inputs
 
 Begin with the current `AGENTS.md`, the approved release plan and its single
-ledger. Establish the version, support matrix, performance baseline, scope,
+ledger. Establish the version, support matrix, scope, optional performance baseline,
 budget and authorization for commit, push, merge, tag and publication. A
 previous release's authorization, exceptions or remaining budget do not carry
 forward. The current release is an example, not a permanent version policy.
@@ -110,7 +110,7 @@ evidence. Re-run a failed job only when its fixed source and retained artifacts
 are still valid; never assemble an apparently complete bundle from unrelated
 commits or CI attempts.
 
-## 5. Seal and measure the actual CI bundle
+## 5. Seal the actual CI bundle
 
 Download the full run's `release-distributions-<run>-<attempt>` bundle. Keep
 the original archive, manifest, SHA256SUMS and all 49 distribution files in a
@@ -146,6 +146,13 @@ diagnostic and environment receipt. Do not patch interpreter binaries, disable
 TLS verification or force GIL state; normal hosted setup-python installations
 are a separate environment. These are developer-validation settings, not new
 rsTimes runtime requirements.
+
+### Optional performance qualification
+
+Starting with v1.1.2, release qualification does not require a benchmark run.
+Follow this subsection only when attaching performance evidence. Use the
+contract frozen for the measured version. The retained 1.1.1 contract cannot
+certify 1.1.2 measurements.
 
 The versioned `.github/release-performance-contract.json` fixes the necessary
 case/ABI set and baseline identities. The signed 1.0.0 release used 105
@@ -187,10 +194,18 @@ Keep the Pages source, run/attempt, artifact and checksum in the release identit
 index under `r16_pages_preview`.
 
 Only after all current necessary gates pass, create the annotated tag at the
-frozen main source. Its JSON envelope uses `rstimes-verified-release-v1` and
-binds the exact source/version, successful full CI run and attempt, original
-manifest SHA256, and complete `rstimes-performance-completion-v2` receipt and
-canonical digest. Validate locally using the same source-frozen gate functions
+frozen main source. Set `schema` to `rstimes-verified-release-v1` and include
+`source_commit`, `version`, `ci_run_id`, `ci_attempt` and `manifest_sha256`.
+Use the exact successful `ci.yml` full run on `AresJef/rsTimes` main (56/56
+jobs) and the SHA-256 of its original manifest.
+
+For v1.1.2 onward, omit both `performance` and `performance_sha256` by default.
+To certify performance, include the complete `rstimes-performance-completion-v2`
+object and its canonical digest together. A single field, null, empty receipt
+or digest mismatch fails verification. Historical releases retain their
+original certificates and source-specific validation rules.
+
+Validate locally using the same source-frozen gate functions
 before pushing the tag. Save the actual annotated tag object and read it back
 remotely. Use an authenticated maintainer channel that really emits the tag
 push event; the workflow's ordinary GITHUB_TOKEN does not generally recurse
@@ -202,12 +217,14 @@ release. Preserve its published assets and the evidence bound to them.
 ## 7. GitHub Release, then the same files to PyPI
 
 `publish.yml` resolves the tag and the original qualified CI bundle without
-compilation. It validates source, full CI, matrix, artifacts and performance
-receipt, then uploads the unchanged bundle to workflow storage. The next job
+compilation. It validates source, full CI, matrix, artifacts and any declared
+performance receipt, then uploads the unchanged bundle to workflow storage. The next job
 creates/verifies GitHub Release with `docs/releases/<tag>.md` as its body and
-uploads the original 49 files plus the three provenance assets. Only after
-GitHub succeeds does the `pypi` environment job obtain GitHub OIDC identity
-and publish those same files to PyPI. No long-lived PyPI token is used.
+uploads 48 wheels, one sdist, `release-manifest.json` and `SHA256SUMS` (51 assets).
+A tag with a certified receipt also requires `performance-receipt.json` (52 assets).
+The public installation jobs always consume only the two required metadata files.
+After GitHub succeeds, the `pypi` environment job obtains GitHub OIDC identity
+and publishes the same 49 distributions to PyPI. No long-lived PyPI token is used.
 
 The PyPI identity is configured for this repository/workflow/environment.
 Account login and environment configuration do not prove OIDC upload success;
@@ -216,8 +233,8 @@ release there is no second artificial approval inserted after the tag.
 
 ## 8. Public installation is a distinct completion gate
 
-Every approved matrix position downloads the exact public PyPI version and
-verifies its filename/SHA/native against the original manifest. Ordinary and t
+All 48 approved matrix positions download the exact public PyPI version and
+verify its filename/SHA/native against the original manifest. Ordinary and t
 roles have distinct job labels, artifacts, interpreter ABI paths and flags.
 Linux runs in its matching libc container, with metadata dependencies installed
 inside that container's actual target interpreter. A host installation does
@@ -243,7 +260,10 @@ not prove a failed remote write. Save the original error before recovery.
 - If upload succeeds but installation verification fails, repair only the
   validation wiring when that is the demonstrated cause. Use read-only
   `verify-published.yml` with the original tag; it downloads original release
-  metadata/files and does not upload or rebuild rsTimes.
+  metadata/files and does not upload or rebuild rsTimes. It checks the tag
+  and source, validates the manifest digest, complete matrix and checksums,
+  then downloads and validates the performance receipt only if declared.
+  A missing declared asset blocks all 48 public installation jobs.
 - If a real published product defect is found, withhold a completion claim and
   report its affected scope. Yank/delete/new-version actions require their
   appropriate explicit decision; a validation repair cannot mask a product bug.
@@ -407,11 +427,11 @@ check a real installed environment with `--expect-version`, `--with-pandas`,
 the actual profile. Run with `-I -B` outside the checkout. Neither tool makes
 an ABI-incompatible wheel compatible; use the actual target interpreter.
 
-Create a certificate only from the completed current raw audit and final CI
-metadata. Use `release_candidate.digest_json`, `validate_ci`, `verify_bundle`
-and `validate_performance` from the frozen source as the local preflight. The
-certificate must contain the complete current performance receipt, not an
-inherited result or just a digest. Save the JSON file with real newlines.
+Create a certificate from the final CI metadata. Run `validate_ci`,
+`verify_bundle` and `validate_optional_performance` from `release_candidate`
+as the local preflight. When attaching a receipt, complete the current raw
+audit first and compute `performance_sha256` with `digest_json`. Save the
+JSON file with real newlines.
 
 After the packaged Pages preflight in section 6, the final authorized write is a single immutable annotated tag:
 

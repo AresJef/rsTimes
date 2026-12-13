@@ -13,7 +13,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
-    from distribution_manifest import release_matrix
+    from release_candidate import digest_json, validate_optional_performance, verify_bundle
 finally:
     sys.path.pop(0)
 
@@ -75,37 +75,41 @@ def main():
     if repository != "AresJef/rsTimes":
         raise AssertionError()
     bundle = Path("bundle")
-    manifest = json.loads((bundle / "release-manifest.json").read_text(encoding='utf-8'))
-    if not (len(manifest["wheels"]) == len(release_matrix()["include"]) and len(manifest["sdists"]) == 1):
+    tag = os.environ["GITHUB_REF_NAME"]
+    reference = api(f"repos/{repository}/git/ref/tags/{tag}")
+    if reference is None or reference["object"]["type"] != "tag":
+        raise AssertionError("Release requires an annotated tag")
+    annotated = api(f"repos/{repository}/git/tags/{reference['object']['sha']}")
+    if annotated is None or annotated["object"]["type"] != "commit":
         raise AssertionError()
-    if manifest["source_commit"] != os.environ["GITHUB_SHA"]:
+    certificate = json.loads(annotated["message"])
+    if certificate["schema"] != "rstimes-verified-release-v1" or tag != "v" + certificate["version"]:
         raise AssertionError()
+    if not (annotated["object"]["sha"] == certificate["source_commit"] == os.environ["GITHUB_SHA"]):
+        raise AssertionError()
+    manifest = verify_bundle(bundle, certificate)
     version = manifest["version"]
-    tag = "v" + version
-    if os.environ["GITHUB_REF_NAME"] != tag:
-        raise AssertionError()
     notes_file = Path("docs/releases") / (tag + ".md")
     notes = notes_file.read_text(encoding='utf-8')
-    files = {row["filename"]: bundle / "dist" / row["filename"]
-             for row in manifest["wheels"] + manifest["sdists"]}
-    expected = {row["filename"]: row["sha256"] for row in manifest["wheels"] + manifest["sdists"]}
-    for name, path in files.items():
-        if hashlib.sha256(path.read_bytes()).hexdigest() != expected[name]:
-            raise AssertionError(name)
-    for name in ("release-manifest.json", "SHA256SUMS", "performance-receipt.json"):
+    rows = manifest["wheels"] + manifest["sdists"]
+    files = {row["filename"]: bundle / "dist" / row["filename"] for row in rows}
+    if len(files) != len(rows):
+        raise AssertionError("Duplicate distribution filename")
+    expected = {row["filename"]: row["sha256"] for row in rows}
+    metadata = ["release-manifest.json", "SHA256SUMS"]
+    receipt = validate_optional_performance(certificate, manifest)
+    receipt_path = bundle / "performance-receipt.json"
+    if receipt is not None:
+        if not receipt_path.is_file():
+            raise AssertionError("Missing performance receipt")
+        if digest_json(json.loads(receipt_path.read_bytes())) != certificate["performance_sha256"]:
+            raise AssertionError("Changed performance receipt")
+        metadata.append(receipt_path.name)
+    elif receipt_path.exists():
+        raise AssertionError("Undeclared performance receipt")
+    for name in metadata:
         files[name] = bundle / name
         expected[name] = hashlib.sha256(files[name].read_bytes()).hexdigest()
-    reference = api(f"repos/{repository}/git/ref/tags/{tag}")
-    if reference is None:
-        raise AssertionError()
-    ref = reference["object"]
-    if ref["type"] == "tag":
-        annotated = api(f"repos/{repository}/git/tags/{ref['sha']}")
-        if annotated is None:
-            raise AssertionError()
-        ref = annotated["object"]
-    if not (ref["type"] == "commit" and ref["sha"] == manifest["source_commit"]):
-        raise AssertionError()
     endpoint = f"repos/{repository}/releases/tags/{tag}"
     release = api(endpoint, missing_ok=True)
     if release is None:

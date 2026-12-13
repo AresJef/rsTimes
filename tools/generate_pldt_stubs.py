@@ -127,8 +127,36 @@ def annotation(node: ast.expr | None) -> str:
     return ast.unparse(node) if node is not None else ""
 
 
+DEFAULT_EXPR_GUIDE_PAGES = {
+    "pldt-boundaries": "expressions-boundaries",
+    "pldt-calendar": "expressions-calendar",
+    "pldt-factories": "expressions-inputs",
+    "pldt-timezones": "expressions-timezones",
+}
+EAGER_GUIDE = re.compile(rf"{re.escape(LINK_ROOT)}(pldt(?:-[a-z0-9]+)*)\.html(?![\w./-])")
+
+
+def expr_examples(example: str, pages: dict[str, str]) -> str:
+    """Project only whole eager guide filenames and preserve the URL suffix."""
+    if not isinstance(pages, dict) or not pages:
+        raise ValueError("expected a nonempty expr_guide_pages table")
+    for eager, expr in pages.items():
+        if not (isinstance(eager, str) and re.fullmatch(r"pldt(?:-[a-z0-9]+)*", eager)
+                and isinstance(expr, str) and re.fullmatch(r"expressions(?:-[a-z0-9]+)*", expr)):
+            raise ValueError(f"invalid Expr guide mapping: {eager!r} -> {expr!r}")
+
+    def project(match: re.Match[str]) -> str:
+        eager = match[1]
+        if eager not in pages:
+            raise ValueError(f"unmapped eager guide: {eager}")
+        return f"{LINK_ROOT}{pages[eager]}.html"
+
+    return EAGER_GUIDE.sub(project, example).replace("#reader-series-", "#reader-expr-")
+
+
 def namespace_doc(args: ast.arguments, role: str,
-                  sections: dict[str, str], fragments: dict[str, str]) -> dict[str, str]:
+                  sections: dict[str, str], fragments: dict[str, str],
+                  expr_guide_pages: dict[str, str] = DEFAULT_EXPR_GUIDE_PAGES) -> dict[str, str]:
     """Apply the common NumPy docstring changes for a namespace receiver."""
     result = sections.copy()
     parameters = {arg.arg: annotation(arg.annotation) for arg in arguments(args)}
@@ -144,7 +172,8 @@ def namespace_doc(args: ast.arguments, role: str,
             ):
                 heading, newline, detail = block.partition("\n")
                 if label == "ambiguous":
-                    heading = heading.replace("numpy.bool_ or one-dimensional", "numpy.bool_, one-dimensional")
+                    heading = re.sub(r"\b(numpy\.bool_|bool),? or one-dimensional",
+                                     r"\1, one-dimensional", heading)
                     detail += " A Boolean\n    expression can supply the mask."
                 block = heading + " or polars.Expr" + newline + detail
             blocks.append(block)
@@ -165,12 +194,7 @@ def namespace_doc(args: ast.arguments, role: str,
         if role == "series":
             example = example.replace("#reader-pldt-", "#reader-series-")
         else:
-            for eager, expr in (("pldt-boundaries", "expressions-boundaries"),
-                                ("pldt-calendar", "expressions-calendar"),
-                                ("pldt-factories", "expressions-inputs"),
-                                ("pldt-timezones", "expressions-timezones")):
-                example = example.replace(LINK_ROOT + eager, LINK_ROOT + expr)
-            example = example.replace("#reader-series-", "#reader-expr-")
+            example = expr_examples(example, expr_guide_pages)
         result["Examples"] = example
     return result
 
@@ -400,12 +424,16 @@ def render_stub(modules: dict[Path, ast.Module] | None = None) -> str:
             apply_overrides(docs, config.get("series", {}).get(node.name, {}), fragments)
             if role == "expr":
                 args, returns = namespace_signature(node, role)
-                docs = namespace_doc(args, role, docs, fragments)
+                # An Expr-specific example supersedes the eager link entirely.
+                expr_keys = config["runtime"]["expr"].get(node.name, [])
+                if "Examples" in expr_keys or "Examples" in overrides.get(node.name, {}):
+                    docs.pop("Examples", None)
+                docs = namespace_doc(args, role, docs, fragments,
+                                     config.get("expr_guide_pages", DEFAULT_EXPR_GUIDE_PAGES))
                 if node.name in compute:
                     docs.update(Raises=fragments["expr-compute-errors"], Notes=fragments["expr-planning"])
                     compute.remove(node.name)
-                apply_runtime_sections(docs, expr_methods[node.name],
-                                       config["runtime"]["expr"].get(node.name, []), "expr", fragments)
+                apply_runtime_sections(docs, expr_methods[node.name], expr_keys, "expr", fragments)
                 apply_overrides(docs, overrides.pop(node.name, {}), fragments)
             else:
                 overrides.pop(node.name, None)

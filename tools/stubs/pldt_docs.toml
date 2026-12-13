@@ -382,3 +382,9 @@ toseconds = ["Examples"]
 tomicroseconds = ["Examples"]
 timestamp = ["Examples"]
 strftime = ["Examples"]
+
+[expr_guide_pages]
+pldt-boundaries = "expressions-boundaries"
+pldt-calendar = "expressions-calendar"
+pldt-factories = "expressions-inputs"
+pldt-timezones = "expressions-timezones"

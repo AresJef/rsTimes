@@ -555,3 +555,37 @@ def test_docs_link_boundaries(tmp_path):
         {"file": "links.py", "line": line, "expected": current, "actual": version}
         for line, version in [(1, f"{current}rc1"), (1, "old"), (2, "older")]
     ]
+
+
+def test_expr_guide_filenames_and_ambiguous_headings():
+    tool = runpy.run_path(str(TOOLS / "generate_pldt_stubs.py"))
+    root = tool["LINK_ROOT"]
+    pages = {"pldt": "expressions", "pldt-operations": "expressions-operations",
+             "pldt-timezones": "expressions-timezones-output",
+             "pldt-interop-state": "expressions-timezones-output"}
+    args = ast.parse("def f(ambiguous: _ExprAmbiguous): ...").body[0].args
+    fragments = {"expr-result": "result", "expr-notes": "notes"}
+
+    def links(names, role):
+        return "\n".join(f"{root}{name}.html#reader-{role}-mask" for name in names)
+
+    for label in ("bool", "bool,", "bool, numpy.bool_"):
+        sections = {"Examples": links(pages, "series"),
+                    "Parameters": f"ambiguous : str, {label} or one-dimensional boolean mask\n    Mask."}
+        docs = tool["namespace_doc"](args, "expr", sections, fragments, pages)
+        assert docs["Examples"] == links(pages.values(), "expr")
+        assert docs["Parameters"].splitlines()[0] == (
+            f"ambiguous : str, {label.rstrip(',')}, one-dimensional boolean mask or polars.Expr"
+        )
+    for invalid in ({}, {"": "expressions"}, {"pldt": ""}, {"pldt": "../escape"},
+                    {"pldt.foo": "expressions"}, {"pldt": "expressions"}):
+        with pytest.raises(ValueError):
+            tool["namespace_doc"](args, "expr", sections, fragments, invalid)
+
+
+def test_pldt_stub_check_preserves_bytes(tmp_path):
+    stub = PACKAGE / "pldt.pyi"
+    before = stub.read_bytes()
+    subprocess.run([sys.executable, "-I", "-B", TOOLS / "generate_pldt_stubs.py", "--check"],
+                   cwd=tmp_path, check=True)
+    assert stub.read_bytes() == before
