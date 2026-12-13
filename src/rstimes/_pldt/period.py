@@ -88,7 +88,8 @@ class _PeriodMethods:
         Parameters
         ----------
         unit : str
-            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+            One natural period: 'Y', 'Q', 'M', 'W', or a saved month name;
+            not an arbitrary multi-step frequency.
 
         Returns
         -------
@@ -99,7 +100,7 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -115,13 +116,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.to_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.to_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 0, False, "to_first_of")
 
@@ -131,7 +132,8 @@ class _PeriodMethods:
         Parameters
         ----------
         unit : str
-            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+            One natural period: 'Y', 'Q', 'M', 'W', or a saved month name;
+            not an arbitrary multi-step frequency.
 
         Returns
         -------
@@ -142,7 +144,7 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -158,13 +160,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.is_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.is_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.is_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 0, True, "is_first_of")
 
@@ -176,7 +178,8 @@ class _PeriodMethods:
         Parameters
         ----------
         unit : str
-            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+            One natural period: 'Y', 'Q', 'M', 'W', or a saved month name;
+            not an arbitrary multi-step frequency.
 
         Returns
         -------
@@ -187,7 +190,7 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -203,13 +206,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_last_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.to_last_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.to_last_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 1, False, "to_last_of")
 
@@ -219,7 +222,8 @@ class _PeriodMethods:
         Parameters
         ----------
         unit : str
-            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+            One natural period: 'Y', 'Q', 'M', 'W', or a saved month name;
+            not an arbitrary multi-step frequency.
 
         Returns
         -------
@@ -230,7 +234,7 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -252,7 +256,8 @@ class _PeriodMethods:
         Parameters
         ----------
         unit : str
-            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+            One natural period: 'Y', 'Q', 'M', 'W', 'D', 'h', 'm', 'min', 's',
+            'ms', 'us', 'ns', or a saved month or weekday name.
 
         Returns
         -------
@@ -263,7 +268,7 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -279,13 +284,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.to_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.to_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 2, False, "to_start_of")
 
@@ -295,7 +300,8 @@ class _PeriodMethods:
         Parameters
         ----------
         unit : str
-            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+            One natural period: 'Y', 'Q', 'M', 'W', 'D', 'h', 'm', 'min', 's',
+            'ms', 'us', 'ns', or a saved month or weekday name.
 
         Returns
         -------
@@ -306,7 +312,7 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -322,13 +328,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.is_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.is_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.is_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 2, True, "is_start_of")
 
@@ -340,7 +346,8 @@ class _PeriodMethods:
         Parameters
         ----------
         unit : str
-            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+            One natural period: 'Y', 'Q', 'M', 'W', 'D', 'h', 'm', 'min', 's',
+            'ms', 'us', 'ns', or a saved month or weekday name.
 
         Returns
         -------
@@ -351,7 +358,7 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -367,13 +374,13 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_end_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.to_end_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.to_end_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         return _period_operation(self, "boundary", unit, 0, 3, False, "to_end_of")
 
@@ -383,7 +390,8 @@ class _PeriodMethods:
         Parameters
         ----------
         unit : str
-            One supported natural unit for this boundary; it is not an arbitrary multi-step frequency.
+            One natural period: 'Y', 'Q', 'M', 'W', 'D', 'h', 'm', 'min', 's',
+            'ms', 'us', 'ns', or a saved month or weekday name.
 
         Returns
         -------
@@ -394,7 +402,7 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -457,7 +465,7 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -507,7 +515,7 @@ class _PeriodMethods:
 
         Parameters
         ----------
-        precision : SupportsIndex
+        precision : int
             Single integer number of fractional-second digits. Negative values fail; 9 or more preserve
             existing precision without inventing finer data.
 
@@ -520,7 +528,7 @@ class _PeriodMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -536,12 +544,12 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.fsp, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
 
         For Series.pldt.fsp, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
 
         For Pldt.fsp, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-pldt-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-second-grid
         """
         return _period_operation(self, "fsp", None, precision, 0, False, "fsp")

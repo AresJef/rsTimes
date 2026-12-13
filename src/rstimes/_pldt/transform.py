@@ -304,7 +304,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -324,13 +324,13 @@ class _TransformMethods:
         --------
 
         For Expr.pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-calendar.html#reader-expr-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-and-fields
 
         For Series.pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-calendar.html#reader-series-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-and-fields
 
         For Pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-calendar.html#reader-pldt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-and-fields
         """
         return _date_operation(self, "adjust", (year, month, day, hour, minute, second, microsecond, nanosecond), "to_datetime")
 
@@ -356,7 +356,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -368,7 +368,7 @@ class _TransformMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
 
-        None keeps an optional field. An explicit zero sets a clock field to zero.
+        None keeps an optional field.
         A calendar day up to 31 is fitted to the final month's length.
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
@@ -402,7 +402,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -429,13 +429,10 @@ class _TransformMethods:
             Signed integer amount, scalar or exactly source-length column. Zero is real and a negative
             amount reverses direction; no float truncation.
         month : integer, name or one-dimensional collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Month is 1-12. Strict replace
-            requires a real resulting date; calendar conveniences keep their separate valid upper-
-            selection/month-end rules.
+            Month 1–12 or a saved month name; None keeps the current month.
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -446,7 +443,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -472,13 +469,11 @@ class _TransformMethods:
             Signed integer amount, scalar or exactly source-length column. Zero is real and a negative
             amount reverses direction; no float truncation.
         month : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Month is the 1-3 position inside the
-            chosen quarter; it is not a month name. Strict replace requires a real resulting date;
-            calendar conveniences keep their separate valid upper-selection/month-end rules.
+            Position 1–3 within the chosen quarter (not a month name); None keeps
+            the current quarter position.
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -489,7 +484,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -515,9 +510,8 @@ class _TransformMethods:
             Signed integer amount, scalar or exactly source-length column. Zero is real and a negative
             amount reverses direction; no float truncation.
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -528,7 +522,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -566,7 +560,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -601,7 +595,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -624,13 +618,10 @@ class _TransformMethods:
         Parameters
         ----------
         month : integer, name or one-dimensional collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Month is 1-12. Strict replace
-            requires a real resulting date; calendar conveniences keep their separate valid upper-
-            selection/month-end rules.
+            Month 1–12 or a saved month name; None keeps the current month.
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -641,7 +632,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -653,7 +644,7 @@ class _TransformMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
 
-        Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        Optional selectors use None to keep the source position when it fits.
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "year", (0, month, day), "to_curr_year")
@@ -664,13 +655,10 @@ class _TransformMethods:
         Parameters
         ----------
         month : integer, name or one-dimensional collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Month is 1-12. Strict replace
-            requires a real resulting date; calendar conveniences keep their separate valid upper-
-            selection/month-end rules.
+            Month 1–12 or a saved month name; None keeps the current month.
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -681,7 +669,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -693,7 +681,7 @@ class _TransformMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
 
-        Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        Optional selectors use None to keep the source position when it fits.
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "year", (-1, month, day), "to_prev_year")
@@ -704,13 +692,10 @@ class _TransformMethods:
         Parameters
         ----------
         month : integer, name or one-dimensional collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Month is 1-12. Strict replace
-            requires a real resulting date; calendar conveniences keep their separate valid upper-
-            selection/month-end rules.
+            Month 1–12 or a saved month name; None keeps the current month.
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -721,7 +706,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -733,7 +718,7 @@ class _TransformMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
 
-        Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        Optional selectors use None to keep the source position when it fits.
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "year", (1, month, day), "to_next_year")
@@ -744,13 +729,11 @@ class _TransformMethods:
         Parameters
         ----------
         month : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Month is the 1-3 position inside the
-            chosen quarter; it is not a month name. Strict replace requires a real resulting date;
-            calendar conveniences keep their separate valid upper-selection/month-end rules.
+            Position 1–3 within the chosen quarter (not a month name); None keeps
+            the current quarter position.
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -761,7 +744,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -773,7 +756,7 @@ class _TransformMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
 
-        Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        Optional selectors use None to keep the source position when it fits.
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "quarter", (0, month, day), "to_curr_quarter")
@@ -784,13 +767,11 @@ class _TransformMethods:
         Parameters
         ----------
         month : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Month is the 1-3 position inside the
-            chosen quarter; it is not a month name. Strict replace requires a real resulting date;
-            calendar conveniences keep their separate valid upper-selection/month-end rules.
+            Position 1–3 within the chosen quarter (not a month name); None keeps
+            the current quarter position.
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -801,7 +782,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -813,7 +794,7 @@ class _TransformMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
 
-        Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        Optional selectors use None to keep the source position when it fits.
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "quarter", (-1, month, day), "to_prev_quarter")
@@ -824,13 +805,11 @@ class _TransformMethods:
         Parameters
         ----------
         month : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Month is the 1-3 position inside the
-            chosen quarter; it is not a month name. Strict replace requires a real resulting date;
-            calendar conveniences keep their separate valid upper-selection/month-end rules.
+            Position 1–3 within the chosen quarter (not a month name); None keeps
+            the current quarter position.
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -841,7 +820,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -853,7 +832,7 @@ class _TransformMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
 
-        Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        Optional selectors use None to keep the source position when it fits.
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "quarter", (1, month, day), "to_next_quarter")
@@ -864,9 +843,8 @@ class _TransformMethods:
         Parameters
         ----------
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -877,7 +855,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -889,7 +867,7 @@ class _TransformMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
 
-        Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        Optional selectors use None to keep the source position when it fits.
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "month", (0, day), "to_curr_month")
@@ -900,9 +878,8 @@ class _TransformMethods:
         Parameters
         ----------
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -913,7 +890,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -925,7 +902,7 @@ class _TransformMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
 
-        Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        Optional selectors use None to keep the source position when it fits.
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
         """
         return _date_operation(self, "month", (-1, day), "to_prev_month")
@@ -936,9 +913,8 @@ class _TransformMethods:
         Parameters
         ----------
         day : integer or one-dimensional integer collection or None or polars.Expr
-            Optional integer field/selector. None retains the source. Day is 1-31. Strict replace requires
-            a real resulting date; calendar conveniences keep their separate valid upper-selection/month-
-            end rules.
+            Day 1–31, fitted to the destination month's last day; None keeps the
+            current day (also fitted if the destination month is shorter).
 
         Returns
         -------
@@ -949,7 +925,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -961,20 +937,20 @@ class _TransformMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
 
-        Optional selectors use None to keep the source position when it fits. An offset of zero still applies any supplied selectors.
+        Optional selectors use None to keep the source position when it fits.
         A scalar applies to each row. One-dimensional inputs pair by position and must match the source length, including missing rows.
 
         Examples
         --------
 
         For Expr.pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-calendar.html#reader-expr-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-and-fields
 
         For Series.pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-calendar.html#reader-series-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-and-fields
 
         For Pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-calendar.html#reader-pldt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-and-fields
         """
         return _date_operation(self, "month", (1, day), "to_next_month")
 
@@ -996,7 +972,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1028,7 +1004,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1060,7 +1036,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1383,7 +1359,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1495,7 +1471,7 @@ class _TransformMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError

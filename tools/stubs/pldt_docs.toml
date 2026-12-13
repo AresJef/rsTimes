@@ -15,11 +15,11 @@ expr_compute_methods = [
 [fragments]
 date-errors = '''
 TypeError
-    A supplied type, integer/bool protocol or parameter role is unsupported.
+    An argument has an unsupported type, or a numeric argument received a boolean.
 ValueError
-    A field, shape, precision reduction or localization rule is invalid.
+    A field, shape, precision reduction, or localization rule is invalid.
 OverflowError
-    The true final result exceeds the current unit/target capacity.'''
+    The true final result exceeds the current unit or target capacity.'''
 expr-boolean-result = '''
 pl.Expr
     An Expr producing a Boolean column. With a valid target, a null source date yields False.'''
@@ -44,31 +44,31 @@ self-date-result = '''
 Self
     Date result with the requested metadata and validity. Existing operations keep their unit
     except explicit as_unit; source nulls remain missing and explicit localization policies may
-    add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-    their actual protocols.'''
+    add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+    Python's copy and state protocols.'''
 series-result = '''
 pl.Series
     Native result Series with the operation's dtype and original row order/null role; it is not
     wrapped as Pldt.'''
 type-errors = '''
 TypeError
-    A supplied type, integer/bool protocol or parameter role is unsupported.
+    An argument has an unsupported type, or a numeric argument received a boolean.
 ValueError
-    A field, shape, precision reduction or localization rule is invalid.
+    A field, shape, precision reduction, or localization rule is invalid.
 OverflowError
     A date falls outside the supported range of its named time zone.
     The result may also exceed its unit's capacity.'''
 value-errors = '''
 TypeError
-    A supplied type, integer/bool protocol or parameter role is unsupported.
+    An argument has an unsupported type, or a numeric argument received a boolean.
 ValueError
-    A field, shape, precision reduction or localization rule is invalid.
+    A field, shape, precision reduction, or localization rule is invalid.
 OverflowError
     A date falls outside the supported range of its named time zone.'''
 
 [series.isocalendar]
 Summary = "Read the ISO week fields from a Polars date Series."
-Notes = "Read the Series example at https://aresjef.github.io/rsTimes/{version}/guides/pldt-output.html#pldt-series-isocalendar"
+Notes = "Read the Series example at https://aresjef.github.io/rsTimes/{version}/guides/pldt-interop-state.html#pldt-series-isocalendar"
 
 [series.fromisocalendar]
 Notes = ""
@@ -154,7 +154,7 @@ Raises = '''
 polars.exceptions.ComputeError
     A date outside the supported range of its named time zone fails
     during select or collect. Unsupported input types can fail during planning.'''
-Notes = "Read the query example at https://aresjef.github.io/rsTimes/{version}/guides/expressions-queries.html#expr-iso-field-structure"
+Notes = "Read the query example at https://aresjef.github.io/rsTimes/{version}/guides/expressions-operations.html#expr-iso-field-structure"
 
 [expr.timedf]
 Returns = '''
@@ -256,7 +256,7 @@ pl.DataFrame
 [pldt.timestamp]
 Raises = '''
 TypeError
-    A supplied type, integer/bool protocol or parameter role is unsupported.
+    An unsupported source dtype cannot be read as a date column.
 ValueError
     The process local timezone is unavailable, or a naive time is repeated
     or nonexistent. Use tz_localize with an explicit ambiguous or nonexistent
@@ -267,9 +267,7 @@ OverflowError
 [pldt.values_naive]
 Raises = '''
 TypeError
-    A supplied type, integer/bool protocol or parameter role is unsupported.
-ValueError
-    A field, shape, precision reduction or localization rule is invalid.
+    An unsupported source dtype cannot be read as a date column.
 OverflowError
     The local wall time exceeds the current tick unit's capacity,
     or the date is outside the supported regional timezone range.'''
@@ -277,9 +275,7 @@ OverflowError
 [pldt.date]
 Raises = '''
 TypeError
-    A supplied type, integer/bool protocol or parameter role is unsupported.
-ValueError
-    A field, shape, precision reduction or localization rule is invalid.
+    An unsupported source dtype cannot be read as a date column.
 OverflowError
     The local date exceeds the native Date type's signed 32-bit day range,
     or the date is outside the supported regional timezone range.'''
@@ -307,7 +303,7 @@ _SeriesNamespace[Self]
     Native date operations; ordinary replace/round/diff stay Polars methods.'''
 Examples = '''
 See the complete example at
-https://aresjef.github.io/rsTimes/{version}/api/inherited-pldt-accessors.html#ref-pldt-native-registered-accessor'''
+https://aresjef.github.io/rsTimes/{version}/guides/pldt.html#ref-pldt-native-registered-accessor'''
 
 [class.series]
 Summary = "Registered eager native Series date namespace."
@@ -331,7 +327,7 @@ _ExprNamespace
     Operations return native pl.Expr, with schema fixed before execution.'''
 Examples = '''
 See the complete example at
-https://aresjef.github.io/rsTimes/{version}/getting-started/polars-query.html#getting-started-polars-parse-null'''
+https://aresjef.github.io/rsTimes/{version}/guides/expressions.html#getting-started-polars-parse-null'''
 
 # Sections selected from the corresponding runtime namespace method.
 [runtime.series]
@@ -361,20 +357,31 @@ is_month = ["Notes", "Parameters.month"]
 is_day = ["Notes", "Parameters.day"]
 leap_bt_year = ["Notes", "Parameters.year"]
 timedf = ["Notes"]
-diff = ["Summary", "Examples"]
-add_delta = ["Summary", "Examples"]
-sub_delta = ["Summary", "Examples"]
-replace = ["Examples"]
-fromisoformat = ["Summary", "Parameters.tz", "Parameters.unit"]
-combine = ["Summary", "Parameters.tz", "Parameters.unit"]
-parse = ["Summary", "Examples", "Parameters.unit", "Parameters.tz", "Parameters.default", "Parameters.cfg"]
-strptime = ["Summary", "Examples", "Parameters.fmt", "Parameters.tz", "Parameters.unit", "Parameters.cfg"]
+diff = ["Summary", "Raises", "Examples"]
+round = ["Raises"]
+ceil = ["Raises"]
+floor = ["Raises"]
+add_delta = ["Summary", "Raises", "Examples"]
+sub_delta = ["Summary", "Raises", "Examples"]
+replace = ["Raises", "Examples"]
+fromisoformat = ["Summary", "Raises", "Parameters.tz", "Parameters.unit"]
+combine = ["Summary", "Raises", "Parameters.tz", "Parameters.unit"]
+fromordinal = ["Raises"]
+fromisocalendar = ["Raises"]
+fromdayofyear = ["Raises"]
+parse = ["Summary", "Raises", "Examples", "Parameters.unit", "Parameters.tz", "Parameters.default", "Parameters.cfg"]
+strptime = ["Summary", "Raises", "Examples", "Parameters.fmt", "Parameters.tz", "Parameters.unit", "Parameters.cfg"]
 fromseconds = ["Summary", "Returns", "Notes", "Examples", "Parameters.unit", "Parameters.ambiguous"]
-frommicroseconds = ["Examples", "Parameters.unit"]
-fromtimestamp = ["Examples", "Parameters.unit"]
-utcfromtimestamp = ["Parameters.unit"]
+frommicroseconds = ["Raises", "Examples", "Parameters.unit"]
+fromtimestamp = ["Raises", "Examples", "Parameters.unit"]
+utcfromtimestamp = ["Raises", "Parameters.unit"]
+fromdate = ["Raises"]
+fromdatetime = ["Raises"]
 as_unit = ["Summary", "Returns", "Raises", "Notes", "Examples"]
-tz_switch = ["Parameters.base_tz"]
+tz_localize = ["Raises"]
+tz_convert = ["Raises"]
+astimezone = ["Raises"]
+tz_switch = ["Raises", "Parameters.base_tz"]
 add = ["Examples"]
 snap = ["Examples"]
 isocalendar = ["Examples"]
@@ -384,7 +391,7 @@ timestamp = ["Examples"]
 strftime = ["Examples"]
 
 [expr_guide_pages]
-pldt-boundaries = "expressions-boundaries"
-pldt-calendar = "expressions-calendar"
-pldt-factories = "expressions-inputs"
-pldt-timezones = "expressions-timezones"
+pldt = "expressions"
+pldt-operations = "expressions-operations"
+pldt-timezones = "expressions-timezones-output"
+pldt-interop-state = "expressions-timezones-output"

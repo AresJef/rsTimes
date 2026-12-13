@@ -61,22 +61,22 @@ def _python_output(owner, clock=False):
 
 class _PythonOutputMethods:
     def datetime(self) -> np.ndarray:
-        """Return an object array of Pydt/None, explicitly truncating to microseconds.
+        """Return an object array of Pydt instances (or None for nulls), floored to microseconds.
 
         Returns
         -------
         np.ndarray
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
+            Object array of Pydt objects preserving timezone and fold, with None
+            at null positions. Sub-microsecond digits are floored only at this
+            explicit Python export.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date falls outside Python's supported year range (1 through 9999)
+            or outside the supported range of its named time zone.
 
         Examples
         --------
@@ -99,22 +99,21 @@ class _PythonOutputMethods:
 
     @property
     def timetz(self) -> np.ndarray:
-        """Return an object array of standard time/None, preserving zone and fold.
+        """Return an object array of datetime.time instances (or None for nulls), keeping timezone and fold.
 
         Returns
         -------
         np.ndarray
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
+            Object array of Python time objects at microsecond precision,
+            preserving timezone and fold, with None at null positions.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            An unsupported source dtype cannot be read as a date column.
         OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            A date falls outside the supported range of its named time zone.
+        """
         return _python_output(self, True)
 
 def _strftime_operation(owner, format):
@@ -142,7 +141,7 @@ class _OutputMethods:
 
         Parameters
         ----------
-        utc : bool or numpy.bool_
+        utc : bool
             Use UTC coordinates when True; otherwise use local clock coordinates. A naive datetime remains
             timezone-naive.
 
@@ -155,7 +154,7 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -204,7 +203,7 @@ class _OutputMethods:
 
         Parameters
         ----------
-        utc : bool or numpy.bool_
+        utc : bool
             Use UTC coordinates when True; otherwise use local clock coordinates. A naive datetime remains
             timezone-naive.
 
@@ -217,7 +216,7 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -439,7 +438,7 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -472,7 +471,7 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -556,7 +555,7 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -588,7 +587,7 @@ class _OutputMethods:
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError

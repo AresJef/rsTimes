@@ -78,7 +78,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
     ['2024-02-29T00:00:00', None]
 
     For Pldt(...).pldt, see
-    https://aresjef.github.io/rsTimes/1.1.2/api/inherited-pldt-accessors.html#ref-pldt-native-registered-accessor
+    https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#ref-pldt-native-registered-accessor
 
     For snap, a repeated calendar start (D, W, M, Q, Y) uses its first
     occurrence (fold=0), including midnight in America/Havana. Clock
@@ -91,16 +91,17 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Parameters
         ----------
         dtobj : date-like value or one-dimensional date collection
-            Source/target in this factory's stated role. Actual dtype/unit/zone and independent validity
-            are preserved; a scalar broadcasts only where the named factory permits it.
+            Date scalar or equal-length collection to subtract from this column.
+            Bare numbers represent epoch seconds, not raw ticks. Aware and naive
+            dates cannot be mixed.
         unit : str
             Boundary bucket Y/Q/M/W/D/h/m/min/s/ms/us/ns; it is not a storage-unit conversion.
-        absolute : bool or numpy.bool_
-            Original protocol argument, forwarded without inventing another interpretation.
+        absolute : bool
+            Take the absolute boundary difference before applying inclusive.
         inclusive : str
-            Use 'one' for the signed difference in unit boundaries, 'both' to include
-            both endpoints, or 'neither' to exclude both. The native Series.diff
-            compares rows with their predecessors by default.
+            Use 'one' for the signed difference in unit boundaries, 'both' to increase
+            its magnitude, or 'neither' to decrease it (a zero difference yields -1).
+            The native Series.diff compares rows with their predecessors by default.
 
         Returns
         -------
@@ -110,7 +111,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -148,13 +149,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -164,7 +165,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.round, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
         """
         return _period_operation(self, "round", None, freq, 0, False, "pldt.round")
 
@@ -183,13 +184,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -199,7 +200,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.ceil, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
         """
         return _period_operation(self, "round", None, freq, 1, False, "pldt.ceil")
 
@@ -218,13 +219,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -234,7 +235,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.floor, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-boundaries.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
         """
         return _period_operation(self, "round", None, freq, 2, False, "pldt.floor")
 
@@ -254,7 +255,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             callbacks retain source nulls. A real whole-column callback instead owns its returned
             values and validity, including values at formerly null source positions; every returned
             value is checked for awareness, exact precision and final capacity. Its date collection
-            must have the complete source length. A business subclass is constructed once.
+            must have the complete source length. A Pldt subclass is constructed once.
 
         Examples
         --------
@@ -278,7 +279,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -302,12 +303,12 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             callbacks retain source nulls. A real whole-column callback instead owns its returned
             values and validity, including values at formerly null source positions; every returned
             value is checked for awareness, exact precision and final capacity. Its date collection
-            must have the complete source length. A business subclass is constructed once.
+            must have the complete source length. A Pldt subclass is constructed once.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -317,7 +318,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.sub_delta, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-arithmetic.html#reader-series-subtract-delta
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-subtract-delta
         """
         return _binary_eager(self, delta, subtract=True, named=True)
 
@@ -352,7 +353,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             subclasses and ZoneInfo.from_file() are rejected as targets.
             Omit tzinfo to keep the current zone. Pass None to remove the zone while keeping the
             local clock. A supplied timezone assigns that zone to the edited clock fields.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -367,13 +368,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -404,27 +405,18 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
                                "pldt.replace", tzinfo=tzinfo, ambiguous=ambiguous, nonexistent=nonexistent)
 
     def __init__(self, series: pl.Series) -> None:
-        """Initialize the registered native namespace.
+        """Initialize the registered Series.pldt namespace.
 
         Parameters
         ----------
         series : pl.Series
-            Native Polars receiver retained by its registered namespace; expression construction does not
-            collect data.
+            Native Polars Series retained by this namespace.
 
         Returns
         -------
         None
-            The existing receiver/state/namespace is initialized; no result column is returned.
-
-        Raises
-        ------
-        TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            Initializes the namespace wrapper; no result column is returned.
+        """
         self._series = series
 
     def fromisoformat(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
@@ -445,7 +437,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             An empty or all-null text input without a declared resolution uses ms.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -460,13 +452,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -476,7 +468,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.fromisoformat, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-series-iso-text
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-series-iso-text
         """
         cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         return _iso_factory(cls, self._series, tz=tz, unit=unit, name=name,
@@ -503,7 +495,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             nanosecond tail. The result must fit the output unit exactly.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -518,13 +510,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -534,7 +526,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.combine, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-series-combine-clock
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-series-combine-clock
         """
         cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         return _combine_factory(cls, self._series, time, tz=tz, unit=unit, name=name,
@@ -556,7 +548,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             final date; no automatic fallback. Explicit None is not accepted.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -571,13 +563,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -610,7 +602,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             final date; no automatic fallback. Explicit None is not accepted.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -625,13 +617,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -661,7 +653,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             final date; no automatic fallback. Explicit None is not accepted.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -676,13 +668,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -704,8 +696,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             An untyped empty or all-null input defaults to ms.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-            A subclass copy that returns the original cannot assign it a different name.
-        copy : bool or numpy.bool_
+        copy : bool
             True isolates source date buffers; False permits safe sharing but does not promise zero-copy
             or an independent snapshot.
         tz : str, datetime.tzinfo or None
@@ -719,21 +710,21 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         default : date-like value or None
             An independently complete fallback date, read only when needed to fill text YMD/two-digit-year
             reference. It does not supply the column clock, zone or fold.
-        yearfirst : bool or numpy.bool_ or None
+        yearfirst : bool or None
             Prefer the year as the first field in an ambiguous date. None uses the Configs
             setting when present, or True otherwise.
-        dayfirst : bool or numpy.bool_ or None
+        dayfirst : bool or None
             Prefer the day before the month in an ambiguous numeric date. None uses the Configs
             setting when present, or False otherwise.
-        isoformat : bool or numpy.bool_
+        isoformat : bool
             Try ISO first and then shared ordinary parsing when needed; this is not ISO-only validation.
-        strict : bool or numpy.bool_
+        strict : bool
             Validate explicit parsed date/clock fields and conflicts; it does not replace the regional DST
             policies.
         cfg : Configs or None
             Parser vocabulary and timezone aliases used by this call. None uses the built-in
             rules.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -748,13 +739,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -787,7 +778,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         fmt : str
             Explicit parsing format. %f reads fractional seconds through ns; excess digits and a
             deliberately requested coarser unit truncate at this format-parse exit. %Z uses explicit
-            Configs rules. Expr formats with %f require unit; timezone directives require tz.
+            Configs rules.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -803,7 +794,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         cfg : Configs or None
             Parser vocabulary and timezone aliases used by this call. None uses the built-in
             rules.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -818,13 +809,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -904,7 +895,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             microseconds, and the result must fit the output unit exactly.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -919,13 +910,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -965,13 +956,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1004,13 +995,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1034,7 +1025,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             their declared unit.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1049,13 +1040,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1080,7 +1071,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             Storage resolution ms/us/ns. Datetime columns keep their declared unit.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1095,13 +1086,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1111,7 +1102,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.fromdatetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-series-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-series-datetime-source-zone
         """
         return _date_factory((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, "datetime", tz=tz, unit=unit, name=name,
                                   ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1123,7 +1114,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         ----------
         unit : {"ms", "us", "ns"}
             Required target storage unit. Choose ms, us or ns.
-        round_ok : bool or numpy.bool_
+        round_ok : bool
             True allows this explicit rescale to floor discarded precision toward earlier ticks; False
             requires an exact conversion.
 
@@ -1162,7 +1153,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, ZoneInfo or a representable standard fixed offset. Attach the zone to
             naive local clocks. Pass None to remove the zone while keeping the local clock.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1177,13 +1168,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1215,13 +1206,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1246,7 +1237,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
             subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, ZoneInfo or a representable standard fixed offset. Omit tz or pass None to
             use the system local timezone. A naive source is interpreted in the local timezone.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1261,13 +1252,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1296,9 +1287,9 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         base_tz : str, datetime.tzinfo or None
             Source timezone for a naive date when converting to a non-None target. It is required for
             that conversion. An aware source uses its own timezone.
-        naive : bool or numpy.bool_
+        naive : bool
             Remove target timezone metadata after the requested conversion when True.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1313,13 +1304,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         Pldt
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1358,17 +1349,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
 
         Parameters
         ----------
-        dtobj : date-like value or one-dimensional date collection or polars.Expr
-            Source/target in this factory's stated role. Actual dtype/unit/zone and independent validity
-            are preserved; a scalar broadcasts only where the named factory permits it.
+        dtobj : date-like value, one-dimensional date collection, or polars.Expr
+            Date scalar, equal-length collection, or expression to subtract from
+            this column. Bare numbers represent epoch seconds, not raw ticks.
+            Aware and naive dates cannot be mixed.
         unit : str
             Boundary bucket Y/Q/M/W/D/h/m/min/s/ms/us/ns; it is not a storage-unit conversion.
-        absolute : bool or numpy.bool_
-            Original protocol argument, forwarded without inventing another interpretation.
+        absolute : bool
+            Take the absolute boundary difference before applying inclusive.
         inclusive : str
-            Use 'one' for the signed difference in unit boundaries, 'both' to include
-            both endpoints, or 'neither' to exclude both. The native Series.diff
-            compares rows with their predecessors by default.
+            Use 'one' for the signed difference in unit boundaries, 'both' to increase
+            its magnitude, or 'neither' to decrease it (a zero difference yields -1).
+            The native Series.diff compares rows with their predecessors by default.
 
         Returns
         -------
@@ -1378,11 +1370,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1420,11 +1419,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1436,7 +1442,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.round, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
         """
         return _period_operation(self, "round", None, freq, 0, False, "pldt.round")
 
@@ -1458,11 +1464,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1474,7 +1487,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.ceil, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
         """
         return _period_operation(self, "round", None, freq, 1, False, "pldt.ceil")
 
@@ -1496,11 +1509,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1512,7 +1532,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.floor, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-boundaries.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
         """
         return _period_operation(self, "round", None, freq, 2, False, "pldt.floor")
 
@@ -1533,11 +1553,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1549,7 +1576,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.add_delta, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-calendar.html#expr-apply-concrete-delta
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#expr-apply-concrete-delta
         """
         return _delta_expression(self._expr, delta, False)
 
@@ -1570,11 +1597,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1586,7 +1620,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.sub_delta, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-calendar.html#reader-expr-subtract-delta
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-subtract-delta
         """
         return _delta_expression(self._expr, delta, True)
 
@@ -1621,7 +1655,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             subclasses and ZoneInfo.from_file() are rejected as targets.
             Omit tzinfo to keep the current zone. Pass None to remove the zone while keeping the
             local clock. A supplied timezone assigns that zone to the edited clock fields.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1640,11 +1674,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1670,27 +1711,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
                                "pldt.replace", tzinfo=tzinfo, ambiguous=ambiguous, nonexistent=nonexistent)
 
     def __init__(self, expr: pl.Expr) -> None:
-        """Initialize the registered native namespace.
+        """Initialize the registered Expr.pldt namespace without collecting data.
 
         Parameters
         ----------
         expr : pl.Expr
-            Native Polars receiver retained by its registered namespace; expression construction does not
-            collect data.
+            Native Polars Expr retained by this namespace.
 
         Returns
         -------
         None
-            The existing receiver/state/namespace is initialized; no result column is returned.
-
-        Raises
-        ------
-        TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            Initializes the namespace wrapper; no result expression is returned.
+        """
         self._expr = expr
 
     def fromisoformat(self, *, tz: _Zone=None, unit: _Unit | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:
@@ -1708,7 +1740,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             Use ms/us/ns for String input, including whole-second text and String columns containing
             only nulls. This is checked when the schema is resolved. A Null input uses milliseconds if
             no unit is given.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1727,11 +1759,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1743,7 +1782,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.fromisoformat, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-inputs.html#reader-expr-iso-text
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions.html#reader-expr-iso-text
         """
         return _iso_expression(self._expr, tz=tz, unit=unit, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -1767,7 +1806,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             Choose ms, us or ns. A future clock column of Time, Datetime(ns), String or
             floating-point seconds requires an explicit unit. A Python time commonly defaults to
             us. The result must fit the output unit exactly.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1786,11 +1825,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1802,7 +1848,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.combine, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-inputs.html#reader-expr-combine-clock
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions.html#reader-expr-combine-clock
         """
         return _combine_expression(self._expr, time, tz=tz, unit=unit,
                                     ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1821,7 +1867,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         unit : {"ms", "us", "ns"}, default "us"
             Output ms/us/ns, normally the us default shown in the signature. Unit capacity limits the true
             final date; no automatic fallback. Explicit None is not accepted.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1840,11 +1886,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1876,7 +1929,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         unit : {"ms", "us", "ns"}, default "us"
             Output ms/us/ns, normally the us default shown in the signature. Unit capacity limits the true
             final date; no automatic fallback. Explicit None is not accepted.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1895,11 +1948,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1928,7 +1988,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         unit : {"ms", "us", "ns"}, default "us"
             Output ms/us/ns, normally the us default shown in the signature. Unit capacity limits the true
             final date; no automatic fallback. Explicit None is not accepted.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1947,11 +2007,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -1980,21 +2047,21 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         default : date-like value or None
             Supply a complete fallback date. The expression prepares it at creation and uses it
             for missing calendar fields or a two-digit year. Clock, timezone and fold come from the input.
-        yearfirst : bool or numpy.bool_ or None
+        yearfirst : bool or None
             Prefer the year as the first field in an ambiguous date. None uses the Configs
             setting when present, or True otherwise.
-        dayfirst : bool or numpy.bool_ or None
+        dayfirst : bool or None
             Prefer the day before the month in an ambiguous numeric date. None uses the Configs
             setting when present, or False otherwise.
-        isoformat : bool or numpy.bool_
+        isoformat : bool
             Try ISO first and then shared ordinary parsing when needed; this is not ISO-only validation.
-        strict : bool or numpy.bool_
+        strict : bool
             Validate explicit parsed date/clock fields and conflicts; it does not replace the regional DST
             policies.
         cfg : Configs or None
             Shared Configs word/region rules. None uses the existing defaults; Expr freezes effective
             rules when it is created.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -2013,11 +2080,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -2061,7 +2135,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         cfg : Configs or None
             Shared Configs word/region rules. None uses the existing defaults; Expr freezes effective
             rules when it is created.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -2080,11 +2154,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -2167,7 +2248,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         unit : {"ms", "us", "ns"} or None
             Choose ms, us or ns for the output. None selects us. The input is an integer
             microsecond column, and the result must fit the output unit exactly.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -2186,11 +2267,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -2235,11 +2323,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -2277,11 +2372,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -2305,7 +2407,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         unit : {"ms", "us", "ns"} or None
             Storage resolution ms/us/ns. Date inputs default to milliseconds. Datetime columns keep
             their declared unit.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -2324,11 +2426,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -2353,7 +2462,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             fields in that zone.
         unit : {"ms", "us", "ns"} or None
             Storage resolution ms/us/ns. Datetime columns keep their declared unit.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -2372,11 +2481,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -2388,7 +2504,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.fromdatetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-inputs.html#reader-expr-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions.html#reader-expr-datetime-source-zone
         """
         return _date_expression(self._expr, "datetime", tz=tz, unit=unit,
                                   ambiguous=ambiguous, nonexistent=nonexistent)
@@ -2400,7 +2516,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         ----------
         unit : {"ms", "us", "ns"}
             Required target storage unit. Choose ms, us or ns.
-        round_ok : bool or numpy.bool_
+        round_ok : bool
             True allows this explicit rescale to floor discarded precision toward earlier ticks; False
             requires an exact conversion.
 
@@ -2458,7 +2574,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, ZoneInfo or a representable standard fixed offset. Attach the zone to
             naive local clocks. Pass None to remove the zone while keeping the local clock.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -2477,11 +2593,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -2493,7 +2616,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.tz_localize, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "localize", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -2518,11 +2641,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -2534,7 +2664,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.tz_convert, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "convert", tz)
 
@@ -2549,7 +2679,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, ZoneInfo or a representable standard fixed offset. Omit tz or pass None to
             use the system local timezone. A naive source is interpreted in the local timezone.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -2568,11 +2698,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -2584,7 +2721,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.astimezone, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "astimezone", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -2604,9 +2741,9 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
             Source timezone for a naive date when converting to a non-None target. It is required for
             that conversion. An aware source uses its own timezone. A supplied base_tz is validated
             before the input schema is known.
-        naive : bool or numpy.bool_
+        naive : bool
             Remove target timezone metadata after the requested conversion when True.
-        ambiguous : str, bool, numpy.bool_, one-dimensional boolean mask or polars.Expr
+        ambiguous : str, bool, one-dimensional boolean mask or polars.Expr
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -2625,11 +2762,18 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Creating the expression rejects an unsupported Python option type,
+            including a boolean passed to a numeric option.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            Creating the expression rejects an invalid Python option, field,
+            timezone, or localization policy.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A literal Python argument exceeds the supported native integer range
+            when creating the expression.
+        polars.exceptions.ComputeError
+            Unsupported input dtypes fail during planning; invalid values,
+            precision loss, localization failures, or unit overflow fail during
+            select or collect.
 
         Notes
         -----
@@ -2641,6 +2785,6 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.tz_switch, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "switch", targ_tz, base_tz, naive, ambiguous, nonexistent)

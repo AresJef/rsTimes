@@ -1,12 +1,8 @@
 """Native Polars date columns and expression namespaces.
 
 Column calculations share a Rust kernel. Loading this module explicitly enables
-the official Series/Expr namespaces; the base rsTimes import does not require
-Polars.
-
-Date text inputs and string defaults accept real str subclasses and read
-their native stored content, without calling __str__ or overridden sequence
-methods. Call str(value) explicitly when conversion is intended.
+the Series.pldt and Expr.pldt namespaces; importing rstimes alone does not
+require Polars.
 """
 
 from __future__ import annotations
@@ -84,7 +80,7 @@ if TYPE_CHECKING:
 
 
 def _restore_pldt(cls, marker, version, data, validity, unit, zone, name, sorted):
-    """Validate the explicit core, without running business new/init."""
+    """Validate the explicit core, without running subclass __new__ or __init__."""
     _state_class(cls)
     if type(marker) is not str or marker != 'rstimes.pldt':
         raise _own_error(ValueError('unsupported state marker; only the current Pldt core is accepted'), 'state.marker', marker)
@@ -135,15 +131,15 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         untyped missing-only data defaults to ms. Explicit construction is lossless.
     name : str or None
         Column name; None retains a usable source name.
-    copy : bool or numpy.bool_, default False
+    copy : bool, default False
         True isolates native data. False allows safe sharing, but known externally
         writable storage may require an owned result before detached execution.
     default : independently complete date-like value or None
         Fill missing text YMD fields/two-digit-year reference when needed. Never
         supply clock, timezone, nanosecond or fold for the column.
-    yearfirst, dayfirst : bool, numpy.bool_ or None
+    yearfirst, dayfirst : bool or None
         Explicit non-None > Configs > True/False. False is an explicit setting.
-    isoformat, strict : bool or numpy.bool_
+    isoformat, strict : bool
         ISO-first with ordinary fallback, and explicit-field validation. These are
         not timezone policies or a request to replace parse failures with null.
     cfg : Configs or None
@@ -195,23 +191,23 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             An explicit unit must preserve the input precision and capacity.
         name : str, default None
             Column name. None retains a usable source name, or uses an empty name.
-        copy : bool or numpy.bool_, default False
+        copy : bool, default False
             True physically isolates date buffers. False allows safe sharing;
             it does not promise zero-copy or a snapshot of arbitrary input objects.
         default : date-like value, default None
             An independently complete fallback date, used only when text needs
             missing YMD fields or a two-digit-year reference. It supplies no
             clock, timezone, fractional second or fold.
-        yearfirst : bool, numpy.bool_, default None
+        yearfirst : bool or None, default None
             Non-None overrides Configs; otherwise use its preference, or True
             when no Configs is supplied. False is an explicit preference.
-        dayfirst : bool, numpy.bool_, default None
+        dayfirst : bool or None, default None
             Non-None overrides Configs; otherwise use its preference, or False
             when no Configs is supplied.
-        isoformat : bool or numpy.bool_, default True
+        isoformat : bool, default True
             Try ISO recognition before the general shared grammar. This is not
             an ISO-only validation option.
-        strict : bool or numpy.bool_, default False
+        strict : bool, default False
             Validate explicit parsed fields and conflicts. Regional ambiguity
             and missing-clock policies remain separate.
         cfg : Configs, default None
@@ -220,17 +216,12 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         tz : str, datetime.tzinfo, default None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
-            subclasses and ZoneInfo.from_file() are rejected as targets.
-            A supported target IANA name, ZoneInfo or representable standard
-            fixed offset. None retains a supported aware source zone; naive
-            sources remain naive. A non-None target localizes naive clocks or
-            converts known instants. Business target rules that cannot be
-            encoded by Polars raise ValueError instead of being replaced by key.
-            ZoneInfo.from_file objects are not accepted as native target rules,
-            even when their display key matches a standard name. Standard named
-            constructors, no_cache and passive named subclasses remain supported.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask, default 'raise'
-            Repeated-clock policy: 'raise', 'NaT', 'infer', a real boolean or
+            subclasses and ZoneInfo.from_file() are rejected as targets. None
+            retains a supported aware source zone; naive sources remain naive.
+            A non-None target localizes naive clocks or converts known instants.
+            Custom target timezone rules that Polars cannot encode raise ValueError.
+        ambiguous : str, bool, or one-dimensional boolean mask, default 'raise'
+            Repeated-clock policy: 'raise', 'NaT', 'infer', a boolean, or
             an aligned boolean mask. Boolean choices follow pandas-compatible
             candidate rules, not universal earlier/later fold numbering.
         nonexistent : str or datetime.timedelta, default 'raise'
@@ -310,8 +301,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             An untyped empty or all-null input defaults to ms.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-            A subclass copy that returns the original cannot assign it a different name.
-        copy : bool or numpy.bool_
+        copy : bool
             True isolates source date buffers; False permits safe sharing but does not promise zero-copy
             or an independent snapshot.
         tz : str, datetime.tzinfo or None
@@ -325,21 +315,21 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         default : date-like value or None
             An independently complete fallback date, read only when needed to fill text YMD/two-digit-year
             reference. It does not supply the column clock, zone or fold.
-        yearfirst : bool or numpy.bool_ or None
+        yearfirst : bool or None
             Prefer the year as the first field in an ambiguous date. None uses the Configs
             setting when present, or True otherwise.
-        dayfirst : bool or numpy.bool_ or None
+        dayfirst : bool or None
             Prefer the day before the month in an ambiguous numeric date. None uses the Configs
             setting when present, or False otherwise.
-        isoformat : bool or numpy.bool_
+        isoformat : bool
             Try ISO first and then shared ordinary parsing when needed; this is not ISO-only validation.
-        strict : bool or numpy.bool_
+        strict : bool
             Validate explicit parsed date/clock fields and conflicts; it does not replace the regional DST
             policies.
         cfg : Configs or None
             Parser vocabulary and timezone aliases used by this call. None uses the built-in
             rules.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -354,13 +344,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -386,14 +376,14 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
 
         Parameters
         ----------
-        dtstr : str, one-dimensional collection of strings or None
-            Source/target in this factory's stated role. Actual dtype/unit/zone and independent validity
-            are preserved; a scalar broadcasts only where the named factory permits it.
+        dtstr : str, one-dimensional collection of strings, or None
+            Formatted date or datetime text, or a one-dimensional collection of strings.
+            Missing values remain null.
         fmt : str
             Explicit parsing format. %f reads fractional seconds through ns; excess digits and a
             deliberately requested coarser unit truncate at this format-parse exit. %Z uses explicit
-            Configs rules. Expr formats with %f require unit; timezone directives require tz.
-        size : SupportsIndex or None
+            Configs rules.
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -411,7 +401,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         cfg : Configs or None
             Parser vocabulary and timezone aliases used by this call. None uses the built-in
             rules.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -426,13 +416,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -453,7 +443,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
 
         Parameters
         ----------
-        size : SupportsIndex
+        size : int
             Number of copies of the sampled time. A zero count produces an empty date column.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
@@ -473,13 +463,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -493,7 +483,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
 
         Parameters
         ----------
-        size : SupportsIndex
+        size : int
             Number of copies of the sampled time. A zero count produces an empty date column.
         unit : {"ms", "us", "ns"} or None
             Requested current-time resolution ms/us/ns; None selects us. This deliberately quantizes the
@@ -506,13 +496,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -526,7 +516,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
 
         Parameters
         ----------
-        size : SupportsIndex
+        size : int
             Number of copies of the sampled time. A zero count produces an empty date column.
         unit : {"ms", "us", "ns"} or None
             Requested current-time resolution ms/us/ns; None selects us. This deliberately quantizes the
@@ -539,13 +529,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -562,7 +552,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         seconds : number or one-dimensional numeric collection or None
             Numeric seconds in calendar coordinates, including supported finite fractions. Not Unix-local-
             time inference and not raw ticks in the output unit.
-        size : SupportsIndex or None
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -577,7 +567,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             nanosecond precision. Every value must fit the chosen resolution exactly.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -592,13 +582,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -626,7 +616,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         us : integer or one-dimensional integer collection or None
             Integer microseconds in the calendar coordinate system; floats/bools/text are rejected.
             Explicit unit conversion must be lossless.
-        size : SupportsIndex or None
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -641,7 +631,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             microseconds, and the result must fit the output unit exactly.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -656,13 +646,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -686,7 +676,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         ts : number or one-dimensional numeric collection or None
             Numeric Unix seconds representing real UTC instants, including supported finite fractions. Not
             raw ticks in the output unit.
-        size : SupportsIndex or None
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -707,13 +697,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -737,7 +727,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         ts : number or one-dimensional numeric collection or None
             Numeric Unix seconds representing real UTC instants, including supported finite fractions. Not
             raw ticks in the output unit.
-        size : SupportsIndex or None
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         unit : {"ms", "us", "ns"} or None
@@ -751,13 +741,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -776,7 +766,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Actual Python date/datetime or native Date/Datetime column. Take local YMD, clear
             clock/fraction/source zone; strings, numbers and NumPy dates do not enter this specialized
             factory.
-        size : SupportsIndex or None
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -790,7 +780,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             their declared unit. A Python datetime defaults to microseconds.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -805,13 +795,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -830,7 +820,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Actual datetime/Pydt/Timestamp or native Datetime column. None target preserves source
             instants/zone; an explicit non-None target replaces the zone while retaining wall fields. Pure
             date, text, numbers and NumPy dates are rejected.
-        size : SupportsIndex or None
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -845,7 +835,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             defaults to microseconds.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -860,13 +850,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -875,7 +865,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-pldt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-datetime-source-zone
         """
         return _date_factory(cls, dt, "datetime", size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -890,7 +880,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Actual NumPy datetime64 scalar/one-dimensional date source. Decode unit/multiplier directly;
             do not accept ordinary datetime or pandas/Polars date columns. An explicit zone localizes
             decoded clocks.
-        size : SupportsIndex or None
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -905,7 +895,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             has no Datetime(s).
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -920,13 +910,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -935,7 +925,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-pldt-numpy-date-input
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-numpy-date-input
         """
         return _date_factory(cls, dt64, "numpy", size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -949,7 +939,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         ordinal : integer or one-dimensional integer collection or None
             Gregorian ordinal with 0001-01-01 equal to 1. Zero and negative ordinals are real dates in the
             native target's capacity, not missing or skip sentinels.
-        size : SupportsIndex or None
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -963,7 +953,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             final date; no automatic fallback. Explicit None is not accepted.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -978,13 +968,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1010,7 +1000,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         weekday : integer or one-dimensional integer collection or None
             ISO weekday: Monday 1 through Sunday 7. Values below 1 fail, values above 7 select Sunday; an
             explicit missing component makes a missing row.
-        size : SupportsIndex or None
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -1024,7 +1014,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             final date; no automatic fallback. Explicit None is not accepted.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1039,13 +1029,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1072,7 +1062,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Integer day-of-year/ISO-week component, scalar or equal-length column. Values below 1 fail;
             approved upper convenience selection is retained. An explicit missing component makes a
             missing row.
-        size : SupportsIndex or None
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -1086,7 +1076,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             final date; no automatic fallback. Explicit None is not accepted.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1101,13 +1091,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1133,7 +1123,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Clock fields and an optional source zone. A Python time can supply a timezone. A
             Polars Time column supplies native nanosecond fields. A scalar None means midnight.
             Null positions in a clock column remain null.
-        size : SupportsIndex or None
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -1148,7 +1138,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             nanosecond tail. The result must fit the output unit exactly.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1163,13 +1153,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1178,7 +1168,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#pldt-combine-precise-clock
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#pldt-combine-precise-clock
         """
         return _combine_factory(cls, date, time, size=size, tz=tz, unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1189,10 +1179,10 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
 
         Parameters
         ----------
-        dtstr : str, one-dimensional collection of strings or None
-            Source/target in this factory's stated role. Actual dtype/unit/zone and independent validity
-            are preserved; a scalar broadcasts only where the named factory permits it.
-        size : SupportsIndex or None
+        dtstr : str, one-dimensional collection of strings, or None
+            Strict ISO date or datetime text, or a one-dimensional collection of strings.
+            Missing values remain null.
+        size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
         tz : str, datetime.tzinfo or None
@@ -1208,7 +1198,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             An empty or all-null text input without a declared resolution uses ms.
         name : str or None
             Set the result's column name. None keeps the source name when present.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1223,13 +1213,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1238,7 +1228,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-factories.html#reader-pldt-iso-text
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-iso-text
         """
         return _iso_factory(cls, dtstr, size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1257,7 +1247,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Last boundary of the range. Supply a scalar date or a value the parser can read. A
             number is a tick of the specified unit, or of ns by default. None leaves the
             boundary unspecified.
-        periods : SupportsIndex or None
+        periods : int or None
             Number of periods as a nonnegative integer.
         freq : object
             A frequency string, timedelta, or supported pandas DateOffset. The step can be positive
@@ -1271,7 +1261,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             Use an IANA name, a ZoneInfo object or a fixed offset that Polars can represent.
             Interpret naive endpoints in this timezone and convert aware endpoints into it. With
             None, use a common timezone from the endpoints if present.
-        normalize : bool or numpy.bool_
+        normalize : bool
             Move prepared endpoints to their local day boundary before range validation/generation when
             True.
         inclusive : str
@@ -1284,21 +1274,21 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         default : date-like value or None
             An independently complete fallback date, read only when needed to fill text YMD/two-digit-year
             reference. It does not supply the column clock, zone or fold.
-        yearfirst : bool or numpy.bool_ or None
+        yearfirst : bool or None
             Prefer the year as the first field in an ambiguous date. None uses the Configs
             setting when present, or True otherwise.
-        dayfirst : bool or numpy.bool_ or None
+        dayfirst : bool or None
             Prefer the day before the month in an ambiguous numeric date. None uses the Configs
             setting when present, or False otherwise.
-        isoformat : bool or numpy.bool_
+        isoformat : bool
             Try ISO first and then shared ordinary parsing when needed; this is not ISO-only validation.
-        strict : bool or numpy.bool_
+        strict : bool
             Validate explicit parsed date/clock fields and conflicts; it does not replace the regional DST
             policies.
         cfg : Configs or None
             Parser vocabulary and timezone aliases used by this call. None uses the built-in
             rules.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1313,13 +1303,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1344,7 +1334,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         ----------
         unit : {"ms", "us", "ns"}
             Required target storage unit. Choose ms, us or ns.
-        round_ok : bool or numpy.bool_
+        round_ok : bool
             True allows this explicit rescale to floor discarded precision toward earlier ticks; False
             requires an exact conversion.
 
@@ -1381,7 +1371,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, ZoneInfo or a representable standard fixed offset. Attach the zone to
             naive local clocks. Pass None to remove the zone while keeping the local clock.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1396,13 +1386,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1433,13 +1423,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1463,7 +1453,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             subclasses and ZoneInfo.from_file() are rejected as targets.
             Use an IANA name, ZoneInfo or a representable standard fixed offset. Omit tz or pass None to
             use the system local timezone. A naive source is interpreted in the local timezone.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1478,13 +1468,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1512,9 +1502,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         base_tz : str, datetime.tzinfo or None
             Source timezone for a naive date when converting to a non-None target. It is required for
             that conversion. An aware source uses its own timezone.
-        naive : bool or numpy.bool_
+        naive : bool
             Remove target timezone metadata after the requested conversion when True.
-        ambiguous : str, bool, numpy.bool_ or one-dimensional boolean mask
+        ambiguous : str, bool, or one-dimensional boolean mask
             Choose 'raise' (default), 'NaT', 'infer', a boolean or a same-length boolean mask.
             True selects the earlier occurrence and False selects the later one. In
             Europe/Dublin, True selects summer standard time and False selects
@@ -1529,13 +1519,13 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Self
             Date result with the requested metadata and validity. Existing operations keep their unit
             except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
+            add nulls. Subclasses follow one whole-column constructor; copy and pickle use
+            Python's copy and state protocols.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
             A field, shape, precision reduction or localization rule is invalid.
         OverflowError
@@ -1549,36 +1539,26 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         return _tz_eager(self, "switch", targ_tz, base_tz, naive, ambiguous, nonexistent)
 
     def __copy__(self) -> Self:
-        """Return an independent same-class shell with shallow business state.
+        """Return a shallow copy with shared date buffers and subclass attributes.
 
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
-
-        Raises
-        ------
-        TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            A fresh shell of the same class under the default protocol; subclass
+            constructors are not rerun.
+        """
         return _state_copy(self, False)  # pyright: ignore[reportReturnType] -- TY026; see tests/typing/pyright_exceptions.json.
 
     def copy(self, name: str | None=None, deep: _Boolean=False) -> Self:
-        """Copy dates and business state without rerunning business initialization.
+        """Copy dates and subclass attributes without rerunning subclass initialization.
 
         Parameters
         ----------
         name : str, default None
             Replacement column name. None retains the current name.
-        deep : bool or numpy.bool_, default False
-            Physically isolate date buffers and copy business state with one
-            shared memo when True; otherwise share safe buffers/references.
+        deep : bool, default False
+            Physically isolate date buffers and copy subclass attributes with one
+            shared memo when True; otherwise share safe buffers and references.
 
         Returns
         -------
@@ -1602,91 +1582,57 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             _raise_argument_context(error, 'Pldt.copy', 'arguments', None)
 
     def __deepcopy__(self, memo: dict[int, Any] | None=None) -> Self:
-        """Copy date buffers physically and business state with one shared memo.
+        """Deep-copy date buffers physically and subclass attributes with one shared memo.
 
         Parameters
         ----------
-        memo : dict[int, Any] | None
+        memo : dict[int, Any] or None
             Existing Python deep-copy memo; aliases and cycles share this exact dictionary.
 
         Returns
         -------
         Self
-            Date result with the requested metadata and validity. Existing operations keep their unit
-            except explicit as_unit; source nulls remain missing and explicit localization policies may
-            add nulls. Normal business subclasses follow one whole-column constructor; copy/state use
-            their actual protocols.
-
-        Raises
-        ------
-        TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            An independent date buffer and deeply copied subclass attributes under
+            the default protocol, without rerunning subclass initialization.
+        """
         return _state_copy(self, True, memo)  # pyright: ignore[reportReturnType] -- TY028; see tests/typing/pyright_exceptions.json.
 
     def __getstate__(self) -> object:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY029; see tests/typing/pyright_exceptions.json.
-        """Return business dictionary/initialized slots, without native caches.
+        """Return subclass attribute dictionary and initialized slots, excluding native caches.
 
         Returns
         -------
         object
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
-
-        Raises
-        ------
-        TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            Subclass attributes only; the date core is saved separately.
+            User-defined state hooks retain their normal Python meaning.
+        """
         return _capture_state(self)
 
     def __setstate__(self, state: object) -> None:
-        """Restore business state without replacing the validated date core.
+        """Restore subclass attributes without replacing the validated date core.
 
         Parameters
         ----------
         state : object
-            Actual business state, separate from the validated native core; it cannot replace the core
-            handle.
+            Subclass attribute dictionary, dictionary/slots pair, or None from the
+            state protocol. Internal core fields cannot be overwritten here.
 
         Returns
         -------
         None
-            The existing receiver/state/namespace is initialized; no result column is returned.
-
-        Raises
-        ------
-        TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            Applies state to the already-restored object; custom setters retain
+            their original exceptions.
+        """
         _apply_state(self, state)
 
     def __reduce__(self) -> str | tuple[object, ...]:
-        """Return the versioned native core and separate business state recipe.
+        """Return the versioned native core and separate subclass state recipe.
 
         Returns
         -------
         str | tuple[object, ...]
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
-
-        Raises
-        ------
-        TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            A trusted-data reconstruction recipe for Python's pickle protocol.
+        """
         return _state_recipe(self, _restore_pldt)
 
     def __reduce_ex__(self, protocol: SupportsIndex) -> str | tuple[object, ...]:
@@ -1694,23 +1640,14 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
 
         Parameters
         ----------
-        protocol : SupportsIndex
+        protocol : int
             Standard Python pickle/reduction protocol; only trusted serialized data should be loaded.
 
         Returns
         -------
         str | tuple[object, ...]
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
-
-        Raises
-        ------
-        TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            A valid pickle recipe, including the result of a custom reduce hook.
+        """
         return _state_reduce(self, protocol)
 
     def to_numpy(self, *, writable: _Boolean=False, allow_copy: _Boolean=True, allow_nat_collision: _Boolean=False) -> np.ndarray:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY030; see tests/typing/pyright_exceptions.json.
@@ -1718,73 +1655,67 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
 
         Parameters
         ----------
-        writable : bool or numpy.bool_
-            Original Polars/NumPy export option, passed to the mature implementation. Requested
-            conversions must preserve values/precision/validity unless the collision opt-in applies.
-        allow_copy : bool or numpy.bool_
-            Original Polars/NumPy export option, passed to the mature implementation. Requested
-            conversions must preserve values/precision/validity unless the collision opt-in applies.
-        allow_nat_collision : bool or numpy.bool_
-            False rejects a valid int64 MIN that the target would turn into NaT. True explicitly permits
-            only that representation collision.
+        writable : bool, default False
+            Original Polars/NumPy export option controlling whether the returned
+            array must be writable.
+        allow_copy : bool, default True
+            Original Polars/NumPy export option controlling whether copying the
+            underlying buffer is permitted.
+        allow_nat_collision : bool, default False
+            False rejects a valid int64 MIN that NumPy would turn into NaT. True
+            explicitly permits only that representation collision.
 
         Returns
         -------
         np.ndarray
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
+            NumPy datetime64 array with the column's unit and nulls as NaT.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            An export option has an unsupported type.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A valid int64 MIN tick collides with NumPy NaT while allow_nat_collision=False.
 
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-output.html#pldt-numpy-explicit-nat-collision
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#pldt-numpy-explicit-nat-collision
         """
         allow = _bool_option(allow_nat_collision, "Pldt.to_numpy", "allow_nat_collision")
         source = _plain_series(self)
         return _numpy_export(source, writable, allow_copy, allow)
 
     def to_pandas(self, *, use_pyarrow_extension_array: _Boolean=False, allow_nat_collision: _Boolean=False, **kwargs: Any) -> object:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY032; see tests/typing/pyright_exceptions.json.
-        """Use the complete Polars pandas export and check its actual date result.
+        """Use Polars' pandas export and verify that values and validity round-trip.
 
         Parameters
         ----------
-        use_pyarrow_extension_array : bool or numpy.bool_
-            Original Polars/NumPy export option, passed to the mature implementation. Requested
-            conversions must preserve values/precision/validity unless the collision opt-in applies.
-        allow_nat_collision : bool or numpy.bool_
-            False rejects a valid int64 MIN that the target would turn into NaT. True explicitly permits
-            only that representation collision.
+        use_pyarrow_extension_array : bool, default False
+            Passed to Polars to return a PyArrow-backed pandas Series, which
+            keeps a separate validity mask and avoids int64 MIN NaT collisions.
+        allow_nat_collision : bool, default False
+            False rejects a valid int64 MIN that pandas would turn into NaT. True
+            explicitly permits only that representation collision.
         kwargs : Any
-            Original protocol argument, forwarded without inventing another interpretation.
+            Additional keyword arguments forwarded directly to Polars' to_pandas.
 
         Returns
         -------
         object
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
+            Exported pandas Series preserving values, unit, timezone, and nulls.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            An export option has an unsupported type.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A valid int64 MIN tick collides with pandas NaT while allow_nat_collision=False.
 
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-pandas-arrow.html#pldt-arrow-valid-endpoint-roundtrip
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#pldt-arrow-valid-endpoint-roundtrip
         """
         allow = _bool_option(allow_nat_collision, "Pldt.to_pandas", "allow_nat_collision")
         source = _plain_series(self)
@@ -1797,31 +1728,33 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         return result
 
     def __array__(self, dtype: Any=None, copy: bool | None=None) -> np.ndarray:
-        """Retain native dtype/copy dispatch and validate explicit dtype changes.
+        """Convert to a NumPy array while preserving values, precision, and validity.
 
         Parameters
         ----------
-        dtype : Any
-            Original Polars/NumPy export option, passed to the mature implementation. Requested
-            conversions must preserve values/precision/validity unless the collision opt-in applies.
-        copy : bool | None
-            True requests an independent copy. False raises if the export needs a copy.
-            None lets the native exporter decide whether to copy.
+        dtype : Any, optional
+            Requested NumPy dtype. Explicit dtype conversions must preserve
+            values, precision, and missing positions.
+        copy : bool or None, default None
+            True requests an independent copy. False raises RuntimeError if the
+            export needs a copy. None lets the native exporter decide.
 
         Returns
         -------
         np.ndarray
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
+            NumPy array representing this date column.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            The copy option has an unsupported type.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The requested dtype cannot preserve date values, precision, or nulls.
         OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            A valid int64 MIN tick collides with NumPy NaT.
+        RuntimeError
+            copy=False was requested when exporting requires a copy.
+        """
         # Preserve Polars' dtype/copy protocol, but bind the real exporter once:
         # a neutral attribute wrapper does not transfer ownership of this exit.
         if dtype is None and not self.has_nulls() and self.dtype == pl.String:
@@ -1879,38 +1812,39 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         return result
 
     def __array_ufunc__(self, ufunc: Any, method: Any, *inputs: Any, **kwargs: Any) -> Any:
-        """Preserve NumPy temporal operands for the approved arithmetic routes.
+        """Route NumPy add and subtract ufuncs with temporal operands through Pldt arithmetic.
 
         Parameters
         ----------
         ufunc : Any
-            Original protocol argument, forwarded without inventing another interpretation.
+            NumPy ufunc object invoked by NumPy dispatch.
         method : Any
-            Original protocol argument, forwarded without inventing another interpretation.
+            Ufunc method name (only '__call__' is handled for temporal add/subtract).
         inputs : Any
-            Original protocol argument, forwarded without inventing another interpretation.
+            Positional ufunc operands.
         kwargs : Any
-            Original protocol argument, forwarded without inventing another interpretation.
+            Keyword ufunc arguments.
 
         Returns
         -------
         Any
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
+            Pldt or Duration Series for supported temporal add/subtract calls,
+            NotImplemented for reversed date subtraction, or Polars' base ufunc
+            result for other operations.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Temporal operand types or timezone domains are incompatible.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A duration precision cannot be preserved at this column's unit.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            The resulting date or duration exceeds unit capacity.
 
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop.html#reader-pldt-numpy-temporal-arithmetic
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#reader-pldt-numpy-temporal-arithmetic
         """
         if method == "__call__" and len(inputs) == 2 and not kwargs and ufunc in (np.add, np.subtract):
             left, right = inputs
@@ -1928,73 +1862,79 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Parameters
         ----------
         other : Any
-            Actual date/duration/Delta operand under ordinary Python negotiation. Unknown operands retain
-            NotImplemented/original external protocol behavior.
+            Delta, timedelta, numpy.timedelta64, or equal-length temporal
+            collection. Unsupported operands return NotImplemented when called
+            directly so Python can try the right-hand operand.
 
         Returns
         -------
         Self | pl.Series | NotImplementedType
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
+            Adjusted Pldt at this column's fixed unit, or NotImplemented for
+            unsupported operands.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            A supported operand has incompatible shape or invalid elements.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, precision conversion, or regional rule cannot be applied.
         OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            The resulting date exceeds the current unit's capacity.
+        """
         return _binary_eager(self, other)
 
     def __radd__(self, other: Any) -> Self | pl.Series | NotImplementedType:
-        """Apply reflected Delta/duration addition through normal Python negotiation.
+        """Apply reflected Delta or duration addition through normal Python negotiation.
 
         Parameters
         ----------
         other : Any
-            Actual date/duration/Delta operand under ordinary Python negotiation. Unknown operands retain
-            NotImplemented/original external protocol behavior.
+            Left-hand Delta, timedelta, numpy.timedelta64, or equal-length
+            temporal collection. Unsupported operands return NotImplemented.
 
         Returns
         -------
         Self | pl.Series | NotImplementedType
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
+            Adjusted Pldt at this column's fixed unit, or NotImplemented for
+            unsupported operands.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            A supported operand has incompatible shape or invalid elements.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, precision conversion, or regional rule cannot be applied.
         OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            The resulting date exceeds the current unit's capacity.
+        """
         return _binary_eager(self, other, reflected=True)
 
     def __sub__(self, other: Any) -> Self | pl.Series | NotImplementedType:
-        """Subtract Delta/duration, or return a native Duration Series for dates.
+        """Subtract a Delta or duration, or subtract dates to return a native Duration Series.
 
         Parameters
         ----------
         other : Any
-            Actual date/duration/Delta operand under ordinary Python negotiation. Unknown operands retain
-            NotImplemented/original external protocol behavior.
+            Delta, timedelta, numpy.timedelta64, date-like scalar, or
+            equal-length temporal collection. Unsupported operands return
+            NotImplemented when called directly.
 
         Returns
         -------
         Self | pl.Series | NotImplementedType
-            The stated native/Python output representation. Genuine external callback choices and
-            exceptions retain their normal protocol.
+            Adjusted Pldt when subtracting a Delta or duration, a Polars
+            Duration Series when subtracting dates, or NotImplemented for
+            unsupported operands.
 
         Raises
         ------
         TypeError
-            A supplied type, integer/bool protocol or parameter role is unsupported.
+            Operands mix naive and aware dates or have incompatible shapes.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A field, precision conversion, or regional rule cannot be applied.
         OverflowError
-            The true final result exceeds the current unit/target capacity."""
+            The resulting date or duration exceeds the current unit's capacity.
+        """
         return _binary_eager(self, other, subtract=True)
 
 

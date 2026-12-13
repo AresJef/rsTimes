@@ -1,10 +1,13 @@
 # Free-threaded Python
 
-rsTimes 1.1.1 ships wheels for ordinary CPython
+rsTimes 1.1.2 ships wheels for ordinary CPython
 3.12–3.15 and free-threaded CPython 3.14t / 3.15t. `Delta`, Parser / `Configs`,
 `Pydt`, `Pddt`, and `Pldt` keep the same date semantics and public interfaces.
-See the [release notes](releases/v1.1.1.md) for the platform matrix. Use the
-matching interpreter ABI and compatible versions of the optional runtimes.
+See the [1.1.2 release notes](releases/v1.1.2.md) and the online
+[Free-threaded Python guide](https://aresjef.github.io/rsTimes/1.1.2/compatibility/free-threaded.html)
+([compatibility matrix](https://aresjef.github.io/rsTimes/1.1.2/compatibility/index.html))
+for the platform matrix. Use the matching interpreter ABI and compatible
+versions of the optional runtimes.
 
 ## Interpreter and dependencies
 
@@ -109,11 +112,12 @@ with ThreadPoolExecutor(max_workers=2) as pool:
 assert [(value.month, value.day) for value in values] == [(10, 7), (10, 8)]
 ```
 
-Different `Configs` instances can be edited concurrently. Overlapping business
-edits or edit/read operations on the same instance can raise a clear
-`RuntimeError`; synchronize such operations in application code. Same-thread
-callbacks retain their documented reentry behavior. Internal readonly cache
-publication is not a business edit and must not reject ordinary shared reads.
+Different `Configs` instances can be edited concurrently. Overlapping
+configuration edits or concurrent edit/read operations on the same instance can
+raise a clear `RuntimeError`; synchronize such operations in application code.
+Same-thread callbacks retain their documented reentry behavior. Internal
+readonly cache publication is not a configuration edit and must not reject
+ordinary shared reads.
 
 ## Data, callbacks, and performance
 

@@ -1,9 +1,16 @@
 # Python type checks
 
-rsTimes uses **Pyright 1.1.414** as its only Python type checker. The checked
+rsTimes 1.1.2 uses **Pyright 1.1.414** as its only Python type checker. The checked
 development profile uses Node 26.7.0, NumPy 2.5.3, pandas 3.0.6 with the matching
 3.0 family of pandas stubs, and Polars 2.1.0. This analysis profile is separate
-from the supported runtime minimum and compatibility test environments.
+from the supported runtime minimum and compatibility test environments. See also
+the online [Type checking guide](https://aresjef.github.io/rsTimes/1.1.2/compatibility/type-checking.html),
+[Compatibility overview](https://aresjef.github.io/rsTimes/1.1.2/compatibility/index.html),
+and [Polars namespaces API](https://aresjef.github.io/rsTimes/1.1.2/api/namespaces.html).
+
+## Scalar compatibility and conceptual types in documentation
+
+Where docstrings and user guides write conceptual scalar types (`int`, `int | float`, `bool`, `str`), the runtime and shipped `.pyi` stubs also accept compatible NumPy scalars (`numpy.integer`, `numpy.floating`, `numpy.bool_`), Python index-protocol integers (`SupportsIndex`), and real `str` subclasses (reading native stored string content directly). Numeric parameters always reject `bool` and `numpy.bool_`. Refer to the shipped `.pyi` stubs and inline annotations for exact static type signatures.
 
 Install `requirements-typing.txt` in an isolated Python environment, install the
 actual rsTimes wheel to be checked, and prepare the pinned checker:

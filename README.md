@@ -1,6 +1,6 @@
 # rsTimes
 
-rsTimes helps you work with calendar dates in Python, pandas, and Polars. Add a calendar month, parse a date string, or apply the same date operation to a column. The scalar and column APIs share a Rust implementation for common date rules.
+rsTimes helps you work with calendar dates in Python, pandas, and Polars. Add a calendar month, parse a date string, or apply the same date operation across a column using a shared Rust calendar kernel.
 
 ## Install
 
@@ -8,11 +8,16 @@ rsTimes helps you work with calendar dates in Python, pandas, and Polars. Add a 
 python -m pip install rsTimes
 ```
 
-The package is named `rsTimes` on PyPI. Import it as `rstimes`.
+The package is named `rsTimes` on PyPI and imported as `rstimes`. Install optional container extras as needed:
+
+```sh
+python -m pip install "rsTimes[pandas]"
+python -m pip install "rsTimes[polars]"
+```
 
 ## Try a calendar month
 
-An invoice dated January 31 renews on the last valid day of February when you add one calendar month. A fixed 30-day duration takes it into March.
+An invoice dated January 31 renews on the last valid day of February when you add one calendar month. A fixed 30-day duration would move it into March.
 
 ```python
 from datetime import date
@@ -26,12 +31,12 @@ print(renewal)
 
 ## Choose the API that fits your data
 
-- Use `Delta` for calendar arithmetic on Python dates. Use `Pydt` for a single datetime or `parse_str` to read a date from text.
-- Use `Pddt` for date columns or indexes in pandas. Install it with `python -m pip install "rsTimes[pandas]"`.
-- Use `Pldt` for date columns in Polars or `.pldt` expressions in DataFrames and LazyFrames. Install it with `python -m pip install "rsTimes[polars]"`.
+- **Single dates & parsing**: Use `Delta` for calendar arithmetic on Python dates, `Pydt` for a single datetime, and `parse` / `parse_str` (with optional `Configs`) to read dates from text.
+- **pandas indexes**: Use `Pddt` (a `pandas.DatetimeIndex` subclass with explicit `s`/`ms`/`us`/`ns` units). Install with `python -m pip install "rsTimes[pandas]"`.
+- **Polars Series & expressions**: Use `Pldt` (a `polars.Series` subclass with `ms`/`us`/`ns` units) or import `rstimes.pldt` to enable `Series.pldt` and `Expr.pldt` in DataFrames and LazyFrames. Install with `python -m pip install "rsTimes[polars]"`.
 
-**Upgrading to 1.1.1?** When you declare an `isocalendar()` result schema for `Pddt`, `Pldt` or the Polars `.pldt` namespace, change `year` to `Int64`. `week` and `day` remain `UInt32`.
+**Upgrading to 1.1.2?** `Pldt` pickle restoration moved from `rstimes._pldt_state.restore` to `rstimes.pldt._restore_pldt`, so 1.1.2 cannot deserialize `Pldt` pickles written by 1.1.1—export them in 1.1.1 and re-pickle in 1.1.2. If you are upgrading from 1.1.0, update any declared `isocalendar()` schema so `year` is `Int64` while `week` and `day` stay `UInt32`.
 
-Wheels are available for 64-bit CPython 3.12–3.15 on macOS, Windows, and Linux. Free-threaded 3.14 and 3.15 wheels require compatible dependencies. rsTimes is MIT-licensed.
+Wheels are available for 64-bit CPython 3.12–3.15 on macOS, Windows, and Linux, including free-threaded 3.14t and 3.15t builds (which require compatible upstream dependencies). rsTimes is MIT-licensed.
 
-[Developer documentation](https://aresjef.github.io/rsTimes/) · [Release notes and platform support](https://github.com/AresJef/rsTimes/blob/v1.1.1/docs/releases/v1.1.1.md) · [Free-threaded setup](https://github.com/AresJef/rsTimes/blob/v1.1.1/docs/free-threaded-python.md) · [Type checking](https://github.com/AresJef/rsTimes/blob/v1.1.1/docs/type-checking.md) · [Report an issue](https://github.com/AresJef/rsTimes/issues)
+[Developer documentation](https://aresjef.github.io/rsTimes/1.1.2/index.html) · [Getting started](https://aresjef.github.io/rsTimes/1.1.2/getting-started/index.html) · [Migration guide](https://aresjef.github.io/rsTimes/1.1.2/compatibility/migration.html) · [Release notes (1.1.2)](https://github.com/AresJef/rsTimes/blob/v1.1.2/docs/releases/v1.1.2.md) · [Free-threaded setup](https://aresjef.github.io/rsTimes/1.1.2/compatibility/free-threaded.html) · [Type checking](https://aresjef.github.io/rsTimes/1.1.2/compatibility/type-checking.html) · [Report an issue](https://github.com/AresJef/rsTimes/issues)

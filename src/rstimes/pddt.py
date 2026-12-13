@@ -1,9 +1,4 @@
-"""Build and adjust a date index for pandas.
-
-Date text inputs and string defaults accept real str subclasses and read
-their native stored content, without calling __str__ or overridden sequence
-methods. Call str(value) explicitly when conversion is intended.
-"""
+"""Build and adjust a date index for pandas with explicit time units and shared calendar rules."""
 
 from __future__ import annotations
 
@@ -209,16 +204,16 @@ class Pddt(pd.DatetimeIndex):
     default : date-like scalar, optional
         A complete independent date used only to fill missing text YMD fields.
         It is prepared once when first needed, not for native or empty inputs.
-    yearfirst, dayfirst : bool or numpy.bool_ or None, optional
+    yearfirst, dayfirst : bool or None, optional
         Explicit preferences override Configs; None uses Configs, then True/False.
-    isoformat : bool or numpy.bool_, default True
+    isoformat : bool, default True
         Try ISO first; ordinary shared parsing may still follow.
-    strict : bool or numpy.bool_, default False
+    strict : bool, default False
         Reject invalid/conflicting explicit fields when True. This is unrelated
         to the regional daylight-saving policies.
     cfg : Configs, optional
         Shared word and registered-region rules used by the Rust text parser.
-    copy : bool or numpy.bool_, default False
+    copy : bool, default False
         Isolate source data when True. False allows safe ownership sharing.
     name : hashable, optional
         Index name. By default a source Index or Series name is retained.
@@ -230,7 +225,9 @@ class Pddt(pd.DatetimeIndex):
 
     Notes
     -----
-    Numeric date data, integer fields and counts reject boolean values. Integer-only fields use the index protocol and reject floats, including 1.0. Bare input ticks separately allow whole values of the documented floating types. Boolean options accept only bool or numpy.bool_; DST strategy strings and true boolean masks follow their own documented roles.
+    Numeric date data, integer fields, and counts reject booleans. Bare numeric
+    ticks accept whole integers and whole-number floats; integer-only fields
+    reject floats, including 1.0.
 
     Returns
     -------
@@ -296,35 +293,48 @@ class Pddt(pd.DatetimeIndex):
         default : date-like scalar, optional
             A complete independent date used only to fill missing text YMD fields.
             It is prepared once when first needed, not for native or empty inputs.
-        yearfirst, dayfirst : bool or numpy.bool_ or None, optional
+        yearfirst, dayfirst : bool or None, optional
             Explicit preferences override Configs; None uses Configs, then True/False.
-        isoformat : bool or numpy.bool_, default True
+        isoformat : bool, default True
             Try ISO first; ordinary shared parsing may still follow.
-        strict : bool or numpy.bool_, default False
+        strict : bool, default False
             Reject invalid/conflicting explicit fields when True. This is unrelated
             to the regional daylight-saving policies.
         cfg : Configs, optional
             Shared word and registered-region rules used by the Rust text parser.
-        copy : bool or numpy.bool_, default False
+        copy : bool, default False
             Isolate source data when True. False allows safe ownership sharing.
         name : hashable, optional
             Index name. By default a source Index or Series name is retained.
         freq : frequency, optional
             Frequency metadata validated by the final pandas index constructor.
         ambiguous, nonexistent : policy, default 'raise'
-            In Europe/Dublin's repeated hour, ambiguous=True selects summer
-            standard time and False selects winter time with negative DST.
             Policies for interpreting regional local dates. Already-known instants
-            do not need another ambiguity decision.
+            do not need another ambiguity decision. In Europe/Dublin's repeated hour,
+            ambiguous=True selects summer standard time and False selects winter time
+            with negative DST.
 
         Notes
         -----
-        Numeric date data, integer fields and counts reject boolean values. Integer-only fields use the index protocol and reject floats, including 1.0. Bare input ticks separately allow whole values of the documented floating types. Boolean options accept only bool or numpy.bool_; DST strategy strings and true boolean masks follow their own documented roles.
+        Numeric date data, integer fields, and counts reject booleans. Bare numeric
+        ticks accept whole integers and whole-number floats; integer-only fields
+        reject floats, including 1.0.
 
         Returns
         -------
         Pddt
             A real DatetimeIndex subclass with original order and missing positions.
+
+        Raises
+        ------
+        TypeError
+            An input collection, element, option, or timezone has an unsupported type.
+        ParseError
+            Text input cannot be interpreted under the requested parsing rules.
+        ValueError
+            A unit, precision conversion, timezone, or DST policy is invalid.
+        OverflowError
+            A value exceeds the target unit's capacity or supported timezone range.
 
         Examples
         --------
@@ -434,42 +444,55 @@ class Pddt(pd.DatetimeIndex):
         default : date-like scalar, optional
             A complete independent date used only to fill missing text YMD fields.
             It is prepared once when first needed, not for native or empty inputs.
-        yearfirst, dayfirst : bool or numpy.bool_ or None, optional
+        yearfirst, dayfirst : bool or None, optional
             Explicit preferences override Configs; None uses Configs, then True/False.
-        isoformat : bool or numpy.bool_, default True
+        isoformat : bool, default True
             Try ISO first; ordinary shared parsing may still follow.
-        strict : bool or numpy.bool_, default False
+        strict : bool, default False
             Reject invalid/conflicting explicit fields when True. This is unrelated
             to the regional daylight-saving policies.
         cfg : Configs, optional
             Shared word and registered-region rules used by the Rust text parser.
-        copy : bool or numpy.bool_, default False
+        copy : bool, default False
             Isolate source data when True. False allows safe ownership sharing.
         name : hashable, optional
             Index name. By default a source Index or Series name is retained.
         freq : frequency, optional
             Frequency metadata validated by the final pandas index constructor.
         ambiguous, nonexistent : policy, default 'raise'
-            In Europe/Dublin's repeated hour, ambiguous=True selects summer
-            standard time and False selects winter time with negative DST.
             Policies for interpreting regional local dates. Already-known instants
-            do not need another ambiguity decision.
+            do not need another ambiguity decision. In Europe/Dublin's repeated hour,
+            ambiguous=True selects summer standard time and False selects winter time
+            with negative DST.
 
         Notes
         -----
-        Numeric date data, integer fields and counts reject boolean values. Integer-only fields use the index protocol and reject floats, including 1.0. Bare input ticks separately allow whole values of the documented floating types. Boolean options accept only bool or numpy.bool_; DST strategy strings and true boolean masks follow their own documented roles.
+        Numeric date data, integer fields, and counts reject booleans. Bare numeric
+        ticks accept whole integers and whole-number floats; integer-only fields
+        reject floats, including 1.0.
 
         Returns
         -------
         Pddt
             A real DatetimeIndex subclass with original order and missing positions.
 
+        Raises
+        ------
+        TypeError
+            An input collection, element, option, or timezone has an unsupported type.
+        ParseError
+            Text input cannot be interpreted under the requested parsing rules.
+        ValueError
+            A unit, precision conversion, timezone, or DST policy is invalid.
+        OverflowError
+            A value exceeds the target unit's capacity or supported timezone range.
+
         Examples
         --------
         >>> from rstimes import Pddt
-        >>> Pddt([1], unit="ms").asi8.tolist()
+        >>> Pddt.parse([1], unit="ms").asi8.tolist()
         [1]
-        >>> Pddt(["0000-01-01"], unit="us").year.tolist()
+        >>> Pddt.parse(["0000-01-01"], unit="us").year.tolist()
         [0]
         """
         try:
@@ -496,7 +519,7 @@ class Pddt(pd.DatetimeIndex):
         ----------
         unit : {'s', 'ms', 'us', 'ns'}
             Requested resolution. Capacity errors never silently change the unit.
-        round_ok : bool or numpy.bool_, default True
+        round_ok : bool, default True
             Permit discarding finer digits toward the earlier tick. False
             requires an exact conversion.
 
@@ -504,6 +527,15 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Converted dates preserving the name, timezone and missing positions.
+
+        Raises
+        ------
+        TypeError
+            The unit or round_ok argument has an unsupported type.
+        ValueError
+            The unit is unsupported, or round_ok=False would lose precision.
+        OverflowError
+            A value exceeds the target unit's capacity.
 
         Examples
         --------
@@ -633,7 +665,7 @@ class Pddt(pd.DatetimeIndex):
         tz : datetime.tzinfo, str or None
             Region or offset to attach to naive local dates. None removes a zone
             and keeps local clock fields. Aware dates cannot receive a new zone.
-        ambiguous : bool, numpy.bool_, str or one-dimensional boolean collection
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             'raise', 'NaT' or 'infer', or actual candidate choices. A collection
             matches every input position, including ordinary and missing rows.
             In Europe/Dublin, True selects summer standard time and False
@@ -659,7 +691,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
         """
         try:
             policy = _policies(ambiguous, nonexistent)
@@ -691,7 +723,7 @@ class Pddt(pd.DatetimeIndex):
         ----------
         tz : datetime.tzinfo, str or None, default None
             Target timezone. None means the process-local timezone.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Policy used only if the naive source needs regional interpretation.
         nonexistent : str or timedelta, default 'raise'
             Missing-local-time policy used only for that source interpretation.
@@ -707,11 +739,13 @@ class Pddt(pd.DatetimeIndex):
             A required local time cannot be resolved.
         TypeError
             A timezone or policy has an unsupported type.
+        OverflowError
+            A result exceeds the current unit or supported timezone range.
 
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
         """
         try:
             policy = _policies(ambiguous, nonexistent)
@@ -748,9 +782,9 @@ class Pddt(pd.DatetimeIndex):
         base_tz : datetime.tzinfo, str or None, default None
             Required source interpretation for naive dates and a non-None target.
             An aware source already defines its actual instants and ignores it.
-        naive : bool or numpy.bool_, default False
+        naive : bool, default False
             Remove the target zone after conversion, keeping the target clock.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Policy for a required naive source interpretation.
         nonexistent : str or timedelta, default 'raise'
             Policy for missing local times in that source interpretation.
@@ -766,11 +800,13 @@ class Pddt(pd.DatetimeIndex):
             A naive source has no base_tz or cannot be resolved by the policies.
         TypeError
             A flag, timezone or policy has an unsupported type.
+        OverflowError
+            A result exceeds the current unit or supported timezone range.
 
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
         """
         try:
             naive = _boolean(naive, "Pddt.tz_switch", "naive")
@@ -815,9 +851,9 @@ class Pddt(pd.DatetimeIndex):
 
         Parameters
         ----------
-        size : integer
-            Nonnegative number of identical dates. Uses the index protocol;
-            booleans and floats are rejected. Zero does not read the clock.
+        size : int
+            Nonnegative number of identical dates. Booleans and floats are
+            rejected. Zero does not read the clock.
         tz : datetime.tzinfo, str or None, default None
             Target zone. None returns the complete local naive clock.
         unit : {'s', 'ms', 'us', 'ns'}, optional
@@ -920,7 +956,7 @@ class Pddt(pd.DatetimeIndex):
             to us, or ns for a real nonzero nanosecond tail; no automatic fallback.
         name : hashable, optional
             Name of the result; a source Series or Index name is retained by default.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Repeated-local-time strategy, if attaching a region needs it.
         nonexistent : str or timedelta, default 'raise'
             Missing-local-time strategy for that region.
@@ -960,9 +996,9 @@ class Pddt(pd.DatetimeIndex):
 
         Parameters
         ----------
-        us : integer scalar or one-dimensional collection
-            Microseconds from naive 1970-01-01. Integer index values are accepted;
-            all finite floats, booleans and textual numbers are rejected.
+        us : int or one-dimensional int collection
+            Microseconds from naive 1970-01-01. All finite floats, booleans,
+            and textual numbers are rejected.
         size : integer, optional
             Required for a scalar and omitted for a collection.
         tz : datetime.tzinfo, str or None, default None
@@ -971,7 +1007,7 @@ class Pddt(pd.DatetimeIndex):
             Output resolution, default us. Explicit conversion must be lossless.
         name : hashable, optional
             Name of the result, otherwise inherited from a source column.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Strategy when the attached region repeats a local time.
         nonexistent : str or timedelta, default 'raise'
             Strategy when that local time does not exist.
@@ -1096,7 +1132,7 @@ class Pddt(pd.DatetimeIndex):
             explicitly selected units must preserve the source exactly.
         name : hashable, optional
             Result name, otherwise inherited from a source column.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Candidate policy when interpreting a regional local clock.
         nonexistent : str or timedelta, default 'raise'
             Policy for a regional local clock that does not exist.
@@ -1139,7 +1175,7 @@ class Pddt(pd.DatetimeIndex):
             explicitly selected units must preserve the source exactly.
         name : hashable, optional
             Result name, otherwise inherited from a source column.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Candidate policy when interpreting a regional local clock.
         nonexistent : str or timedelta, default 'raise'
             Policy for a regional local clock that does not exist.
@@ -1152,7 +1188,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-factories.html#reader-pddt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt.html#reader-pddt-datetime-source-zone
         """
         try:
             return _from_dates(cls, dt, size, tz, unit, name, ambiguous,
@@ -1187,7 +1223,7 @@ class Pddt(pd.DatetimeIndex):
             explicitly selected units must preserve the source exactly.
         name : hashable, optional
             Result name, otherwise inherited from a source column.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Candidate policy when interpreting a regional local clock.
         nonexistent : str or timedelta, default 'raise'
             Policy for a regional local clock that does not exist.
@@ -1200,7 +1236,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-factories.html#reader-pddt-numpy-date-input
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt.html#reader-pddt-numpy-date-input
         """
         try:
             return _from_dates(cls, dt64, size, tz, unit, name, ambiguous,
@@ -1237,7 +1273,7 @@ class Pddt(pd.DatetimeIndex):
             Output resolution, default us. Capacity errors never change the unit.
         name : hashable, optional
             Result name, otherwise inherited from a source column.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Candidate policy for a repeated regional midnight.
         nonexistent : str or timedelta, default 'raise'
             Policy for a missing regional midnight.
@@ -1288,7 +1324,7 @@ class Pddt(pd.DatetimeIndex):
             Output resolution, default us. Capacity errors never change the unit.
         name : hashable, optional
             Result name, otherwise inherited from a source column.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Candidate policy for a repeated regional midnight.
         nonexistent : str or timedelta, default 'raise'
             Policy for a missing regional midnight.
@@ -1336,7 +1372,7 @@ class Pddt(pd.DatetimeIndex):
             Output resolution, default us. Capacity errors never change the unit.
         name : hashable, optional
             Result name, otherwise inherited from a source column.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Candidate policy for a repeated regional midnight.
         nonexistent : str or timedelta, default 'raise'
             Policy for a missing regional midnight.
@@ -1384,8 +1420,7 @@ class Pddt(pd.DatetimeIndex):
             An explicit unit must preserve all source precision.
         name : hashable, optional
             Name of the resulting date column.
-
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Candidate policy when naive fields fall in a repeated local time.
         nonexistent : str or timedelta, default 'raise'
             Missing-local-time policy when naive fields are attached to tz.
@@ -1446,7 +1481,7 @@ class Pddt(pd.DatetimeIndex):
             Explicit units must preserve the complete combined result.
         name : hashable, optional
             Result name, otherwise inherited from the first named source.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Candidate selection for repeated local clocks, independent of fold.
         nonexistent : str or timedelta, default 'raise'
             Missing-local-time policy for the newly combined date and clock.
@@ -1516,7 +1551,7 @@ class Pddt(pd.DatetimeIndex):
         cfg : Configs or None, default None
             Current month, weekday, AM/PM and explicitly registered timezone
             names. None uses the library's default words. No local-zone guess.
-        ambiguous : bool, numpy.bool_, str or boolean collection, default 'raise'
+        ambiguous : bool, str, or one-dimensional bool sequence, default 'raise'
             Candidate policy for a repeated local regional time.
         nonexistent : str or timedelta, default 'raise'
             Missing-local-time policy for the parsed regional fields.
@@ -1958,12 +1993,12 @@ class Pddt(pd.DatetimeIndex):
         return _moved(self, 'weekday', offset, weekday, None, 'Pddt.to_weekday')
 
     def to_day(self, offset: _IntegerArgument) -> Self:
-        """Move by calendar day periods and apply the optional field choice.
+        """Move by whole calendar days, keeping the time of day.
 
         Parameters
         ----------
         offset : integer or equal-length integer collection
-            Positive moves forward, negative backward; zero selects this period.
+            Positive moves forward, negative backward; zero keeps the same day.
 
         Returns
         -------
@@ -2120,7 +2155,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-calendar.html#reader-pddt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-and-fields
         """
         return _moved(self, 'month', 1, None, day, 'Pddt.to_next_month')
 
@@ -2262,54 +2297,59 @@ class Pddt(pd.DatetimeIndex):
 
     @overload
     def __add__(self, other: _dt.timedelta | np.timedelta64 | Delta) -> Self:
-        """Add a fixed elapsed duration or a calendar Delta.
+        """Add a fixed elapsed duration or a calendar Delta, returning a Pddt.
 
         Parameters
         ----------
-        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta or equal-length temporal collection
-            Fixed durations move actual instants. Delta applies calendar fields;
-            Delta collections contain one real Delta per date, without missing
-            increments. Existing pandas DateOffset protocols remain delegated.
+        other : datetime.timedelta, numpy.timedelta64, or Delta
+            Fixed durations shift actual instants; Delta applies calendar and
+            clock adjustments.
 
         Returns
         -------
-        Pddt or NotImplemented
-            Dates at this index's resolution, preserving name and NaT positions.
+        Pddt
+            Adjusted dates at this index's resolution, preserving name and NaT
+            positions.
         """
         ...
 
     @overload
     def __add__(self, other: object) -> Self | pd.DatetimeIndex | NotImplementedType:
-        """Add a fixed elapsed duration or a calendar Delta.
+        """Add a duration collection, pandas DateOffset, or other operand.
 
         Parameters
         ----------
-        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta or equal-length temporal collection
-            Fixed durations move actual instants. Delta applies calendar fields;
-            Delta collections contain one real Delta per date, without missing
-            increments. Existing pandas DateOffset protocols remain delegated.
+        other : object
+            Supported pandas Timedelta/DateOffset or equal-length temporal
+            collection. Other operands delegate to pandas.DatetimeIndex,
+            returning its result, NotImplemented (for example with a pandas
+            Series), or raising pandas' TypeError.
 
         Returns
         -------
-        Pddt or NotImplemented
-            Dates at this index's resolution, preserving name and NaT positions.
+        Pddt, pandas.DatetimeIndex, or NotImplemented
+            Adjusted dates for supported operands, or NotImplemented when
+            pandas defers to the right-hand operand.
         """
         ...
 
     def __add__(self, other: object) -> Self | pd.DatetimeIndex | NotImplementedType:
-        """Add a fixed elapsed duration or a calendar Delta.
+        """Add a fixed elapsed duration, calendar Delta, or pandas DateOffset.
 
         Parameters
         ----------
-        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta or equal-length temporal collection
+        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, DateOffset, or equal-length temporal collection
             Fixed durations move actual instants. Delta applies calendar fields;
-            Delta collections contain one real Delta per date, without missing
-            increments. Existing pandas DateOffset protocols remain delegated.
+            Delta collections contain one Delta per date, without missing
+            increments. Other operands delegate to pandas.DatetimeIndex,
+            preserving DateOffset support, NotImplemented deferral (such as
+            pandas Series), and pandas' TypeError for unsupported types.
 
         Returns
         -------
-        Pddt or NotImplemented
-            Dates at this index's resolution, preserving name and NaT positions.
+        Pddt, pandas.DatetimeIndex, or NotImplemented
+            Dates at this index's resolution, preserving name and NaT positions,
+            or NotImplemented when pandas defers to the right-hand operand.
         """
         try:
             return _binary(self, other)
@@ -2318,33 +2358,36 @@ class Pddt(pd.DatetimeIndex):
 
     @overload
     def __radd__(self, other: _dt.timedelta | np.timedelta64 | Delta) -> Self:
-        """Add a duration or Delta on the left with the same date semantics.
+        """Add a duration or Delta on the left, returning a Pddt.
 
         Parameters
         ----------
-        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta or equal-length temporal collection
+        other : datetime.timedelta, numpy.timedelta64, or Delta
             The elapsed duration or calendar increment to apply.
 
         Returns
         -------
-        Pddt or NotImplemented
+        Pddt
             Adjusted dates at the original storage resolution.
         """
         ...
 
     @overload
     def __radd__(self, other: object) -> Self | pd.DatetimeIndex | NotImplementedType:
-        """Add a duration or Delta on the left with the same date semantics.
+        """Add a left-hand duration collection, DateOffset, or other operand.
 
         Parameters
         ----------
-        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta or equal-length temporal collection
-            The elapsed duration or calendar increment to apply.
+        other : object
+            Supported temporal collection or DateOffset. Other operands
+            delegate to pandas.DatetimeIndex, returning its result,
+            NotImplemented, or raising pandas' TypeError.
 
         Returns
         -------
-        Pddt or NotImplemented
-            Adjusted dates at the original storage resolution.
+        Pddt, pandas.DatetimeIndex, or NotImplemented
+            Adjusted dates for supported operands, or NotImplemented when
+            pandas defers.
         """
         ...
 
@@ -2353,13 +2396,15 @@ class Pddt(pd.DatetimeIndex):
 
         Parameters
         ----------
-        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta or equal-length temporal collection
-            The elapsed duration or calendar increment to apply.
+        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, DateOffset, or equal-length temporal collection
+            The elapsed duration or calendar increment to apply. Other operands
+            delegate to pandas.DatetimeIndex.
 
         Returns
         -------
-        Pddt or NotImplemented
-            Adjusted dates at the original storage resolution.
+        Pddt, pandas.DatetimeIndex, or NotImplemented
+            Adjusted dates at the original storage resolution, or
+            NotImplemented when pandas defers.
         """
         try:
             return _binary(self, other, reflected=True)
@@ -2368,74 +2413,74 @@ class Pddt(pd.DatetimeIndex):
 
     @overload
     def __sub__(self, other: _dt.timedelta | np.timedelta64 | Delta) -> Self:
-        """Subtract a duration, calendar Delta or matching date values.
+        """Subtract a fixed elapsed duration or calendar Delta, returning a Pddt.
 
         Parameters
         ----------
-        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, date-like scalar or equal-length temporal collection
-            Durations move actual instants; Delta reverses calendar increments.
-            Date values produce elapsed differences. Aware and naive valid
-            dates cannot be mixed. Date strings are not guessed here.
+        other : datetime.timedelta, numpy.timedelta64, or Delta
+            Durations shift actual instants backward; Delta reverses its
+            relative calendar and clock increments.
 
         Returns
         -------
-        Pddt or pandas.TimedeltaIndex or NotImplemented
-            Adjusted dates retain this index's unit. Date differences use the
-            finer source date resolution without discarding a nonzero tail.
+        Pddt
+            Adjusted dates retaining this index's resolution, name, and NaT
+            positions.
         """
         ...
 
     @overload
     def __sub__(self, other: _dt.date | np.datetime64 | pd.DatetimeIndex) -> pd.TimedeltaIndex:
-        """Subtract a duration, calendar Delta or matching date values.
+        """Subtract matching date values, returning a pandas TimedeltaIndex.
 
         Parameters
         ----------
-        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, date-like scalar or equal-length temporal collection
-            Durations move actual instants; Delta reverses calendar increments.
-            Date values produce elapsed differences. Aware and naive valid
-            dates cannot be mixed. Date strings are not guessed here.
+        other : datetime.date, numpy.datetime64, or pandas.DatetimeIndex
+            Date scalar or equal-length index. Aware and naive valid dates
+            cannot be mixed.
 
         Returns
         -------
-        Pddt or pandas.TimedeltaIndex or NotImplemented
-            Adjusted dates retain this index's unit. Date differences use the
-            finer source date resolution without discarding a nonzero tail.
+        pandas.TimedeltaIndex
+            Elapsed differences at the finer source date resolution, without
+            discarding a nonzero tail.
         """
         ...
 
     @overload
     def __sub__(self, other: object) -> Self | pd.DatetimeIndex | pd.TimedeltaIndex | NotImplementedType:
-        """Subtract a duration, calendar Delta or matching date values.
+        """Subtract a temporal collection, DateOffset, or other operand.
 
         Parameters
         ----------
-        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, date-like scalar or equal-length temporal collection
-            Durations move actual instants; Delta reverses calendar increments.
-            Date values produce elapsed differences. Aware and naive valid
-            dates cannot be mixed. Date strings are not guessed here.
+        other : object
+            Supported duration/date collection or pandas DateOffset. Date
+            strings are not parsed here. Other operands delegate to
+            pandas.DatetimeIndex, returning its result, NotImplemented, or
+            raising pandas' TypeError.
 
         Returns
         -------
-        Pddt or pandas.TimedeltaIndex or NotImplemented
-            Adjusted dates retain this index's unit. Date differences use the
-            finer source date resolution without discarding a nonzero tail.
+        Pddt, pandas.DatetimeIndex, pandas.TimedeltaIndex, or NotImplemented
+            Adjusted dates, elapsed differences, or NotImplemented when pandas
+            defers.
         """
         ...
 
     def __sub__(self, other: object) -> Self | pd.TimedeltaIndex | pd.DatetimeIndex | NotImplementedType:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY013; see tests/typing/pyright_exceptions.json.
-        """Subtract a duration, calendar Delta or matching date values.
+        """Subtract a duration, calendar Delta, or matching date values.
 
         Parameters
         ----------
-        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, date-like scalar or equal-length temporal collection
-            Durations move actual instants; Delta reverses calendar increments.
+        other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, date-like scalar, or equal-length temporal collection
+            Durations move actual instants; Delta reverses relative increments.
             Date values produce elapsed differences. Aware and naive valid
-            dates cannot be mixed. Date strings are not guessed here.
+            dates cannot be mixed. Date strings are not parsed here. Other
+            operands delegate to pandas.DatetimeIndex.
 
         Returns
         -------
-        Pddt or pandas.TimedeltaIndex or NotImplemented
+        Pddt, pandas.TimedeltaIndex, pandas.DatetimeIndex, or NotImplemented
             Adjusted dates retain this index's unit. Date differences use the
             finer source date resolution without discarding a nonzero tail.
         """
@@ -2462,7 +2507,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 0, False, 'Pddt.to_first_of')
 
@@ -2472,9 +2517,8 @@ class Pddt(pd.DatetimeIndex):
         Parameters
         ----------
         unit : str
-            Y, Q, M, W or a saved month name. The clock is retained.
-            Unknown or empty names raise ValueError. Regional boundaries stay
-            inside the selected period; a wholly missing period is invalid.
+            Y, Q, M, W or a saved month name. Tests the calendar date only;
+            the clock is ignored. Unknown or empty names raise ValueError.
 
         Returns
         -------
@@ -2484,7 +2528,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 0, True, 'Pddt.is_first_of')
 
@@ -2506,7 +2550,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 1, False, 'Pddt.to_last_of')
 
@@ -2516,9 +2560,8 @@ class Pddt(pd.DatetimeIndex):
         Parameters
         ----------
         unit : str
-            Y, Q, M, W or a saved month name. The clock is retained.
-            Unknown or empty names raise ValueError. Regional boundaries stay
-            inside the selected period; a wholly missing period is invalid.
+            Y, Q, M, W or a saved month name. Tests the calendar date only;
+            the clock is ignored. Unknown or empty names raise ValueError.
 
         Returns
         -------
@@ -2545,7 +2588,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 2, False, 'Pddt.to_start_of')
 
@@ -2567,7 +2610,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 2, True, 'Pddt.is_start_of')
 
@@ -2589,7 +2632,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         return _period(self, unit, 3, False, 'Pddt.to_end_of')
 
@@ -2679,7 +2722,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-second-grid
         """
         try:
             return _rounded(self,freq,0,"Pddt.round")
@@ -2705,7 +2748,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-second-grid
         """
         try:
             return _rounded(self,freq,1,"Pddt.ceil")
@@ -2731,7 +2774,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-second-grid
         """
         try:
             return _rounded(self,freq,2,"Pddt.floor")
@@ -2920,9 +2963,8 @@ class Pddt(pd.DatetimeIndex):
         ----------
         year : integer or equal-length collection
             A scalar applies to all rows; collections match by position, without
-            pandas label alignment. Booleans, floats and missing targets fail.
-            Every target must implement the integer protocol.
-            A legal integer that does not match returns False.
+            pandas label alignment. Booleans, floats, and missing targets raise
+            TypeError. A legal integer that does not match returns False.
 
         Returns
         -------
@@ -2938,9 +2980,8 @@ class Pddt(pd.DatetimeIndex):
         ----------
         quarter : integer or equal-length collection
             A scalar applies to all rows; collections match by position, without
-            pandas label alignment. Booleans, floats and missing targets fail.
-            Every target must implement the integer protocol.
-            A legal integer that does not match returns False.
+            pandas label alignment. Booleans, floats, and missing targets raise
+            TypeError. A legal integer that does not match returns False.
 
         Returns
         -------
@@ -2992,9 +3033,8 @@ class Pddt(pd.DatetimeIndex):
         ----------
         day : integer or equal-length collection
             A scalar applies to all rows; collections match by position, without
-            pandas label alignment. Booleans, floats and missing targets fail.
-            Every target must implement the integer protocol.
-            A legal integer that does not match returns False.
+            pandas label alignment. Booleans, floats, and missing targets raise
+            TypeError. A legal integer that does not match returns False.
 
         Returns
         -------
@@ -3010,9 +3050,8 @@ class Pddt(pd.DatetimeIndex):
         ----------
         year : integer or equal-length collection
             A scalar applies to all rows; collections match by position, without
-            pandas label alignment. Booleans, floats and missing targets fail.
-            Every target must implement the integer protocol.
-            Both directions return the same nonnegative count.
+            pandas label alignment. Booleans, floats, and missing targets raise
+            TypeError. Both directions return the same nonnegative count.
 
         Returns
         -------
@@ -3047,7 +3086,7 @@ class Pddt(pd.DatetimeIndex):
 
         Notes
         -----
-        Read the same-version example at https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-boundaries.html#pddt-iso-week-year
+        Read the same-version example at https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#pddt-iso-week-year
 
         Examples
         --------
@@ -3110,7 +3149,7 @@ class Pddt(pd.DatetimeIndex):
         unit : {'Y', 'Q', 'M', 'W', 'D', 'h', 'm', 'min', 's', 'ms', 'us', 'ns'}
             Count crossed boundaries, rather than dividing elapsed duration.
             Weeks start on Monday. Aware dates use UTC boundaries.
-        absolute : bool or numpy.bool_, default False
+        absolute : bool, default False
             Take the absolute boundary difference before inclusive adjustment.
         inclusive : {'one', 'both', 'neither'}, default 'one'
             Use 'one' for the signed difference in unit boundaries. 'both' increases
@@ -3168,7 +3207,7 @@ class Pddt(pd.DatetimeIndex):
 
         Parameters
         ----------
-        utc : bool or numpy.bool_, default False
+        utc : bool, default False
             False measures the local wall clock from naive 1970-01-01.
             True uses actual UTC instants for aware dates; naive dates stay naive.
 
@@ -3191,7 +3230,7 @@ class Pddt(pd.DatetimeIndex):
 
         Parameters
         ----------
-        utc : bool or numpy.bool_, default False
+        utc : bool, default False
             False uses local wall clocks; True uses UTC for aware dates.
             A naive date never gains an assumed local timezone here.
 
@@ -3294,8 +3333,8 @@ class Pddt(pd.DatetimeIndex):
         Parameters
         ----------
         format : str
-            An empty string is valid. ``%f`` uses nine digits for ns and six
-            for s/ms/us. ``%.0f`` emits nothing; ``%.1f`` through ``%.9f``
+            An empty string is valid. %f uses nine digits for ns and six
+            for s/ms/us. %.0f emits nothing; %.1f through %.9f
             include a dot and truncate or right-pad without changing dates.
             Remaining directives retain pandas' system/platform behavior.
 
@@ -3433,22 +3472,22 @@ class Pddt(pd.DatetimeIndex):
         return _object_export(self, 8, 'Pddt.weekday_name', locale)
 
     def copy(self, name: Hashable | None=None, deep: _Boolean=False) -> Self:
-        """Copy dates and business state without rerunning business initialization.
+        """Copy dates and subclass attributes without rerunning subclass initialization.
 
         Parameters
         ----------
         name : hashable or None, default None
             A replacement index name. None retains the current name.
-        deep : bool or numpy.bool_, default False
-            False shares safe date storage and business references. True copies
-            date storage and business values together with one shared memo.
+        deep : bool, default False
+            False shares safe date storage and subclass attribute references. True
+            copies date storage and subclass attribute values together with one
+            shared memo.
 
         Returns
         -------
         Pddt
             A new shell of the same class under the default protocol. Custom
             reduction hooks keep their normal Python choices and exceptions.
-        
 
         Notes
         -----
@@ -3465,18 +3504,18 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error,"Pddt.copy","deep",deep)
 
     def __copy__(self) -> Self:
-        """Make a shallow copy using the actual Python state/reduction hooks.
+        """Make a shallow copy using Python's state and reduction hooks.
 
         Returns
         -------
         Pddt
-            A fresh shell with shared business references under the default
-            protocol; business constructors are not rerun.
+            A fresh shell with shared subclass attribute references under the
+            default protocol; subclass constructors are not rerun.
         """
         return _copy_value(self,_restore_pddt_copy,False)
 
     def __deepcopy__(self, memo: dict[int, object]) -> Self:
-        """Deep-copy dates and business state with Python's existing memo.
+        """Deep-copy dates and subclass attributes with Python's existing memo.
 
         Parameters
         ----------
@@ -3486,29 +3525,29 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         Pddt
-            An independent date buffer and deeply copied business state under
-            the default protocol, without business initialization.
+            An independent date buffer and deeply copied subclass attributes
+            under the default protocol, without rerunning subclass initialization.
         """
         return _copy_value(self,_restore_pddt_copy,True,memo)
 
     def __getstate__(self) -> object:
-        """Return an independent snapshot of business dictionary and slots.
+        """Return an independent snapshot of subclass attributes and slots.
 
         Returns
         -------
         object
-            Ordinary business state only; the date core is saved separately.
+            Ordinary subclass attributes only; the date core is saved separately.
             User-defined state hooks retain their normal Python meaning.
         """
         return _capture_state(self)
 
     def __setstate__(self, state: object) -> None:
-        """Restore ordinary business state without replacing date internals.
+        """Restore ordinary subclass attributes without replacing date internals.
 
         Parameters
         ----------
         state : object
-            Business dictionary, dictionary/slots pair, or None from the state
+            Attribute dictionary, dictionary/slots pair, or None from the state
             protocol. Internal date/cache fields cannot be overwritten here.
 
         Returns
@@ -3520,7 +3559,7 @@ class Pddt(pd.DatetimeIndex):
         _apply_state(self,state)
 
     def __reduce__(self) -> tuple[object, ...]:
-        """Return the new versioned Pddt pickle recipe and business state.
+        """Return the versioned Pddt pickle recipe and subclass state.
 
         Returns
         -------

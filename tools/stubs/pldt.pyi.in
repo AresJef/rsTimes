@@ -1,16 +1,7 @@
-"""Typed native Pldt columns and registered Polars namespaces.
+"""Polars date columns and registered Series/Expr date namespaces.
 
-Dynamic pl.Series/pl.Expr namespace discovery remains owned by Polars.
-Use Pldt for concrete eager types; no custom expression container exists.
-
-Date text inputs and string defaults accept real str subclasses and read
-their native stored content, without calling __str__ or overridden sequence
-methods. Call str(value) explicitly when conversion is intended.
-
-Supported string parameters use their actual stored str content before library
-cache, membership or name dispatch. Custom string display, hashing and equality
-do not reinterpret formats, frequencies, units or timezone names. Genuine
-constructor, date/timezone and explicit external protocols keep their contracts.
+Use Pldt for concrete eager date columns, or import rstimes.pldt to enable the
+Series.pldt and Expr.pldt accessors on Polars Series and Expr objects.
 """
 from __future__ import annotations
 from typing import Any, Generic, Literal, Self, SupportsFloat, SupportsIndex, TypeAlias, TypeVar, overload
