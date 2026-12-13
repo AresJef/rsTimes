@@ -13,14 +13,14 @@
         "public-install",
         "windows-full"
       ],
-      "expectation_basis": "Installed distribution metadata of the bound 1.1.1 wheel.",
+      "expectation_basis": "Installed distribution metadata of the bound 1.1.2 wheel.",
       "scenarios": [
         "public-install",
         "version"
       ],
       "reviewed": true,
       "checks": [
-        "assert type(installed) is str and installed == '1.1.1'"
+        "assert type(installed) is str and installed == '1.1.2'"
       ]
     },
     {
@@ -287,7 +287,7 @@
     },
     {
       "id": "delta-immutable-construction",
-      "page": "guides/delta-protocols.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.__new__",
         "rstimes.Delta.__init__",
@@ -310,7 +310,7 @@
     },
     {
       "id": "delta-value-protocols",
-      "page": "guides/delta-protocols.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.__eq__",
         "rstimes.Delta.__ne__",
@@ -342,7 +342,7 @@
     },
     {
       "id": "delta-direct-arithmetic-protocols",
-      "page": "guides/delta-protocols.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.__add__",
         "rstimes.Delta.__radd__",
@@ -367,7 +367,7 @@
     },
     {
       "id": "delta-ordered-batches",
-      "page": "guides/delta-protocols.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.apply_many"
       ],
@@ -387,7 +387,7 @@
     },
     {
       "id": "delta-batch-callback",
-      "page": "guides/delta-protocols.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.apply_many"
       ],
@@ -406,7 +406,7 @@
     },
     {
       "id": "delta-subclass-copy",
-      "page": "guides/delta-protocols.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.__copy__",
         "rstimes.Delta.__deepcopy__"
@@ -429,7 +429,7 @@
     },
     {
       "id": "delta-state-and-pickle",
-      "page": "guides/delta-protocols.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.__getstate__",
         "rstimes.Delta.__setstate__",
@@ -453,7 +453,7 @@
     },
     {
       "id": "delta-timestamp-fields",
-      "page": "guides/delta-interop.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.__radd__",
         "rstimes.Delta.__add__"
@@ -474,7 +474,7 @@
     },
     {
       "id": "delta-vector-nanoseconds",
-      "page": "guides/delta-interop.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.__radd__",
         "rstimes.Delta.__add__"
@@ -498,7 +498,7 @@
     },
     {
       "id": "delta-fixed-unit-and-pairing",
-      "page": "guides/delta-interop.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta",
         "rstimes.Delta.__add__"
@@ -520,7 +520,7 @@
     },
     {
       "id": "delta-numpy-scalars",
-      "page": "guides/delta-interop.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.__add__",
         "rstimes.Delta.__radd__",
@@ -544,7 +544,7 @@
     },
     {
       "id": "delta-numpy-batch",
-      "page": "guides/delta-interop.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.apply_many"
       ],
@@ -563,7 +563,7 @@
     },
     {
       "id": "delta-dateutil-adapter",
-      "page": "guides/delta-interop.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.from_relativedelta"
       ],
@@ -584,7 +584,7 @@
     },
     {
       "id": "delta-anchor-resolution",
-      "page": "guides/delta-interop.md",
+      "page": "guides/delta.md",
       "covers": [
         "rstimes.Delta.to_timedelta"
       ],
@@ -1046,7 +1046,7 @@
     },
     {
       "id": "configs-independent-copy",
-      "page": "guides/configs-state.md",
+      "page": "guides/configs.md",
       "covers": [
         "rstimes.Configs.__copy__",
         "rstimes.Configs.__deepcopy__"
@@ -1068,7 +1068,7 @@
     },
     {
       "id": "configs-pickle-state",
-      "page": "guides/configs-state.md",
+      "page": "guides/configs.md",
       "covers": [
         "rstimes.Configs.__getstate__",
         "rstimes.Configs.__setstate__",
@@ -1092,7 +1092,7 @@
     },
     {
       "id": "configs-invalid-state",
-      "page": "guides/configs-state.md",
+      "page": "guides/configs.md",
       "covers": [
         "rstimes.Configs.__setstate__"
       ],
@@ -1111,7 +1111,7 @@
     },
     {
       "id": "configs-object-protocols",
-      "page": "guides/configs-state.md",
+      "page": "guides/configs.md",
       "covers": [
         "rstimes.Configs.__eq__",
         "rstimes.Configs.__ne__",
@@ -1171,7 +1171,7 @@
     },
     {
       "id": "parserinfo-normal",
-      "page": "guides/parserinfo.md",
+      "page": "guides/parsing.md",
       "covers": [
         "rstimes.Configs.from_parserinfo"
       ],
@@ -1194,7 +1194,7 @@
     },
     {
       "id": "parserinfo-empty-and-offset",
-      "page": "guides/parserinfo.md",
+      "page": "guides/parsing.md",
       "covers": [
         "rstimes.Configs.from_parserinfo"
       ],
@@ -1217,7 +1217,7 @@
     },
     {
       "id": "parserinfo-rejected-inputs",
-      "page": "guides/parserinfo.md",
+      "page": "guides/parsing.md",
       "covers": [
         "rstimes.Configs.from_parserinfo"
       ],
@@ -1240,7 +1240,7 @@
     },
     {
       "id": "parser-pandas-precision",
-      "page": "guides/parser-interop.md",
+      "page": "guides/parsing.md",
       "covers": [
         "rstimes.parse",
         "rstimes.parse_to_epoch"
@@ -1262,7 +1262,7 @@
     },
     {
       "id": "parser-polars-epoch",
-      "page": "guides/parser-interop.md",
+      "page": "guides/parsing.md",
       "covers": [
         "rstimes.parse_to_epoch"
       ],
@@ -1283,7 +1283,7 @@
     },
     {
       "id": "parser-polars-rejections",
-      "page": "guides/parser-interop.md",
+      "page": "guides/parsing.md",
       "covers": [
         "rstimes.parse",
         "rstimes.parse_to_epoch"
@@ -1305,7 +1305,7 @@
     },
     {
       "id": "parser-offset-and-callback",
-      "page": "guides/parser-interop.md",
+      "page": "guides/parsing.md",
       "covers": [
         "rstimes.parse_to_epoch"
       ],
@@ -1389,7 +1389,7 @@
     },
     {
       "id": "unix-ms-round-trip",
-      "page": "guides/unix-milliseconds.md",
+      "page": "guides/parsing.md",
       "covers": [
         "rstimes.to_unix_ms",
         "rstimes.from_unix_ms"
@@ -1414,7 +1414,7 @@
     },
     {
       "id": "unix-ms-input-and-range",
-      "page": "guides/unix-milliseconds.md",
+      "page": "guides/parsing.md",
       "covers": [
         "rstimes.to_unix_ms",
         "rstimes.from_unix_ms"
@@ -1439,7 +1439,7 @@
     },
     {
       "id": "unix-ms-errors",
-      "page": "guides/unix-milliseconds.md",
+      "page": "guides/parsing.md",
       "covers": [
         "rstimes.to_unix_ms",
         "rstimes.from_unix_ms"
@@ -1872,7 +1872,7 @@
     },
     {
       "id": "pydt-calendar-selectors",
-      "page": "guides/pydt-calendar.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.to_curr_month",
         "rstimes.Pydt.to_curr_quarter",
@@ -1922,7 +1922,7 @@
     },
     {
       "id": "pydt-fields-and-replace",
-      "page": "guides/pydt-calendar.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.__replace__",
         "rstimes.Pydt.replace",
@@ -1949,7 +1949,7 @@
     },
     {
       "id": "pydt-add-sub-components",
-      "page": "guides/pydt-calendar.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.__add__",
         "rstimes.Pydt.add",
@@ -1976,7 +1976,7 @@
     },
     {
       "id": "pydt-calendar-queries",
-      "page": "guides/pydt-calendar.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.day",
         "rstimes.Pydt.day_of_month",
@@ -2030,7 +2030,7 @@
     },
     {
       "id": "pydt-zone-operations",
-      "page": "guides/pydt-timezones.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.astimezone",
         "rstimes.Pydt.replace",
@@ -2061,7 +2061,7 @@
     },
     {
       "id": "pydt-fold-and-gap",
-      "page": "guides/pydt-timezones.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt",
         "rstimes.Pydt.__sub__",
@@ -2092,7 +2092,7 @@
     },
     {
       "id": "pydt-calendar-dst",
-      "page": "guides/pydt-timezones.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.__sub__",
         "rstimes.Pydt.add",
@@ -2114,7 +2114,7 @@
     },
     {
       "id": "pydt-zone-queries",
-      "page": "guides/pydt-timezones.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.dst",
         "rstimes.Pydt.is_dst",
@@ -2145,7 +2145,7 @@
     },
     {
       "id": "pydt-process-local-zone",
-      "page": "guides/pydt-timezones.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.astimezone",
         "rstimes.Pydt.is_local",
@@ -2168,7 +2168,7 @@
     },
     {
       "id": "pydt-timezone-callback-error",
-      "page": "guides/pydt-timezones.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.dst",
         "rstimes.Pydt.is_dst"
@@ -2188,7 +2188,7 @@
     },
     {
       "id": "pydt-first-last-days",
-      "page": "guides/pydt-boundaries.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.is_end_of",
         "rstimes.Pydt.is_first_of",
@@ -2214,7 +2214,7 @@
     },
     {
       "id": "pydt-start-end-boundaries",
-      "page": "guides/pydt-boundaries.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.is_end_of",
         "rstimes.Pydt.is_start_of",
@@ -2241,7 +2241,7 @@
     },
     {
       "id": "pydt-missing-midnight",
-      "page": "guides/pydt-boundaries.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.is_start_of",
         "rstimes.Pydt.normalize",
@@ -2263,7 +2263,7 @@
     },
     {
       "id": "pydt-rounding-and-snap",
-      "page": "guides/pydt-boundaries.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.ceil",
         "rstimes.Pydt.floor",
@@ -2289,7 +2289,7 @@
     },
     {
       "id": "pydt-fractional-precision",
-      "page": "guides/pydt-boundaries.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.fsp"
       ],
@@ -2311,7 +2311,7 @@
     },
     {
       "id": "pydt-boundary-diff",
-      "page": "guides/pydt-boundaries.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.__sub__",
         "rstimes.Pydt.diff"
@@ -2338,7 +2338,7 @@
     },
     {
       "id": "pydt-boundary-invalid-inputs",
-      "page": "guides/pydt-boundaries.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.is_end_of",
         "rstimes.Pydt.is_first_of",
@@ -2368,7 +2368,7 @@
     },
     {
       "id": "pydt-epoch-output",
-      "page": "guides/pydt-output.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.timestamp",
         "rstimes.Pydt.tomicroseconds",
@@ -2392,7 +2392,7 @@
     },
     {
       "id": "pydt-calendar-output",
-      "page": "guides/pydt-output.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.ctime",
         "rstimes.Pydt.date",
@@ -2423,7 +2423,7 @@
     },
     {
       "id": "pydt-time-output-offset",
-      "page": "guides/pydt-output.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.max",
         "rstimes.Pydt.min",
@@ -2446,7 +2446,7 @@
     },
     {
       "id": "pydt-text-output",
-      "page": "guides/pydt-output.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.__format__",
         "rstimes.Pydt.__repr__",
@@ -2474,7 +2474,7 @@
     },
     {
       "id": "pydt-localized-output",
-      "page": "guides/pydt-output.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.month_name",
         "rstimes.Pydt.weekday_name"
@@ -2496,7 +2496,7 @@
     },
     {
       "id": "pydt-relative-to-now",
-      "page": "guides/pydt-output.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.is_future",
         "rstimes.Pydt.is_past"
@@ -2519,7 +2519,7 @@
     },
     {
       "id": "pydt-comparison-protocols",
-      "page": "guides/pydt-protocols.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.__eq__",
         "rstimes.Pydt.__ge__",
@@ -2547,7 +2547,7 @@
     },
     {
       "id": "pydt-arithmetic-protocols",
-      "page": "guides/pydt-protocols.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.__add__",
         "rstimes.Pydt.__radd__",
@@ -2575,7 +2575,7 @@
     },
     {
       "id": "pydt-subclass-copy",
-      "page": "guides/pydt-protocols.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.__init__",
         "rstimes.Pydt.__new__"
@@ -2599,7 +2599,7 @@
     },
     {
       "id": "pydt-state-and-pickle",
-      "page": "guides/pydt-protocols.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.__getstate__",
         "rstimes.Pydt.__reduce__",
@@ -2626,7 +2626,7 @@
     },
     {
       "id": "pydt-original-business-error",
-      "page": "guides/pydt-protocols.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.__format__"
       ],
@@ -2645,7 +2645,7 @@
     },
     {
       "id": "pydt-numpy-date-units",
-      "page": "guides/pydt-interop.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.__sub__",
         "rstimes.Pydt.fromdatetime64"
@@ -2666,7 +2666,7 @@
     },
     {
       "id": "pydt-numpy-duration-units",
-      "page": "guides/pydt-interop.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.__add__",
         "rstimes.Pydt.__sub__",
@@ -2690,7 +2690,7 @@
     },
     {
       "id": "pydt-pandas-precision",
-      "page": "guides/pydt-interop.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.__eq__",
         "rstimes.Pydt.__ge__",
@@ -2722,7 +2722,7 @@
     },
     {
       "id": "pydt-dateutil-operands",
-      "page": "guides/pydt-interop.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.__add__",
         "rstimes.Pydt.__radd__",
@@ -2784,7 +2784,7 @@
     },
     {
       "id": "pydt-external-timezone-boundary",
-      "page": "guides/pydt-timezones.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.astimezone",
         "rstimes.Pydt.tz_convert"
@@ -2959,7 +2959,7 @@
     },
     {
       "id": "pddt-factory-sizes-and-numbers",
-      "page": "guides/pddt-factories.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.fromseconds",
         "rstimes.Pddt.frommicroseconds",
@@ -2989,7 +2989,7 @@
     },
     {
       "id": "pddt-date-source-factories",
-      "page": "guides/pddt-factories.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.fromdate",
         "rstimes.Pddt.fromdatetime",
@@ -3016,7 +3016,7 @@
     },
     {
       "id": "pddt-calendar-coordinate-factories",
-      "page": "guides/pddt-factories.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.fromordinal",
         "rstimes.Pddt.fromisocalendar",
@@ -3044,7 +3044,7 @@
     },
     {
       "id": "pddt-text-and-combine-factories",
-      "page": "guides/pddt-factories.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.fromisoformat",
         "rstimes.Pddt.strptime",
@@ -3074,7 +3074,7 @@
     },
     {
       "id": "pddt-string-missing-representation",
-      "page": "guides/pddt-factories.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.isoformat"
       ],
@@ -3093,7 +3093,7 @@
     },
     {
       "id": "pddt-current-time-factories",
-      "page": "guides/pddt-factories.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.now",
         "rstimes.Pddt.today",
@@ -3119,7 +3119,7 @@
     },
     {
       "id": "pddt-zone-operation-roles",
-      "page": "guides/pddt-timezones.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.tz_localize",
         "rstimes.Pddt.tz_convert",
@@ -3147,7 +3147,7 @@
     },
     {
       "id": "pddt-ambiguous-candidates",
-      "page": "guides/pddt-timezones.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pddt.__new__",
@@ -3174,7 +3174,7 @@
     },
     {
       "id": "pddt-ambiguous-infer-and-known-instants",
-      "page": "guides/pddt-timezones.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pddt.__new__",
@@ -3196,7 +3196,7 @@
     },
     {
       "id": "pddt-missing-local-times",
-      "page": "guides/pddt-timezones.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pddt.__new__"
@@ -3220,7 +3220,7 @@
     },
     {
       "id": "pddt-invalid-zone-policies",
-      "page": "guides/pddt-timezones.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pddt.__new__"
@@ -3244,7 +3244,7 @@
     },
     {
       "id": "pddt-registered-source-region",
-      "page": "guides/pddt-timezones.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pddt.__new__"
@@ -3266,7 +3266,7 @@
     },
     {
       "id": "pddt-zone-metadata",
-      "page": "guides/pddt-timezones.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.tzinfo",
         "rstimes.Pddt.tz_available",
@@ -3296,7 +3296,7 @@
     },
     {
       "id": "pddt-range-endpoints",
-      "page": "guides/pddt-ranges.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.date_range"
       ],
@@ -3321,7 +3321,7 @@
     },
     {
       "id": "pddt-range-frequency-families",
-      "page": "guides/pddt-ranges.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.date_range"
       ],
@@ -3344,7 +3344,7 @@
     },
     {
       "id": "pddt-range-custom-and-mature-frequencies",
-      "page": "guides/pddt-ranges.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.date_range"
       ],
@@ -3366,7 +3366,7 @@
     },
     {
       "id": "pddt-range-dst-and-unit",
-      "page": "guides/pddt-ranges.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.date_range"
       ],
@@ -3391,7 +3391,7 @@
     },
     {
       "id": "pddt-calendar-selectors",
-      "page": "guides/pddt-calendar.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.to_year",
         "rstimes.Pddt.to_curr_year",
@@ -3441,7 +3441,7 @@
     },
     {
       "id": "pddt-field-replacement",
-      "page": "guides/pddt-calendar.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.to_datetime",
         "rstimes.Pddt.to_date",
@@ -3472,7 +3472,7 @@
     },
     {
       "id": "pddt-positional-fields",
-      "page": "guides/pddt-calendar.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.to_date",
         "rstimes.Pddt.to_day",
@@ -3500,7 +3500,7 @@
     },
     {
       "id": "pddt-relative-components",
-      "page": "guides/pddt-calendar.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.add",
         "rstimes.Pddt.sub",
@@ -3527,7 +3527,7 @@
     },
     {
       "id": "pddt-first-last-boundaries",
-      "page": "guides/pddt-boundaries.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.to_first_of",
         "rstimes.Pddt.to_last_of",
@@ -3560,7 +3560,7 @@
     },
     {
       "id": "pddt-rounding-grids-and-snap",
-      "page": "guides/pddt-boundaries.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.round",
         "rstimes.Pddt.floor",
@@ -3590,7 +3590,7 @@
     },
     {
       "id": "pddt-calendar-query-forms",
-      "page": "guides/pddt-boundaries.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.isoyear",
         "rstimes.Pddt.isoweek",
@@ -3632,7 +3632,7 @@
     },
     {
       "id": "pddt-boundary-differences",
-      "page": "guides/pddt-boundaries.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.diff",
         "rstimes.Pddt.is_past",
@@ -3662,7 +3662,7 @@
     },
     {
       "id": "pddt-numeric-and-numpy-output",
-      "page": "guides/pddt-output.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.toseconds",
         "rstimes.Pddt.tomicroseconds",
@@ -3692,7 +3692,7 @@
     },
     {
       "id": "pddt-calendar-table-output",
-      "page": "guides/pddt-output.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.timedf",
         "rstimes.Pddt.utctimedf"
@@ -3716,7 +3716,7 @@
     },
     {
       "id": "pddt-object-output",
-      "page": "guides/pddt-output.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.datetime",
         "rstimes.Pddt.date",
@@ -3745,7 +3745,7 @@
     },
     {
       "id": "pddt-text-output",
-      "page": "guides/pddt-output.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.isoformat",
         "rstimes.Pddt.strftime",
@@ -3772,7 +3772,7 @@
     },
     {
       "id": "pddt-localized-and-zone-text",
-      "page": "guides/pddt-output.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.month_name",
         "rstimes.Pddt.weekday_name",
@@ -3796,7 +3796,7 @@
     },
     {
       "id": "pddt-naive-timestamp-local",
-      "page": "guides/pddt-output.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.timestamp"
       ],
@@ -3816,7 +3816,7 @@
     },
     {
       "id": "pddt-arithmetic-protocols",
-      "page": "guides/pddt-protocols.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.__add__",
         "rstimes.Pddt.__radd__",
@@ -3846,7 +3846,7 @@
     },
     {
       "id": "pddt-pandas-owned-dispatch",
-      "page": "guides/pddt-protocols.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.__add__",
         "rstimes.Pddt.__radd__",
@@ -3868,7 +3868,7 @@
     },
     {
       "id": "pddt-copy-and-subclass",
-      "page": "guides/pddt-protocols.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.copy",
         "rstimes.Pddt.__copy__",
@@ -3897,7 +3897,7 @@
     },
     {
       "id": "pddt-state-and-pickle",
-      "page": "guides/pddt-protocols.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.__getstate__",
         "rstimes.Pddt.__setstate__",
@@ -3928,7 +3928,7 @@
     },
     {
       "id": "pddt-original-hooks",
-      "page": "guides/pddt-protocols.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.copy",
         "rstimes.Pddt.__copy__",
@@ -3952,7 +3952,7 @@
     },
     {
       "id": "pddt-native-pandas-numpy-exchange",
-      "page": "guides/pddt-interop.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pddt.__new__"
@@ -3976,7 +3976,7 @@
     },
     {
       "id": "pddt-polars-native-exchange",
-      "page": "guides/pddt-interop.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pddt.__new__",
@@ -4006,7 +4006,7 @@
     },
     {
       "id": "pddt-valid-minimum-collision",
-      "page": "guides/pddt-interop.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pddt.__new__"
@@ -4027,7 +4027,7 @@
     },
     {
       "id": "pddt-arrow-and-polars-output",
-      "page": "guides/pddt-interop.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pddt.__new__"
@@ -4053,7 +4053,7 @@
     },
     {
       "id": "pddt-real-protocol-boundaries",
-      "page": "guides/pddt-interop.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pddt.__new__",
@@ -9007,7 +9007,7 @@
     },
     {
       "id": "recipe-event-renewals",
-      "page": "recipes/ingest-and-query.md",
+      "page": "recipes.md",
       "covers": [
         "polars.Expr.pldt.parse",
         "polars.Expr.pldt.add",
@@ -9029,7 +9029,7 @@
     },
     {
       "id": "recipe-calendar-scalar",
-      "page": "recipes/calendar-across-containers.md",
+      "page": "recipes.md",
       "covers": [
         "rstimes.Delta",
         "rstimes.Pydt",
@@ -9051,7 +9051,7 @@
     },
     {
       "id": "recipe-calendar-batches",
-      "page": "recipes/calendar-across-containers.md",
+      "page": "recipes.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pldt",
@@ -9073,7 +9073,7 @@
     },
     {
       "id": "recipe-calendar-destination-resolution",
-      "page": "recipes/calendar-across-containers.md",
+      "page": "recipes.md",
       "covers": [
         "rstimes.Delta",
         "rstimes.Pydt.__add__",
@@ -9095,7 +9095,7 @@
     },
     {
       "id": "recipe-exact-arrow-exchange",
-      "page": "recipes/precise-exchange.md",
+      "page": "recipes.md",
       "covers": [
         "rstimes.Pldt",
         "rstimes.Pldt.to_numpy",
@@ -9116,7 +9116,7 @@
     },
     {
       "id": "recipe-explicit-nat-collision",
-      "page": "recipes/precise-exchange.md",
+      "page": "recipes.md",
       "covers": [
         "rstimes.Pldt.to_numpy"
       ],
@@ -9568,7 +9568,7 @@
         "signed-128-bit-limits"
       ],
       "reviewed": true,
-      "page": "guides/numeric-text.md"
+      "page": "guides/parsing.md"
     },
     {
       "id": "numeric-extract-decimal-amount",
@@ -9593,7 +9593,7 @@
         "exponent"
       ],
       "reviewed": true,
-      "page": "guides/numeric-text.md"
+      "page": "guides/parsing.md"
     },
     {
       "id": "numeric-float-single-decimal",
@@ -9620,7 +9620,7 @@
         "overflow"
       ],
       "reviewed": true,
-      "page": "guides/numeric-text.md"
+      "page": "guides/parsing.md"
     },
     {
       "id": "numeric-invalid-integer-groups",
@@ -9647,7 +9647,7 @@
         "repaired-token"
       ],
       "reviewed": true,
-      "page": "guides/numeric-text.md"
+      "page": "guides/parsing.md"
     },
     {
       "id": "unix-ms-floor-negative-fraction",
@@ -9670,7 +9670,7 @@
         "aware-input"
       ],
       "reviewed": true,
-      "page": "guides/unix-milliseconds.md"
+      "page": "guides/parsing.md"
     },
     {
       "id": "unix-ms-restore-utc-datetime",
@@ -9694,7 +9694,7 @@
         "UTC-result"
       ],
       "reviewed": true,
-      "page": "guides/unix-milliseconds.md"
+      "page": "guides/parsing.md"
     },
     {
       "id": "configs-use-day-first",
@@ -9819,7 +9819,7 @@
         "separate-vocabulary"
       ],
       "reviewed": true,
-      "page": "guides/configs-state.md"
+      "page": "guides/configs.md"
     },
     {
       "id": "configs-restore-rules",
@@ -9845,7 +9845,7 @@
         "settings-and-flags"
       ],
       "reviewed": true,
-      "page": "guides/configs-state.md"
+      "page": "guides/configs.md"
     },
     {
       "id": "parserinfo-import-day-first",
@@ -9871,7 +9871,7 @@
         "date-order"
       ],
       "reviewed": true,
-      "page": "guides/parserinfo.md"
+      "page": "guides/parsing.md"
     },
     {
       "id": "parser-read-pandas-nanoseconds",
@@ -9896,7 +9896,7 @@
         "nanosecond-ticks"
       ],
       "reviewed": true,
-      "page": "guides/parser-interop.md"
+      "page": "guides/parsing.md"
     },
     {
       "id": "parser-read-polars-datetime-ticks",
@@ -9923,7 +9923,7 @@
         "no-pandas-runtime"
       ],
       "reviewed": true,
-      "page": "guides/parser-interop.md"
+      "page": "guides/parsing.md"
     },
     {
       "id": "parse-compact-iso-clock",
@@ -9973,7 +9973,7 @@
         "midnight-conversion"
       ],
       "reviewed": true,
-      "page": "guides/parser-interop.md"
+      "page": "guides/parsing.md"
     },
     {
       "id": "delta-set-day-next-month",
@@ -10095,7 +10095,7 @@
         "subtraction"
       ],
       "reviewed": true,
-      "page": "guides/delta-interop.md"
+      "page": "guides/delta.md"
     },
     {
       "id": "delta-keep-index-nanosecond",
@@ -10123,7 +10123,7 @@
         "metadata"
       ],
       "reviewed": true,
-      "page": "guides/delta-interop.md"
+      "page": "guides/delta.md"
     },
     {
       "id": "delta-import-dateutil-hours",
@@ -10148,7 +10148,7 @@
         "fractional-hours"
       ],
       "reviewed": true,
-      "page": "guides/delta-interop.md"
+      "page": "guides/delta.md"
     },
     {
       "id": "delta-compare-equal-fixed-values",
@@ -10171,7 +10171,7 @@
         "hash-consistency"
       ],
       "reviewed": true,
-      "page": "guides/delta-protocols.md"
+      "page": "guides/delta.md"
     },
     {
       "id": "delta-reuse-rule-across-dates",
@@ -10194,7 +10194,7 @@
         "month-end-fit"
       ],
       "reviewed": true,
-      "page": "guides/delta-protocols.md"
+      "page": "guides/delta.md"
     },
     {
       "id": "delta-copy-business-data",
@@ -10217,7 +10217,7 @@
         "subclass-business-state"
       ],
       "reviewed": true,
-      "page": "guides/delta-protocols.md"
+      "page": "guides/delta.md"
     },
     {
       "id": "pydt-build-a-wall-clock",
@@ -10314,7 +10314,7 @@
         "strict-replace"
       ],
       "reviewed": true,
-      "page": "guides/pydt-calendar.md"
+      "page": "guides/pydt.md"
     },
     {
       "id": "pydt-add-two-calendar-days",
@@ -10336,7 +10336,7 @@
         "calendar-month-boundary"
       ],
       "reviewed": true,
-      "page": "guides/pydt-calendar.md"
+      "page": "guides/pydt.md"
     },
     {
       "id": "pydt-read-day-of-year",
@@ -10358,7 +10358,7 @@
         "integer-result"
       ],
       "reviewed": true,
-      "page": "guides/pydt-calendar.md"
+      "page": "guides/pydt.md"
     },
     {
       "id": "pydt-start-of-month",
@@ -10384,7 +10384,7 @@
         "microsecond-scalar"
       ],
       "reviewed": true,
-      "page": "guides/pydt-boundaries.md"
+      "page": "guides/pydt.md"
     },
     {
       "id": "pydt-nearest-second-midpoint",
@@ -10410,7 +10410,7 @@
         "floor-and-ceiling"
       ],
       "reviewed": true,
-      "page": "guides/pydt-boundaries.md"
+      "page": "guides/pydt.md"
     },
     {
       "id": "pydt-truncate-fractional-value",
@@ -10432,7 +10432,7 @@
         "preserved-microsecond-type"
       ],
       "reviewed": true,
-      "page": "guides/pydt-boundaries.md"
+      "page": "guides/pydt.md"
     },
     {
       "id": "pydt-count-crossed-midnights",
@@ -10456,7 +10456,7 @@
         "elapsed-duration"
       ],
       "reviewed": true,
-      "page": "guides/pydt-boundaries.md"
+      "page": "guides/pydt.md"
     },
     {
       "id": "pydt-local-clock-to-utc",
@@ -10482,7 +10482,7 @@
         "instant-preservation"
       ],
       "reviewed": true,
-      "page": "guides/pydt-timezones.md"
+      "page": "guides/pydt-timezones-interop.md"
     },
     {
       "id": "pydt-fall-back-folds",
@@ -10511,7 +10511,7 @@
         "nonexistent-time"
       ],
       "reviewed": true,
-      "page": "guides/pydt-timezones.md"
+      "page": "guides/pydt-timezones-interop.md"
     },
     {
       "id": "pydt-export-wall-versus-utc-microseconds",
@@ -10534,7 +10534,7 @@
         "UTC-coordinate"
       ],
       "reviewed": true,
-      "page": "guides/pydt-output.md"
+      "page": "guides/pydt-timezones-interop.md"
     },
     {
       "id": "pydt-format-three-fractional-digits",
@@ -10558,7 +10558,7 @@
         "zero-digit-directive"
       ],
       "reviewed": true,
-      "page": "guides/pydt-output.md"
+      "page": "guides/pydt-timezones-interop.md"
     },
     {
       "id": "pydt-read-negative-numpy-tick",
@@ -10581,7 +10581,7 @@
         "negative-floor"
       ],
       "reviewed": true,
-      "page": "guides/pydt-interop.md"
+      "page": "guides/pydt-timezones-interop.md"
     },
     {
       "id": "pydt-subtract-nanosecond-timestamp",
@@ -10607,7 +10607,7 @@
         "ties-to-even"
       ],
       "reviewed": true,
-      "page": "guides/pydt-interop.md"
+      "page": "guides/pydt-timezones-interop.md"
     },
     {
       "id": "pydt-add-dateutil-month",
@@ -10629,7 +10629,7 @@
         "month-end"
       ],
       "reviewed": true,
-      "page": "guides/pydt-interop.md"
+      "page": "guides/pydt-timezones-interop.md"
     },
     {
       "id": "pydt-pickle-an-appointment",
@@ -10652,7 +10652,7 @@
         "custom-scalar-state"
       ],
       "reviewed": true,
-      "page": "guides/pydt-protocols.md"
+      "page": "guides/pydt-timezones-interop.md"
     },
     {
       "id": "pydt-deepcopy-appointment-notes",
@@ -10675,7 +10675,7 @@
         "shared-memo-contract"
       ],
       "reviewed": true,
-      "page": "guides/pydt-protocols.md"
+      "page": "guides/pydt-timezones-interop.md"
     },
     {
       "id": "pddt-create-named-index",
@@ -10782,7 +10782,7 @@
         "unit-inference"
       ],
       "reviewed": true,
-      "page": "guides/pddt-factories.md"
+      "page": "guides/pddt.md"
     },
     {
       "id": "pddt-build-wide-calendar-date",
@@ -10807,7 +10807,7 @@
         "microsecond-capacity"
       ],
       "reviewed": true,
-      "page": "guides/pddt-factories.md"
+      "page": "guides/pddt.md"
     },
     {
       "id": "pddt-parse-format-to-utc",
@@ -10835,7 +10835,7 @@
         "UTC-target"
       ],
       "reviewed": true,
-      "page": "guides/pddt-factories.md"
+      "page": "guides/pddt.md"
     },
     {
       "id": "pddt-schedule-three-working-days",
@@ -10859,7 +10859,7 @@
         "weekend-skip"
       ],
       "reviewed": true,
-      "page": "guides/pddt-ranges.md"
+      "page": "guides/pddt.md"
     },
     {
       "id": "pddt-keep-workday-submicro-offset",
@@ -10885,7 +10885,7 @@
         "coarse-unit-error"
       ],
       "reviewed": true,
-      "page": "guides/pddt-ranges.md"
+      "page": "guides/pddt.md"
     },
     {
       "id": "pddt-zero-custom-month-ends",
@@ -10909,7 +10909,7 @@
         "zero-periods"
       ],
       "reviewed": true,
-      "page": "guides/pddt-ranges.md"
+      "page": "guides/pddt.md"
     },
     {
       "id": "pddt-even-interval-grid",
@@ -10933,7 +10933,7 @@
         "nanosecond-resolution"
       ],
       "reviewed": true,
-      "page": "guides/pddt-ranges.md"
+      "page": "guides/pddt.md"
     },
     {
       "id": "pddt-pair-calendar-fields-positionally",
@@ -10958,7 +10958,7 @@
         "month-end-fit"
       ],
       "reviewed": true,
-      "page": "guides/pddt-calendar.md"
+      "page": "guides/pddt-operations.md"
     },
     {
       "id": "pddt-set-microsecond-and-tail",
@@ -10985,7 +10985,7 @@
         "preserved-source"
       ],
       "reviewed": true,
-      "page": "guides/pddt-calendar.md"
+      "page": "guides/pddt-operations.md"
     },
     {
       "id": "pddt-query-month-with-missing-date",
@@ -11012,7 +11012,7 @@
         "invalid-target"
       ],
       "reviewed": true,
-      "page": "guides/pddt-boundaries.md"
+      "page": "guides/pddt-operations.md"
     },
     {
       "id": "pddt-iso-week-year",
@@ -11044,7 +11044,7 @@
         "NaT"
       ],
       "reviewed": true,
-      "page": "guides/pddt-boundaries.md"
+      "page": "guides/pddt-operations.md"
     },
     {
       "id": "pddt-count-midnights-with-missing-date",
@@ -11069,7 +11069,7 @@
         "nullable-integer"
       ],
       "reviewed": true,
-      "page": "guides/pddt-boundaries.md"
+      "page": "guides/pddt-operations.md"
     },
     {
       "id": "pddt-select-dst-occurrences-by-row",
@@ -11096,7 +11096,7 @@
         "tz-dtype"
       ],
       "reviewed": true,
-      "page": "guides/pddt-timezones.md"
+      "page": "guides/pddt-timezones-interop.md"
     },
     {
       "id": "pddt-move-missing-clock-forward",
@@ -11121,7 +11121,7 @@
         "nearest-valid-boundary"
       ],
       "reviewed": true,
-      "page": "guides/pddt-timezones.md"
+      "page": "guides/pddt-timezones-interop.md"
     },
     {
       "id": "pddt-export-utc-microseconds-and-nat",
@@ -11148,7 +11148,7 @@
         "nullable-result"
       ],
       "reviewed": true,
-      "page": "guides/pddt-output.md"
+      "page": "guides/pddt-timezones-interop.md"
     },
     {
       "id": "pddt-format-native-nanosecond-text",
@@ -11174,7 +11174,7 @@
         "stored-precision"
       ],
       "reviewed": true,
-      "page": "guides/pddt-output.md"
+      "page": "guides/pddt-timezones-interop.md"
     },
     {
       "id": "pddt-export-local-hours-table",
@@ -11200,7 +11200,7 @@
         "nullable-integer-fields"
       ],
       "reviewed": true,
-      "page": "guides/pddt-output.md"
+      "page": "guides/pddt-timezones-interop.md"
     },
     {
       "id": "pddt-use-index-in-dataframe",
@@ -11225,7 +11225,7 @@
         "date-label-selection"
       ],
       "reviewed": true,
-      "page": "guides/pddt-interop.md"
+      "page": "guides/pddt-timezones-interop.md"
     },
     {
       "id": "pddt-export-arrow-native-ticks",
@@ -11250,7 +11250,7 @@
         "timezone-and-validity"
       ],
       "reviewed": true,
-      "page": "guides/pddt-interop.md"
+      "page": "guides/pddt-timezones-interop.md"
     },
     {
       "id": "pddt-apply-row-calendar-deltas",
@@ -11275,7 +11275,7 @@
         "metadata"
       ],
       "reviewed": true,
-      "page": "guides/pddt-protocols.md"
+      "page": "guides/pddt-timezones-interop.md"
     },
     {
       "id": "pddt-copy-index-keeps-business-state",
@@ -11302,7 +11302,7 @@
         "application-state"
       ],
       "reviewed": true,
-      "page": "guides/pddt-protocols.md"
+      "page": "guides/pddt-timezones-interop.md"
     },
     {
       "id": "pldt-parse-event-series",
@@ -14123,7 +14123,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "recipes/ingest-and-query.md"
+      "page": "recipes.md"
     },
     {
       "id": "calendar-recipe-month-to-leap-day",
@@ -14148,7 +14148,7 @@
         "month-end"
       ],
       "reviewed": true,
-      "page": "recipes/calendar-across-containers.md"
+      "page": "recipes.md"
     },
     {
       "id": "calendar-recipe-match-column-results",
@@ -14180,7 +14180,7 @@
         "missing"
       ],
       "reviewed": true,
-      "page": "recipes/calendar-across-containers.md"
+      "page": "recipes.md"
     },
     {
       "id": "exchange-roundtrip-full-date-tick",
@@ -14211,7 +14211,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "recipes/precise-exchange.md"
+      "page": "recipes.md"
     },
     {
       "id": "units-project-nanos-at-destination",
@@ -14235,7 +14235,7 @@
         "ties-to-even"
       ],
       "reviewed": true,
-      "page": "concepts/units-and-missing.md"
+      "page": "getting-started/concepts.md"
     },
     {
       "id": "returns-native-and-rstimes-weekday",
@@ -14264,7 +14264,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "concepts/returns-and-protocols.md"
+      "page": "getting-started/concepts.md"
     },
     {
       "id": "pldt-scatter-clone",
@@ -14317,7 +14317,7 @@
         "no-fraction-or-offset"
       ],
       "reviewed": true,
-      "page": "guides/pydt-output.md"
+      "page": "guides/pydt-timezones-interop.md"
     },
     {
       "id": "pldt-series-as-unit",
@@ -15124,7 +15124,7 @@
     },
     {
       "id": "reader-pydt-month-boundaries",
-      "page": "guides/pydt-boundaries.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.to_first_of",
         "rstimes.Pydt.to_start_of",
@@ -15152,7 +15152,7 @@
     },
     {
       "id": "reader-pddt-month-boundaries",
-      "page": "guides/pddt-boundaries.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.to_first_of",
         "rstimes.Pddt.to_start_of",
@@ -15292,7 +15292,7 @@
     },
     {
       "id": "reader-pydt-month-and-fields",
-      "page": "guides/pydt-calendar.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.to_next_month",
         "rstimes.Pydt.to_datetime",
@@ -15317,7 +15317,7 @@
     },
     {
       "id": "reader-pddt-month-and-fields",
-      "page": "guides/pddt-calendar.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.to_next_month",
         "rstimes.Pddt.to_datetime",
@@ -15431,7 +15431,7 @@
     },
     {
       "id": "reader-pydt-timezone-choices",
-      "page": "guides/pydt-timezones.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.tz_localize",
         "rstimes.Pydt.tz_convert",
@@ -15457,7 +15457,7 @@
     },
     {
       "id": "reader-pddt-timezone-choices",
-      "page": "guides/pddt-timezones.md",
+      "page": "guides/pddt-timezones-interop.md",
       "covers": [
         "rstimes.Pddt.tz_localize",
         "rstimes.Pddt.tz_convert",
@@ -15595,7 +15595,7 @@
     },
     {
       "id": "reader-pydt-three-epoch-inputs",
-      "page": "guides/pydt-interop.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.fromseconds",
         "rstimes.Pydt.fromtimestamp",
@@ -15620,7 +15620,7 @@
     },
     {
       "id": "reader-pddt-three-epoch-inputs",
-      "page": "guides/pddt-factories.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.fromseconds",
         "rstimes.Pddt.fromtimestamp",
@@ -15671,7 +15671,7 @@
     },
     {
       "id": "reader-pydt-datetime-source-zone",
-      "page": "guides/pydt-interop.md",
+      "page": "guides/pydt-timezones-interop.md",
       "covers": [
         "rstimes.Pydt.fromdatetime"
       ],
@@ -15694,7 +15694,7 @@
     },
     {
       "id": "reader-pddt-datetime-source-zone",
-      "page": "guides/pddt-factories.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.fromdatetime"
       ],
@@ -15802,7 +15802,7 @@
     },
     {
       "id": "reader-pddt-iso-text",
-      "page": "guides/pddt-factories.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.fromisoformat"
       ],
@@ -15904,7 +15904,7 @@
     },
     {
       "id": "reader-pddt-numpy-date-input",
-      "page": "guides/pddt-factories.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.fromdatetime64"
       ],
@@ -15951,7 +15951,7 @@
     },
     {
       "id": "reader-pddt-combine-clock",
-      "page": "guides/pddt-factories.md",
+      "page": "guides/pddt.md",
       "covers": [
         "rstimes.Pddt.combine"
       ],
@@ -16029,7 +16029,7 @@
     },
     {
       "id": "reader-pydt-second-grid",
-      "page": "guides/pydt-boundaries.md",
+      "page": "guides/pydt.md",
       "covers": [
         "rstimes.Pydt.round",
         "rstimes.Pydt.ceil",
@@ -16055,7 +16055,7 @@
     },
     {
       "id": "reader-pddt-second-grid",
-      "page": "guides/pddt-boundaries.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.round",
         "rstimes.Pddt.ceil",
@@ -16184,7 +16184,7 @@
     },
     {
       "id": "reader-pddt-snap-tie",
-      "page": "guides/pddt-boundaries.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.snap"
       ],
@@ -16310,7 +16310,7 @@
     },
     {
       "id": "pddt-weekday-periods",
-      "page": "guides/pddt-calendar.md",
+      "page": "guides/pddt-operations.md",
       "covers": [
         "rstimes.Pddt.to_curr_weekday",
         "rstimes.Pddt.to_prev_weekday",
@@ -16362,6 +16362,276 @@
       ],
       "expectation_basis": "February 2024 ends on the 29th, and a calendar month preserves the time of day.",
       "checks": []
+    },
+    {
+      "id": "home-delta-month",
+      "page": "index.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Delta",
+        "rstimes.Delta.__radd__"
+      ],
+      "profiles": [
+        "core",
+        "full",
+        "public-install",
+        "windows-full"
+      ],
+      "expectation_basis": "Adding one calendar month to 2024-01-31 clamps to leap-year 2024-02-29 and preserves stdlib date.",
+      "checks": [
+        "assert type(renewal) is date",
+        "assert renewal == date(2024, 2, 29)"
+      ],
+      "scenarios": [
+        "calendar-month",
+        "month-end",
+        "stdlib-date-result"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "home-pydt-month",
+      "page": "index.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Pydt.__add__",
+        "rstimes.Delta"
+      ],
+      "profiles": [
+        "core",
+        "full",
+        "public-install",
+        "windows-full"
+      ],
+      "expectation_basis": "Adding one calendar month to Pydt(2024, 1, 31, 9, 30) returns Pydt(2024, 2, 29, 9, 30).",
+      "checks": [
+        "assert type(renewal) is Pydt and renewal.tzinfo is None",
+        "assert renewal == Pydt(2024, 2, 29, 9, 30)"
+      ],
+      "scenarios": [
+        "calendar-month",
+        "month-end",
+        "scalar"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "home-pddt-month",
+      "page": "index.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Pddt.__add__",
+        "rstimes.Delta"
+      ],
+      "profiles": [
+        "current",
+        "full",
+        "pandas2",
+        "windows-full"
+      ],
+      "expectation_basis": "Adding one calendar month to nanosecond Pddt preserves Pddt type, ns unit, and clamps Jan 31 to Feb 29.",
+      "checks": [
+        "assert type(renewal) is Pddt and renewal.unit == 'ns' and renewal.tz is None",
+        "assert renewal.isoformat().tolist() == ['2024-02-29T09:30:00']"
+      ],
+      "scenarios": [
+        "calendar-month",
+        "month-end",
+        "pandas"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "home-pldt-expr-month",
+      "page": "index.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Pldt.__add__",
+        "polars.Expr.pldt.add_delta",
+        "rstimes.Delta"
+      ],
+      "profiles": [
+        "current",
+        "full",
+        "polars-only",
+        "windows-full"
+      ],
+      "expectation_basis": "Both Pldt + Delta and Expr.pldt.add_delta clamp Jan 31 to leap-year Feb 29 with matching schema across eager select and lazy collect.",
+      "checks": [
+        "assert type(shifted) is Pldt and shifted.dtype == pl.Datetime('ns')",
+        "assert type(expr) is pl.Expr",
+        "lazy_query = frame.lazy().select(expr)",
+        "schema = lazy_query.collect_schema()",
+        "collected = lazy_query.collect()",
+        "assert result.schema == schema == collected.schema",
+        "assert result.equals(collected)",
+        "assert collected['billing'].pldt.isoformat().to_list() == ['2024-02-29T09:30:00']"
+      ],
+      "scenarios": [
+        "calendar-month",
+        "month-end",
+        "Polars",
+        "select",
+        "collect",
+        "schema"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "delta-sign-and-borrowing",
+      "page": "guides/delta.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Delta",
+        "rstimes.Delta.__neg__",
+        "rstimes.Delta.__abs__"
+      ],
+      "profiles": [
+        "core",
+        "full",
+        "windows-full"
+      ],
+      "expectation_basis": "Negative nanoseconds borrow into days; unary negation and abs normalize calendar and fixed-duration groups independently.",
+      "checks": [
+        "assert (back.days, back.hours, back.minutes, back.seconds, back.microseconds, back.nanoseconds) == (-1, 23, 59, 59, 999999, 999)",
+        "assert (-Delta(days=1, day=15)) == Delta(days=-1, day=15)",
+        "assert abs(Delta(days=-2, hours=3)) == Delta(days=1, hours=21)",
+        "assert abs(Delta(months=-1, days=2)) == Delta(months=1, days=2)"
+      ],
+      "scenarios": [
+        "normalization",
+        "negation",
+        "absolute-value"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "delta-polars-column-and-expr",
+      "page": "guides/delta.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Delta",
+        "rstimes.Pldt.__add__",
+        "polars.Expr.pldt.add_delta"
+      ],
+      "profiles": [
+        "current",
+        "full",
+        "polars-only",
+        "windows-full"
+      ],
+      "expectation_basis": "Both Pldt + Delta and Expr.pldt.add_delta clamp month-end dates and preserve 5 ns tails with matching schema in eager select and lazy collect.",
+      "checks": [
+        "assert type(shifted) is Pldt and shifted.dtype == pl.Datetime('ns')",
+        "assert type(expr) is pl.Expr",
+        "lazy_query = frame.lazy().select(expr)",
+        "schema = lazy_query.collect_schema()",
+        "collected = lazy_query.collect()",
+        "assert result.schema == schema == collected.schema",
+        "assert result.equals(collected)",
+        "assert collected['event'].pldt.isoformat(timespec='ns').to_list() == ['2024-02-29T09:00:00.000000005', '2024-06-30T09:00:00.000000005']"
+      ],
+      "scenarios": [
+        "calendar-month",
+        "nanoseconds",
+        "Polars",
+        "select",
+        "collect",
+        "schema"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "parse-dtclass-type",
+      "page": "guides/parsing.md",
+      "format": "python",
+      "covers": [
+        "rstimes.parse"
+      ],
+      "profiles": [
+        "core",
+        "full",
+        "windows-full"
+      ],
+      "expectation_basis": "Passing a datetime subclass such as Pydt to parse(dtclass=...) returns an instance of that exact subclass.",
+      "checks": [
+        "assert type(value) is Pydt",
+        "assert value == Pydt(2024, 5, 7, 12, 30) and value.tzinfo is None"
+      ],
+      "scenarios": [
+        "dtclass-type",
+        "subclass-result"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "parse-str-dtclass-type",
+      "page": "guides/parsing.md",
+      "format": "python",
+      "covers": [
+        "rstimes.parse_str"
+      ],
+      "profiles": [
+        "core",
+        "full",
+        "windows-full"
+      ],
+      "expectation_basis": "Passing a datetime subclass such as Pydt to parse_str(dtclass=...) returns an instance of that exact subclass.",
+      "checks": [
+        "assert type(value) is Pydt",
+        "assert value == Pydt(2024, 5, 7, 12, 30) and value.tzinfo is None"
+      ],
+      "scenarios": [
+        "dtclass-type",
+        "subclass-result"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "parse-dtclass-callable",
+      "page": "guides/parsing.md",
+      "format": "python",
+      "covers": [
+        "rstimes.parse"
+      ],
+      "profiles": [
+        "core",
+        "full",
+        "windows-full"
+      ],
+      "expectation_basis": "Passing a callable to parse(dtclass=...) invokes it with parsed keyword fields and propagates None if it returns None.",
+      "checks": [
+        "assert result is None",
+        "assert captured == [(2024, 5, 7, 12, 30)]"
+      ],
+      "scenarios": [
+        "dtclass-callable",
+        "none-result"
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "parse-str-dtclass-callable",
+      "page": "guides/parsing.md",
+      "format": "python",
+      "covers": [
+        "rstimes.parse_str"
+      ],
+      "profiles": [
+        "core",
+        "full",
+        "windows-full"
+      ],
+      "expectation_basis": "Passing a callable to parse_str(dtclass=...) invokes it with parsed keyword fields and propagates None if it returns None.",
+      "checks": [
+        "assert result is None",
+        "assert captured == [(2024, 5, 7, 12, 30)]"
+      ],
+      "scenarios": [
+        "dtclass-callable",
+        "none-result"
+      ],
+      "reviewed": true
     }
   ]
 }

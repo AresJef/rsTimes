@@ -32,7 +32,7 @@ chosen read-only flags and default token tables. The initializer is a no-op.
 | <span id="rstimes.Configs.__format__"></span>`Configs.__format__(spec)` | Empty string returns its string representation; a nonempty numeric spec raises TypeError. |
 | <span id="rstimes.Configs.__lt__"></span><span id="rstimes.Configs.__le__"></span><span id="rstimes.Configs.__gt__"></span><span id="rstimes.Configs.__ge__"></span>`Configs.__lt__(other)` / `Configs.__le__(other)` / `Configs.__gt__(other)` / `Configs.__ge__(other)` | Direct comparisons between ordinary configurations return NotImplemented; their rules have no value ordering. |
 
-The [configuration state guide](../guides/configs-state.md) executes copying,
+The [configuration state guide](../guides/configs.md) executes copying,
 pickle, state validation, format errors, and identity comparisons. Python's
 [data model](https://docs.python.org/3/reference/datamodel.html) explains the
 underlying object protocols.

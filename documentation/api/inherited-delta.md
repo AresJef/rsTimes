@@ -32,7 +32,7 @@ For value equality, hashing, arithmetic, copying, and state, use the
 
 Python's [data model](https://docs.python.org/3/reference/datamodel.html)
 describes reflected comparison negotiation and `NotImplemented`. The
-[Delta protocol guide](../guides/delta-protocols.md) demonstrates these operations
+[Delta protocol guide](../guides/delta.md) demonstrates these operations
 alongside this library's immutable value and business-state rules.
 
 ## NumPy dispatch priority metadata

@@ -124,7 +124,7 @@ The Saturday start rolls to a working day. The two-hour offset moves the
 clock past midnight before normalization. A custom business-day rule can also
 account for holidays. If you depend on a custom calendar with `periods=0`,
 check the actual endpoints. A rolled endpoint can appear in the result.
-See [pandas ranges](../guides/pddt-ranges.md) and
+See [pandas ranges](../guides/pddt.md) and
 [Polars ranges](../guides/pldt-ranges.md).
 
 ## Preserve the units and time zones your application needs
@@ -134,7 +134,7 @@ inputs with negative UTC offsets. An explicit unit must be fine enough for the
 result. A typed NumPy `NaT` retains its supported unit when broadcast by
 `Pddt.fromdatetime64`. Polars stores null validity separately, including for
 columns with a valid minimum integer tick. See
-[units and missing dates](../concepts/units-and-missing.md).
+[units and missing dates](../getting-started/concepts.md).
 
 With Polars, choose a supported IANA name, named zone object, or standard
 fixed offset for the target. A custom or file-backed zone that cannot be
@@ -148,5 +148,5 @@ Test shallow copy, deep copy, and state restoration if your application
 subclasses the date or Delta types. The library uses the documented custom
 copy and reduction choices. Preserve the original records when moving from a
 pre-nanosecond Delta state format. See
-[Delta protocol and state](../guides/delta-protocols.md) and
+[Delta protocol and state](../guides/delta.md) and
 [Polars date state](../guides/pldt-state.md).

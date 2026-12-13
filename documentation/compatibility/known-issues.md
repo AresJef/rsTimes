@@ -65,7 +65,7 @@ Named Pddt and Pldt copies in 1.0.0 use the genuine available
 copy or reduction protocol. The beta missed the fallback in
 this case (RV04). Custom protocols choose their result and can
 raise application exceptions. For normal copy and memo behavior,
-see [Pddt state](../guides/pddt-protocols.md) and
+see [Pddt state](../guides/pddt-timezones-interop.md) and
 [Pldt state](../guides/pldt-state.md).
 
 ## Catch the application exception raised by an integer input
@@ -107,7 +107,7 @@ Pydt's own `tz_convert` and `astimezone` preserve the intended
 instant. A direct call such as `ZoneInfo.fromutc(value)` runs an
 external standard-library protocol. During the repeated New York
 hour, it can choose the later instant for a Pydt.
-[Use a standard datetime carrier](../guides/pydt-timezones.md)
+[Use a standard datetime carrier](../guides/pydt-timezones-interop.md)
 with the same clock, zone and fold when passing it to external code.
 
 ## Recover from an eager unit conversion error

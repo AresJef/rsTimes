@@ -33,6 +33,6 @@ This is an explicit protocol call with the default `context=None` and
 `return_scalar=False`. Its result reflects the supplied naive ns array and
 retains the receiver's name in this example. It is not a timezone-preserving
 conversion of an arbitrary receiver. Use the checked
-[Pddt output interfaces](../guides/pddt-output.md) for the conversion you intend.
-See [Delta interoperability](../guides/delta-interop.md) for actual array/date
+[Pddt output interfaces](../guides/pddt-timezones-interop.md) for the conversion you intend.
+See [Delta interoperability](../guides/delta.md) for actual array/date
 operations rather than interpreting priority metadata as an operation itself.

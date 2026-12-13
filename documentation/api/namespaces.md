@@ -53,5 +53,5 @@ rejects unsupported numeric roles; ValueError rejects invalid dates, target
 lengths, unresolved local times or lost precision; OverflowError rejects
 unrepresentable results. Failed calculations do not modify the source column.
 
-For complete workflows, see [Pddt calendar operations](../guides/pddt-calendar.md)
-and [timezone policies](../guides/pddt-timezones.md).
+For complete workflows, see [Pddt calendar operations](../guides/pddt-operations.md)
+and [timezone policies](../guides/pddt-timezones-interop.md).

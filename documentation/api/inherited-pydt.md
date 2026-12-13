@@ -42,8 +42,8 @@ the Gregorian calendar. The final stored precision is one microsecond.
 | <span id="rstimes.Pydt.max"></span>`max` | Builtin datetime, 9999-12-31 at 23:59:59.999999. |
 | <span id="rstimes.Pydt.resolution"></span>`resolution` | Builtin timedelta of one microsecond. |
 
-The [calendar guide](../guides/pydt-calendar.md) verifies each stored calendar
-and clock field. [Timezone examples](../guides/pydt-timezones.md) verify fold,
+The [calendar guide](../guides/pydt.md) verifies each stored calendar
+and clock field. [Timezone examples](../guides/pydt-timezones-interop.md) verify fold,
 stored zones, gaps, and real offsets.
 
 ## Output methods
@@ -62,7 +62,7 @@ stored zones, gaps, and real offsets.
 | <span id="rstimes.Pydt.utcoffset"></span>`utcoffset()` | No arguments; actual timezone timedelta or None. | Invalid timezone callback results raise their standard errors. |
 | <span id="rstimes.Pydt.tzname"></span>`tzname()` | No arguments; timezone name or None. | Uses the actual stored timezone callback. |
 
-See [scalar output](../guides/pydt-output.md) for types, precision, local/UTC
+See [scalar output](../guides/pydt-timezones-interop.md) for types, precision, local/UTC
 containers, and each output call on Pydt.
 
 ## Comparisons and object protocols
@@ -84,8 +84,8 @@ containers, and each output call on Pydt.
 Direct methods returning NotImplemented allow Python's reflected negotiation.
 The operator raises TypeError when both sides decline. Full executable
 comparison, copy, state, and error examples are in
-[scalar protocols](../guides/pydt-protocols.md) and
-[scalar interoperability](../guides/pydt-interop.md).
+[scalar protocols](../guides/pydt-timezones-interop.md) and
+[scalar interoperability](../guides/pydt-timezones-interop.md).
 
 The [standard datetime reference](https://docs.python.org/3/library/datetime.html#datetime-objects)
 documents the inherited signatures in full. The scalar guides show the actual

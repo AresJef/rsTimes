@@ -1,93 +1,18 @@
 {
-  "guides/delta.md": [
-    "guides/delta.txt"
-  ],
-  "guides/delta-protocols.md": [
-    "guides/delta-protocols.txt"
-  ],
-  "guides/delta-interop.md": [
-    "guides/delta-interop.txt"
-  ],
   "api/inherited-delta.md": [
     "api/inherited-delta.txt"
-  ],
-  "guides/parsing.md": [
-    "guides/parsing.txt"
-  ],
-  "guides/configs.md": [
-    "guides/configs.txt"
-  ],
-  "guides/configs-state.md": [
-    "guides/configs-state.txt"
   ],
   "api/inherited-configs.md": [
     "api/inherited-configs.txt"
   ],
-  "guides/parserinfo.md": [
-    "guides/parserinfo.txt"
-  ],
-  "guides/parser-interop.md": [
-    "guides/parser-interop.txt"
-  ],
   "compatibility/optional-dependencies.md": [
     "compatibility/optional-dependencies.txt"
-  ],
-  "guides/unix-milliseconds.md": [
-    "guides/unix-milliseconds.txt"
   ],
   "api/errors.md": [
     "api/errors.txt"
   ],
-  "guides/pydt.md": [
-    "guides/pydt.txt"
-  ],
-  "guides/pydt-calendar.md": [
-    "guides/pydt-calendar.txt"
-  ],
-  "guides/pydt-timezones.md": [
-    "guides/pydt-timezones.txt"
-  ],
-  "guides/pydt-boundaries.md": [
-    "guides/pydt-boundaries.txt"
-  ],
-  "guides/pydt-output.md": [
-    "guides/pydt-output.txt"
-  ],
-  "guides/pydt-protocols.md": [
-    "guides/pydt-protocols.txt"
-  ],
-  "guides/pydt-interop.md": [
-    "guides/pydt-interop.txt"
-  ],
   "api/inherited-pydt.md": [
     "api/inherited-pydt.txt"
-  ],
-  "guides/pddt.md": [
-    "guides/pddt.txt"
-  ],
-  "guides/pddt-factories.md": [
-    "guides/pddt-factories.txt"
-  ],
-  "guides/pddt-timezones.md": [
-    "guides/pddt-timezones.txt"
-  ],
-  "guides/pddt-ranges.md": [
-    "guides/pddt-ranges.txt"
-  ],
-  "guides/pddt-calendar.md": [
-    "guides/pddt-calendar.txt"
-  ],
-  "guides/pddt-boundaries.md": [
-    "guides/pddt-boundaries.txt"
-  ],
-  "guides/pddt-output.md": [
-    "guides/pddt-output.txt"
-  ],
-  "guides/pddt-protocols.md": [
-    "guides/pddt-protocols.txt"
-  ],
-  "guides/pddt-interop.md": [
-    "guides/pddt-interop.txt"
   ],
   "api/namespaces.md": [
     "api/namespaces.txt"
@@ -215,19 +140,56 @@
   "api/inherited-pldt-arrow.md": [
     "api/inherited-pldt-arrow.txt"
   ],
-  "recipes/ingest-and-query.md": [
-    "recipes/ingest-and-query.txt"
-  ],
-  "recipes/calendar-across-containers.md": [
-    "recipes/calendar-across-containers.txt"
-  ],
-  "recipes/precise-exchange.md": [
-    "recipes/precise-exchange.txt"
-  ],
   "compatibility/free-threaded.md": [
     "compatibility/free-threaded.txt"
   ],
   "api/array-dispatch-protocols.md": [
     "api/array-dispatch-protocols.txt"
+  ],
+  "recipes.md": [
+    "recipes/ingest-and-query.txt",
+    "recipes/calendar-across-containers.txt",
+    "recipes/precise-exchange.txt"
+  ],
+  "guides/delta.md": [
+    "guides/delta.txt",
+    "guides/delta-protocols.txt",
+    "guides/delta-interop.txt"
+  ],
+  "guides/parsing.md": [
+    "guides/parsing.txt",
+    "guides/parserinfo.txt",
+    "guides/parser-interop.txt",
+    "guides/unix-milliseconds.txt"
+  ],
+  "guides/configs.md": [
+    "guides/configs.txt",
+    "guides/configs-state.txt"
+  ],
+  "guides/pydt.md": [
+    "guides/pydt.txt",
+    "guides/pydt-calendar.txt",
+    "guides/pydt-boundaries.txt"
+  ],
+  "guides/pydt-timezones-interop.md": [
+    "guides/pydt-timezones.txt",
+    "guides/pydt-output.txt",
+    "guides/pydt-interop.txt",
+    "guides/pydt-protocols.txt"
+  ],
+  "guides/pddt.md": [
+    "guides/pddt.txt",
+    "guides/pddt-factories.txt",
+    "guides/pddt-ranges.txt"
+  ],
+  "guides/pddt-operations.md": [
+    "guides/pddt-calendar.txt",
+    "guides/pddt-boundaries.txt"
+  ],
+  "guides/pddt-timezones-interop.md": [
+    "guides/pddt-timezones.txt",
+    "guides/pddt-output.txt",
+    "guides/pddt-interop.txt",
+    "guides/pddt-protocols.txt"
   ]
 }

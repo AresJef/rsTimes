@@ -254,7 +254,9 @@
         "expr-concrete-vector-domain",
         "expr-rule-snapshot-and-dynamic-rejection",
         "expr-native-serialization",
-        "expr-apply-concrete-delta"
+        "expr-apply-concrete-delta",
+        "home-pldt-expr-month",
+        "delta-polars-column-and-expr"
       ],
       "profiles": [
         "current",
@@ -279,10 +281,12 @@
         "polars-only"
       ],
       "scenarios": [
+        "Polars",
         "actual-method-edit",
         "addition",
         "all-Delta-fields",
         "broadcast",
+        "calendar-month",
         "captured-rules",
         "chunks",
         "collect",
@@ -297,6 +301,7 @@
         "grouped-list-output",
         "installed-plugin",
         "metadata",
+        "month-end",
         "nanoseconds",
         "native-Expr",
         "native-schema",
@@ -306,6 +311,7 @@
         "relative-vs-absolute",
         "row-vector",
         "scalar-aggregate",
+        "schema",
         "select",
         "serialization",
         "slice-after-operation",
@@ -20416,7 +20422,13 @@
         "compat-preserve-index-exception",
         "calendar-recipe-month-to-leap-day",
         "calendar-recipe-match-column-results",
-        "units-project-nanos-at-destination"
+        "units-project-nanos-at-destination",
+        "home-delta-month",
+        "home-pydt-month",
+        "home-pddt-month",
+        "home-pldt-expr-month",
+        "delta-sign-and-borrowing",
+        "delta-polars-column-and-expr"
       ],
       "profiles": [
         "core",
@@ -20440,6 +20452,7 @@
         "Polars",
         "absolute-bounds",
         "absolute-day",
+        "absolute-value",
         "actual-current-candidate-reproduction",
         "anchor-coordinate",
         "bool-rejection",
@@ -20447,6 +20460,7 @@
         "calendar-month",
         "calendar-order",
         "cancellation",
+        "collect",
         "core",
         "date-return",
         "date-vs-datetime",
@@ -20469,13 +20483,17 @@
         "missing-operand",
         "month-end",
         "nanoseconds",
+        "negation",
         "normal",
+        "normalization",
         "null",
         "operator",
         "optional-absent",
         "overflow",
         "pandas",
         "scalar",
+        "schema",
+        "select",
         "shape-error",
         "stdlib-date-result",
         "target-precision",
@@ -20527,7 +20545,8 @@
       },
       "examples": [
         "delta-merge",
-        "delta-direct-arithmetic-protocols"
+        "delta-direct-arithmetic-protocols",
+        "delta-sign-and-borrowing"
       ],
       "profiles": [
         "core",
@@ -20539,9 +20558,12 @@
       "scenarios": [
         "NotImplemented",
         "absolute-field-presence",
+        "absolute-value",
         "direct-method",
         "merge",
+        "negation",
         "negative",
+        "normalization",
         "reflected-dispatch"
       ],
       "owner": "rstimes.Delta",
@@ -21562,7 +21584,8 @@
       },
       "examples": [
         "delta-merge",
-        "delta-direct-arithmetic-protocols"
+        "delta-direct-arithmetic-protocols",
+        "delta-sign-and-borrowing"
       ],
       "profiles": [
         "core",
@@ -21574,9 +21597,12 @@
       "scenarios": [
         "NotImplemented",
         "absolute-field-presence",
+        "absolute-value",
         "direct-method",
         "merge",
+        "negation",
         "negative",
+        "normalization",
         "reflected-dispatch"
       ],
       "owner": "rstimes.Delta",
@@ -21708,7 +21734,8 @@
         "delta-set-day-next-month",
         "delta-round-at-datetime-result",
         "delta-combined-months-versus-two-moves",
-        "delta-numpy-duration-plus-delta"
+        "delta-numpy-duration-plus-delta",
+        "home-delta-month"
       ],
       "profiles": [
         "core",
@@ -23785,7 +23812,8 @@
         "free-threaded-actual-date-work",
         "delta-keep-index-nanosecond",
         "pddt-apply-row-calendar-deltas",
-        "calendar-recipe-match-column-results"
+        "calendar-recipe-match-column-results",
+        "home-pddt-month"
       ],
       "profiles": [
         "current",
@@ -23832,6 +23860,7 @@
         "memo",
         "metadata",
         "missing",
+        "month-end",
         "name",
         "nanoseconds",
         "native-ns",
@@ -43021,7 +43050,9 @@
         "recipe-calendar-destination-resolution",
         "free-threaded-actual-date-work",
         "pldt-calendar-day-versus-duration",
-        "calendar-recipe-match-column-results"
+        "calendar-recipe-match-column-results",
+        "home-pldt-expr-month",
+        "delta-polars-column-and-expr"
       ],
       "profiles": [
         "current",
@@ -43061,6 +43092,7 @@
         "calendar-month",
         "calendar-vs-elapsed",
         "capacity",
+        "collect",
         "common-unit",
         "date-difference",
         "daylight-saving",
@@ -43073,6 +43105,7 @@
         "independent-null",
         "missing",
         "missing-parameter-error",
+        "month-end",
         "named-date-result-required",
         "nanoseconds",
         "native-Duration",
@@ -43089,6 +43122,8 @@
         "pandas",
         "row-Delta-vector",
         "scalar",
+        "schema",
+        "select",
         "source-nullskip",
         "temporal-array",
         "timedelta",
@@ -72287,7 +72322,8 @@
         "free-threaded-actual-date-work",
         "pydt-add-dateutil-month",
         "calendar-recipe-month-to-leap-day",
-        "units-project-nanos-at-destination"
+        "units-project-nanos-at-destination",
+        "home-pydt-month"
       ],
       "profiles": [
         "core",
@@ -88972,7 +89008,9 @@
         "parser-custom-constructor-errors",
         "parser-pandas-precision",
         "parser-polars-rejections",
-        "parser-date-to-midnight"
+        "parser-date-to-midnight",
+        "parse-dtclass-type",
+        "parse-dtclass-callable"
       ],
       "profiles": [
         "core",
@@ -88986,12 +89024,16 @@
       "scenarios": [
         "date-scalar",
         "declared-parameter-branches",
+        "dtclass-callable",
+        "dtclass-type",
         "error-role",
         "midnight-conversion",
         "native-input",
+        "none-result",
         "precision",
         "return-and-type",
         "scalar-input-role",
+        "subclass-result",
         "timezone"
       ],
       "dependency_profiles_available": [
@@ -89060,7 +89102,9 @@
         "configs-copy-month-mapping",
         "parserinfo-import-day-first",
         "ref-parse-field-error",
-        "free-threaded-read-shared-month"
+        "free-threaded-read-shared-month",
+        "parse-str-dtclass-type",
+        "parse-str-dtclass-callable"
       ],
       "profiles": [
         "core",
@@ -89086,6 +89130,8 @@
         "dateutil-import",
         "declared-parameter-branches",
         "domain-error",
+        "dtclass-callable",
+        "dtclass-type",
         "entry-context",
         "error-context",
         "exception-type",
@@ -89093,6 +89139,7 @@
         "field-error",
         "fixed-offset",
         "free-threaded",
+        "none-result",
         "optional-absent",
         "original-domain-callback-error",
         "parse-error",
@@ -89108,7 +89155,8 @@
         "shared-config",
         "standard-error",
         "strict-field",
-        "strict-parsing"
+        "strict-parsing",
+        "subclass-result"
       ],
       "dependency_profiles_available": [
         "full",

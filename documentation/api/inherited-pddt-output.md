@@ -42,7 +42,7 @@ including the NaT sentinel. `astype('object')` returns ordinary pandas Index.
 `to_list` and `tolist` retain Timestamp nanoseconds; `to_pydatetime` returns
 standard Python datetime objects limited to microseconds and discards the
 submicrosecond tail. The inherited array conversion is distinct from rsTimes'
-checked [unit conversions](../guides/pddt-output.md).
+checked [unit conversions](../guides/pddt-timezones-interop.md).
 
 ## Tables, periods and Julian dates
 

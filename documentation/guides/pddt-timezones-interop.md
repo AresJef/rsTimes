@@ -1,0 +1,267 @@
+# Pddt timezones, output, and interop
+
+Use this guide to handle DST localization and conversion on `Pddt`, format and export ticks or field tables, exchange data with pandas DataFrames, Apache Arrow, NumPy, and Polars, and copy or pickle `Pddt` subclasses.
+
+---
+
+## Localize, convert, and resolve DST transitions
+
+Every `Pddt` index holds one timezone across all rows. When parsing inputs with mixed offsets (or mixed naive and aware values), supply `tz=` so aware values convert to that instant while naive values localize into that zone.
+
+### Ambiguous (fall-back) local times
+
+The default `ambiguous="raise"` rejects unresolved repeated clocks. Pass `"NaT"`, `"infer"`, or a row-aligned boolean sequence (`True` = daylight-saving / earlier occurrence, `False` = standard-time / later occurrence):
+
+(pddt-select-dst-occurrences-by-row)=
+```python
+from rstimes import Pddt
+
+clocks = ["2024-11-03 01:30"] * 2
+events = Pddt(
+    clocks, tz="America/New_York",
+    ambiguous=[True, False], unit="us",
+)
+for text in events.isoformat():
+    print(text)
+```
+
+**Output**
+
+```text
+2024-11-03T01:30:00-04:00
+2024-11-03T01:30:00-05:00
+```
+
+### Nonexistent (spring-forward) local times
+
+The default `nonexistent="raise"` rejects clocks skipped by DST. Choose `"shift_forward"` (next valid boundary), `"shift_backward"` (previous valid tick in the index's unit), `"NaT"`, or an explicit `timedelta` offset:
+
+(pddt-move-missing-clock-forward)=
+```python
+from rstimes import Pddt
+
+clock = Pddt(["2024-03-10 02:30"], unit="us")
+events = clock.tz_localize(
+    "America/New_York", nonexistent="shift_forward"
+)
+print(events.isoformat()[0])
+```
+
+**Output**
+
+```text
+2024-03-10T03:00:00-04:00
+```
+
+### Attach, convert, switch, or drop a timezone
+
+| Goal | Method |
+| --- | --- |
+| Attach a zone to naive clocks | `tz_localize(zone, ambiguous=..., nonexistent=...)` |
+| Convert aware instants to another zone | `tz_convert(zone)` or `astimezone(zone)` (`astimezone(None)` uses process-local zone) |
+| Drop zone, keeping **local wall clock** | `tz_localize(None)` or `tz_switch(None)` |
+| Drop zone, keeping **UTC clock** | `tz_convert(None)` |
+| Localize a naive index and convert in one step | `tz_switch(target, base_tz=source, naive=...)` |
+
+(reader-pddt-timezone-choices)=
+```python
+from rstimes import Pddt
+
+source = Pddt(['2024-01-02 00:00'], unit='us')
+tokyo = source.tz_localize('Asia/Tokyo')
+utc = tokyo.tz_convert(None)
+local_clock = tokyo.tz_localize(None)
+aware_utc = tokyo.astimezone('UTC')
+switched = source.tz_switch('UTC', base_tz='Asia/Tokyo', naive=True)
+print(tokyo.isoformat().tolist()[0])
+print(utc.isoformat().tolist()[0])
+print(local_clock.isoformat().tolist()[0])
+print(aware_utc.isoformat().tolist()[0])
+print(switched.isoformat().tolist()[0])
+```
+
+**Output**
+
+```text
+2024-01-02T00:00:00+09:00
+2024-01-01T15:00:00
+2024-01-02T00:00:00
+2024-01-01T15:00:00+00:00
+2024-01-01T15:00:00
+```
+
+To parse IANA region names embedded inside date text before converting, register them with `Configs.add_tzone` ([Configure parsing rules](configs.md)).
+
+---
+
+## Export ticks, formatted text, and field tables
+
+### Microsecond / second coordinates and raw storage
+
+`tomicroseconds(utc=True)` floors aware UTC instants to a nullable `Int64` `pandas.Index` (omitting `utc=True` reads local wall-clock microseconds). `toseconds()` returns float seconds with `NaN` for `NaT`; `asi8` exposes stored ticks in the index's unit (`i64::MIN` for `NaT`); `values_naive` returns a naive local-clock NumPy view while inherited `values` uses UTC coordinates for aware indexes.
+
+(pddt-export-utc-microseconds-and-nat)=
+```python
+from rstimes import Pddt
+
+events = Pddt(
+    ["1970-01-01 08:00:00.000000123", None],
+    unit="ns", tz="Asia/Shanghai",
+)
+ticks = events.tomicroseconds(utc=True)
+print(ticks.tolist())
+```
+
+**Output**
+
+```text
+[0, <NA>]
+```
+
+### Format strings (`strftime` / `isoformat`) and field tables (`timedf`)
+
+`strftime` returns a `pandas.Index` of strings keeping `name`. `%f` writes 9 digits for `"ns"` indexes and 6 digits for `"s"`/`"ms"`/`"us"`; `%.1f` through `%.9f` write a decimal point plus that exact digit count (truncating or zero-padding), and `%.0f` omits the fraction:
+
+(pddt-format-native-nanosecond-text)=
+```python
+from rstimes import Pddt
+
+events = Pddt(
+    ["2024-02-29T12:34:56.123456789"],
+    unit="ns", name="event",
+)
+text = events.strftime("%H:%M:%S.%f")
+print(text.tolist())
+```
+
+**Output**
+
+```text
+['12:34:56.123456789']
+```
+
+`timedf()` (and `utctimedf()`) returns a 9-column DataFrame (`tm_year` through `tm_isdst`) of nullable integers on a `RangeIndex` (`NaT` rows become all-`<NA>`):
+
+(pddt-export-local-hours-table)=
+```python
+from rstimes import Pddt
+
+events = Pddt(
+    ["2024-02-29 12:30", None], unit="us"
+)
+calendar = events.timedf()
+print(calendar["tm_hour"].tolist())
+```
+
+**Output**
+
+```text
+[12, <NA>]
+```
+
+Use `datetime()` for an object array of `Pydt` values and `pd.NaT` (projected to microseconds, years `1..9999`), or `date`, `time`, and `timetz` properties for standard Python objects.
+
+---
+
+## Interoperate with pandas DataFrames, Arrow, NumPy, Polars, and `Delta`
+
+### Label-based indexing in pandas DataFrames
+
+Because `Pddt` is a real `pandas.DatetimeIndex` subclass, pandas DataFrames use it directly for label lookup and alignment:
+
+(pddt-use-index-in-dataframe)=
+```python
+import pandas as pd
+from rstimes import Pddt
+
+events = Pddt(
+    ["2024-02-28", "2024-02-29"],
+    unit="us", name="day",
+)
+sales = pd.DataFrame({"count": [3, 8]}, index=events)
+print(sales.loc["2024-02-29", "count"])
+```
+
+**Output**
+
+```text
+8
+```
+
+### Apache Arrow, NumPy, and Polars interchange
+
+With PyArrow installed, `pa.array(events)` preserves `unit`, `tz`, and validity:
+
+(pddt-export-arrow-native-ticks)=
+```python
+import pyarrow as pa
+from rstimes import Pddt
+
+events = Pddt([123, None], unit="ns", tz="UTC")
+column = pa.array(events)
+print(column.cast(pa.int64()).to_pylist())
+```
+
+**Output**
+
+```text
+[123, None]
+```
+
+To import a raw Arrow timestamp array, wrap it in a pandas `Series` with its Arrow timestamp dtype and pass it to `Pddt(...)`. One-dimensional NumPy `datetime64` arrays (including non-contiguous slices) keep their unit; pass `copy=True` to isolate from mutable source buffers. Supported Polars `Date`/`Datetime` Series can construct `Pddt` (a valid Polars `-(2**63)` tick raises `OverflowError` because pandas reserves `i64::MIN` for `NaT`; see [Core concepts](../getting-started/concepts.md)).
+
+### Row-wise `Delta` arithmetic
+
+Add a scalar `Delta` to shift every row, or an equal-length sequence of `Delta` values to shift each row independently (missing source `NaT` stays `NaT`; a `None` operand raises `TypeError`):
+
+(pddt-apply-row-calendar-deltas)=
+```python
+from rstimes import Delta, Pddt
+
+events = Pddt(
+    ["2024-01-31", "2024-02-29"],
+    unit="us", name="event",
+)
+moved = events + [Delta(days=1), Delta(months=1)]
+print(moved.strftime("%Y-%m-%d").tolist())
+```
+
+**Output**
+
+```text
+['2024-02-01', '2024-03-29']
+```
+
+Use `timedelta` for elapsed durations and `Delta(days=1)` for calendar days; subtracting compatible dates returns a `pandas.TimedeltaIndex`.
+
+---
+
+## Copy and pickle `Pddt` subclasses
+
+`copy(deep=False)` creates a shallow shell sharing subclass attribute references, whereas `copy(deep=True)` (and `copy.deepcopy`) clones the backing tick buffer and subclass attributes with full alias/cycle tracking without re-running subclass `__init__`:
+
+(pddt-copy-index-keeps-business-state)=
+```python
+from rstimes import Pddt
+
+class Schedule(Pddt):
+    pass
+
+events = Schedule(
+    ["2024-02-29"], unit="us", name="day"
+)
+events.labels = ["renewal"]
+trial = events.copy(deep=True)
+trial.labels.append("review")
+print(events.labels)
+print(trial.labels)
+```
+
+**Output**
+
+```text
+['renewal']
+['renewal', 'review']
+```
+
+Standard `pickle` persists `Pddt` indexes with a versioned core format plus subclass metadata (load only trusted pickle data). See the [Pddt API reference](../api/reference/rstimes/pddt/index.rst) and [Known issues](../compatibility/known-issues.md).

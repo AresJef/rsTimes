@@ -36,7 +36,7 @@ for the provider's complete reference.
 profiles. A nondefault locale depends on installed operating-system locales;
 this page makes no promise that arbitrary locale identifiers are available.
 For the rsTimes component conversion methods with explicit output choices, see
-[the Pddt calendar guide](../guides/pddt-calendar.md).
+[the Pddt calendar guide](../guides/pddt-operations.md).
 
 ## Storage, shape and identity metadata
 

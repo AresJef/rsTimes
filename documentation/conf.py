@@ -27,6 +27,7 @@ html_js_files = ["rstimes-docs.js"]
 html_favicon = '_static/favicon.svg'
 html_theme_options = {
     "logo": {"text": "rsTimes"},
+    "header_links_before_dropdown": 6,
     "navbar_end": ["theme-switcher", "navbar-icon-links"],
     "navbar_persistent": ["search-button"],
     "github_url": "https://github.com/AresJef/rsTimes",

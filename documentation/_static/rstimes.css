@@ -10,6 +10,30 @@ a { text-underline-offset: .15em; }
 .rstimes-version { white-space: nowrap; padding: .4rem .55rem; font-size: .875rem; }
 .rstimes-version span { color: var(--pst-color-text-muted); }
 table.indextable tr.cap { background-color: var(--pst-color-surface); }
+.rstimes-hero-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0 1.25rem; }
+.rstimes-filter-bar { margin: 1rem 0 1.5rem; }
+.rstimes-filter-bar input[type="search"] {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: .6rem .85rem;
+  font-size: 1rem;
+  color: var(--pst-color-text-base);
+  background-color: var(--pst-color-surface);
+  border: 1px solid var(--pst-color-border);
+  border-radius: .375rem;
+}
+.rstimes-trouble-item {
+  padding: 1rem 1.15rem;
+  margin-bottom: 1rem;
+  background-color: var(--pst-color-surface);
+  border: 1px solid var(--pst-color-border);
+  border-radius: .375rem;
+  overflow-wrap: anywhere;
+}
+.rstimes-trouble-item > p:first-child { margin-top: 0; font-size: 1.05rem; }
+.rstimes-trouble-item code { overflow-wrap: anywhere; word-break: break-word; }
+.rstimes-trouble-item ul { margin-bottom: 0; }
 @media (max-width: 575px) {
   .bd-article-container { min-width: 0; }
   .bd-article h1 { font-size: 2rem; }
