@@ -1,5 +1,7 @@
 # Upgrade to rsTimes 1.1.2
 
+> **Before you upgrade:** If you have `Pldt` pickle files saved in `1.1.1`, keep your `1.1.1` environment intact and export them first—`1.1.2` cannot unpickle `1.1.1` `Pldt` files directly. The recommended Parquet migration steps below require `pyarrow` in both your `1.1.1` and `1.1.2` environments; if you prefer not to install `pyarrow`, use the ISO text fallback described in the same section.
+
 Upgrade `rsTimes` while keeping the optional extras your environment uses:
 
 ```bash

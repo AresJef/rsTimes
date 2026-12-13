@@ -1,6 +1,6 @@
-# Run rsTimes on free-threaded Python (3.14t / 3.15t)
+# Run rsTimes on free-threaded (no-GIL / nogil) Python (3.14t / 3.15t)
 
-rsTimes `1.1.2` ships wheels for ordinary CPython `3.12`–`3.15` and free-threaded CPython `3.14t` / `3.15t` with identical date semantics and public APIs. Always install the wheel built for your exact interpreter ABI (`cp314t` or `cp315t`); renaming or installing an ordinary wheel does not enable GIL-free execution. See the [compatibility matrix](index.md) for OS targets.
+rsTimes `1.1.2` ships wheels for ordinary CPython `3.12`–`3.15` and free-threaded (nogil) CPython `3.14t` / `3.15t` with identical date semantics and public APIs. Always install the wheel built for your exact interpreter ABI (`cp314t` or `cp315t`); renaming or installing an ordinary wheel does not enable GIL-free execution. See the [compatibility matrix](index.md) for OS targets.
 
 ## Interpreter and dependency qualification
 

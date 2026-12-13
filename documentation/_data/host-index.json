@@ -2150,7 +2150,7 @@
       "path": "rstimes.Pddt.reindex",
       "role": "method",
       "signature": "(target, method=None, level=None, limit=None, tolerance=None)",
-      "description": "Return a new index and target-to-source indexer; duplicate source labels raise ValueError.",
+      "description": "Return (new_index, indexer), where the returned index type depends on target and indexer is None when source and target labels already match in the same order. Duplicate source labels raise ValueError when reindexing needs to remap or reorder labels (an identical target returns a None indexer without remapping).",
       "source": "inherited-pddt-reference.rst",
       "owner": "rstimes.Pddt",
       "examples": [
