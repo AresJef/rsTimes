@@ -1040,7 +1040,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.replace", "arguments", None)
 
     def __replace__(self, **changes: Unpack[_ReplaceFields]) -> Self:
-        """Support copy.replace(value, **changes) using the same rules as replace().
+        """Support `copy.replace(value, **changes)` using the same rules as replace().
 
         Parameters
         ----------

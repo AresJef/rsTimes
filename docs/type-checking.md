@@ -64,8 +64,9 @@ the 3.12, 3.14, and 3.15 configurations separately against the installed package
 
 ## Fixed frequencies with Polars and no pandas runtime
 
-`Pldt` Series and Expr `floor`, `round`, and `ceil` accept frequency strings
-such as `"3ns"` and standard `datetime.timedelta` objects in a Polars-only
+`floor`, `round`, and `ceil` on `Pldt.pldt` (a `Pldt` instance's `.pldt`
+accessor), `Series.pldt`, and `Expr.pldt` accept frequency strings such as
+`"3ns"` and standard `datetime.timedelta` objects in a Polars-only
 installation. With pandas installed, the same signatures cover pandas
 `Timedelta` and the standard `Day`, `Hour`, `Minute`, `Second`, `Milli`,
 `Micro`, and `Nano` offset classes. Actual offset objects are still checked
