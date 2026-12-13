@@ -1,7 +1,7 @@
 {
   "schema": 6,
-  "target_status": "bound_rsTimes_1.1.1",
-  "public_entries": 1387,
+  "target_status": "bound_rsTimes_1.1.2",
+  "public_entries": 1385,
   "aliases": {
     "rstimes.delta.Delta": "rstimes.Delta",
     "rstimes.parser.Configs": "rstimes.Configs",
@@ -35,7 +35,7 @@
       "polars": "2.1.0"
     }
   },
-  "inventory_revision_note": "Retained 1,387 baseline inventory entries (744 library / 643 inherited in baseline vs 1.1.2 wheel 743/643 after Delta.__copy__/__deepcopy__ removal; public-api.json rebind deferred to P9 with P8 final wheel). Each execution profile independently checks its actual installed package.",
+  "inventory_revision_note": "Rebuilt from the verified 1.1.2 wheels across ten installed projections. Delta no longer declares __copy__ or __deepcopy__.",
   "entries": [
     {
       "path": "polars.Expr.pldt",
@@ -8997,7 +8997,8 @@
         "original-name",
         "registered-accessor",
         "signed-dates"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "polars.Series.pldt.day_of_month",
@@ -9980,7 +9981,8 @@
         "strict-row-pairing",
         "unsigned-columns",
         "upper-cap"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "polars.Series.pldt.fromisoformat",
@@ -10190,7 +10192,8 @@
         "strict-row-pairing",
         "unsigned-columns",
         "upper-cap"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "polars.Series.pldt.fromseconds",
@@ -16354,7 +16357,8 @@
         "return-dtype",
         "signed-dates",
         "weekday-numbering"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "polars.Series.pldt.weekday_name",
@@ -16628,7 +16632,8 @@
         "nogil315",
         "core",
         "polars-only"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Configs.__deepcopy__",
@@ -17497,7 +17502,8 @@
         "nogil315",
         "core",
         "polars-only"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Configs.__repr__",
@@ -20579,7 +20585,8 @@
         "nogil315",
         "core",
         "polars-only"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Delta.__add__",
@@ -20679,7 +20686,8 @@
         "nogil315",
         "core",
         "polars-only"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Delta.__array_priority__",
@@ -20806,129 +20814,6 @@
       ]
     },
     {
-      "path": "rstimes.Delta.__copy__",
-      "kind": "protocol",
-      "origin": "library",
-      "page": "api/reference/rstimes/delta/index",
-      "anchor": "rstimes.delta.Delta.__copy__",
-      "family": "delta",
-      "semantic_dimensions": {
-        "unit": {
-          "applicable": false,
-          "reason": "Resolution belongs to the containing class; no unit selection parameter at this entry."
-        },
-        "timezone": {
-          "applicable": false,
-          "reason": "No timezone choice; inherits the receiver or returns non-date metadata."
-        },
-        "numeric_role": {
-          "applicable": false,
-          "reason": "No user numeric argument."
-        },
-        "missing_and_shape": {
-          "applicable": false,
-          "reason": "No collection input or receiver beyond its documented scalar/metadata role."
-        },
-        "copy_and_subclass": {
-          "applicable": true,
-          "reason": "Explicit argument or receiver role; allocate tests from the relevant semantic family."
-        }
-      },
-      "examples": [
-        "delta-subclass-copy"
-      ],
-      "profiles": [
-        "core",
-        "full",
-        "windows-full"
-      ],
-      "status": "reviewed",
-      "description_reviewed": true,
-      "scenarios": [
-        "copy",
-        "deepcopy",
-        "memo-cycle",
-        "metadata",
-        "subclass"
-      ],
-      "owner": "rstimes.Delta",
-      "dependency_profiles_available": [
-        "full",
-        "pandas2",
-        "current",
-        "312",
-        "314",
-        "315",
-        "nogil314",
-        "nogil315",
-        "core",
-        "polars-only"
-      ]
-    },
-    {
-      "path": "rstimes.Delta.__deepcopy__",
-      "kind": "protocol",
-      "origin": "library",
-      "page": "api/reference/rstimes/delta/index",
-      "anchor": "rstimes.delta.Delta.__deepcopy__",
-      "family": "delta",
-      "semantic_dimensions": {
-        "unit": {
-          "applicable": false,
-          "reason": "Resolution belongs to the containing class; no unit selection parameter at this entry."
-        },
-        "timezone": {
-          "applicable": false,
-          "reason": "No timezone choice; inherits the receiver or returns non-date metadata."
-        },
-        "numeric_role": {
-          "applicable": true,
-          "reason": "Explicit argument or receiver role; allocate tests from the relevant semantic family."
-        },
-        "missing_and_shape": {
-          "applicable": false,
-          "reason": "No collection input or receiver beyond its documented scalar/metadata role."
-        },
-        "copy_and_subclass": {
-          "applicable": true,
-          "reason": "Explicit argument or receiver role; allocate tests from the relevant semantic family."
-        }
-      },
-      "examples": [
-        "delta-subclass-copy",
-        "delta-copy-business-data"
-      ],
-      "profiles": [
-        "core",
-        "full",
-        "windows-full"
-      ],
-      "status": "reviewed",
-      "description_reviewed": true,
-      "scenarios": [
-        "copy",
-        "deep-copy",
-        "deepcopy",
-        "memo-cycle",
-        "metadata",
-        "subclass",
-        "subclass-business-state"
-      ],
-      "owner": "rstimes.Delta",
-      "dependency_profiles_available": [
-        "full",
-        "pandas2",
-        "current",
-        "312",
-        "314",
-        "315",
-        "nogil314",
-        "nogil315",
-        "core",
-        "polars-only"
-      ]
-    },
-    {
       "path": "rstimes.Delta.__eq__",
       "kind": "protocol",
       "origin": "library",
@@ -20989,7 +20874,8 @@
         "nogil315",
         "core",
         "polars-only"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Delta.__format__",
@@ -21623,7 +21509,8 @@
         "nogil315",
         "core",
         "polars-only"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Delta.__new__",
@@ -21796,7 +21683,8 @@
         "nogil315",
         "core",
         "polars-only"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Delta.__reduce__",
@@ -23501,6 +23389,7 @@
         }
       },
       "examples": [
+        "pddt-create-named-index",
         "optional-date-class-contracts",
         "pddt-construction-unit",
         "pddt-input-containers",
@@ -23520,7 +23409,6 @@
         "recipe-calendar-batches",
         "free-threaded-actual-date-work",
         "optional-missing-pandas",
-        "pddt-create-named-index",
         "pddt-report-missing-date",
         "pddt-select-dst-occurrences-by-row",
         "pddt-use-index-in-dataframe",
@@ -24137,7 +24025,8 @@
       ],
       "ownership_disposition": "host-delegated",
       "host_doc_url": null,
-      "supersedes": "api/inherited-pddt-reference#rstimes.Pddt.__array_ufunc__"
+      "supersedes": "api/inherited-pddt-reference#rstimes.Pddt.__array_ufunc__",
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pddt.__array_wrap__",
@@ -24567,7 +24456,8 @@
       ],
       "ownership_disposition": "host-delegated",
       "host_doc_url": null,
-      "supersedes": "api/inherited-pddt-reference#rstimes.Pddt.__eq__"
+      "supersedes": "api/inherited-pddt-reference#rstimes.Pddt.__eq__",
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pddt.__floordiv__",
@@ -31523,9 +31413,9 @@
         }
       },
       "examples": [
+        "ref-pddt-exact-label",
         "inherited-pddt-label-indexers",
-        "pddt-use-index-in-dataframe",
-        "ref-pddt-exact-label"
+        "pddt-use-index-in-dataframe"
       ],
       "profiles": [
         "current",
@@ -43264,7 +43154,8 @@
         "precision-error",
         "reserved-tick",
         "validity-error"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.__array_ufunc__",
@@ -44112,7 +44003,8 @@
       ],
       "ownership_disposition": "host-delegated",
       "host_doc_url": null,
-      "supersedes": "api/inherited-pldt-reference#rstimes.Pldt.__gt__"
+      "supersedes": "api/inherited-pldt-reference#rstimes.Pldt.__gt__",
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.__hash__",
@@ -45299,7 +45191,8 @@
         "timedelta",
         "unsupported-text",
         "valid-MIN-duration"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.__rand__",
@@ -45506,7 +45399,8 @@
         "unit",
         "valid-MIN",
         "validity"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.__repr__",
@@ -46228,7 +46122,8 @@
         "unit",
         "valid-MIN",
         "validity"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.__str__",
@@ -56541,7 +56436,8 @@
         "strict-row-pairing",
         "unsigned-columns",
         "upper-cap"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.fromisocalendar",
@@ -56609,7 +56505,8 @@
         "strict-row-pairing",
         "unsigned-columns",
         "upper-cap"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.fromisoformat",
@@ -56826,7 +56723,8 @@
         "unsigned-columns",
         "upper-cap"
       ],
-      "verification_scope": "Documentation facts and labelled reproductions; not a product functional-conformance pass."
+      "verification_scope": "Documentation facts and labelled reproductions; not a product functional-conformance pass.",
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.fromseconds",
@@ -59082,7 +58980,8 @@
         "row-target",
         "scalar",
         "strict-types"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.is_nan",
@@ -61738,7 +61637,8 @@
         "null",
         "original-name",
         "signed-dates"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.month_name",
@@ -67414,7 +67314,8 @@
         "strict-bool",
         "timezone",
         "unit"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.timedf",
@@ -67612,7 +67513,8 @@
         "timezone",
         "year-capacity",
         "zone"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pldt.to_arrow",
@@ -73335,7 +73237,8 @@
         "nogil315",
         "core",
         "polars-only"
-      ]
+      ],
+      "guide_link_only": true
     },
     {
       "path": "rstimes.Pydt.__replace__",
