@@ -51,7 +51,13 @@ python -m venv .local/doc-build
 .local/doc-build/bin/sphinx-build -d .local/doc-doctrees -b html -E -W --keep-going documentation .local/doc-html
 ```
 
-Run `_tools/run_profile.py --profile full` for a complete single-profile run, and inspect the full CI receipt pipeline in [verification evidence](verification.md).
+To verify all applicable pages for a single profile in your local `.local/doc-examples` environment, omit the page argument on `verify_examples.py`:
+
+```shell
+.local/doc-examples/bin/python -I documentation/_tools/verify_examples.py --profile full --evidence-dir .local/doc-proof/full
+```
+
+For the full CI profile harness (used by `.github/workflows/documentation.yml`), the entry point is `documentation/_tools/ci_profile.py`, which requires `--profile`, a fresh `--work` directory, a fresh `--output` directory, and CI context variables (`GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`). Profiles `full` and `nogil*` also require `--release-source <independent-source-checkout>`, and when `documentation/target.json` has `"status": "candidate"`, you must also pass `--candidate-distributions <dist-dir>` (omit it for `"released"` targets). Inspect `python -I documentation/_tools/ci_profile.py --help` and [verification evidence](verification.md) for the complete 13-lane pipeline.
 
 ```{toctree}
 :maxdepth: 1

@@ -4,7 +4,7 @@ Date transformations, boundary snaps, rounding, and unit conversions on `Expr.pl
 
 ## Move by calendar period or replace fields
 
-Calendar selectors (`to_next_month`, `to_datetime`, `to_date`, `to_time`) fit out-of-range days to the target month while keeping the existing storage unit and sub-second precision:
+Calendar date selectors (`to_next_month`, `to_datetime`, `to_date`) clamp legal day numbers (`1..31`) to the target month's length (invalid day numbers such as `day=32` raise `ValueError`) while keeping the existing storage unit. Use `to_time` only for clock fields (`hour`, `minute`, `second`, `microsecond`, `nanosecond`)—passing date keywords like `month` or `day` to `to_time` raises `TypeError` at expression creation. Note that passing `microsecond` to `to_datetime` or `to_time` clears any previous nanosecond tail unless `nanosecond` is also supplied, whereas editing other fields keeps the existing sub-second precision:
 
 (expr-fit-date-in-next-month)=
 ```python
@@ -263,7 +263,7 @@ print(dates.dt.strftime("%Y-%m-%dT%H:%M:%S").to_list())
 
 ## Query calendar fields, count crossings, and read ISO Structs
 
-Boolean match expressions (`is_month`, `is_day`, etc.) return `False` for `null` dates and reject `null` target values. Integer calendar properties (`year`, `month`, `weekday`, `isoweekday`) return nullable `Int64`.
+Boolean match expressions (`is_month`, `is_day`, etc.) return `False` for `null` dates and reject `null` target values. Integer calendar properties (`year`, `month`, `weekday`, etc.) and integer calendar methods such as `isoweekday()` return nullable `Int64`—always call `isoweekday()` with parentheses (`pl.col("event").pldt.isoweekday()`), because passing the unbound method without parentheses raises `TypeError`.
 
 (expr-match-month-column)=
 ```python

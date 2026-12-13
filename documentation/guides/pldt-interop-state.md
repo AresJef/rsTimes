@@ -1,6 +1,6 @@
 # Export, interop, and state for Pldt
 
-`Pldt` reads native Polars, NumPy, pandas, and Arrow timestamp columns directly, exports to numbers, formatted strings, Python objects, NumPy, pandas, or Arrow, and supports shallow/deep copying and pickling with full validity preservation.
+`Pldt` reads native Polars, NumPy, and pandas timestamp columns directly (convert PyArrow `Array` or `ChunkedArray` inputs with `pl.from_arrow(...)` before constructing `Pldt`—passing a PyArrow array directly raises `TypeError`), exports to numbers, formatted strings, Python objects, NumPy, pandas, or Arrow, and supports shallow/deep copying and pickling with full validity preservation.
 
 ## Read NumPy, Polars, and pandas inputs
 
@@ -147,7 +147,7 @@ print(dates.to_list())
 
 ### Format strings and ISO calendar Structs
 
-`isoformat(timespec=...)` selects output width (the default prints 9 fractional digits when a nanosecond tail is nonzero and 6 for whole microseconds). `strftime("%f")` prints 6 fractional digits for `"ms"`/`"us"` and 9 for `"ns"`; explicit `%.0f` through `%.9f` pick an exact width.
+`isoformat(timespec=...)` selects output width: the default omits fractional seconds for whole seconds, prints 6 digits for nonzero whole microseconds, and prints 9 digits when a nanosecond tail is nonzero (for example, `[0, 1000, 123456789]` ns format with 0, 6, and 9 fractional digits). `strftime("%f")` prints 6 fractional digits for `"ms"`/`"us"` and 9 for `"ns"`; explicit `%.0f` through `%.9f` pick an exact width.
 
 (pldt-format-exact-fraction)=
 ```python
@@ -198,7 +198,11 @@ print(dates.to_list())
 
 ### Python objects, native Polars `Date`/`Time`, and field tables
 
-`datetime()` returns a NumPy `object` array of `Pydt` instances (microsecond precision, years `1..9999`) and `None` for `null`s; `timetz` returns Python `time` objects. For full 9-digit fractional precision and wider year ranges, read the native `.date`, `.time`, or `.values_naive` properties (each raises `OverflowError` if a value exceeds Polars `Date` 32-bit day capacity or the stored tick range).
+`datetime()` returns a NumPy `object` array of `Pydt` instances (microsecond precision, years `1..9999`) and `None` for `null`s; `timetz` returns Python `time` objects. For native Polars temporal outputs with full 9-digit fractional precision or wider year ranges, each property enforces its own target boundary (and aware columns with a named regional timezone also require dates within that zone's supported range):
+
+- **`.date`** (`pl.Date`, signed 32-bit day count): raises `OverflowError` if a local calendar date exceeds signed 32-bit day capacity (for example, `Pldt([-(2**63)], unit="ms").date`).
+- **`.time`** (`pl.Time`, intraday nanoseconds `0..86_399_999_999_999`): preserves all 9 fractional digits across the full column range (including `Pldt([-(2**63)], unit="ms").time` and `Pldt([2**63 - 1], unit="ns", tz="Asia/Tokyo").time`).
+- **`.values_naive`** (naive `pl.Datetime` in the column's current `unit`): expresses local wall-clock ticks in that `unit`, raising `OverflowError` if shifting an aware timestamp by its local UTC offset overflows signed 64-bit ticks (for example, `Pldt([2**63 - 1], unit="ns", tz="Asia/Tokyo").values_naive`, while naive `Pldt([-(2**63)], unit="ms").values_naive` preserves the minimum tick).
 
 (pldt-export-python-datetime)=
 ```python

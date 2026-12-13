@@ -40,7 +40,9 @@ print(frame.lazy().select(expr).collect()["event"].to_physical().to_list())
 
 ## Check fixed frequencies without installing pandas at runtime
 
-`floor`, `round`, and `ceil` on `Pldt`, `Series.pldt`, and `Expr.pldt` accept frequency strings (such as `"3ns"`) and `datetime.timedelta` in a Polars-only environment, plus pandas `Timedelta` and fixed offsets (`Day`, `Hour`, `Minute`, `Second`, `Milli`, `Micro`, `Nano`) when pandas is present. Passing an `int` or `numpy.timedelta64` raises `TypeError` at runtime.
+Temporal `floor`, `round`, and `ceil` live on the registered date namespaces—`Pldt.pldt` (called as `x.pldt.floor(...)` on a `Pldt` instance), `Series.pldt`, and `Expr.pldt`. Calling `x.floor(...)`, `x.round(...)`, or `x.ceil(...)` directly on a `Pldt` instance invokes inherited `polars.Series` numeric methods (passing a frequency string or `timedelta` raises `TypeError`, and `x.round(1)` raises `polars.exceptions.InvalidOperationError` on `Datetime` storage).
+
+On those three date namespaces (`Pldt.pldt`, `Series.pldt`, and `Expr.pldt`), `floor`, `round`, and `ceil` accept frequency strings (such as `"3ns"`) and `datetime.timedelta` in a Polars-only environment, plus pandas `Timedelta` and fixed offsets (`Day`, `Hour`, `Minute`, `Second`, `Milli`, `Micro`, `Nano`) when pandas is present. Passing an `int` or `numpy.timedelta64` to those date-namespace methods raises `TypeError` at runtime.
 
 Without pandas or its stubs, Pyright 1.1.414 can miss invalid `int` / `numpy.timedelta64` arguments on those methods. To check the complete union without adding pandas to your runtime environment, install `pandas-stubs==3.0.5.260914` into a separate static-only directory (`pip install --no-deps --target /path/to/static-stubs pandas-stubs==3.0.5.260914`) and add it to `extraPaths` in `pyrightconfig.json`. Keep that directory out of `sys.path` at runtime.
 

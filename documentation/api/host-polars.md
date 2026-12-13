@@ -1,6 +1,6 @@
 # Polars host differences on `Pldt`
 
-`Pldt` subclasses `polars.Series` with `Datetime` storage (`"ms"`, `"us"`, or `"ns"`), one optional timezone, and Polars' independent `null` validity bitmap. This page explains how `Pldt` interacts with inherited `polars.Series` methods, the native `.dt` and `.ext` accessors, SQL, Arrow, and optional exports. For the complete searchable list of all 326 inherited members with upstream Polars documentation links, see the [Polars member index](host-polars-index.rst).
+`Pldt` subclasses `polars.Series` with `Datetime` storage (`"ms"`, `"us"`, or `"ns"`), one optional timezone, and Polars' independent `null` validity bitmap. This page explains how `Pldt` interacts with inherited `polars.Series` methods, the native `.dt` and `.ext` accessors, SQL, Arrow, and optional exports. For the complete searchable list of all 326 member-index entries (325 inherited Polars members plus 1 library-owned redirect for `Pldt.pldt`; 281 entries link directly to upstream Polars documentation and 45 dunder/accessor entries carry local descriptions), see the [Polars member index](host-polars-index.rst).
 
 ## Library-owned `.pldt` vs inherited Polars methods
 
@@ -126,7 +126,7 @@ print(lower.to_list())
 [-9223372036854775808]
 ```
 
-Note that `lower_bound()` returns the minimum physical `int64` tick (`-9223372036854775808`), which is a valid Polars timestamp (not `null`). Matrix multiplication (`@` / `__rmatmul__`) and unrelated numeric operators delegate to Polars and raise Polars' standard invalid-operation errors on `Datetime` columns.
+Note that `lower_bound()` returns the minimum physical `int64` tick (`-9223372036854775808`), which is a valid Polars timestamp (not `null`). Matrix multiplication (`@` / `__rmatmul__`) and unrelated numeric operators delegate directly to Polars and raise Polars' host exceptions on `Datetime` columns (for example, `x @ x` and `x.__rmatmul__(x)` raise `polars.exceptions.InvalidOperationError`, while `x * 2` and `x / 2` raise `TypeError` advising an integer cast first).
 
 ## Native Polars `.dt` namespace
 
@@ -232,4 +232,4 @@ print(ticks.tolist(), valid.tolist())
 [123456789, 0] [True, False]
 ```
 
-See the [Polars member index](host-polars-index.rst) for all 326 inherited `Series`, `.dt`, `.ext`, and `.plot` entries, and the [`Pldt` reference](reference/rstimes/pldt/index.rst) for rsTimes-owned methods.
+See the [Polars member index](host-polars-index.rst) for all 326 indexed entries (325 inherited `Series`, `.dt`, `.ext`, and `.plot` entries plus the library-owned `Pldt.pldt` redirect), and the [`Pldt` reference](reference/rstimes/pldt/index.rst) for rsTimes-owned methods.

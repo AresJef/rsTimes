@@ -23,7 +23,7 @@ print(moved.isoformat().to_list())
 ['2024-02-29T12:00:00.123456789', None]
 ```
 
-Use `to_datetime`, `to_date`, or `to_time` when you want to set calendar fields with month-end clamping (for example, `month=2, day=31` fits to February 29 in 2024; `day=0` or `day=32` still raises `ValueError`):
+Use `to_datetime` or `to_date` when you want to set calendar date fields with month-end clamping (legal day numbers `1..31` clamp to the target month's length—for example, `month=2, day=31` fits to February 29 in 2024—while `day=0` or `day=32` raises `ValueError`). Use `to_time` only for clock fields (`hour`, `minute`, `second`, `microsecond`, `nanosecond`); passing date keywords such as `month` or `day` to `to_time` raises `TypeError` immediately:
 
 (reader-pldt-month-and-fields)=
 ```python
@@ -62,7 +62,7 @@ print(edited.strftime('%Y-%m-%d %H:%M').to_list()[0])
 2024-02-29 09:30
 ```
 
-Setting `microsecond` in `to_datetime` or `to_time` replaces the 6-digit microsecond field and clears an unspecified nanosecond tail; modifying another field preserves the existing sub-second fraction.
+Setting `microsecond` in `to_datetime` or `to_time` replaces the 6-digit microsecond field and clears any previous nanosecond tail (for example, `Pldt([1789], unit="ns").to_time(microsecond=1)` produces `1000` ns, dropping the `789` ns tail); modifying other date or clock fields preserves the existing sub-second fraction.
 
 ### Replace exact calendar fields without clamping
 
@@ -292,7 +292,7 @@ True False
 
 ### Round, floor, ceil, fsp, and snap
 
-Use `.pldt.round(freq)`, `.pldt.floor(freq)`, and `.pldt.ceil(freq)` with a positive fixed frequency string (such as `"s"`, `"us"`, `"500ms"`) or `timedelta`. Midpoints in `round` break ties to the even bucket. Use `fsp(precision)` to truncate fractional seconds in place, or `snap(unit)` to move to the nearest natural period start (breaking ties toward the later instant). All of these keep the column's `unit`.
+Use `.pldt.round(freq)`, `.pldt.floor(freq)`, and `.pldt.ceil(freq)` with a positive fixed frequency string (such as `"s"`, `"us"`, `"500ms"`) or `timedelta`. Midpoints in `round` break ties to the even bucket. Use `fsp(precision)` to return a new column with fractional seconds truncated to the requested width (`fsp` does not mutate the source column in place—assign its return value), or `snap(unit)` to move to the nearest natural period start (breaking ties toward the later instant). All of these keep the column's `unit`.
 
 (pldt-round-ties-even)=
 ```python

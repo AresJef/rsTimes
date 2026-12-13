@@ -16,9 +16,9 @@ In `1.1.2`, `Pldt` pickle restoration moved from `rstimes._pldt_state.restore` t
 ModuleNotFoundError: No module named 'rstimes._pldt_state'
 ```
 
-To migrate saved `Pldt` pickle files without losing `unit`, timezone, column name, `null`s, or valid `-(2**63)` (`i64::MIN`) ticks:
+To migrate saved `Pldt` pickle files losslessly—preserving `unit`, IANA timezone name, column name, `null`s, and valid `-(2**63)` (`i64::MIN`) ticks—use **Arrow/Parquet** (recommended):
 
-1. **In your `1.1.1` environment**, load each pickled `Pldt` and write it to Arrow/Parquet (recommended—preserves exact physical ticks, unit, timezone, name, and independent `null` validity, including valid `-(2**63)` ticks) or ISO strings:
+1. **In your `1.1.1` environment**, load each pickled `Pldt` and write it to Parquet via Arrow:
 
    ```bash
    # Run in rsTimes 1.1.1
@@ -48,6 +48,8 @@ To migrate saved `Pldt` pickle files without losing `unit`, timezone, column nam
        pickle.dump(col, fh)
    PY
    ```
+
+If you export ISO strings as a text fallback instead of Arrow/Parquet, plain strings alone do **not** preserve column metadata: for example, `ms` and `ns` columns in `"Asia/Tokyo"` both format tick `0` as `'1970-01-01T09:00:00+09:00'`, and passing that bare list to `Pldt(...)` produces an unnamed `Datetime("us", "Etc/GMT-9")` column. To restore losslessly from text, export full precision (such as `isoformat(timespec="ns")` for nanosecond columns) together with the column's `unit` (`col.dtype.time_unit`), original IANA timezone name (`col.dtype.time_zone`), and `col.name`, then reconstruct explicitly with `Pldt.fromisoformat(strings, unit=..., tz=..., name=...)`.
 
 ### 2. Switch any private imports to public modules
 
