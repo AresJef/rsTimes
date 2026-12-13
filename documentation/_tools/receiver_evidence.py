@@ -14,8 +14,8 @@ from tempfile import TemporaryDirectory
 
 DOC = Path(__file__).resolve().parents[1]
 TOOLS = DOC / "_tools"
-PROFILES = ("full", "polars-only", "core", "pandas2", "pandas-current", "polars-current",
-            "nogil315", "nogil314", "optional-exports", "optional-exports-current",
+PROFILES = ("full", "polars-only", "core", "pandas2", "current",
+            "nogil315", "nogil314", "optional-exports",
             "public-install", "windows-full")
 EXECUTIONS = {"select", "collect", "select-raises", "collect-raises"}
 WARNING = "dependency-warning-filter"
@@ -81,23 +81,27 @@ def capture(profile, reports, output):
         with TemporaryDirectory(prefix="rstimes-doc-observer-") as work:
             contract_cases = [case for case in cases if case["format"] == "contract"]
             if contract_cases:
-                check_source = DOC / "_checks" / Path(page).with_suffix(".txt")
-                bodies = dict(contract.findall(check_source.read_text(encoding="utf-8")))
-                verdicts = execute(page, {"contracts": bodies}, work)
-                for case in contract_cases:
-                    name = case["id"]
-                    verdict, group = verdicts[name], groups[name]
-                    if (verdict["failures"] or verdict["attempted"] != group["assertions"]
-                            or group["sha256"] != digest(bodies[name].encode())):
-                        raise ValueError(f"Observed contract differs from the passing receipt: {name}/{profile}")
-                    observed[name] = verdict["uses"]
+                fixtures = runpy.run_path(str(Path(__file__).with_name("fixtures.py")))["groups"](DOC, page, contract)
+                for _, bodies in fixtures:
+                    selected = [case for case in contract_cases if case["id"] in bodies]
+                    if not selected:
+                        continue
+                    verdicts = execute(page, {"contracts": bodies}, work)
+                    for case in selected:
+                        name = case["id"]
+                        verdict, group = verdicts[name], groups[name]
+                        if (verdict["failures"] or verdict["attempted"] != group["assertions"]
+                                or group["sha256"] != digest(bodies[name].encode())):
+                            raise ValueError(f"Observed contract differs from the passing receipt: {name}/{profile}")
+                        observed[name] = verdict["uses"]
             for case in cases:
                 if case["format"] != "python":
                     continue
                 name = case["id"]
                 snippet, group = snippets[name], groups[name]
-                verdict = execute(page, {"code": snippet.code, "raises": case.get("raises")}, work)
+                verdict = execute(page, {"code": snippet.code, "raises": case.get("raises"), "checks": "\n".join(case["checks"])}, work)
                 if (verdict["output"] != snippet.output or verdict["exception"] != case.get("raises")
+                        or group["checks_sha256"] != digest("\n".join(case["checks"]).encode())
                         or group["actual"]["output"] != snippet.output
                         or group["sha256"] != digest(snippet.code.encode())):
                     raise ValueError(f"Observed example differs from the passing receipt: {name}/{profile}")
@@ -150,12 +154,29 @@ def bind_cases(source, exact, reports, identity, cases):
     return index
 
 
+def require_expression(path, events):
+    """Require one visible origin to reach schema, eager and lazy results."""
+    origins = defaultdict(set)
+    visible = set()
+    for event in events:
+        if event["entry"] != path or event["receiver"] != "polars.expr.expr.Expr":
+            continue
+        line = event["line"]
+        if event.get("phase") == "visible" and event["effect"] in {"called", "read"}:
+            visible.add(line)
+        origins[line].add(event["effect"])
+    if not any({"select", "collect", "collect_schema"} <= origins[line] for line in visible):
+        raise ValueError(f"{path}: missing visible expression or schema/eager/lazy execution")
+
+
 def is_witness(row, event, visible):
+    if visible and event.get("phase") == "checks":
+        return False
     path = row["path"]
     if event["entry"] != path:
         return False
     if path.startswith("polars.Expr.pldt."):
-        return event["effect"] in EXECUTIONS
+        return event["effect"] in ({"called", "read"} if visible else EXECUTIONS)
     if visible and path.startswith("polars.Series.pldt") and event["receiver"] != "polars.series.series.Series":
         return False
     if event["effect"] == "read":
@@ -164,6 +185,7 @@ def is_witness(row, event, visible):
 
 
 def add_reader_evidence(rows, index):
+    required = read(DOC / "_data/reader-targets.json")
     visible_by_entry = defaultdict(set)
     for case, trace in index.items():
         if trace["format"] != "python":
@@ -179,6 +201,14 @@ def add_reader_evidence(rows, index):
         current = [name for name in linked if name in actual]
         backend = [name for name in row["examples"] if index[name]["format"] != "python"
                    and any(is_witness(row, event, False) for event in index[name]["observations"])]
+        preferred = required.get(row["path"])
+        if linked and not current:
+            raise ValueError(f"{row['path']}: no visible receiver on the linked examples")
+        if preferred and preferred not in current:
+            raise ValueError(f"{row['path']}: missing required visible receiver {preferred}")
+        if row["path"].startswith("polars.Expr.pldt."):
+            for name in current:
+                require_expression(row["path"], index[name]["observations"])
         if current:
             status = "verified-reader-link"
         elif actual:

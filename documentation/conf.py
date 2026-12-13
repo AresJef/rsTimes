@@ -7,12 +7,13 @@ HERE = Path(__file__).resolve().parent
 TARGET = json.loads((HERE / "target.json").read_text())
 runpy.run_path(str(HERE / '_tools/render_namespaces.py'))['render'](
     HERE / '_stubs/rstimes/namespaces.json', HERE / 'api')
+runpy.run_path(str(HERE / "_tools/render_host_index.py"))["render"](HERE)
 project = "rsTimes"
 author = "rsTimes contributors"
 copyright = "2026, rsTimes contributors"
 language = "en"
 version = release = TARGET["version"]
-extensions = ["myst_parser", "autoapi.extension", "sphinx.ext.napoleon", "sphinx.ext.doctest", "sphinx_copybutton"]
+extensions = ["sphinx_design", "myst_parser", "autoapi.extension", "sphinx.ext.napoleon", "sphinx.ext.doctest", "sphinx_copybutton"]
 source_suffix = {".md": "markdown", ".rst": "restructuredtext"}
 exclude_patterns = ["_build", "_checks", "_migration", "_stubs", "_tools", "_data", "**/.DS_Store"]
 myst_enable_extensions = ["colon_fence", "deflist", "fieldlist"]

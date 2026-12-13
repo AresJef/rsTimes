@@ -36,16 +36,7 @@ CHOICES = {
     "floor": {"freq": "D h m min s ms us ns"},
     "diff": {"unit": "Y Q M W D h m min s ms us", "inclusive": "one both neither"},
 }
-READER_GUIDES = [
-    "guides/pldt-factories.html", "guides/pldt-boundaries.html",
-    "guides/expressions-boundaries.html", "guides/expressions-calendar.html",
-    "guides/pydt-boundaries.html", "guides/pldt-calendar.html",
-    "guides/pddt.html", "guides/pddt-boundaries.html", "guides/pldt.html",
-    "guides/pddt-ranges.html", "guides/pldt-ranges.html",
-    "guides/pldt-queries.html", "guides/pldt-output.html", "guides/expressions-queries.html",
-    "compatibility/free-threaded.html", "compatibility/known-issues.html", "compatibility/migration.html",
-    "getting-started/index.html", "development/contributing.html",
-]
+READER_GUIDES = json.loads((Path(__file__).resolve().parents[1] / "_data/reader_guides.json").read_text())
 TIMEDF_FIELDS = {
     "tm_year", "tm_mon", "tm_mday", "tm_hour", "tm_min", "tm_sec", "tm_wday", "tm_yday", "tm_isdst",
 }
@@ -108,13 +99,15 @@ def check(html):
             fail(path, "", "", "Missing main content")
             continue
         relative = path.relative_to(html).as_posix()
+        ids = [node["id"] for node in main.find_all(id=True)]
+        if len(ids) != len(set(ids)):
+            fail(path, "", "", "Duplicate target ID")
         type_links = main.select('a[href^="#type-"]')
         if len(type_links) > 1 or relative in REGIONAL["API_PAGES"] or path in (
             root / "pydt/index.html", root / "parser/index.html"
         ):
             anchors = {}
             for node in main.find_all(id=True):
-                # Preserve the parser's first descendant when IDs repeat.
                 anchors.setdefault(node["id"], node)
             find_id = anchors.get
         else:

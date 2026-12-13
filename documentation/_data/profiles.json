@@ -59,44 +59,6 @@
         "packaging": "26.3"
       }
     },
-    "pandas-current": {
-      "python_minor": "3.13",
-      "gil_enabled": true,
-      "dependencies": {
-        "numpy": "2.5.3",
-        "pandas": "3.1.0",
-        "polars": "2.1.0",
-        "pyarrow": "23.0.1",
-        "python-dateutil": "2.9.0.post0",
-        "jax": null,
-        "jaxlib": null,
-        "torch": null,
-        "altair": null,
-        "pytz": null,
-        "tzdata": null,
-        "polars-runtime-32": "2.1.0",
-        "packaging": "26.3"
-      }
-    },
-    "polars-current": {
-      "python_minor": "3.13",
-      "gil_enabled": true,
-      "dependencies": {
-        "numpy": "2.5.3",
-        "pandas": "3.1.0",
-        "polars": "2.1.0",
-        "pyarrow": "23.0.1",
-        "python-dateutil": "2.9.0.post0",
-        "jax": null,
-        "jaxlib": null,
-        "torch": null,
-        "altair": null,
-        "pytz": null,
-        "tzdata": null,
-        "polars-runtime-32": "2.1.0",
-        "packaging": "26.3"
-      }
-    },
     "polars-only": {
       "python_minor": "3.13",
       "gil_enabled": true,
@@ -117,25 +79,6 @@
       }
     },
     "optional-exports": {
-      "python_minor": "3.13",
-      "gil_enabled": true,
-      "dependencies": {
-        "numpy": "2.5.3",
-        "pandas": "3.0.6",
-        "polars": "2.0.0",
-        "pyarrow": "23.0.1",
-        "python-dateutil": "2.9.0.post0",
-        "jax": "0.12.0.1",
-        "jaxlib": "0.12.0.1",
-        "torch": "2.15.0",
-        "altair": "6.3.0",
-        "pytz": null,
-        "tzdata": null,
-        "polars-runtime-32": "2.0.0",
-        "packaging": "26.3"
-      }
-    },
-    "optional-exports-current": {
       "python_minor": "3.13",
       "gil_enabled": true,
       "dependencies": {
@@ -231,6 +174,25 @@
         "packaging": "26.3"
       },
       "scope": "Actual Windowsx86_64 full documentation examples with the declared Windows timezone dependency."
+    },
+    "current": {
+      "python_minor": "3.13",
+      "gil_enabled": true,
+      "dependencies": {
+        "numpy": "2.5.3",
+        "pandas": "3.1.0",
+        "polars": "2.1.0",
+        "pyarrow": "23.0.1",
+        "python-dateutil": "2.9.0.post0",
+        "jax": null,
+        "jaxlib": null,
+        "torch": null,
+        "altair": null,
+        "pytz": null,
+        "tzdata": null,
+        "polars-runtime-32": "2.1.0",
+        "packaging": "26.3"
+      }
     }
   }
 }

@@ -18,7 +18,7 @@ PREFIX = '/rsTimes/'
 class Document(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.ids, self.links = set(), []
+        self.ids, self.links = [], []
         self.canonical = []
         self.destination = None
         self.noindex = False
@@ -28,7 +28,7 @@ class Document(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
         if attributes.get('id'):
-            self.ids.add(attributes['id'])
+            self.ids.append(attributes['id'])
         if tag == 'link' and attributes.get('rel') == 'canonical':
             self.canonical.append(attributes['href'])
         if tag == 'meta' and attributes.get('name') == 'robots':
@@ -164,7 +164,7 @@ def verify_receiver_exports(site, version, documents, hashes, problems):
         if link := detail['example_link']:
             page, fragment = link.split('#', 1)
             document = documents.get(version + '/' + page)
-            if document is None or fragment not in document.ids:
+            if document is None or document.ids.count(fragment) != 1:
                 problems.append(f'{case}: missing the public example anchor')
     counts = json.loads((exact / 'verification/execution-counts.json').read_bytes())
     for extra in counts['unregistered_successes']:
@@ -302,7 +302,7 @@ def main():
             checked += 1
             if not destination.is_file():
                 problems.append(f'{source}: missing target {link}')
-            elif parsed.fragment and target in documents and unquote(parsed.fragment) not in documents[target].ids:
+            elif parsed.fragment and target in documents and documents[target].ids.count(unquote(parsed.fragment)) != 1:
                 problems.append(f'{source}: missing anchor {link}')
     recorded = json.loads((args.site / '_meta/files.json').read_text())['files']
     if recorded != hashes:
@@ -318,6 +318,23 @@ def main():
     registered = set(json.loads((DOC / '_data/profiles.json').read_bytes())['profiles'])
     manifest = json.loads(args.release_manifest.read_bytes()) if args.release_manifest else None
     problems.extend(package_binding_problems(args.site, release, registered, args.producers, manifest))
+    if args.producers is not None:
+        full = args.producers / "docs-evidence-full"
+        validate = runpy.run_path(str(DOC / "_tools/deeplinks.py"))["validate"]
+        def load(path):
+            return json.loads(path.read_bytes())
+        try:
+            identity = load(full / "identity.json")
+            published = load(args.site / "_meta/build.json")["package"]
+            if any(identity[k] != published[k] for k in ("wheel_sha256", "native", "payload")):
+                raise ValueError("Full identity differs from the published package")
+            if load(full / "regional.json")["status"] != "pass":
+                raise ValueError("Regional checks failed")
+            validate(load(full / "deeplinks.json"), identity,
+                     load(DOC / "_data/deeplink-1.1.2-contract.json"), documents,
+                     load(args.site / target["version"] / "verification/receivers.json")["cases"])
+        except (OSError, ValueError, KeyError) as error:
+            problems.append(f"Invalid full wheel evidence: {error}")
     upgrade = args.site / target['version'] / 'compatibility/migration.html'
     check_upgrade = runpy.run_path(str(DOC / '_tools/check_upgrade.py'))['check_upgrade']
     try:

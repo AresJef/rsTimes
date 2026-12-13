@@ -184,6 +184,11 @@ class Observer:
 
         columns = {column: origins for column, origins in columns.items() if origins}
         materialized = type_label(result) == FRAME
+        if name == "collect_schema":
+            for column in result:
+                for origin in columns.get(column, ()):
+                    self.materialized_column(result, column, origin, name)
+            return result
         if columns and not materialized:
             self.columns[id(result)] = (result, columns)
         if materialized and result.height and name in {"select", "collect"}:
@@ -194,7 +199,7 @@ class Observer:
 
     def wrapped(self, function, receiver, name, path, actor, line):
         def observed(*args, **kwargs):
-            if actor in QUERY_OWNERS and name in PROJECTIONS | KEEP_COLUMNS | {"collect"}:
+            if actor in QUERY_OWNERS and name in PROJECTIONS | KEEP_COLUMNS | {"collect", "collect_schema"}:
                 return self.query(function, receiver, name, args, kwargs)
             flow = self.flow((receiver, args, kwargs))
             own = {(path, actor, line)} if path.startswith("polars.Expr.pldt.") else set()
@@ -359,7 +364,7 @@ def rewrite(code, file, mode):
     return ast.fix_missing_locations(Instrument().visit(ast.parse(code, file, mode)))
 
 
-def visible(source, observer, filename, expected_error):
+def visible(source, observer, filename, expected_error, checks=""):
     module = ModuleType("__main__")
     sys.modules["__main__"] = module
     scope = vars(module)
@@ -370,11 +375,22 @@ def visible(source, observer, filename, expected_error):
         with redirect_stdout(stdout):
             exec(compile(rewrite(source, filename, "exec"), filename, "exec"), scope)
     except Exception as error:
+        caught = error
         exception, message = type(error).__name__, str(error)
     printed = stdout.getvalue().rstrip("\n")
     if exception is not None and exception == expected_error:
         printed = "\n".join(part for part in (printed, f"{exception}: {message}") if part)
-    return {"output": printed, "exception": exception, "uses": observer.observations()}
+    uses = [dict(event, phase="visible") for event in observer.observations()]
+    observer.events.clear()
+    if checks and expected_error == exception:
+        if exception:
+            scope["example_error"] = caught
+        tree = rewrite(checks, filename + ":checks", "exec")
+        ast.increment_lineno(tree, len(source.splitlines()) + 1)
+        with redirect_stdout(io.StringIO()):
+            exec(compile(tree, filename, "exec"), scope)
+        uses.extend(dict(event, phase="checks") for event in observer.observations())
+    return {"output": printed, "exception": exception, "uses": uses}
 
 
 def contracts(groups, observer, filename):
@@ -399,7 +415,7 @@ if __name__ == "__main__":
     observer = Observer(config["inventory"])
     filename = config["filename"]
     if "code" in config:
-        result = visible(config["code"], observer, filename, config.get("raises"))
+        result = visible(config["code"], observer, filename, config.get("raises"), config.get("checks", ""))
     else:
         result = contracts(config["contracts"], observer, filename)
     print(json.dumps(result, ensure_ascii=False))

@@ -77,11 +77,9 @@ jobs:
           - {profile: full, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
           - {profile: core, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
           - {profile: pandas2, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
-          - {profile: pandas-current, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
+          - {profile: current, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
           - {profile: polars-only, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
-          - {profile: polars-current, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
           - {profile: optional-exports, python: "3.13.17", runner: macos-15, freethreaded: false}
-          - {profile: optional-exports-current, python: "3.13.17", runner: macos-15, freethreaded: false}
           - {profile: public-install, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
           - {profile: windows-full, python: "3.13.17", runner: windows-2025, freethreaded: false}
           - {profile: nogil314, python: "3.14.10", runner: macos-15, freethreaded: true, abi: cp314t}

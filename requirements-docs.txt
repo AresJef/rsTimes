@@ -25,6 +25,7 @@ soupsieve==4.0.1
 sphinx==9.2.0
 sphinx-autoapi==3.9.0
 sphinx-copybutton==0.5.2
+sphinx-design==0.8.0
 sphinxcontrib-applehelp==2.0.0
 sphinxcontrib-devhelp==2.0.0
 sphinxcontrib-htmlhelp==2.1.0

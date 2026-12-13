@@ -21,11 +21,15 @@ def render(snapshot: Path, destination: Path) -> None:
                  '   Import ``rstimes.pldt`` or load ``Pldt`` to register the accessor.', '',
                  'See the :doc:`../guides/pldt` guide for native storage and the',
                  ':doc:`../guides/expressions` guide for executed eager and lazy queries.', '']
-        seen = set()
+        seen = {}
         for member in namespace['members']:
             name = member['name']
-            assert name not in seen, (root, name)
-            seen.add(name)
+            if name in seen:
+                if member["property"] or seen[name]:
+                    raise ValueError(f"Conflicting namespace roles for {root}.{name}")
+                lines += [f".. py:method:: {root}.{member['signature']}", "   :no-index:", ""]
+                continue
+            seen[name] = member["property"]
             if member['property']:
                 lines += [f'.. py:property:: {root}.{name}', '']
             else:

@@ -23,6 +23,8 @@ public_classes = {"Delta", "Configs", "Pydt", "Pddt", "Pldt", "RstimesError", "P
 public_functions = {"parse", "parse_str", "parse_to_epoch", "parse_to_integer", "parse_to_float",
                     "to_unix_ms", "from_unix_ms"}
 
+sections = []
+
 def for_website(node, module):
     """Use the shipped description with links to standalone website examples."""
     doc = ast.get_docstring(node)
@@ -32,9 +34,10 @@ def for_website(node, module):
     starts = [i for i in range(len(lines) - 1)
               if lines[i].strip() and re.fullmatch(r"-{3,}", lines[i + 1])]
     for position, start in reversed(list(enumerate(starts))):
-        if lines[start] not in {"Example", "Examples"}:
+        if lines[start] not in {"Example", "Examples", "Additional examples"}:
             continue
         end = starts[position + 1] if position + 1 < len(starts) else len(lines)
+        sections.append(dict(module=module, owner=getattr(node, "name", "module"), line=node.lineno, title=lines[start], text="\n".join(lines[start+2:end])))
         del lines[start:end]
     content = "\n".join(lines).strip()
     if re.search(r"(?m)^\s*(?:>>> |\.\. (?:code|code-block|sourcecode|literalinclude)::|\x60\x60\x60(?:python|pycon))", content):
@@ -57,7 +60,7 @@ def for_website(node, module):
 
 type_definitions = {}
 for name in ("__init__", "delta", "parser", "pydt", "pddt", "pldt", "errors"):
-    tree = ast.parse((package / (name + ".pyi")).read_text())
+    tree = runpy.run_path(str(Path(__file__).with_name("_wheel_ast.py")))["declarations"](package / (name + ".pyi"))
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef)):
             for_website(node, name)
@@ -83,6 +86,7 @@ for name in ("__init__", "delta", "parser", "pydt", "pddt", "pldt", "errors"):
     tree.body = [n for n in tree.body if not isinstance(n, ast.FunctionDef) or n.name in public_functions]
     (args.output / (name + ".pyi")).write_text(ast.unparse(tree) + "\n")
 (args.output / "public-types.json").write_text(json.dumps(type_definitions, indent=2) + "\n")
+(args.output / "example-sections.json").write_text(json.dumps(sections, indent=2))
 provenance = {
     'product_version': importlib.metadata.version('rstimes'),
     'native': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in package.iterdir() if p.suffix in ('.so', '.pyd')},

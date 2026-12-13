@@ -58,12 +58,12 @@
         "polars.Expr.pldt.parse"
       ],
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Leap date at local midnight without a zone; second row remains null, unit explicit.",
       "scenarios": [
@@ -78,7 +78,13 @@
         "assert result.schema == pl.Schema({'date': pl.Datetime('us')})",
         "assert result['date'].to_physical().to_list() == [1709164800000000, None]",
         "assert events.select(parsed).equals(result)",
-        "assert events.lazy().select(parsed).collect_schema() == result.schema"
+        "assert events.lazy().select(parsed).collect_schema() == result.schema",
+        "query = events.lazy().select(parsed)",
+        "schema = query.collect_schema()",
+        "eager = events.select(parsed)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ]
     },
     {
@@ -628,8 +634,8 @@
         "rstimes.parse_to_epoch"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "calendar and independent integer seconds/ns",
@@ -649,8 +655,8 @@
         "rstimes.parse_str"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "stored date fields; Unix+10days; floor(-1ns)=-1us; identity/fold",
@@ -670,8 +676,8 @@
         "rstimes.parse_str"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "one real string conversion and exact-builtin-str boundary",
@@ -691,8 +697,8 @@
         "rstimes.parse_str"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "explicit flags > Configs; independent complete date; no borrowed clock/tz",
@@ -711,8 +717,8 @@
         "rstimes.parse_str"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "Feb2024has29days; Jan2Tuesday; AM/PM1..12",
@@ -733,8 +739,8 @@
         "rstimes.parse_to_epoch"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "1970Jan1at08:+08isUnix0; wall clock is28800seconds",
@@ -753,8 +759,8 @@
         "rstimes.parse_str"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "Paris2024Mar31gap; standard datetime vs strict Pydt constructor",
@@ -774,8 +780,8 @@
         "rstimes.parse_to_epoch"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "Gregorian year0epoch=-719528days; integer ns beyondint64",
@@ -795,8 +801,8 @@
         "rstimes.parse_str"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "single constructor call; original exception identity; numeric/boolean roles",
@@ -820,8 +826,8 @@
         "rstimes.Configs.order_hint"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "four independent flag combinations and true allocation/init",
@@ -853,8 +859,8 @@
         "rstimes.Configs.utc"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "actual named table lifecycle with independent valid word/code",
@@ -891,8 +897,8 @@
         "rstimes.Configs.weekday"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "actual named table lifecycle with independent valid word/code",
@@ -922,8 +928,8 @@
         "rstimes.Configs.ampm"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "clear each actual returned snapshot; populated receiver unchanged",
@@ -945,8 +951,8 @@
         "rstimes.Configs.add_utc"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "Feb29; Jan4Thursday; h/m/s0/1/2 and AM/PM0/1",
@@ -968,8 +974,8 @@
         "rstimes.Configs.set_tzoffset"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "8h30m15s=30615s; mappings hold seconds",
@@ -993,8 +999,8 @@
         "rstimes.Configs.set_tzone"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "exact Asia/Shanghai key;1970offset+8h; all actual edit paths",
@@ -1022,8 +1028,8 @@
         "rstimes.Configs.add_ampm"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "known word conflict, strict integer codes and source-defined clear/reset/reinit",
@@ -1046,8 +1052,8 @@
         "rstimes.Configs.__deepcopy__"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "standard independent editable snapshot and actual memo registration",
@@ -1070,8 +1076,8 @@
         "rstimes.Configs.__reduce_ex__"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "actual v2six-tuple/eight tables; supported v1five-tuple omits regions",
@@ -1091,8 +1097,8 @@
         "rstimes.Configs.__setstate__"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "version99 and None fail before replacing receiver rules",
@@ -1119,8 +1125,8 @@
         "rstimes.Configs.__ge__"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "standard identity/hash/format/comparison on real Configs",
@@ -1150,8 +1156,8 @@
         "rstimes.Configs.__ge__"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "real two-stage allocation and object protocol calls",
@@ -1328,8 +1334,8 @@
         "rstimes.parse_str"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "real core scalar operations with optional distributions absent",
@@ -1348,8 +1354,8 @@
         "rstimes.Pldt"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "present branch executes0ns; true core asserts named-extra ImportError",
@@ -1369,8 +1375,8 @@
         "rstimes.Configs.from_parserinfo"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "real adapter calls and absent-package ImportError run in separate verified profiles",
@@ -1389,8 +1395,8 @@
         "rstimes.from_unix_ms"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "independent Unix constants, negative floor and standard datetime1..9999boundaries",
@@ -1414,8 +1420,8 @@
         "rstimes.from_unix_ms"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "independent Unix constants, negative floor and standard datetime1..9999boundaries",
@@ -1439,8 +1445,8 @@
         "rstimes.from_unix_ms"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "independent Unix constants, negative floor and standard datetime1..9999boundaries",
@@ -1542,8 +1548,8 @@
         "rstimes.errors.RstimesError.with_traceback"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "all20paths are invoked/read for each of the three real exception classes with Python protocol expectations",
@@ -1573,8 +1579,8 @@
         "rstimes.errors.ConfigError"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "Gregorian strict invalid day, known token conflict, boolean code error, real class hierarchy",
@@ -1594,8 +1600,8 @@
         "rstimes.errors.ParseError"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "application ParseError remains exact original object",
@@ -1614,8 +1620,8 @@
         "rstimes.Pydt.fold"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "year1..9999 and independent Feb29 fields;actual NumPy index/fold bool",
@@ -1640,8 +1646,8 @@
         "rstimes.Pydt.utcfromtimestamp"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "Unix0;attach clock vs convert instant;negative1us",
@@ -1665,8 +1671,8 @@
         "rstimes.Pydt.utcfromtimestamp"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "actual single float callback;Decimal1.5s;strict numeric roles",
@@ -1689,8 +1695,8 @@
         "rstimes.Pydt.fromordinal"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "Gregorian ordinal738945;2024W9D4;leapday60;real cap/error boundaries",
@@ -1712,8 +1718,8 @@
         "rstimes.Pydt.fromdatetime64"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "date-only midnight;true timezone/fold fields;floor(-1ns)=-1us and10Dmultiplier",
@@ -1736,8 +1742,8 @@
         "rstimes.Pydt.combine"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "dateYMD and timeclock/zone;dynamic today read bounds",
@@ -1759,8 +1765,8 @@
         "rstimes.Pydt.strptime"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "known October token;explicit formatyear1900;completefraction at us destination",
@@ -1783,8 +1789,8 @@
         "rstimes.Pydt.utcnow"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "builtin independent before/after clock bounds",
@@ -1808,8 +1814,8 @@
         "rstimes.Pydt.parse"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "actual wrapper options;calendar literals;source type errors andclockonly default",
@@ -1848,8 +1854,8 @@
         "rstimes.Pydt.utcfromtimestamp"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "all actual listed subtype factories;Feb29;UTCepoch0",
@@ -1896,8 +1902,8 @@
         "rstimes.Pydt.to_yesterday"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "explicit27Gregorian selector cases;clock12:34:56.123456UTC",
@@ -1925,8 +1931,8 @@
         "rstimes.Pydt.to_time"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "Jan31 to leapFeb29 convenience;strictFeb31error;Nonevszero",
@@ -1951,8 +1957,8 @@
         "rstimes.Pydt.to_month"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "all10actual integer components with independent literal plus/minus answers",
@@ -2005,8 +2011,8 @@
         "rstimes.Pydt.year"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "2024leapday60 and real ISOweek9day4;2015longyear;year0nonmatch",
@@ -2035,8 +2041,8 @@
         "rstimes.Pydt.tzinfo"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "1970Jan1at08+08=Unix0;attachvsconvert/remove distinctions",
@@ -2068,8 +2074,8 @@
         "rstimes.Pydt.utcoffset_seconds"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "NY2024Nov3repeated01:30UTC05:30/06:30;Mar10gap",
@@ -2093,8 +2099,8 @@
         "rstimes.Pydt.tz_convert"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "NYMar9to10noon1calendar day=23elapsedhours",
@@ -2121,8 +2127,8 @@
         "rstimes.Pydt.utcoffset_seconds"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "UTCsingleton identity;known tzset;real negativeDSTcustom-1h;negativefractionoffsetfloor",
@@ -2146,8 +2152,8 @@
         "rstimes.Pydt.tz_convert"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "fresh real TZAsia/Shanghai process;08wall=UTC00",
@@ -2168,8 +2174,8 @@
         "rstimes.Pydt.is_dst"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "actual application daylight callback original exception identity",
@@ -2191,8 +2197,8 @@
         "rstimes.Pydt.to_last_of"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "leap2024first/lastdates forYQMW+January;clock preserved",
@@ -2217,8 +2223,8 @@
         "rstimes.Pydt.to_start_of"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "literalYQMWD/h/m/s/ms/us/ns/Mondayboundarypairs",
@@ -2242,8 +2248,8 @@
         "rstimes.Pydt.to_start_of"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "SaoPaulo2018Nov4firstexistingclock01:00-02",
@@ -2265,8 +2271,8 @@
         "rstimes.Pydt.snap"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "12:30ties-even12vslatersnap13;all8frequencies;negativeepoch",
@@ -2288,8 +2294,8 @@
         "rstimes.Pydt.fsp"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "explicitdecimaltruncations0..6and9",
@@ -2311,8 +2317,8 @@
         "rstimes.Pydt.diff"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "oneelapsedsecondcrossesD/M;all12unitspellings;UTC+08sameinstant",
@@ -2345,8 +2351,8 @@
         "rstimes.Pydt.to_start_of"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "each actual9method rejectsunknown/empty/None/bool",
@@ -2369,8 +2375,8 @@
         "rstimes.Pydt.toseconds"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "+08clock28800seconds=Unix0;negativehalfsecond;year9999exactinteger",
@@ -2400,8 +2406,8 @@
         "rstimes.Pydt.utctimetuple"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "1970Jan1Thursday/ISO1970W1D4;clock08vsUTC00;ordinal719163",
@@ -2425,8 +2431,8 @@
         "rstimes.Pydt.timetz"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "standardfixed+08clock;datetime1..9999bounds;1usresolution",
@@ -2449,8 +2455,8 @@
         "rstimes.Pydt.strftime"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "literalfraction123456 andprecision0..9;strictformats",
@@ -2474,8 +2480,8 @@
         "rstimes.Pydt.weekday_name"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "CLDRFebruary/Thursday andFrenchfevrier/jeudi",
@@ -2496,8 +2502,8 @@
         "rstimes.Pydt.is_past"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "before/after1day margin using actualnaive/awareclocks",
@@ -2524,8 +2530,8 @@
         "rstimes.Pydt.__ne__"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "ordinarydatetimeJan1vsJan2;naive-awarestandardrules",
@@ -2549,8 +2555,8 @@
         "rstimes.Pydt.__sub__"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "literalday/1us/monthend;ordinaryotherdate86400s;rightnegotiation",
@@ -2575,8 +2581,8 @@
         "rstimes.Pydt.__new__"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "immutabledate;realmetadata dictionary/slots/cycles andactualmemo",
@@ -2601,8 +2607,8 @@
         "rstimes.Pydt.__setstate__"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "actualprotocol0..highest;NYfold1;metadatarecipeandinvalidcontainers",
@@ -2625,8 +2631,8 @@
         "rstimes.Pydt.__format__"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "realbusinessstrftimecallbackoriginalRuntimeError",
@@ -2761,8 +2767,8 @@
         "rstimes.Pydt.year"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "actualinheritedentryforms;UTCfieldsandstandardcallbacks",
@@ -2784,8 +2790,8 @@
         "rstimes.Pydt.tz_convert"
       ],
       "profiles": [
-        "full",
         "core",
+        "full",
         "windows-full"
       ],
       "expectation_basis": "accepted external timezone protocol boundary with independent builtin datetime carrier",
@@ -4122,9 +4128,9 @@
         "rstimes.Pldt.to_numpy"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "1tick;validMINandindependentnull;explicitlossoptin",
@@ -4148,9 +4154,9 @@
         "rstimes.Pldt.__init__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualnamednative123ns;stridebyteswap;tenunsupportedouters",
@@ -4173,9 +4179,9 @@
         "rstimes.Pldt.__init__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "date-ms/datetime-us/text-declared-ns;seconds-to-ms-in-wideinteger",
@@ -4198,9 +4204,9 @@
         "rstimes.Pldt.__init__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "tenexactmissingmarkers;typednumericempty-ns;untypedempty-ms",
@@ -4223,9 +4229,9 @@
         "rstimes.Pldt.__init__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "A NumPy mutation or later append leaves the captured date ticks unchanged.",
@@ -4245,9 +4251,9 @@
         "rstimes.Pldt.as_unit"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Signed floor division gives -2 and 1. Inexact conversion with round_ok=False raises.",
@@ -4269,9 +4275,9 @@
         "polars.Series.pldt.as_unit"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "A plain native Series yields Pldt with signed floor division and the original name.",
@@ -4293,9 +4299,9 @@
         "rstimes.Pldt.parse"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Octobercustomtoken;dayfirstoverride;leapdaydefaultdateonly",
@@ -4324,9 +4330,9 @@
         "polars.Series.pldt.utcfromtimestamp"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "0wall-vs-instant;1nsfloatseconds;1000us=1ms",
@@ -4356,9 +4362,9 @@
         "polars.Series.pldt.fromdatetime"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "clock08discard-or-rezone;1x10D=864000000ms;123nsretained",
@@ -4388,9 +4394,9 @@
         "polars.Series.pldt.fromdayofyear"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "ordinal0year0Dec31;2015W53;leapday60;uppercap",
@@ -4419,9 +4425,9 @@
         "polars.Series.pldt.combine"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "123456789ns;clock09:30;customOctober;completeformat",
@@ -4450,9 +4456,9 @@
         "rstimes.Pldt.utcnow"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "liveclockbefore-afterbounds;onesnapshotpercolumn;all3units",
@@ -4482,9 +4488,9 @@
         "polars.Series.pldt.astimezone"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Shanghai08=UTC00;removezonewall-vs-instant",
@@ -4511,9 +4517,9 @@
         "rstimes.Pldt.__init__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "NY05:30Zvs06:30Z123ns;Warsaw5040/3600;Kyiv14400/10800",
@@ -4539,9 +4545,9 @@
         "rstimes.Pldt.__init__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "NY03:00edgeandlastunitbeforegap;LordHowe/Apiaactualedges",
@@ -4574,9 +4580,9 @@
         "rstimes.Pldt.utcoffset_seconds"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "registeredNYsourceUTCinstant;normalizedUTC;actualsubprocessTZ",
@@ -4598,9 +4604,9 @@
         "rstimes.Pldt.date_range"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "inclusivefourforms;intsubdivision0,1,3,5andreverse",
@@ -4627,9 +4633,9 @@
         "rstimes.Pldt.date_range"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "23literalcalendaranswerlists;9fixedstepintegeranswers",
@@ -4650,9 +4656,9 @@
         "rstimes.Pldt.date_range"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "business/custombusiness/generalDateOffset/fiscalruleliteralanswers",
@@ -4671,9 +4677,9 @@
         "rstimes.Pldt.date_range"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "calendarD12clock-vs24h13clock;fullmaskbeforeinclusive",
@@ -4698,9 +4704,9 @@
         "rstimes.Pldt.__init__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "physicalY1971=31536000000ms;Feb1970=2678400000ms;NaTsentinel",
@@ -4730,9 +4736,9 @@
         "rstimes.Pldt.combine"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "all3fullint64endpointswithseparatevalidity;nativeTime123ns",
@@ -4759,9 +4765,9 @@
         "rstimes.Pldt.as_unit"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "-1500nsfloors-2us;year2500cannotns;subns-inputunsupported",
@@ -4804,9 +4810,9 @@
         "polars.Series.pldt.time"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Shanghai08+999nsclock/UTC0+999ns;nativeFloat64/Int64/Date/Time",
@@ -4835,9 +4841,9 @@
         "polars.Series.pldt.utctimedf"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literal1970Jan1Thursday;9fixeddtypes;local08UTC00",
@@ -4866,9 +4872,9 @@
         "polars.Series.pldt.weekday_name"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "all14ISOspecs;all10explicitfractions;CLDRFrenchThursday",
@@ -4894,9 +4900,9 @@
         "polars.Series.pldt.timetz"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "NYsecondfold1;123456usand789nstail;Python1..9999",
@@ -4924,9 +4930,9 @@
         "rstimes.Pldt.__array__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "all3validMINvsnull;nativecopyflags;exactY/M/Dandps/fs/asintegeranswers",
@@ -4953,9 +4959,9 @@
         "rstimes.Pldt.__init__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "actualpandasunitmetadataanddeclaredNaT",
@@ -4978,9 +4984,9 @@
         "rstimes.Pldt.to_pandas"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "36unit-zone-validitycombinations;all3pandasouterforms;actualArrowroundtrip",
@@ -5009,9 +5015,9 @@
         "rstimes.Pldt.combine"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "twoNYinstantsbecomeequal01:30UTCclockonlyonfactorytzreplacement",
@@ -5035,9 +5041,9 @@
         "rstimes.Pldt.fromdatetime64"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "actualdeclaredArrowdtype;originalexporterroronce;sourceupdateaftercapture",
@@ -5062,9 +5068,9 @@
         "rstimes.Pldt.fromdatetime"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "date32midnight2024Jan1=1704067200000ms",
@@ -5083,9 +5089,9 @@
         "rstimes.Pldt.to_pandas"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "defaultnsNaT;mapperappendsbutexported0,1;actualerroridentity",
@@ -5112,9 +5118,9 @@
         "polars.Series.pldt.as_unit"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "dayfirstFebruary;all9exactunitconversions±1s",
@@ -5191,9 +5197,9 @@
         "polars.Series.pldt.to_tomorrow"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "26literalcalendaranswersfromJan31;123456789nsretained",
@@ -5224,9 +5230,9 @@
         "polars.Series.pldt.replace"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "strictFeb31errorvsfittedFeb29;fractionmerge000001002;year0/-1",
@@ -5256,9 +5262,9 @@
         "polars.Series.pldt.add"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Jan31→Feb29andMar31→Apr30byposition",
@@ -5284,9 +5290,9 @@
         "polars.Series.pldt.sub"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "11literalcomponentanswers;exactcancel1us-1000ns;DST12vs13",
@@ -5325,9 +5331,9 @@
         "polars.Series.pldt.is_end_of"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "5calendarperiods/12timeperiods;lasttickforeachunit;fine-latticeidentity",
@@ -5359,9 +5365,9 @@
         "polars.Series.pldt.fsp"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "signedties-even±1500/2500ns;all0..9+12fractions;snaplater",
@@ -5393,9 +5399,9 @@
         "polars.Series.pldt.normalize"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "SaoPaulo01start;NYsecond06h;queryoutsidecapacityfalse",
@@ -5466,9 +5472,9 @@
         "polars.Series.pldt.day_of_month"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "2024leapday60ISO9/4;negative-tickintegerfloor",
@@ -5507,9 +5513,9 @@
         "polars.Series.pldt.leap_bt_year"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "lowerinclusive2020..2024count1;2020longISOyear",
@@ -5536,9 +5542,9 @@
         "polars.Series.pldt.isocalendar"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "ISO year -1 fits Int64. The named time-zone example exceeds the supported local date range.",
@@ -5571,9 +5577,9 @@
         "polars.Series.pldt.is_future"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "UTCnormalized;NYwinter-18000summer-14400;clock±1day",
@@ -5598,9 +5604,9 @@
         "polars.Series.pldt.diff"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "12unitbucketcounts;7fixedbuckets×3storageintegeranswers",
@@ -5624,9 +5630,9 @@
         "polars.Series.pldt.diff"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "all9inclusive/absolutecombinations;validMIN;final-onlymaxcapacity",
@@ -5650,9 +5656,9 @@
         "polars.Series.pldt.diff"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Shanghai08equals05:30+0530;row[0,1,None];actualoffseterroronce",
@@ -5681,9 +5687,9 @@
         "polars.Series.pldt.sub_delta"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "13literalDeltafieldanswers;allvectors;validMIN+1",
@@ -5712,9 +5718,9 @@
         "rstimes.Pldt.__sub__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "8actualNumPydurationunitintegeranswers;DateJan2-Jan1=1day",
@@ -5744,9 +5750,9 @@
         "rstimes.Pldt.__sub__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "1nsactualtemporaloperandpreserved;reflecteddate-subtractionrejected",
@@ -5772,9 +5778,9 @@
         "polars.Series.pldt.add_delta"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualNInegotiation;one-rowSeriescallback2ns;nullskip;originalerror",
@@ -5801,9 +5807,9 @@
         "rstimes.Pldt.__deepcopy__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "all3units×3zones×6copyroutes;fullint64/validity;actualdatapointers",
@@ -5832,9 +5838,9 @@
         "rstimes.Pldt.__getstate__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualnew/initcounters;aliases/slots/cycles;suppliedmemo",
@@ -5865,9 +5871,9 @@
         "rstimes.Pldt.__reduce_ex__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "allpickleprotocols;versionedcore/validatedstate;_sblocked",
@@ -5896,9 +5902,9 @@
         "rstimes.Pldt.__reduce_ex__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualfreshprocess__main__Businesssameconstructorcountallprotocols",
@@ -5925,9 +5931,9 @@
         "rstimes.Pldt.__getstate__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualforeigncopychoicesandoriginalRuntimeErroridentity",
@@ -5950,9 +5956,9 @@
         "rstimes.Pldt.__init__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The custom target requires a ValueError. A genuinely aware source still converts its actual offset.",
@@ -5973,9 +5979,9 @@
         "rstimes.Pldt.copy"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Named and standard copy both use actual available reducers.",
@@ -5996,9 +6002,9 @@
         "rstimes.Pldt.copy"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Named and standard copy both use actual available reducers.",
@@ -6021,9 +6027,9 @@
         "rstimes.Pldt.fromordinal"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Error previews preserve the exact original LookupError in all three routes.",
@@ -6044,9 +6050,9 @@
         "polars.Expr.pldt.parse"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literal123ns/null;nativeSeriesDatetime(ns)",
@@ -6075,9 +6081,9 @@
         "polars.Expr.pldt.parse"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "6typedsourceexpectations;String123ns;numeric0instantvsnaive0Shanghaiwall",
@@ -6108,9 +6114,9 @@
         "polars.Expr.pldt.parse"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "customjanFebsnapshotvsliveMarch;NY12=17Z;defaultdateleapday",
@@ -6140,9 +6146,9 @@
         "polars.Expr.pldt.utcfromtimestamp"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "all4factories×3units1secondscale;Shanghaiwallvsinstant;±1nsfloat",
@@ -6175,9 +6181,9 @@
         "polars.Expr.pldt.fromdatetime"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "ordinal0year0Dec31;ISO2015W53;2023doy60Mar1;actual123nsclock",
@@ -6208,9 +6214,9 @@
         "polars.Expr.pldt.fromisoformat"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The ISO fraction is 123456789 ns. 05:30 at +05:30 is the Unix epoch in UTC.",
@@ -6237,9 +6243,9 @@
         "polars.Expr.pldt.strptime"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The next day is 86400000000 us, also with literal %f. The same fraction is 123456 us or 123456789 ns.",
@@ -6269,9 +6275,9 @@
         "polars.Expr.pldt.combine"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The first Time column tick is one ns after midnight. The captured Python time is noon in us.",
@@ -6325,9 +6331,9 @@
         "polars.Expr.pldt.to_tomorrow"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "26literalGregoriananswers;independentNumPyepochconversion",
@@ -6360,9 +6366,9 @@
         "polars.Expr.pldt.to_day"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literalFeb29fitvsstrictFeb31error;rowJan31/Mar31;maxoffsetbroadcast",
@@ -6393,9 +6399,9 @@
         "polars.Expr.pldt.add"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Each of the 11 independent dates is literal. A microsecond plus minus 1000 nanoseconds is zero.",
@@ -6420,9 +6426,9 @@
         "polars.Expr.pldt.sub"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Subtracting each negative component yields the corresponding independently expected later date.",
@@ -6447,9 +6453,9 @@
         "polars.Expr.pldt.as_unit"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Exact seconds on a 3×3 unit matrix; floor(-1500/1000) is -2; the last us value exceeds i64 after multiplying by 1000.",
@@ -6477,9 +6483,9 @@
         "polars.Expr.pldt.to_date"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Keeping nanosecond storage cannot represent the 2500 result after moving the date fields.",
@@ -6503,9 +6509,9 @@
         "polars.Expr.pldt.sub_delta"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "13literalDeltafieldanswers;absolute-daynotnegated;frozenrowmonths",
@@ -6541,9 +6547,9 @@
         "polars.Expr.pldt.is_end_of"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "5calendar/12timeperiods;all3lastunitticks;full-int64Falsequeries",
@@ -6575,9 +6581,9 @@
         "polars.Expr.pldt.fsp"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "±1500/2500nsties-even;10snapperiodliteralanswers;all0..9+12fsp",
@@ -6610,9 +6616,9 @@
         "polars.Expr.pldt.round"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "SaoPaulo01daystart;NYsecond06h;snap06vsround07",
@@ -6672,9 +6678,9 @@
         "polars.Expr.pldt.isocalendar"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "February 29, 2024 falls in ISO week 9. The ISO Struct has an Int64 year.",
@@ -6708,9 +6714,9 @@
         "polars.Expr.pldt.isocalendar"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The January and February rows retain positional query rules. ISO year -1 succeeds. The named time-zone example fails in the executing batch.",
@@ -6738,9 +6744,9 @@
         "polars.Expr.pldt.diff"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "12unitliteralbucketanswers;allinclusive/absolute;validMINinteger",
@@ -6772,9 +6778,9 @@
         "polars.Expr.pldt.is_future"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "realclockcrossedtargetaftercreation;frozenFalse/TruevsfreshTrue/False",
@@ -6807,9 +6813,9 @@
         "polars.Expr.pldt.tz_switch"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Shanghai08+123ns=UTC00+123ns;wallvsinstantzone-removal",
@@ -6841,9 +6847,9 @@
         "polars.Expr.pldt.is_dst"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "fullmaskNYUTC06:30/05:30;two-chunkinfer04/05/06/07;Warsaw/Kyivoffsetpairs",
@@ -6873,9 +6879,9 @@
         "polars.Expr.pldt.tz_localize"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "all3unitgaplasttick;LordHowe30mingap;Apiadaygap",
@@ -6905,9 +6911,9 @@
         "polars.Expr.pldt.is_dst"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "NY-18000/-14400;DublinnegativeDST;naivenulloffset",
@@ -6938,9 +6944,9 @@
         "polars.Expr.pldt.astimezone"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualisolatedTZShanghai;UTC0instantretained",
@@ -6973,9 +6979,9 @@
         "polars.Expr.pldt.time"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Shanghai08+999nswallvsUTC0+999ns;nativeDate0/Time28800s",
@@ -7006,9 +7012,9 @@
         "polars.Expr.pldt.utctimedf"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literal1970Thursday;9fixedchilddtypes;outerStructnull",
@@ -7041,9 +7047,9 @@
         "polars.Expr.pldt.tzname"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "all14ISOspecs;all10dotfractions;CLDRChineseJanuary/FrenchThursday",
@@ -7072,9 +7078,9 @@
         "polars.Expr.pldt.add"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualplain-SeriesMINcollidesonNumPyexit;Pldtguardrejects",
@@ -7103,9 +7109,9 @@
         "polars.Expr.pldt.diff"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literal2groupmincounts;chunked4rows;groupListDatetime",
@@ -7133,9 +7139,9 @@
         "polars.Expr.pldt.add_delta"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "vector1/2/3/4nswithoutputslice1002/2003;prefilterlengtherror",
@@ -7162,9 +7168,9 @@
         "polars.Expr.pldt.add_delta"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualclasseditnewPythonresultvsoldfrozen1nsrule",
@@ -7191,9 +7197,9 @@
         "polars.Expr.pldt.parse"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualdefaultcallbackonce;ExprJan14vsliveeagerFeb14",
@@ -7221,9 +7227,9 @@
         "polars.Expr.pldt.strftime"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualpickle/nativebinaryExprroundtrip;literal1/1001/2001nsstrings",
@@ -7268,9 +7274,9 @@
         "rstimes.Pldt.dt"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literal2024leapday60;nativeInt32/Int8;fullns123456789vs789tail",
@@ -7307,9 +7313,9 @@
         "rstimes.Pldt.dt"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "independentstandalonePolarscontrolandliteralphysicaldates;combinezonepreserved",
@@ -7336,9 +7342,9 @@
         "rstimes.Pldt.dt"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literalnative9digitfvsrsTimes6digits;standarddatetimeus",
@@ -7366,9 +7372,9 @@
         "rstimes.Pldt.dt"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "all7SchemaErrorcontrols;literal90061002003004nsdurationtotals",
@@ -7390,9 +7396,9 @@
         "rstimes.Pldt.dt"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "123nsnativeSeriesvs0usPythonDateTime;actualslice/gatherselectors",
@@ -7437,9 +7443,9 @@
         "rstimes.Pddt.day_name"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal Gregorian calendar fields, weekday3/2 and 123456us+789ns; NaT float/mask output",
@@ -7480,9 +7486,9 @@
         "rstimes.Pddt.inferred_freq"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal1709210096123456789ns, int64MinNaT, UTCns vs ndarray UTC, real daily frequency and shape",
@@ -7505,9 +7511,9 @@
         "rstimes.Pddt.__init__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "actual Pddt return family, exact ticks/unit/zone/name; identity only where asserted; inherited object init no date mutation",
@@ -7528,9 +7534,9 @@
         "rstimes.Pddt.__contains__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal positional selections, Timestamp/NaT vs Pddt; immutable setitem and shape errors",
@@ -7553,9 +7559,9 @@
         "rstimes.Pddt.slice_locs"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal duplicate and missing positions; inclusive labels, pad/tolerance, -1, IndexError/KeyError",
@@ -7575,9 +7581,9 @@
         "rstimes.Pddt.asof_locs"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal sorted UTC midnight clock selection and masked last valid label",
@@ -7601,9 +7607,9 @@
         "rstimes.Pddt.item"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "single-level and singleton duties; names/inplace metadata, equality vs identity, actual scalar errors",
@@ -7630,9 +7636,9 @@
         "rstimes.Pddt.shift"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal changed rows and source unchanged; per-version mask returns, nativeDatetimeIndex exits and required frequency",
@@ -7660,9 +7666,9 @@
         "rstimes.Pddt.searchsorted"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal duplicate multiplicities, NaT ordering, positional permutations and date families",
@@ -7689,9 +7695,9 @@
         "rstimes.Pddt.notnull"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal -1 alignment, duplicate error, counts and map of real Pddt values; ndarray masks",
@@ -7714,9 +7720,9 @@
         "rstimes.Pddt.memory_usage"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "independent3day timestamps, sample deviation1day, allNaT/empty, explicit byte count bounds",
@@ -7737,9 +7743,9 @@
         "rstimes.Pddt.to_pydatetime"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal123ns fraction and NaT; Pythonus truncation vs Timestampns, NumPy/object/int families",
@@ -7759,9 +7765,9 @@
         "rstimes.Pddt.to_julian_date"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "exact28payload timestamps through tables; PeriodIndex warning and literal Julian day2460310.5",
@@ -7783,9 +7789,9 @@
         "rstimes.Pddt.__ge__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal Boolean comparisons incl NaT, standard aware date input",
@@ -7805,9 +7811,9 @@
         "rstimes.Pddt.__iadd__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal fullns input, NumPy date add vs elapsed differences and immutable rebinding",
@@ -7850,9 +7856,9 @@
         "rstimes.Pddt.__hash__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "each actual unsupported date operator TypeError, truth ValueError, disabled hash, unsupported str AttributeError",
@@ -7871,9 +7877,9 @@
         "rstimes.Pddt.__format__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "date/name/unit/zone/missing display fields and invalid numericformat TypeError",
@@ -7917,7 +7923,7 @@
         "rstimes.Pddt.replace"
       ],
       "profiles": [
-        "pandas-current"
+        "current"
       ],
       "expectation_basis": "actualdependencyavailabilityandliteralUTCnsdate/NaTresults",
       "scenarios": [
@@ -7936,9 +7942,9 @@
         "rstimes.Pddt.take"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "literal negativeposition vs explicitNaTfill, actual parameter/default availability",
@@ -7974,9 +7980,9 @@
         "rstimes.Pldt.to_physical"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literal ns/UTC/validity, byte counts and real sorted input",
@@ -8007,9 +8013,9 @@
         "rstimes.Pldt.item"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualPldtvsplainSeries selections; standarddatetime microseconds vs exactns, null andBoolean-maskrejection",
@@ -8031,9 +8037,9 @@
         "rstimes.Pldt.__new__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "exact2chunks, mutatecloneonly, plainSerieschunks, allocationthenrealinit",
@@ -8050,9 +8056,9 @@
         "rstimes.Pldt.pldt"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualregisterednamespace onPldt; Int64year, unitconversion, no constructorcall",
@@ -8075,9 +8081,9 @@
         "rstimes.Pldt.struct"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualnamespacegetters and normalnondate-dtypeerrors; catpanicrecordedseparately",
@@ -8096,9 +8102,9 @@
         "rstimes.Pldt.ext.to"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literal genericExtension wrapping andstorage roundtrip; exactns/zone/null, ordinarySeriesreturns, wrongdtypeerrors",
@@ -8115,8 +8121,7 @@
         "rstimes.Pldt.to_jax"
       ],
       "profiles": [
-        "optional-exports",
-        "optional-exports-current"
+        "optional-exports"
       ],
       "expectation_basis": "actualPldtDatetimeTypeError,validMINNumPyguardOverflowError,explicitJAXx64falsecastrejection,andliteralint64plusindependentboolvalidity",
       "scenarios": [
@@ -8132,8 +8137,7 @@
         "rstimes.Pldt.to_torch"
       ],
       "profiles": [
-        "optional-exports",
-        "optional-exports-current"
+        "optional-exports"
       ],
       "expectation_basis": "actualPldtDatetimeTypeErrorandvalidMINguard;nativephysicalint64tensor+Booleanmaskliteralroundtrip",
       "scenarios": [
@@ -8152,8 +8156,7 @@
         "rstimes.Pldt.plot.kde"
       ],
       "profiles": [
-        "optional-exports",
-        "optional-exports-current"
+        "optional-exports"
       ],
       "expectation_basis": "actualAltairChartobjectsandembeddeddate/nullJSON;nativeencodings/densitytransformvslabelledrelativewholeseconds",
       "scenarios": [
@@ -8171,9 +8174,9 @@
         "rstimes.Pldt.plot"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualmissinglibraries,ModuleNotFoundErrorvsModuleUpgradeRequiredError,sourceunchanged",
@@ -8265,9 +8268,9 @@
         "rstimes.Pldt.var"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "independentplainPolarsdtypeerrorswithvalidnumericparameters;actualPldteverycall",
@@ -8293,9 +8296,9 @@
         "rstimes.Pldt.peak_max"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literal nsdates, stdDatetimeustruncation, actualPldt/plainSeriesreturnsandnullablepeakflags",
@@ -8316,9 +8319,9 @@
         "rstimes.Pldt.kurtosis"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "independentmathsqrt8/cbrt8/ratio7, actualFloat64metadataandunit-dependentidenticalinstant",
@@ -8340,9 +8343,9 @@
         "rstimes.Pldt.ewm_sum_by"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "independentalpha1/2numericalanswers, gapweightingandnativeBydtypeerrors",
@@ -8360,9 +8363,9 @@
         "rstimes.Pldt.peak_max"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "independentInt64andDatetimecontrols;literalvalleyandmissing-neighboranswers",
@@ -8396,9 +8399,9 @@
         "rstimes.Pldt.is_close"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literalnativeBooleanSeries/nullcomparisonsemanticsandnumericalis_closerejection",
@@ -8426,9 +8429,9 @@
         "rstimes.Pldt.equals"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "actualnativePldtmemberandmissing-awaremasks,indexedunique,scalarvalue/name/nullchecks",
@@ -8450,9 +8453,9 @@
         "rstimes.Pldt.__format__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "truth/hashprotocolTypeErrorvsUInt64rowhash,nativePldtclassdisplayandinvalidformat",
@@ -8469,9 +8472,9 @@
         "rstimes.Pldt.__rsub__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Executed ordinary rsTimes receiver usage; actual native return unit, values and nulls.",
@@ -8489,9 +8492,9 @@
         "rstimes.Pldt.to_dummies"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "literalnsFramecolumnvaluesandUInt8onehotdate/nullcategory;explicitrenaming/dropNullscenarios",
@@ -8508,9 +8511,9 @@
         "rstimes.Pldt.to_init_repr"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Executed ordinary rsTimes receiver usage; actual native return unit, values and nulls.",
@@ -8527,9 +8530,9 @@
         "rstimes.Pldt.to_init_repr"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "independentliteralphysicalintegers+NoneandcompleteDatetimeunit/timezonereconstruction",
@@ -8560,9 +8563,9 @@
         "rstimes.Pldt.cum_count"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Names and native transforms on an rsTimes date column; exact ticks, UTC, nulls, dtype changes and necessary dtype errors.",
@@ -8580,9 +8583,9 @@
         "rstimes.Pldt.shift"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Typed scalar expression with complete date dtype; missing and shifted rows; actual lazy collection.",
@@ -8603,9 +8606,9 @@
         "rstimes.Pldt.sort"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Whole-date replacement and completeness errors, nullable mask selection, sorting, exact data and unchanged receiver.",
@@ -8626,9 +8629,9 @@
         "rstimes.Pldt.__setitem__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Actual cloned rsTimes receiver mutation versus returned replacement; matching date dtype, None and unchanged original.",
@@ -8650,9 +8653,9 @@
         "rstimes.Pldt.sample"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Exact nested date ticks and validity, native return families, seeded sampling repeatability and multisets.",
@@ -8680,9 +8683,9 @@
         "rstimes.Pldt.max_by"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Python datetime scalar UTC/microsecond return versus int counts/positions; nulls and empty reductions; explicit by-column selection.",
@@ -8708,9 +8711,9 @@
         "rstimes.Pldt.bottom_k_by"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Native date Series preserves ns/UTC; native numeric rank/index/count and DataFrame return roles; null, duplicate, order and multiset checks.",
@@ -8728,9 +8731,9 @@
         "rstimes.Pldt.search_sorted"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Actual scalar datetime lookup on explicit us dtype, absent result None, scalar index versus vector native index Series.",
@@ -8752,9 +8755,9 @@
         "rstimes.Pldt.hist"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Actual date breakpoints versus sorted ranks and physical-us compatibility cuts; category dtype/nulls; numeric-only rejections.",
@@ -8771,9 +8774,9 @@
         "rstimes.Pldt.rle"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Two ticks, two nulls and a final exact tick form three runs.",
@@ -8791,9 +8794,9 @@
         "rstimes.Pldt.rle_id"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Each row is labelled by the zero-based run containing it.",
@@ -8811,9 +8814,9 @@
         "rstimes.Pldt.diff"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The one adjacent valid pair produces last minus first, and drop omits the leading offset row.",
@@ -8834,9 +8837,9 @@
         "rstimes.Pldt.map_elements"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Each non-null date is translated using the explicit business code table.",
@@ -8855,9 +8858,9 @@
         "rstimes.Pldt.describe"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Four input rows have one null, independently determined min, mean and max.",
@@ -8881,9 +8884,9 @@
         "rstimes.Pldt.rolling_rank"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Two-row window, min_samples, explicit epoch-second mathematical answers; date dtype versus Float64 rank; null/empty source.",
@@ -8905,9 +8908,9 @@
         "rstimes.Pldt.rolling_rank_by"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Separate sorted UTC date by-axis and 3-second right-closed windows; date metadata, values and native rank output.",
@@ -8927,9 +8930,9 @@
         "rstimes.Pldt.rolling_var_by"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Sample ddof1 Float64 standard deviation in physical ns and variance in ns squared; one-row null and explicit mathematical tolerance.",
@@ -8951,9 +8954,9 @@
         "rstimes.Pldt.cumulative_eval"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Numerical-kernel dtype rejection on actual date receiver; cumulative Expr actually evaluated to native date Series with exact ticks.",
@@ -8970,9 +8973,9 @@
         "rstimes.Pldt.sql"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Actually executed native SQL DataFrame with exact ns/UTC column, selected null rows, explicit table name and unchanged source.",
@@ -8990,9 +8993,9 @@
         "rstimes.Pldt.__arrow_c_stream__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Actual PyArrow TimestampArray and PyCapsule-stream consumption, ns/UTC, valid i64 MIN versus null, empty data and unchanged source.",
@@ -9012,9 +9015,9 @@
         "rstimes.Pldt.strftime"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Explicit calendar dates and independent integer ticks at stated destination resolutions. Real eager and lazy two-stage event parsing/month renewal; ns UTC/null schema and exact ticks.",
@@ -9034,9 +9037,9 @@
         "rstimes.Pydt.__sub__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Explicit calendar dates and independent integer ticks at stated destination resolutions. Month end clamping versus30calendar days on scalar Pydt; nonreversibility and unchanged source.",
@@ -9056,9 +9059,9 @@
         "rstimes.Pldt.__add__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Explicit calendar dates and independent integer ticks at stated destination resolutions. SharedDelta on pandas/Polars batches keeps123ns, name, unit and native missing roles; np.int64 explicitly checked.",
@@ -9078,9 +9081,9 @@
         "rstimes.Pldt.__add__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Explicit calendar dates and independent integer ticks at stated destination resolutions. Exact1nsDelta follows scalar microsecond rounding while ns batches retain one ns.",
@@ -9099,9 +9102,9 @@
         "rstimes.Pldt.to_arrow"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Explicit calendar dates and independent integer ticks at stated destination resolutions. Validminimum/null/123ns data; checked NumPy collision rejection and Arrow native round-trip keeps explicit dtype/name/validity.",
@@ -9118,9 +9121,9 @@
         "rstimes.Pldt.to_numpy"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Explicit calendar dates and independent integer ticks at stated destination resolutions. Explicitallow_nat_collision accepts one documented loss; unrelatedvalidnsdata and originalsourcechecked.",
@@ -9200,9 +9203,9 @@
         "rstimes.Pldt.__rmatmul__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Independently authored literal values and actual type/exception identity; public b3 wheel, no generated expected output.",
@@ -9223,9 +9226,9 @@
         "rstimes.Pddt.__pandas_priority__"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Independently authored literal values and actual type/exception identity; public b3 wheel, no generated expected output.",
@@ -9358,9 +9361,9 @@
         "rstimes.Pddt.date_range"
       ],
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "January 13, 2024 is Saturday. A +2h offset moves Monday 23:00 across midnight before normalization.",
@@ -9877,11 +9880,11 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
-        "windows-full",
-        "public-install"
+        "public-install",
+        "windows-full"
       ],
       "expectation_basis": "A UTC pandas Timestamp 123 ns after the epoch retains the exact tick.",
       "checks": [
@@ -9902,11 +9905,11 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
-        "windows-full",
-        "public-install"
+        "public-install",
+        "windows-full"
       ],
       "expectation_basis": "The sole non-null Datetime(ns, UTC) element holds a tick of 123.",
       "checks": [
@@ -10103,9 +10106,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "A single nanosecond after the UTC coordinate zero remains one tick in the ns index.",
@@ -10587,9 +10590,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The exact −1500ns difference rounds to the even −2us.",
@@ -10682,9 +10685,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The two dates use the explicit us unit and declared name.",
@@ -10709,9 +10712,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Flooring signed ticks selects 1 us and -2 us.",
@@ -10735,9 +10738,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The second input is consciously missing.",
@@ -10763,9 +10766,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "A scalar NumPy datetime64[ns] NaT carries ns through its two-row broadcast.",
@@ -10789,9 +10792,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Year 10000 at day 1 fits in a signed microsecond tick.",
@@ -10814,9 +10817,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The source offsets subtract eight and nine hours from the written clocks.",
@@ -10841,9 +10844,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The first three weekdays starting Friday January 5 are January 5, 8, and 9.",
@@ -10865,9 +10868,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The second date is the next business day and one microsecond later.",
@@ -10891,9 +10894,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The approved zero-period month-end rule rolls to Dec 28 at midnight.",
@@ -10915,9 +10918,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Floor of coordinates 0, 5/3, 10/3, 5 yields 0,1,3,5 ticks.",
@@ -10939,9 +10942,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The first date moves to February and the second to April, both fitted to month ends.",
@@ -10965,9 +10968,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "1 microsecond plus a 2 ns tail is a fraction of 1002 ns.",
@@ -10991,9 +10994,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The valid date is in February, and the missing row answers false.",
@@ -11018,12 +11021,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "pandas2",
-        "pandas-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "January 1 of year 0 falls on Saturday in week 52 of ISO year -1.",
       "checks": [
@@ -11050,9 +11053,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "One valid day boundary plus one absent result.",
@@ -11076,9 +11079,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The two values are at 05:30Z and 06:30Z during the New York fall-back.",
@@ -11102,9 +11105,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "02:30 is inside the spring gap and the nearest valid subsequent clock is 03:00.",
@@ -11127,9 +11130,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "At 08:00 Asia/Shanghai this instant is 123 ns after UTC epoch, so floor microseconds is 0.",
@@ -11154,9 +11157,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The nine stored fraction digits are copied into the formatted string.",
@@ -11180,9 +11183,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The first local clock has hour 12; the missing date gives a missing row.",
@@ -11207,9 +11210,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The second row indexes February 29 and contains the count 8.",
@@ -11231,9 +11234,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Arrow reads the single UTC ns tick and the second row's missing bit.",
@@ -11256,9 +11259,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The first date advances one day; the second advances one calendar month.",
@@ -11281,9 +11284,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The same dates are copied, and the review label appears only in the copied state.",
@@ -11310,9 +11313,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Date order and preserved validity give February 29 and null.",
@@ -11340,9 +11343,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The smallest physical integer is marked valid; the second row is null.",
@@ -11368,9 +11371,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Flooring signed ns values by 1000 produces 1 and -2 us.",
@@ -11395,9 +11398,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The epoch is eight hours ahead in Shanghai; midnight Shanghai is eight hours before it.",
@@ -11427,9 +11430,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Leap year 2024 reaches February 29 at day 60; ISO week nine Thursday is that date.",
@@ -11456,9 +11459,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "34,200 elapsed seconds in the clock is 09:30; the tail is 123 ns.",
@@ -11483,9 +11486,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "New York advances one civil hour on March 10; the local noon remains the schedule.",
@@ -11510,9 +11513,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Integer subdivision of the five-tick interval gives 0, 1, 3 and 5.",
@@ -11540,9 +11543,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Monday January 1, Friday January 5 and Monday January 8 are the first three eligible dates.",
@@ -11567,9 +11570,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "February in the leap year ends on the 29th, so a fitted January 31 becomes February 29.",
@@ -11594,9 +11597,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Each provided day is used in its own row; both dates are in January UTC.",
@@ -11619,9 +11622,9 @@
       "page": "guides/pldt-calendar.md",
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "covers": [
@@ -11650,9 +11653,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The two fine increments cancel exactly before storage in milliseconds.",
@@ -11679,9 +11682,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "February 2024 ends one nanosecond before March 1.",
@@ -11708,9 +11711,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "At ties the even microsecond bucket is 2 or -2, represented here in ns.",
@@ -11734,9 +11737,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "12:30 is halfway between the two hour starts, so snap selects 13:00.",
@@ -11762,9 +11765,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "A local day across the spring gap is 23 hours, while timedelta(days=1) is 24 hours.",
@@ -11795,9 +11798,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "One ns advances the first tick exactly and leaves the missing date.",
@@ -11824,9 +11827,9 @@
         "rstimes.Pldt.diff"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "reviewed": true,
@@ -11845,9 +11848,9 @@
         "rstimes.Pldt.__sub__"
       ],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "reviewed": true,
@@ -11866,9 +11869,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The two clocks lie in January and February, a single monthly crossing.",
@@ -11891,9 +11894,9 @@
       "page": "guides/pldt-differences.md",
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "covers": [
@@ -11919,9 +11922,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "One elapsed second is 1,000,000 microseconds.",
@@ -11947,9 +11950,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "February 29 matches, March 1 does not, and a missing date returns False.",
@@ -11975,9 +11978,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "January 1 of year 0 falls on Saturday in week 52 of ISO year -1.",
@@ -12004,9 +12007,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The Shanghai wall clock 08:00 at the epoch represents UTC 00:00.",
@@ -12034,9 +12037,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "At the 2024 repeat 01:30 EDT is 05:30 UTC and 01:30 EST is 06:30 UTC.",
@@ -12063,9 +12066,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The custom source offset means 12:00 clock minus two hours for the UTC instant.",
@@ -12090,9 +12093,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "08:00 Shanghai is UTC 00:00. Both microsecond exports floor the 789 ns tail.",
@@ -12119,9 +12122,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Epoch clock plus 123,456,789 ns prints a nine-digit fraction.",
@@ -12148,9 +12151,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Explicit object conversion truncates at the microsecond; native Time keeps ns.",
@@ -12181,9 +12184,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "NumPy uses int64 minimum for NaT; allowing this collision erases the valid state.",
@@ -12208,9 +12211,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The seconds array promotes to millisecond ticks and leaves NaT missing.",
@@ -12237,9 +12240,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Appending changes the original handle's length; the captured column keeps two rows.",
@@ -12264,9 +12267,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Eight Shanghai clock hours after local midnight are UTC epoch at +08:00.",
@@ -12292,9 +12295,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Arrow stores validity separately; its minimum int64 timestamp stays valid.",
@@ -12324,9 +12327,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Named shallow copy preserves the subclass, metadata, valid ticks and the original business reference.",
@@ -12357,9 +12360,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The codec keeps NaT independence through pickle.",
@@ -12385,9 +12388,9 @@
       "format": "contract",
       "covers": [],
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Shared runner definitions; subsequent cases exercise the actual expressions.",
@@ -12402,19 +12405,25 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The single nonmissing timestamp is 123 ns after the epoch.",
       "checks": [
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Datetime('ns')}",
-        "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns')}\n    assert column.to_physical().to_list() == [123,None]"
+        "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns')}\n    assert column.to_physical().to_list() == [123,None]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "registration",
@@ -12436,12 +12445,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The +05:30 source clock maps to 0 ns UTC, and null passes through.",
       "checks": [
@@ -12450,7 +12459,13 @@
         "assert query.collect_schema() == {'event': pl.Datetime('ns','UTC')}",
         "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns','UTC')}\n    assert column.to_physical().to_list() == [0,None]",
         "without_target = pl.col('raw').pldt.parse(unit='ns')",
-        "for run in (lambda: frame.select(without_target), lambda: frame.lazy().select(without_target).collect()):\n    try:\n        run()\n    except pl.exceptions.PolarsError as error:\n        assert 'tz' in str(error).lower()\n    else:\n        raise AssertionError('Aware text accepted without a target')"
+        "for run in (lambda: frame.select(without_target), lambda: frame.lazy().select(without_target).collect()):\n    try:\n        run()\n    except pl.exceptions.PolarsError as error:\n        assert 'tz' in str(error).lower()\n    else:\n        raise AssertionError('Aware text accepted without a target')",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "aware-text",
@@ -12472,12 +12487,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The 60th day is February 29 in 2024 and March 1 in 2023.",
       "checks": [
@@ -12485,7 +12500,13 @@
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Datetime('us')}",
         "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('us')}\n    assert column.to_physical().to_list() == [1709164800000000,1677628800000000,None]",
-        "for dtype in (pl.UInt8, pl.UInt16, pl.UInt128):\n    native = frame.with_columns(pl.col('year').cast(pl.UInt128), pl.col('doy').cast(dtype), pl.Series('week',[9,9,None],dtype=dtype),pl.Series('ordinal',[1,0,None],dtype=dtype))\n    choices = [(pl.col('year').pldt.fromdayofyear(pl.col('doy')), [1709164800000000,1677628800000000,None]), (pl.col('year').pldt.fromisocalendar(pl.col('week'),4), [1709164800000000,1677715200000000,None]), (pl.col('ordinal').pldt.fromordinal(), [-62135596800000000,-62135683200000000,None])]\n    for candidate, expected in choices:\n        inferred = candidate.alias('event')\n        for evaluated in (native.select(inferred),native.lazy().select(inferred).collect()):\n            assert evaluated.schema == {'event':pl.Datetime('us')}\n            assert evaluated['event'].to_physical().to_list() == expected"
+        "for dtype in (pl.UInt8, pl.UInt16, pl.UInt128):\n    native = frame.with_columns(pl.col('year').cast(pl.UInt128), pl.col('doy').cast(dtype), pl.Series('week',[9,9,None],dtype=dtype),pl.Series('ordinal',[1,0,None],dtype=dtype))\n    choices = [(pl.col('year').pldt.fromdayofyear(pl.col('doy')), [1709164800000000,1677628800000000,None]), (pl.col('year').pldt.fromisocalendar(pl.col('week'),4), [1709164800000000,1677715200000000,None]), (pl.col('ordinal').pldt.fromordinal(), [-62135596800000000,-62135683200000000,None])]\n    for candidate, expected in choices:\n        inferred = candidate.alias('event')\n        for evaluated in (native.select(inferred),native.lazy().select(inferred).collect()):\n            assert evaluated.schema == {'event':pl.Datetime('us')}\n            assert evaluated['event'].to_physical().to_list() == expected",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "calendar-factory",
@@ -12505,12 +12526,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Reading nine decimal digits and truncating to us produces 123456 ticks.",
       "checks": [
@@ -12518,7 +12539,13 @@
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Datetime('us')}",
         "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('us')}\n    assert column.to_physical().to_list() == [123456,None]",
-        "try:\n    pl.col('raw').pldt.strptime('%H:%M:%S.%f')\nexcept ValueError as error:\n    assert 'unit' in str(error)\nelse:\n    raise AssertionError('The format accepted unresolved precision')"
+        "try:\n    pl.col('raw').pldt.strptime('%H:%M:%S.%f')\nexcept ValueError as error:\n    assert 'unit' in str(error)\nelse:\n    raise AssertionError('The format accepted unresolved precision')",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "explicit-format",
@@ -12538,12 +12565,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "February 29 exists in 2024 and February 30 does not.",
       "checks": [
@@ -12551,7 +12578,14 @@
         "assert frame.lazy().select(expr).collect_schema() == {'raw':pl.Datetime('us')}",
         "for run in (lambda: frame.select(expr), lambda: frame.lazy().select(expr).collect()):\n    try:\n        run()\n    except pl.exceptions.PolarsError as error:\n        assert 'Pldt.parse' in str(error) and 'day=30' in str(error)\n    else:\n        raise AssertionError('Malformed data was accepted')",
         "permissive = pl.col('raw').pldt.parse(unit='us')",
-        "for evaluated in (frame.select(permissive),frame.lazy().select(permissive).collect()):\n    assert evaluated['raw'].to_physical().to_list() == [1709164800000000]*2"
+        "for evaluated in (frame.select(permissive),frame.lazy().select(permissive).collect()):\n    assert evaluated['raw'].to_physical().to_list() == [1709164800000000]*2",
+        "valid = frame.head(1)",
+        "query = valid.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = valid.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "row-error",
@@ -12569,19 +12603,25 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The original January 31 UTC midnight plus 123 ns fits to February 29 and keeps the tail.",
       "checks": [
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Datetime('ns','UTC')}",
-        "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns','UTC')}\n    assert column.to_physical().to_list() == [1709164800000000123,None]"
+        "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns','UTC')}\n    assert column.to_physical().to_list() == [1709164800000000123,None]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "calendar-fit",
@@ -12601,19 +12641,25 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The two nonmissing January epoch clocks receive days 2 and 3.",
       "checks": [
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Datetime('us')}",
-        "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('us')}\n    assert column.to_physical().to_list() == [86400000000,172800000000,None]"
+        "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('us')}\n    assert column.to_physical().to_list() == [86400000000,172800000000,None]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "positional-companion",
@@ -12633,12 +12679,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "One nanosecond changes the valid tick and preserves the null.",
       "checks": [
@@ -12650,7 +12696,13 @@
         "assert type(opposite) is pl.Expr",
         "query = frame.lazy().select(opposite)",
         "assert query.collect_schema() == {'event': pl.Datetime('ns')}",
-        "for result in (frame.select(opposite), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns')}\n    assert column.to_physical().to_list() == [123456788,None]"
+        "for result in (frame.select(opposite), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns')}\n    assert column.to_physical().to_list() == [123456788,None]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "concrete-delta",
@@ -12672,12 +12724,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "January contains 31 days, so its last millisecond is 31*86400000-1.",
       "checks": [
@@ -12689,7 +12741,13 @@
         "assert type(on_end) is pl.Expr",
         "query = frame.lazy().select(on_end)",
         "assert query.collect_schema() == {'event': pl.Boolean}",
-        "for result in (frame.select(on_end), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Boolean}\n    assert column.to_list() == [True,False]"
+        "for result in (frame.select(on_end), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Boolean}\n    assert column.to_list() == [True,False]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "calendar-month",
@@ -12712,12 +12770,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Ties round to an even bucket; floor and ceil follow their signs.",
       "checks": [
@@ -12734,7 +12792,13 @@
         "assert type(floor) is pl.Expr",
         "query = frame.lazy().select(floor)",
         "assert query.collect_schema() == {'event': pl.Datetime('ns')}",
-        "for result in (frame.select(floor), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns')}\n    assert column.to_physical().to_list() == [1000,2000,-2000,None]"
+        "for result in (frame.select(floor), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns')}\n    assert column.to_physical().to_list() == [1000,2000,-2000,None]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "signed-date-rounding",
@@ -12756,12 +12820,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The first row is in January; the February date fails its January target; the null returns False.",
       "checks": [
@@ -12773,7 +12837,13 @@
         "assert type(calendar_month) is pl.Expr",
         "query = frame.lazy().select(calendar_month)",
         "assert query.collect_schema() == {'event': pl.Int64}",
-        "for result in (frame.select(calendar_month), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Int64}\n    assert column.to_list() == [1,2,None]"
+        "for result in (frame.select(calendar_month), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Int64}\n    assert column.to_list() == [1,2,None]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "query-target-column",
@@ -12793,19 +12863,25 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "One second across midnight advances the calendar month bucket by one.",
       "checks": [
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'months': pl.Int64}",
-        "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['months']\n    assert type(column) is pl.Series and result.schema == {'months': pl.Int64}\n    assert column.to_list() == [1,None]"
+        "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['months']\n    assert type(column) is pl.Series and result.schema == {'months': pl.Int64}\n    assert column.to_list() == [1,None]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "calendar-difference",
@@ -12824,19 +12900,25 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "January 1, 2021 falls on Friday in week 53 of ISO year 2020.",
       "checks": [
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Struct({'year': pl.Int64, 'week': pl.UInt32, 'day': pl.UInt32})}",
-        "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and column.dtype == pl.Struct({'year': pl.Int64, 'week': pl.UInt32, 'day': pl.UInt32})\n    assert column.to_list() == [{'year': 2020, 'week': 53, 'day': 5}, None]\n    assert column.is_null().to_list() == [False, True]"
+        "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and column.dtype == pl.Struct({'year': pl.Int64, 'week': pl.UInt32, 'day': pl.UInt32})\n    assert column.to_list() == [{'year': 2020, 'week': 53, 'day': 5}, None]\n    assert column.is_null().to_list() == [False, True]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "ISO-calendar",
@@ -12861,12 +12943,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Local Shanghai 08:00 at the epoch is 0 UTC microseconds.",
       "checks": [
@@ -12878,7 +12960,13 @@
         "assert type(local) is pl.Expr",
         "query = frame.lazy().select(local)",
         "assert query.collect_schema() == {'event': pl.Datetime('us','Asia/Shanghai')}",
-        "for result in (frame.select(local), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('us','Asia/Shanghai')}\n    assert column.to_physical().to_list() == [0,None]"
+        "for result in (frame.select(local), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('us','Asia/Shanghai')}\n    assert column.to_physical().to_list() == [0,None]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "attach-zone",
@@ -12899,12 +12987,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The spring gap ends at 03:00 local, 07:00 UTC.",
       "checks": [
@@ -12916,7 +13004,13 @@
         "assert type(boundary) is pl.Expr",
         "query = frame.lazy().select(boundary)",
         "assert query.collect_schema() == {'raw': pl.Datetime('ns','America/New_York')}",
-        "for result in (frame.select(boundary), query.collect(), query.collect(engine='streaming')):\n    column = result['raw']\n    assert type(column) is pl.Series and result.schema == {'raw': pl.Datetime('ns','America/New_York')}\n    assert column.to_physical().to_list() == [1710054000000000000,None]"
+        "for result in (frame.select(boundary), query.collect(), query.collect(engine='streaming')):\n    column = result['raw']\n    assert type(column) is pl.Series and result.schema == {'raw': pl.Datetime('ns','America/New_York')}\n    assert column.to_physical().to_list() == [1710054000000000000,None]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "gap-policy",
@@ -12937,12 +13031,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "At the epoch the local hour in Shanghai is 8 and UTC hour is 0.",
       "checks": [
@@ -12954,7 +13048,13 @@
         "assert type(utc_hour) is pl.Expr",
         "query = frame.lazy().select(utc_hour)",
         "assert query.collect_schema() == {'hour': pl.Int8}",
-        "for result in (frame.select(utc_hour), query.collect(), query.collect(engine='streaming')):\n    column = result['hour']\n    assert type(column) is pl.Series and result.schema == {'hour': pl.Int8}\n    assert column.to_list() == [0,None]"
+        "for result in (frame.select(utc_hour), query.collect(), query.collect(engine='streaming')):\n    column = result['hour']\n    assert type(column) is pl.Series and result.schema == {'hour': pl.Int8}\n    assert column.to_list() == [0,None]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "local-clock",
@@ -12974,12 +13074,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The epoch with a 123456789 ns remainder needs nine fractional digits.",
       "checks": [
@@ -12987,7 +13087,13 @@
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'label': pl.String}",
         "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['label']\n    assert type(column) is pl.Series and result.schema == {'label': pl.String}\n    assert column.to_list() == ['1970-01-01T00:00:00.123456789',None]",
-        "assert frame.schema == {'event':pl.Datetime('ns')}"
+        "assert frame.schema == {'event':pl.Datetime('ns')}",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "format",
@@ -13007,12 +13113,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Site A broadcasts its max 3 days, and site B its max 4 days. Null stays missing.",
       "checks": [
@@ -13021,7 +13127,13 @@
         "assert query.collect_schema() == {'event': pl.Datetime('us')}",
         "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('us')}\n    assert column.to_physical().to_list() == [259200000000,345600000000,259200000000,None]",
         "wrong_length = pl.col('event').pldt.add(days=pl.col('days').head(1))",
-        "for run in (lambda: frame.select(wrong_length),lambda: frame.lazy().select(wrong_length).collect()):\n    try:\n        run()\n    except pl.exceptions.PolarsError as error:\n        assert 'length' in str(error).lower()\n    else:\n        raise AssertionError('A concrete one-row column was broadcast')"
+        "for run in (lambda: frame.select(wrong_length),lambda: frame.lazy().select(wrong_length).collect()):\n    try:\n        run()\n    except pl.exceptions.PolarsError as error:\n        assert 'length' in str(error).lower()\n    else:\n        raise AssertionError('A concrete one-row column was broadcast')",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "window",
@@ -13044,12 +13156,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "January 14 at 12:30 is captured before the config edit; the eager path uses August 14.",
       "checks": [
@@ -13058,7 +13170,13 @@
         "assert query.collect_schema() == {'event': pl.Datetime('us')}",
         "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('us')}\n    assert column.to_physical().to_list() == [1705235400000000,None]",
         "assert fresh.name == \"raw\" and fresh.dtype == pl.Datetime(\"us\")",
-        "assert fresh.to_physical().to_list() == [1723638600000000, None]"
+        "assert fresh.to_physical().to_list() == [1723638600000000, None]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "parser-config",
@@ -13079,12 +13197,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Restoring this local native plan preserves an exact one-nanosecond increment.",
       "checks": [
@@ -13095,7 +13213,13 @@
         "assert type(prepared) is pl.Expr",
         "query = frame.lazy().select(prepared)",
         "assert query.collect_schema() == {'event': pl.Datetime('ns')}",
-        "for result in (frame.select(prepared), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns')}\n    assert column.to_physical().to_list() == [1,None]"
+        "for result in (frame.select(prepared), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns')}\n    assert column.to_physical().to_list() == [1,None]",
+        "query = frame.lazy().select(prepared)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(prepared)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "native-serialization",
@@ -13223,9 +13347,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The explicit day changes February 29 to February 1 and preserves the clock and missing position.",
@@ -13251,9 +13375,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The supplied array yields a named native DatetimeIndex carrying its own ticks and NaT.",
@@ -13278,9 +13402,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "January is quarter one and July is quarter three; the native numeric index can carry missing values.",
@@ -13304,9 +13428,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Passing a date missing marker with allow_fill=True inserts NaT at -1.",
@@ -13330,9 +13454,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The exact second date label is at position 1.",
@@ -13356,9 +13480,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The missing date is removed and the repeated leap day appears once.",
@@ -13381,9 +13505,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Alternative labels belong to the Series while its values preserve exact dates and NaT.",
@@ -13410,9 +13534,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "An equal date matches and NaT equality is False.",
@@ -13435,9 +13559,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The gather follows the chosen order and keeps the middle null.",
@@ -13462,9 +13586,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Forward fill copies the preceding date into the missing row.",
@@ -13488,9 +13612,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The smallest nonmissing tick is at zero-based position 2.",
@@ -13513,9 +13637,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The first window is incomplete; later windows contain the two adjacent dates.",
@@ -13539,9 +13663,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Nine exceeds eight, the missing source stays null, and equal ticks do not match.",
@@ -13564,9 +13688,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The named frame column keeps the two values and the original date dtype.",
@@ -13592,9 +13716,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The lower bound is a numeric Int64 Series holding the minimum signed storage tick.",
@@ -13620,9 +13744,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "February 29 yields day 29 and preserves the null.",
@@ -13647,9 +13771,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The epoch and 1.25-second instant occupy second buckets 0 and 1.",
@@ -13674,9 +13798,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Arrow represents the minimum valid ns tick and a null independently.",
@@ -13700,9 +13824,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The SQL filter removes the null and orders the two remaining ticks.",
@@ -13726,9 +13850,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The native operation raises a dependency error when PyTorch is absent.",
@@ -13755,8 +13879,7 @@
       ],
       "format": "python",
       "profiles": [
-        "optional-exports",
-        "optional-exports-current"
+        "optional-exports"
       ],
       "expectation_basis": "Carry nulls separately from the integer tensor.",
       "checks": [
@@ -13782,9 +13905,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The custom business zone has rules that differ from its native key.",
@@ -13812,9 +13935,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "The available reduction returns an application string when the preceding hooks are unavailable.",
@@ -13871,7 +13994,13 @@
         "assert before is after_import is after_query is False",
         "assert os.environ.get('PYTHON_GIL') is None and 'gil' not in sys._xoptions",
         "assert type(expr) is pl.Expr and type(events) is pl.Series and events.dtype == pl.Datetime('us')",
-        "assert selected.equals(events) and events.is_null().to_list() == [False, True]"
+        "assert selected.equals(events) and events.is_null().to_list() == [False, True]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "free-threaded",
@@ -13918,9 +14047,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Four ns floors to the previous multiple of three; the second date is null.",
@@ -13929,7 +14058,13 @@
         "assert frame.lazy().select(expr).collect_schema() == {'event':pl.Datetime('ns')}",
         "assert frame.select(expr)['event'].to_physical().to_list() == [3,None]",
         "assert type(frame.select(expr)['event']) is pl.Series",
-        "try:\n    source.pldt.floor(3)\nexcept TypeError:\n    pass\nelse:\n    raise AssertionError('A plain integer frequency was accepted')"
+        "try:\n    source.pldt.floor(3)\nexcept TypeError:\n    pass\nelse:\n    raise AssertionError('A plain integer frequency was accepted')",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "static-typing",
@@ -13950,9 +14085,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The independently calculated UTC renewal dates have the specified 123 ns and 789 ns tails.",
@@ -13963,7 +14098,20 @@
         "eager = frame.with_columns(parsed).select('event',renewal)",
         "assert eager['renewal'].to_physical().to_list() == [1709208000000000123,None,1711713600000000789]",
         "assert dates['event'].to_physical().to_list() == [1706702400000000123,None,1709208000000000789]",
-        "assert dates['renewal'].is_null().to_list() == [False,True,False]"
+        "assert dates['renewal'].is_null().to_list() == [False,True,False]",
+        "query = frame.lazy().select(parsed)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(parsed)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "events = frame.select(parsed)",
+        "query = events.lazy().select(renewal)",
+        "schema = query.collect_schema()",
+        "eager = events.select(renewal)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "scenarios": [
         "end-to-end-text-feed",
@@ -14011,9 +14159,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
         "windows-full"
       ],
       "expectation_basis": "Both date collections preserve the 123 ns tail and one missing position.",
@@ -14043,10 +14191,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "pandas2",
-        "pandas-current",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Arrow preserves the valid full-range integer and a separate null in ns UTC.",
@@ -14098,9 +14245,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The Unix epoch was a Thursday, day 3 with a zero-based Monday or day 4 with a one-based Monday.",
@@ -14126,9 +14273,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "Only the first tick of the independently cloned wrapper changes to 9.",
@@ -14179,9 +14326,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "reviewed": true,
@@ -14207,9 +14354,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "reviewed": true,
@@ -14227,7 +14374,13 @@
       "checks": [
         "assert type(converted) is pl.Expr",
         "query = frame.lazy().select(converted); assert query.collect_schema()['event'] == pl.Datetime('us', 'UTC')",
-        "for col in (frame.select(converted)['event'], query.collect()['event']):\n    assert type(col) is pl.Series and col.name == 'event' and col.dtype == pl.Datetime('us', 'UTC') and col.is_null().to_list() == [False, True]"
+        "for col in (frame.select(converted)['event'], query.collect()['event']):\n    assert type(col) is pl.Series and col.name == 'event' and col.dtype == pl.Datetime('us', 'UTC') and col.is_null().to_list() == [False, True]",
+        "query = frame.lazy().select(converted)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(converted)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ],
       "execution_modes": [
         "select",
@@ -14242,9 +14395,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "reviewed": true,
@@ -14318,9 +14471,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The month starts on January 1, ends on January 31 and the next first is February 1.",
@@ -14345,9 +14498,9 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "expectation_basis": "The copied UInt64 column first exceeds signed 64-bit capacity at zero-based row two.",
@@ -14371,12 +14524,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The epoch plus or minus one second is plus or minus 1000 milliseconds.",
       "scenarios": [
@@ -14401,12 +14554,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The epoch plus or minus one second is plus or minus 1000 milliseconds.",
       "scenarios": [
@@ -14422,7 +14575,13 @@
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'seconds': pl.Datetime('ms')}",
-        "for values in (dates, query.collect()['seconds']):\n    assert type(values) is pl.Series and values.name == 'seconds'\n    assert values.dtype == pl.Datetime('ms') and values.to_physical().to_list() == [1000, None, -1000]"
+        "for values in (dates, query.collect()['seconds']):\n    assert type(values) is pl.Series and values.name == 'seconds'\n    assert values.dtype == pl.Datetime('ms') and values.to_physical().to_list() == [1000, None, -1000]",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ]
     },
     {
@@ -14434,12 +14593,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "January 31 becomes February 29 at the same time of day. The missing row stays null.",
       "scenarios": [
@@ -14459,12 +14618,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "11:59 is closer to the same day's start. Noon ties and goes to the next day; null remains null.",
       "scenarios": [
@@ -14484,12 +14643,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "January 1, 2021 was the fifth day of ISO week 53 of 2020.",
       "scenarios": [
@@ -14512,12 +14671,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "At the epoch, Shanghai clock fields read 08:00, or 28800 seconds from local midnight.",
       "scenarios": [
@@ -14537,12 +14696,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The earlier microsecond tick at -1.5 microseconds is -2.",
       "scenarios": [
@@ -14562,12 +14721,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The input stores instant 0 in UTC coordinates, and its local display zone is Shanghai.",
       "scenarios": [
@@ -14587,12 +14746,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "A fraction of 123456789 ns renders nine digits; .3 keeps three and .0 emits no characters.",
       "scenarios": [
@@ -14612,12 +14771,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Nine fractional digits represent 123456789 ns after the epoch.",
       "scenarios": [
@@ -14637,12 +14796,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Each input microsecond represents 1000 nanosecond ticks.",
       "scenarios": [
@@ -14662,12 +14821,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "At UTC epoch instant 0, the Tokyo clock is 09:00 and the UTC offset is +0900.",
       "scenarios": [
@@ -14687,12 +14846,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "A 1234 ns timestamp exports one microsecond as a Pydt. The missing date becomes None.",
       "scenarios": [
@@ -14713,12 +14872,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "11:59 is closer to the same day's start. Noon ties and goes to the next day; null remains null.",
       "scenarios": [
@@ -14732,7 +14891,13 @@
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Datetime('us')}",
-        "assert query.collect()['event'].equals(dates)"
+        "assert query.collect()['event'].equals(dates)",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ]
     },
     {
@@ -14744,12 +14909,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "At the epoch, Shanghai clock fields read 08:00, or 28800 seconds from local midnight.",
       "scenarios": [
@@ -14763,7 +14928,13 @@
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Float64}",
-        "assert query.collect()['event'].equals(dates)"
+        "assert query.collect()['event'].equals(dates)",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ]
     },
     {
@@ -14775,12 +14946,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The earlier microsecond tick at -1.5 microseconds is -2.",
       "scenarios": [
@@ -14794,7 +14965,13 @@
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Int64}",
-        "assert query.collect()['event'].equals(dates)"
+        "assert query.collect()['event'].equals(dates)",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ]
     },
     {
@@ -14806,12 +14983,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The input stores instant 0 in UTC coordinates, and its local display zone is Shanghai.",
       "scenarios": [
@@ -14825,7 +15002,13 @@
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Float64}",
-        "assert query.collect()['event'].equals(dates)"
+        "assert query.collect()['event'].equals(dates)",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ]
     },
     {
@@ -14837,12 +15020,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "A fraction of 123456789 ns renders nine digits; .3 keeps three and .0 emits no characters.",
       "scenarios": [
@@ -14856,7 +15039,13 @@
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.String}",
-        "assert query.collect()['event'].equals(dates)"
+        "assert query.collect()['event'].equals(dates)",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ]
     },
     {
@@ -14868,12 +15057,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Each input microsecond represents 1000 nanosecond ticks.",
       "scenarios": [
@@ -14887,7 +15076,13 @@
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Datetime('ns')}",
-        "assert query.collect()['event'].equals(dates)"
+        "assert query.collect()['event'].equals(dates)",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ]
     },
     {
@@ -14899,12 +15094,12 @@
       "format": "python",
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "At UTC epoch instant 0, the Tokyo clock is 09:00 and the UTC offset is +0900.",
       "scenarios": [
@@ -14918,7 +15113,13 @@
         "assert type(expr) is pl.Expr",
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Datetime('us', 'Asia/Tokyo')}",
-        "assert query.collect()['event'].equals(dates)"
+        "assert query.collect()['event'].equals(dates)",
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
       ]
     },
     {
@@ -14936,9 +15137,9 @@
       "profiles": [
         "core",
         "full",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "windows-full"
       ],
       "expectation_basis": "March 2024 has 31 days. The calendar-day variants retain 14:30, and the last microsecond of the month is 23:59:59.999999.",
       "scenarios": [
@@ -14963,10 +15164,10 @@
       "format": "python",
       "profiles": [
         "full",
-        "pandas2",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "March 2024 has 31 days. The calendar-day variants retain 14:30, and the last microsecond of the month is 23:59:59.999999.",
       "scenarios": [
@@ -14990,12 +15191,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "March 2024 has 31 days. The calendar-day variants retain 14:30, and the last microsecond of the month is 23:59:59.999999.",
       "scenarios": [
@@ -15019,12 +15220,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "March 2024 has 31 days. The calendar-day variants retain 14:30, and the last microsecond of the month is 23:59:59.999999.",
       "scenarios": [
@@ -15048,12 +15249,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "March 2024 has 31 days. The calendar-day variants retain 14:30, and the last microsecond of the month is 23:59:59.999999.",
       "scenarios": [
@@ -15062,7 +15263,32 @@
         "collect"
       ],
       "reviewed": true,
-      "checks": []
+      "checks": [
+        "query = frame.lazy().select(first)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(first)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(start)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(start)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(last)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(last)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(end)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(end)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
+      ]
     },
     {
       "id": "reader-pydt-month-and-fields",
@@ -15076,9 +15302,9 @@
       "profiles": [
         "core",
         "full",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "windows-full"
       ],
       "expectation_basis": "The leap February ends on the 29th. The month move carries 14:30, and setting hour to 9 keeps minute 30.",
       "scenarios": [
@@ -15100,10 +15326,10 @@
       "format": "python",
       "profiles": [
         "full",
-        "pandas2",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "The leap February ends on the 29th. The month move carries 14:30, and setting hour to 9 keeps minute 30.",
       "scenarios": [
@@ -15124,12 +15350,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The leap February ends on the 29th. The month move carries 14:30, and setting hour to 9 keeps minute 30.",
       "scenarios": [
@@ -15149,12 +15375,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The leap February ends on the 29th. The month move carries 14:30, and setting hour to 9 keeps minute 30.",
       "scenarios": [
@@ -15174,12 +15400,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The leap February ends on the 29th. The month move carries 14:30, and setting hour to 9 keeps minute 30.",
       "scenarios": [
@@ -15188,7 +15414,20 @@
         "collect"
       ],
       "reviewed": true,
-      "checks": []
+      "checks": [
+        "query = frame.lazy().select(moved)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(moved)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(edited)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(edited)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
+      ]
     },
     {
       "id": "reader-pydt-timezone-choices",
@@ -15203,9 +15442,9 @@
       "profiles": [
         "core",
         "full",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "windows-full"
       ],
       "expectation_basis": "Tokyo is nine hours ahead of UTC on January 2, 2024. The clock is 00:00 in Tokyo and 15:00 UTC on the previous day.",
       "scenarios": [
@@ -15228,10 +15467,10 @@
       "format": "python",
       "profiles": [
         "full",
-        "pandas2",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "Tokyo is nine hours ahead of UTC on January 2, 2024. The clock is 00:00 in Tokyo and 15:00 UTC on the previous day.",
       "scenarios": [
@@ -15253,12 +15492,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Tokyo is nine hours ahead of UTC on January 2, 2024. The clock is 00:00 in Tokyo and 15:00 UTC on the previous day.",
       "scenarios": [
@@ -15280,12 +15519,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Tokyo is nine hours ahead of UTC on January 2, 2024. The clock is 00:00 in Tokyo and 15:00 UTC on the previous day.",
       "scenarios": [
@@ -15307,12 +15546,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Tokyo is nine hours ahead of UTC on January 2, 2024. The clock is 00:00 in Tokyo and 15:00 UTC on the previous day.",
       "scenarios": [
@@ -15321,7 +15560,38 @@
         "collect"
       ],
       "reviewed": true,
-      "checks": []
+      "checks": [
+        "query = frame.lazy().select(tokyo)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(tokyo)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(utc)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(utc)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(local_clock)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(local_clock)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(aware_utc)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(aware_utc)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(switched)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(switched)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
+      ]
     },
     {
       "id": "reader-pydt-three-epoch-inputs",
@@ -15335,9 +15605,9 @@
       "profiles": [
         "core",
         "full",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "windows-full"
       ],
       "expectation_basis": "Local clock zero is midnight. POSIX zero is midnight UTC, or 09:00 in Tokyo. Integer microsecond 1 adds one microsecond to the local clock.",
       "scenarios": [
@@ -15359,10 +15629,10 @@
       "format": "python",
       "profiles": [
         "full",
-        "pandas2",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "Local clock zero is midnight. POSIX zero is midnight UTC, or 09:00 in Tokyo. Integer microsecond 1 adds one microsecond to the local clock.",
       "scenarios": [
@@ -15383,12 +15653,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Local clock zero is midnight. POSIX zero is midnight UTC, or 09:00 in Tokyo. Integer microsecond 1 adds one microsecond to the local clock.",
       "scenarios": [
@@ -15409,9 +15679,9 @@
       "profiles": [
         "core",
         "full",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "windows-full"
       ],
       "expectation_basis": "fromdatetime keeps the source clock. Explicit Tokyo makes 00:00 use +09:00.",
       "scenarios": [
@@ -15431,10 +15701,10 @@
       "format": "python",
       "profiles": [
         "full",
-        "pandas2",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "fromdatetime keeps the source clock. Explicit Tokyo makes 00:00 use +09:00.",
       "scenarios": [
@@ -15453,12 +15723,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "fromdatetime keeps the source clock. Explicit Tokyo makes 00:00 use +09:00.",
       "scenarios": [
@@ -15477,12 +15747,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "fromdatetime keeps the source clock. Explicit Tokyo makes 00:00 use +09:00.",
       "scenarios": [
@@ -15501,12 +15771,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "fromdatetime keeps the source clock. Explicit Tokyo makes 00:00 use +09:00.",
       "scenarios": [
@@ -15515,7 +15785,20 @@
         "collect"
       ],
       "reviewed": true,
-      "checks": []
+      "checks": [
+        "query = frame.lazy().select(original)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(original)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(new_zone)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(new_zone)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
+      ]
     },
     {
       "id": "reader-pddt-iso-text",
@@ -15526,10 +15809,10 @@
       "format": "python",
       "profiles": [
         "full",
-        "pandas2",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "2024 is a leap year. The ISO clock is 03:04:05. A null at the input position stays null.",
       "scenarios": [
@@ -15548,12 +15831,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "2024 is a leap year. The ISO clock is 03:04:05. A null at the input position stays null.",
       "scenarios": [
@@ -15572,12 +15855,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "2024 is a leap year. The ISO clock is 03:04:05. A null at the input position stays null.",
       "scenarios": [
@@ -15596,12 +15879,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "2024 is a leap year. The ISO clock is 03:04:05. A null at the input position stays null.",
       "scenarios": [
@@ -15610,7 +15893,14 @@
         "collect"
       ],
       "reviewed": true,
-      "checks": []
+      "checks": [
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
+      ]
     },
     {
       "id": "reader-pddt-numpy-date-input",
@@ -15621,10 +15911,10 @@
       "format": "python",
       "profiles": [
         "full",
-        "pandas2",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "The source coordinates are one and two three-millisecond ticks, so the outputs are 3 and 6 ms.",
       "scenarios": [
@@ -15643,12 +15933,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The source coordinates are one and two three-millisecond ticks, so the outputs are 3 and 6 ms.",
       "scenarios": [
@@ -15668,10 +15958,10 @@
       "format": "python",
       "profiles": [
         "full",
-        "pandas2",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "Combine takes the date part from each row and uses the supplied clock at 09:30.",
       "scenarios": [
@@ -15690,12 +15980,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Combine takes the date part from each row and uses the supplied clock at 09:30.",
       "scenarios": [
@@ -15714,12 +16004,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "Combine takes the date part from each row and uses the supplied clock at 09:30.",
       "scenarios": [
@@ -15728,7 +16018,14 @@
         "collect"
       ],
       "reviewed": true,
-      "checks": []
+      "checks": [
+        "query = frame.lazy().select(expr)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(expr)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
+      ]
     },
     {
       "id": "reader-pydt-second-grid",
@@ -15743,9 +16040,9 @@
       "profiles": [
         "core",
         "full",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "windows-full"
       ],
       "expectation_basis": "12:00:01.567891 is closer to 12:00:02. Its lower second is 12:00:01 and truncating after three digits yields .567.",
       "scenarios": [
@@ -15768,10 +16065,10 @@
       "format": "python",
       "profiles": [
         "full",
-        "pandas2",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "12:00:01.567891 is closer to 12:00:02. Its lower second is 12:00:01 and truncating after three digits yields .567.",
       "scenarios": [
@@ -15790,12 +16087,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "12:00:01.567891 is closer to 12:00:02. Its lower second is 12:00:01 and truncating after three digits yields .567.",
       "scenarios": [
@@ -15817,12 +16114,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "12:00:01.567891 is closer to 12:00:02. Its lower second is 12:00:01 and truncating after three digits yields .567.",
       "scenarios": [
@@ -15844,12 +16141,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "12:00:01.567891 is closer to 12:00:02. Its lower second is 12:00:01 and truncating after three digits yields .567.",
       "scenarios": [
@@ -15858,7 +16155,32 @@
         "collect"
       ],
       "reviewed": true,
-      "checks": []
+      "checks": [
+        "query = frame.lazy().select(rounded)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(rounded)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(ceiling)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(ceiling)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(below)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(below)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)",
+        "query = frame.lazy().select(shortened)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(shortened)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
+      ]
     },
     {
       "id": "reader-pddt-snap-tie",
@@ -15869,10 +16191,10 @@
       "format": "python",
       "profiles": [
         "full",
-        "pandas2",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "At midday the neighboring day starts have the same distance. Snap takes the later start.",
       "scenarios": [
@@ -15891,12 +16213,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "One month before January 31, 2024 is December 31, 2023, at the same clock time.",
       "scenarios": [
@@ -15915,12 +16237,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "One month before January 31, 2024 is December 31, 2023, at the same clock time.",
       "scenarios": [
@@ -15929,7 +16251,14 @@
         "collect"
       ],
       "reviewed": true,
-      "checks": []
+      "checks": [
+        "query = frame.lazy().select(moved)",
+        "schema = query.collect_schema()",
+        "eager = frame.select(moved)",
+        "collected = query.collect()",
+        "assert eager.schema == schema == collected.schema",
+        "assert eager.equals(collected)"
+      ]
     },
     {
       "id": "reader-pldt-formatted-text",
@@ -15939,12 +16268,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "The fraction in the input is 123456789 nanoseconds since the epoch.",
       "scenarios": [
@@ -15963,12 +16292,12 @@
       ],
       "format": "python",
       "profiles": [
+        "current",
         "full",
-        "polars-only",
-        "polars-current",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "polars-only",
+        "windows-full"
       ],
       "expectation_basis": "A three-nanosecond coordinate results from adding two nanoseconds to tick one.",
       "scenarios": [
@@ -15991,10 +16320,10 @@
       "format": "python",
       "profiles": [
         "full",
-        "pandas2",
-        "windows-full",
         "nogil314",
-        "nogil315"
+        "nogil315",
+        "pandas2",
+        "windows-full"
       ],
       "expectation_basis": "March 15, 2024 is a Friday. The three relative weeks start March 11, March 4, and March 18, and the clock is retained.",
       "scenarios": [
@@ -16021,9 +16350,9 @@
       ],
       "reviewed": true,
       "profiles": [
+        "current",
         "full",
         "polars-only",
-        "polars-current",
         "windows-full"
       ],
       "scenarios": [

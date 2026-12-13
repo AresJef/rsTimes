@@ -99,9 +99,8 @@ def authored_cases(examples, rendered_pages):
     for page, registrations in by_page.items():
         source = ROOT / page
         visible = {example.name: example for example in SCAN(source.read_text(encoding="utf-8"), source.suffix)}
-        contract_file = ROOT / "_checks" / Path(page).with_suffix(".txt")
-        contract_text = contract_file.read_text(encoding="utf-8") if contract_file.is_file() else ""
-        contracts = dict(CONTRACT.findall(contract_text))
+        fixtures = runpy.run_path(str(Path(__file__).with_name("fixtures.py")))["groups"](ROOT, page, CONTRACT)
+        contracts = {key: body for _, group in fixtures for key, body in group.items()}
         rendered = rendered_pages.get(Path(page).with_suffix(".html").as_posix(), {})
         actual_html = {item["id"]: item for item in rendered.get("examples", [])}
         for registration in registrations:
@@ -279,6 +278,8 @@ def main():
             else:
                 problems.append(f"Current passing execution missing or contradicted: {name}/{profile}")
 
+    receiver_tool = runpy.run_path(str(ROOT / "_tools/receiver_evidence.py"))
+    receipts = read_json(args.identity.with_name("receivers.json"))
     anchors, records = {}, []
     for entry in selected:
         path = entry["path"]
@@ -302,6 +303,13 @@ def main():
                                f"extra {sorted(set(actual) - set(expected))}, or noncanonical list.")
         locations = linked_locations(page_name, dom.links.get(entry["anchor"], []))
         linked_cases = [visible_locations[location] for location in locations if location in visible_locations]
+        if path.startswith("polars.Expr.pldt."):
+            for case in linked_cases:
+                if path in case["covers"] and not case.get("raises"):
+                    try:
+                        receiver_tool["require_expression"](path, receipts[case["id"]]["observations"])
+                    except (KeyError, ValueError) as error:
+                        invalid.append(str(error))
         if path in reader_targets:
             preferred = reader_targets[path]
             expected = examples.get(preferred, {})
@@ -342,6 +350,7 @@ def main():
             "rendered_example_links": [
                 {"page": case["page"], "id": case["id"]} for case in linked_cases
             ],
+            **{key: entry[key] for key in ("ownership_disposition", "host_doc_url", "supersedes") if key in entry},
             "semantic_dimensions": entry["semantic_dimensions"],
             "scenarios": entry["scenarios"], "evidence": evidence, "pending": pending_cases,
             "known_issue_ids": entry.get("known_issue_ids", []),

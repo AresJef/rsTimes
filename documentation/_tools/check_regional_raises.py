@@ -30,12 +30,7 @@ API_PAGES = {
     "api/polars-series.html": "Series.pldt",
     "api/polars-expressions.html": "Expr.pldt",
 }
-ISO_GUIDES = {
-    "Pddt": "guides/pddt-boundaries.html#pddt-iso-week-year",
-    "Pldt": "guides/pldt-queries.html#pldt-extract-iso-week-struct",
-    "Series.pldt": "guides/pldt-output.html#pldt-series-isocalendar",
-    "Expr.pldt": "guides/expressions-queries.html#expr-iso-field-structure",
-}
+ISO_GUIDES = json.loads((Path(__file__).resolve().parents[1] / "_data/iso_guides.json").read_text())
 ISO_EXAMPLE_RECEIVERS = {
     "Pddt": ("rstimes.Pddt.isocalendar", "rstimes.pddt.Pddt"),
     "Pldt": ("rstimes.Pldt.isocalendar", "rstimes.pldt.Pldt"),
@@ -345,11 +340,12 @@ def check_install(stub, pddt_stub):
     if stub is None:
         stub = Path(rstimes.pldt.__file__).with_suffix(".pyi")
     if pddt_stub is None:
-        pddt_stub = Path(inspect.getfile(Pddt)).with_suffix(".pyi")
+        file = Path(inspect.getfile(Pddt))
+        pddt_stub = file.with_suffix(".pyi") if file.with_suffix(".pyi").is_file() else file
     classes = {
         node.name: (node, file)
         for file in (stub, pddt_stub)
-        for node in ast.parse(file.read_bytes()).body if isinstance(node, ast.ClassDef)
+        for node in runpy.run_path(str(Path(__file__).with_name("_wheel_ast.py")))["declarations"](file).body if isinstance(node, ast.ClassDef)
     }
     observer = runpy.run_path(str(Path(__file__).with_name("observe_receivers.py")))
     rows = []

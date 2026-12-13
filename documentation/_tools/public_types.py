@@ -77,6 +77,8 @@ def declarations(tree):
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             found[node.targets[0].id] = node.value
+        elif isinstance(node, ast.TypeAlias):
+            found[node.name.id] = node.value
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             found[node.target.id] = node.value
         elif isinstance(node, ast.ClassDef) and node.name in LABELS:

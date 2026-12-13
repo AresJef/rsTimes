@@ -21760,7 +21760,7 @@
       "path": "rstimes.Pldt.pldt",
       "owner": "rstimes.Pldt",
       "kind": "namespace_accessor",
-      "origin": "inherited",
+      "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
         4220
