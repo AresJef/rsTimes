@@ -51,7 +51,7 @@
     },
     {
       "id": "getting-started-polars-parse-null",
-      "page": "getting-started/polars-query.md",
+      "page": "guides/expressions.md",
       "format": "python",
       "covers": [
         "polars.Expr.pldt",
@@ -603,7 +603,7 @@
     },
     {
       "id": "delta-inherited-protocols",
-      "page": "api/inherited-delta.md",
+      "page": "api/host-python.md",
       "covers": [
         "rstimes.Delta.__str__",
         "rstimes.Delta.__format__",
@@ -1141,7 +1141,7 @@
     },
     {
       "id": "configs-additional-protocols",
-      "page": "api/inherited-configs.md",
+      "page": "api/host-python.md",
       "covers": [
         "rstimes.Configs.__new__",
         "rstimes.Configs.__getstate__",
@@ -1326,7 +1326,7 @@
     },
     {
       "id": "core-without-optional-packages",
-      "page": "compatibility/optional-dependencies.md",
+      "page": "compatibility/index.md",
       "covers": [
         "rstimes.Delta",
         "rstimes.Configs",
@@ -1348,7 +1348,7 @@
     },
     {
       "id": "optional-date-class-contracts",
-      "page": "compatibility/optional-dependencies.md",
+      "page": "compatibility/index.md",
       "covers": [
         "rstimes.Pddt",
         "rstimes.Pldt"
@@ -1369,7 +1369,7 @@
     },
     {
       "id": "optional-dateutil-contracts",
-      "page": "compatibility/optional-dependencies.md",
+      "page": "compatibility/index.md",
       "covers": [
         "rstimes.Delta.from_relativedelta",
         "rstimes.Configs.from_parserinfo"
@@ -2745,7 +2745,7 @@
     },
     {
       "id": "pydt-inherited-entry-forms",
-      "page": "api/inherited-pydt.md",
+      "page": "api/host-python.md",
       "covers": [
         "rstimes.Pydt.__getstate__",
         "rstimes.Pydt.__hash__",
@@ -4318,7 +4318,7 @@
     },
     {
       "id": "pldt-numeric-factories",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.fromseconds",
         "rstimes.Pldt.frommicroseconds",
@@ -4353,7 +4353,7 @@
     },
     {
       "id": "pldt-date-source-factories",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.fromdate",
         "rstimes.Pldt.fromdatetime",
@@ -4384,7 +4384,7 @@
     },
     {
       "id": "pldt-calendar-factories",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.fromordinal",
         "rstimes.Pldt.fromisocalendar",
@@ -4415,7 +4415,7 @@
     },
     {
       "id": "pldt-text-and-combine-factories",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.fromisoformat",
         "rstimes.Pldt.strptime",
@@ -4449,7 +4449,7 @@
     },
     {
       "id": "pldt-current-time-factories",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.now",
         "rstimes.Pldt.today",
@@ -4599,7 +4599,7 @@
     },
     {
       "id": "pldt-range-endpoints",
-      "page": "guides/pldt-ranges.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.date_range"
       ],
@@ -4628,7 +4628,7 @@
     },
     {
       "id": "pldt-range-native-frequencies",
-      "page": "guides/pldt-ranges.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.date_range"
       ],
@@ -4651,7 +4651,7 @@
     },
     {
       "id": "pldt-range-optional-pandas",
-      "page": "guides/pldt-ranges.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.date_range"
       ],
@@ -4672,7 +4672,7 @@
     },
     {
       "id": "pldt-range-dst-and-validation",
-      "page": "guides/pldt-ranges.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.date_range"
       ],
@@ -4698,7 +4698,7 @@
     },
     {
       "id": "pldt-numpy-input-storage",
-      "page": "guides/pldt-interop.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt",
         "rstimes.Pldt.__init__"
@@ -4729,7 +4729,7 @@
     },
     {
       "id": "pldt-native-column-storage",
-      "page": "guides/pldt-interop.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt",
         "rstimes.Pldt.__init__",
@@ -4758,7 +4758,7 @@
     },
     {
       "id": "pldt-input-conversion-errors",
-      "page": "guides/pldt-interop.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt",
         "rstimes.Pldt.__init__",
@@ -4784,7 +4784,7 @@
     },
     {
       "id": "pldt-native-output-roles",
-      "page": "guides/pldt-output.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.toseconds",
         "rstimes.Pldt.tomicroseconds",
@@ -4833,7 +4833,7 @@
     },
     {
       "id": "pldt-time-table-output",
-      "page": "guides/pldt-output.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.timedf",
         "rstimes.Pldt.utctimedf",
@@ -4860,7 +4860,7 @@
     },
     {
       "id": "pldt-text-output",
-      "page": "guides/pldt-output.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.isoformat",
         "rstimes.Pldt.strftime",
@@ -4892,7 +4892,7 @@
     },
     {
       "id": "pldt-python-object-output",
-      "page": "guides/pldt-output.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.datetime",
         "rstimes.Pldt.timetz",
@@ -4924,7 +4924,7 @@
     },
     {
       "id": "pldt-numpy-output-contract",
-      "page": "guides/pldt-output.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.to_numpy",
         "rstimes.Pldt.__array__"
@@ -4953,7 +4953,7 @@
     },
     {
       "id": "pldt-pandas-native-input",
-      "page": "guides/pldt-pandas-arrow.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt",
         "rstimes.Pldt.__init__"
@@ -4976,7 +4976,7 @@
     },
     {
       "id": "pldt-arrow-timestamp-input",
-      "page": "guides/pldt-pandas-arrow.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt",
         "rstimes.Pldt.__init__",
@@ -5008,7 +5008,7 @@
     },
     {
       "id": "pldt-arrow-factory-roles",
-      "page": "guides/pldt-pandas-arrow.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.fromdate",
         "rstimes.Pldt.fromdatetime",
@@ -5034,7 +5034,7 @@
     },
     {
       "id": "pldt-arrow-input-protocols",
-      "page": "guides/pldt-pandas-arrow.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt",
         "rstimes.Pldt.__init__",
@@ -5061,7 +5061,7 @@
     },
     {
       "id": "pldt-arrow-date-role",
-      "page": "guides/pldt-pandas-arrow.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt",
         "rstimes.Pldt.__init__",
@@ -5084,7 +5084,7 @@
     },
     {
       "id": "pldt-pandas-output-protocol",
-      "page": "guides/pldt-pandas-arrow.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.to_pandas"
       ],
@@ -5141,7 +5141,7 @@
     },
     {
       "id": "pldt-calendar-selectors",
-      "page": "guides/pldt-calendar.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.to_year",
         "rstimes.Pldt.to_curr_year",
@@ -5219,7 +5219,7 @@
     },
     {
       "id": "pldt-calendar-field-replacement",
-      "page": "guides/pldt-calendar.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.to_datetime",
         "rstimes.Pldt.to_date",
@@ -5254,7 +5254,7 @@
     },
     {
       "id": "pldt-calendar-row-arguments",
-      "page": "guides/pldt-calendar.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.to_date",
         "rstimes.Pldt.add",
@@ -5282,7 +5282,7 @@
     },
     {
       "id": "pldt-calendar-relative-components",
-      "page": "guides/pldt-calendar.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.add",
         "rstimes.Pldt.sub",
@@ -5311,7 +5311,7 @@
     },
     {
       "id": "pldt-calendar-period-boundaries",
-      "page": "guides/pldt-boundaries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.to_first_of",
         "rstimes.Pldt.to_last_of",
@@ -5354,7 +5354,7 @@
     },
     {
       "id": "pldt-rounding-snap-fraction",
-      "page": "guides/pldt-boundaries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.snap",
         "rstimes.Pldt.fsp",
@@ -5389,7 +5389,7 @@
     },
     {
       "id": "pldt-timezone-period-edges",
-      "page": "guides/pldt-boundaries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.normalize",
         "rstimes.Pldt.to_start_of",
@@ -5422,7 +5422,7 @@
     },
     {
       "id": "pldt-integer-calendar-queries",
-      "page": "guides/pldt-queries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.year",
         "rstimes.Pldt.month",
@@ -5493,7 +5493,7 @@
     },
     {
       "id": "pldt-boolean-and-leap-queries",
-      "page": "guides/pldt-queries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.is_year",
         "rstimes.Pldt.is_quarter",
@@ -5535,7 +5535,7 @@
     },
     {
       "id": "pldt-iso-struct-query",
-      "page": "guides/pldt-queries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.isocalendar",
         "rstimes.Pldt.isoyear",
@@ -5557,7 +5557,7 @@
     },
     {
       "id": "pldt-timezone-and-now-queries",
-      "page": "guides/pldt-queries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.tzinfo",
         "rstimes.Pldt.tz_available",
@@ -5599,7 +5599,7 @@
     },
     {
       "id": "pldt-all-boundary-difference-units",
-      "page": "guides/pldt-differences.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "polars.Series.pldt.diff"
       ],
@@ -5625,7 +5625,7 @@
     },
     {
       "id": "pldt-inclusive-difference-and-capacity",
-      "page": "guides/pldt-differences.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "polars.Series.pldt.diff"
       ],
@@ -5651,7 +5651,7 @@
     },
     {
       "id": "pldt-difference-target-roles",
-      "page": "guides/pldt-differences.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "polars.Series.pldt.diff"
       ],
@@ -5678,7 +5678,7 @@
     },
     {
       "id": "pldt-delta-field-arithmetic",
-      "page": "guides/pldt-arithmetic.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.__add__",
         "rstimes.Pldt.__radd__",
@@ -5711,7 +5711,7 @@
     },
     {
       "id": "pldt-duration-and-date-operands",
-      "page": "guides/pldt-arithmetic.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.__add__",
         "rstimes.Pldt.__radd__",
@@ -5742,7 +5742,7 @@
     },
     {
       "id": "pldt-numpy-temporal-ufuncs",
-      "page": "guides/pldt-arithmetic.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.__array_ufunc__",
         "rstimes.Pldt.__add__",
@@ -5770,7 +5770,7 @@
     },
     {
       "id": "pldt-application-arithmetic-protocols",
-      "page": "guides/pldt-arithmetic.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.__add__",
         "rstimes.Pldt.__radd__",
@@ -5800,7 +5800,7 @@
     },
     {
       "id": "pldt-core-copy-and-isolation",
-      "page": "guides/pldt-state.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.copy",
         "rstimes.Pldt.__copy__",
@@ -5830,7 +5830,7 @@
     },
     {
       "id": "pldt-business-copy-protocol",
-      "page": "guides/pldt-state.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.copy",
         "rstimes.Pldt.__copy__",
@@ -5863,7 +5863,7 @@
     },
     {
       "id": "pldt-state-and-pickle",
-      "page": "guides/pldt-state.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.__getstate__",
         "rstimes.Pldt.__setstate__",
@@ -5896,7 +5896,7 @@
     },
     {
       "id": "pldt-business-pickle-fresh-process",
-      "page": "guides/pldt-state.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.__reduce__",
         "rstimes.Pldt.__reduce_ex__"
@@ -5923,7 +5923,7 @@
     },
     {
       "id": "pldt-custom-copy-state-hooks",
-      "page": "guides/pldt-state.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.copy",
         "rstimes.Pldt.__copy__",
@@ -6075,7 +6075,7 @@
     },
     {
       "id": "expr-parse-native-and-text",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt",
         "polars.Expr.pldt.parse"
@@ -6109,7 +6109,7 @@
     },
     {
       "id": "expr-parser-configuration-snapshot",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.parse"
       ],
@@ -6138,7 +6138,7 @@
     },
     {
       "id": "expr-numeric-date-factories",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.fromseconds",
         "polars.Expr.pldt.frommicroseconds",
@@ -6172,7 +6172,7 @@
     },
     {
       "id": "expr-calendar-and-date-factories",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.fromordinal",
         "polars.Expr.pldt.fromisocalendar",
@@ -6209,7 +6209,7 @@
     },
     {
       "id": "expr-input-isoformat",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.fromisoformat"
       ],
@@ -6238,7 +6238,7 @@
     },
     {
       "id": "expr-input-strptime",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.strptime"
       ],
@@ -6270,7 +6270,7 @@
     },
     {
       "id": "expr-input-combine-time",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.combine"
       ],
@@ -6301,7 +6301,7 @@
     },
     {
       "id": "expr-calendar-selectors",
-      "page": "guides/expressions-calendar.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.to_year",
         "polars.Expr.pldt.to_curr_year",
@@ -6357,7 +6357,7 @@
     },
     {
       "id": "expr-calendar-fields-and-rows",
-      "page": "guides/expressions-calendar.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.to_datetime",
         "polars.Expr.pldt.to_date",
@@ -6394,7 +6394,7 @@
     },
     {
       "id": "expr-calendar-add-components",
-      "page": "guides/expressions-calendar.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.add"
       ],
@@ -6421,7 +6421,7 @@
     },
     {
       "id": "expr-calendar-sub-components",
-      "page": "guides/expressions-calendar.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.sub"
       ],
@@ -6448,7 +6448,7 @@
     },
     {
       "id": "expr-calendar-as-unit",
-      "page": "guides/expressions-calendar.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.as_unit"
       ],
@@ -6478,7 +6478,7 @@
     },
     {
       "id": "expr-calendar-to-date-capacity",
-      "page": "guides/expressions-calendar.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.to_date"
       ],
@@ -6503,7 +6503,7 @@
     },
     {
       "id": "expr-concrete-delta-rules",
-      "page": "guides/expressions-calendar.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.add_delta",
         "polars.Expr.pldt.sub_delta"
@@ -6535,7 +6535,7 @@
     },
     {
       "id": "expr-period-boundaries",
-      "page": "guides/expressions-boundaries.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.to_first_of",
         "polars.Expr.pldt.to_last_of",
@@ -6572,7 +6572,7 @@
     },
     {
       "id": "expr-rounding-snap-fsp",
-      "page": "guides/expressions-boundaries.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.round",
         "polars.Expr.pldt.ceil",
@@ -6607,7 +6607,7 @@
     },
     {
       "id": "expr-zone-boundaries-and-errors",
-      "page": "guides/expressions-boundaries.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.normalize",
         "polars.Expr.pldt.to_start_of",
@@ -6642,7 +6642,7 @@
     },
     {
       "id": "expr-calendar-integer-and-boolean-queries",
-      "page": "guides/expressions-queries.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.year",
         "polars.Expr.pldt.month",
@@ -6704,7 +6704,7 @@
     },
     {
       "id": "expr-query-row-arguments-and-errors",
-      "page": "guides/expressions-queries.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.is_month",
         "polars.Expr.pldt.is_quarter",
@@ -6739,7 +6739,7 @@
     },
     {
       "id": "expr-all-boundary-differences",
-      "page": "guides/expressions-queries.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.diff"
       ],
@@ -6772,7 +6772,7 @@
     },
     {
       "id": "expr-real-clock-snapshot",
-      "page": "guides/expressions-queries.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.is_past",
         "polars.Expr.pldt.is_future"
@@ -6805,7 +6805,7 @@
     },
     {
       "id": "expr-timezone-operation-roles",
-      "page": "guides/expressions-timezones.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.tz_localize",
         "polars.Expr.pldt.tz_convert",
@@ -6841,7 +6841,7 @@
     },
     {
       "id": "expr-timezone-ambiguity-policies",
-      "page": "guides/expressions-timezones.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.tz_localize",
         "polars.Expr.pldt.is_dst"
@@ -6874,7 +6874,7 @@
     },
     {
       "id": "expr-timezone-gap-policies",
-      "page": "guides/expressions-timezones.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.tz_localize"
       ],
@@ -6905,7 +6905,7 @@
     },
     {
       "id": "expr-timezone-row-queries",
-      "page": "guides/expressions-timezones.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.utcoffset_seconds",
         "polars.Expr.pldt.is_dst"
@@ -6936,7 +6936,7 @@
     },
     {
       "id": "expr-timezone-errors-and-local-default",
-      "page": "guides/expressions-timezones.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.tz_convert",
         "polars.Expr.pldt.tz_localize",
@@ -6968,7 +6968,7 @@
     },
     {
       "id": "expr-native-output-types",
-      "page": "guides/expressions-output.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.toseconds",
         "polars.Expr.pldt.tomicroseconds",
@@ -7006,7 +7006,7 @@
     },
     {
       "id": "expr-time-table-struct-output",
-      "page": "guides/expressions-output.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.timedf",
         "polars.Expr.pldt.utctimedf"
@@ -7037,7 +7037,7 @@
     },
     {
       "id": "expr-text-output-and-locales",
-      "page": "guides/expressions-output.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.isoformat",
         "polars.Expr.pldt.strftime",
@@ -7073,7 +7073,7 @@
     },
     {
       "id": "expr-collected-native-versus-protected-export",
-      "page": "guides/expressions-output.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.add"
       ],
@@ -7102,7 +7102,7 @@
     },
     {
       "id": "expr-logical-domain-window-and-group",
-      "page": "guides/expressions-execution.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.add_delta",
         "polars.Expr.pldt.to_day",
@@ -7134,7 +7134,7 @@
     },
     {
       "id": "expr-concrete-vector-domain",
-      "page": "guides/expressions-execution.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.add_delta"
       ],
@@ -7163,7 +7163,7 @@
     },
     {
       "id": "expr-rule-snapshot-and-dynamic-rejection",
-      "page": "guides/expressions-execution.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.add_delta"
       ],
@@ -7192,7 +7192,7 @@
     },
     {
       "id": "expr-default-callback-snapshot-order",
-      "page": "guides/expressions-execution.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.parse"
       ],
@@ -7221,7 +7221,7 @@
     },
     {
       "id": "expr-native-serialization",
-      "page": "guides/expressions-execution.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.add_delta",
         "polars.Expr.pldt.strftime"
@@ -7250,7 +7250,7 @@
     },
     {
       "id": "inherited-polars-dt-fields",
-      "page": "api/inherited-polars-datetime.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.dt.year",
         "rstimes.Pldt.dt.month",
@@ -7291,7 +7291,7 @@
     },
     {
       "id": "inherited-polars-dt-transformations",
-      "page": "api/inherited-polars-datetime.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.dt.cast_time_unit",
         "rstimes.Pldt.dt.combine",
@@ -7333,7 +7333,7 @@
     },
     {
       "id": "inherited-polars-dt-text-and-scalars",
-      "page": "api/inherited-polars-datetime.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.dt.strftime",
         "rstimes.Pldt.dt.to_string",
@@ -7360,7 +7360,7 @@
     },
     {
       "id": "inherited-polars-dt-duration-role",
-      "page": "api/inherited-polars-datetime.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.dt.total_days",
         "rstimes.Pldt.dt.total_microseconds",
@@ -7390,7 +7390,7 @@
     },
     {
       "id": "inherited-polars-dt-index-protocol",
-      "page": "api/inherited-polars-datetime.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.dt.__getitem__",
         "rstimes.Pldt.dt"
@@ -7416,7 +7416,7 @@
     },
     {
       "id": "inherited-pddt-calendar-fields",
-      "page": "api/inherited-pddt-fields.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.day",
         "rstimes.Pddt.month",
@@ -7457,7 +7457,7 @@
     },
     {
       "id": "inherited-pddt-storage-metadata",
-      "page": "api/inherited-pddt-fields.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.array",
         "rstimes.Pddt.asi8",
@@ -7500,7 +7500,7 @@
     },
     {
       "id": "inherited-pddt-views",
-      "page": "api/inherited-pddt-fields.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.T",
         "rstimes.Pddt.transpose",
@@ -7525,7 +7525,7 @@
     },
     {
       "id": "inherited-pddt-position-selection",
-      "page": "api/inherited-pddt-indexing.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.__getitem__",
         "rstimes.Pddt.__setitem__",
@@ -7548,7 +7548,7 @@
     },
     {
       "id": "inherited-pddt-label-indexers",
-      "page": "api/inherited-pddt-indexing.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.get_loc",
         "rstimes.Pddt.get_indexer",
@@ -7573,7 +7573,7 @@
     },
     {
       "id": "inherited-pddt-time-indexers",
-      "page": "api/inherited-pddt-indexing.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.indexer_at_time",
         "rstimes.Pddt.indexer_between_time",
@@ -7595,7 +7595,7 @@
     },
     {
       "id": "inherited-pddt-label-metadata",
-      "page": "api/inherited-pddt-indexing.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.get_level_values",
         "rstimes.Pddt.droplevel",
@@ -7621,7 +7621,7 @@
     },
     {
       "id": "inherited-pddt-container-selection",
-      "page": "api/inherited-pddt-containers.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.delete",
         "rstimes.Pddt.drop",
@@ -7650,7 +7650,7 @@
     },
     {
       "id": "inherited-pddt-sets-and-ordering",
-      "page": "api/inherited-pddt-containers.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.duplicated",
         "rstimes.Pddt.drop_duplicates",
@@ -7680,7 +7680,7 @@
     },
     {
       "id": "inherited-pddt-align-and-group",
-      "page": "api/inherited-pddt-containers.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.reindex",
         "rstimes.Pddt.join",
@@ -7709,7 +7709,7 @@
     },
     {
       "id": "inherited-pddt-reductions",
-      "page": "api/inherited-pddt-output.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.min",
         "rstimes.Pddt.max",
@@ -7734,7 +7734,7 @@
     },
     {
       "id": "inherited-pddt-array-exports",
-      "page": "api/inherited-pddt-output.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.to_numpy",
         "rstimes.Pddt.astype",
@@ -7757,7 +7757,7 @@
     },
     {
       "id": "inherited-pddt-table-and-period-exports",
-      "page": "api/inherited-pddt-output.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.to_series",
         "rstimes.Pddt.to_frame",
@@ -7779,7 +7779,7 @@
     },
     {
       "id": "inherited-pddt-comparison-protocols",
-      "page": "api/inherited-pddt-protocols.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.__eq__",
         "rstimes.Pddt.__ne__",
@@ -7803,7 +7803,7 @@
     },
     {
       "id": "inherited-pddt-array-protocols",
-      "page": "api/inherited-pddt-protocols.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.__array__",
         "rstimes.Pddt.__array_ufunc__",
@@ -7825,7 +7825,7 @@
     },
     {
       "id": "inherited-pddt-unsupported-protocols",
-      "page": "api/inherited-pddt-protocols.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.__abs__",
         "rstimes.Pddt.__neg__",
@@ -7870,7 +7870,7 @@
     },
     {
       "id": "inherited-pddt-display-protocols",
-      "page": "api/inherited-pddt-protocols.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.__repr__",
         "rstimes.Pddt.__str__",
@@ -7891,7 +7891,7 @@
     },
     {
       "id": "inherited-pddt-legacy-pandas2",
-      "page": "api/inherited-pddt-compatibility.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.format",
         "rstimes.Pddt.holds_integer",
@@ -7918,7 +7918,7 @@
     },
     {
       "id": "inherited-pddt-pandas31-replace",
-      "page": "api/inherited-pddt-compatibility.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.replace"
       ],
@@ -7936,7 +7936,7 @@
     },
     {
       "id": "inherited-pddt-versioned-defaults",
-      "page": "api/inherited-pddt-compatibility.md",
+      "page": "api/host-pandas.md",
       "covers": [
         "rstimes.Pddt.fillna",
         "rstimes.Pddt.take"
@@ -7960,7 +7960,7 @@
     },
     {
       "id": "inherited-pldt-container-metadata",
-      "page": "api/inherited-pldt-container.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.name",
         "rstimes.Pldt.dtype",
@@ -7994,7 +7994,7 @@
     },
     {
       "id": "inherited-pldt-container-selection",
-      "page": "api/inherited-pldt-container.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.__getitem__",
         "rstimes.Pldt.__iter__",
@@ -8027,7 +8027,7 @@
     },
     {
       "id": "inherited-pldt-container-chunks",
-      "page": "api/inherited-pldt-container.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.clone",
         "rstimes.Pldt.rechunk",
@@ -8051,7 +8051,7 @@
     },
     {
       "id": "inherited-pldt-registered-accessor",
-      "page": "api/inherited-pldt-accessors.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.pldt"
       ],
@@ -8070,7 +8070,7 @@
     },
     {
       "id": "inherited-pldt-dtype-accessors",
-      "page": "api/inherited-pldt-accessors.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.arr",
         "rstimes.Pldt.bin",
@@ -8095,7 +8095,7 @@
     },
     {
       "id": "inherited-pldt-generic-extension",
-      "page": "api/inherited-pldt-accessors.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.ext",
         "rstimes.Pldt.ext.storage",
@@ -8116,7 +8116,7 @@
     },
     {
       "id": "inherited-pldt-jax-export",
-      "page": "api/inherited-pldt-optional.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.to_jax"
       ],
@@ -8132,7 +8132,7 @@
     },
     {
       "id": "inherited-pldt-torch-export",
-      "page": "api/inherited-pldt-optional.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.to_torch"
       ],
@@ -8148,7 +8148,7 @@
     },
     {
       "id": "inherited-pldt-plotting",
-      "page": "api/inherited-pldt-optional.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.plot",
         "rstimes.Pldt.plot.line",
@@ -8167,7 +8167,7 @@
     },
     {
       "id": "inherited-pldt-native-missing-dependencies",
-      "page": "api/inherited-pldt-optional-dependencies.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.to_jax",
         "rstimes.Pldt.to_torch",
@@ -8190,7 +8190,7 @@
     },
     {
       "id": "inherited-pldt-numeric-rejections",
-      "page": "api/inherited-pldt-numeric.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.__abs__",
         "rstimes.Pldt.__and__",
@@ -8282,7 +8282,7 @@
     },
     {
       "id": "inherited-pldt-native-date-extrema",
-      "page": "api/inherited-pldt-numeric.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.__pos__",
         "rstimes.Pldt.cum_max",
@@ -8310,7 +8310,7 @@
     },
     {
       "id": "inherited-pldt-physical-numerical-kernels",
-      "page": "api/inherited-pldt-numeric.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.sqrt",
         "rstimes.Pldt.cbrt",
@@ -8333,7 +8333,7 @@
     },
     {
       "id": "inherited-pldt-exponential-tick-statistics",
-      "page": "api/inherited-pldt-numeric.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.ewm_mean",
         "rstimes.Pldt.ewm_sum",
@@ -8357,7 +8357,7 @@
     },
     {
       "id": "inherited-pldt-native-peak-boundaries",
-      "page": "api/inherited-pldt-numeric.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.peak_min",
         "rstimes.Pldt.peak_max"
@@ -8380,7 +8380,7 @@
     },
     {
       "id": "inherited-pldt-native-comparisons",
-      "page": "api/inherited-pldt-comparisons.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.__eq__",
         "rstimes.Pldt.__ne__",
@@ -8413,7 +8413,7 @@
     },
     {
       "id": "inherited-pldt-native-membership",
-      "page": "api/inherited-pldt-comparisons.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.is_in",
         "rstimes.Pldt.is_between",
@@ -8443,7 +8443,7 @@
     },
     {
       "id": "inherited-pldt-native-display-and-hash",
-      "page": "api/inherited-pldt-comparisons.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.__bool__",
         "rstimes.Pldt.__hash__",
@@ -8467,7 +8467,7 @@
     },
     {
       "id": "inherited-pldt-native-reflected-subtraction",
-      "page": "api/inherited-pldt-comparisons.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.__rsub__"
       ],
@@ -8486,7 +8486,7 @@
     },
     {
       "id": "inherited-pldt-native-frame-and-dummies",
-      "page": "api/inherited-pldt-representations.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.to_frame",
         "rstimes.Pldt.to_dummies"
@@ -8506,7 +8506,7 @@
     },
     {
       "id": "inherited-pldt-native-initialization-text",
-      "page": "api/inherited-pldt-representations.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.to_init_repr"
       ],
@@ -8525,7 +8525,7 @@
     },
     {
       "id": "inherited-pldt-exact-native-reconstruction",
-      "page": "api/inherited-pldt-representations.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.to_init_repr"
       ],
@@ -8547,7 +8547,7 @@
     },
     {
       "id": "inherited-pldt-native-fills-and-casts",
-      "page": "api/inherited-pldt-transformations.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.alias",
         "rstimes.Pldt.rename",
@@ -8577,7 +8577,7 @@
     },
     {
       "id": "inherited-pldt-native-fill-and-shift",
-      "page": "api/inherited-pldt-transformations.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.fill_null",
         "rstimes.Pldt.shift"
@@ -8597,7 +8597,7 @@
     },
     {
       "id": "inherited-pldt-native-replacement",
-      "page": "api/inherited-pldt-transformations.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.replace",
         "rstimes.Pldt.replace_strict",
@@ -8620,7 +8620,7 @@
     },
     {
       "id": "inherited-pldt-native-mutation",
-      "page": "api/inherited-pldt-transformations.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.extend",
         "rstimes.Pldt.extend_constant",
@@ -8643,7 +8643,7 @@
     },
     {
       "id": "inherited-pldt-native-nesting-and-sampling",
-      "page": "api/inherited-pldt-transformations.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.repeat_by",
         "rstimes.Pldt.implode",
@@ -8667,7 +8667,7 @@
     },
     {
       "id": "inherited-pldt-native-summaries",
-      "page": "api/inherited-pldt-analysis.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.min",
         "rstimes.Pldt.max",
@@ -8697,7 +8697,7 @@
     },
     {
       "id": "inherited-pldt-native-ordering",
-      "page": "api/inherited-pldt-analysis.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.mode",
         "rstimes.Pldt.unique",
@@ -8725,7 +8725,7 @@
     },
     {
       "id": "inherited-pldt-native-search",
-      "page": "api/inherited-pldt-analysis.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.index_of",
         "rstimes.Pldt.search_sorted"
@@ -8745,7 +8745,7 @@
     },
     {
       "id": "inherited-pldt-native-binning",
-      "page": "api/inherited-pldt-analysis.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.bin_intervals",
         "rstimes.Pldt.bin_ranks",
@@ -8769,7 +8769,7 @@
     },
     {
       "id": "inherited-pldt-rle",
-      "page": "api/inherited-pldt-analysis.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.rle"
       ],
@@ -8789,7 +8789,7 @@
     },
     {
       "id": "inherited-pldt-rle-id",
-      "page": "api/inherited-pldt-analysis.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.rle_id"
       ],
@@ -8809,7 +8809,7 @@
     },
     {
       "id": "inherited-pldt-ns-adjacent-diff",
-      "page": "api/inherited-pldt-analysis.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.diff"
       ],
@@ -8832,7 +8832,7 @@
     },
     {
       "id": "inherited-pldt-date-callback",
-      "page": "api/inherited-pldt-analysis.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.map_elements"
       ],
@@ -8853,7 +8853,7 @@
     },
     {
       "id": "inherited-pldt-date-summary",
-      "page": "api/inherited-pldt-analysis.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.describe"
       ],
@@ -8874,7 +8874,7 @@
     },
     {
       "id": "inherited-pldt-native-row-windows",
-      "page": "api/inherited-pldt-windows.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.rolling_min",
         "rstimes.Pldt.rolling_max",
@@ -8898,7 +8898,7 @@
     },
     {
       "id": "inherited-pldt-native-time-windows",
-      "page": "api/inherited-pldt-windows.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.rolling_min_by",
         "rstimes.Pldt.rolling_max_by",
@@ -8922,7 +8922,7 @@
     },
     {
       "id": "inherited-pldt-native-window-statistics",
-      "page": "api/inherited-pldt-windows.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.rolling_std",
         "rstimes.Pldt.rolling_std_by",
@@ -8944,7 +8944,7 @@
     },
     {
       "id": "inherited-pldt-native-window-boundaries",
-      "page": "api/inherited-pldt-windows.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.rolling_kurtosis",
         "rstimes.Pldt.rolling_skew",
@@ -8968,7 +8968,7 @@
     },
     {
       "id": "inherited-pldt-native-sql",
-      "page": "api/inherited-pldt-sql.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.sql"
       ],
@@ -8987,7 +8987,7 @@
     },
     {
       "id": "inherited-pldt-native-arrow",
-      "page": "api/inherited-pldt-arrow.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.to_arrow",
         "rstimes.Pldt.__arrow_c_stream__"
@@ -9178,7 +9178,7 @@
     },
     {
       "id": "delta-native-array-priority-metadata",
-      "page": "api/inherited-delta.md",
+      "page": "api/host-python.md",
       "covers": [
         "rstimes.Delta.__array_priority__"
       ],
@@ -9198,7 +9198,7 @@
     },
     {
       "id": "inherited-pldt-native-reflected-matrix",
-      "page": "api/inherited-pldt-numeric.md",
+      "page": "api/host-polars.md",
       "covers": [
         "rstimes.Pldt.__rmatmul__"
       ],
@@ -9219,7 +9219,7 @@
     },
     {
       "id": "pddt-native-array-dispatch-protocols",
-      "page": "api/array-dispatch-protocols.md",
+      "page": "api/host-python.md",
       "covers": [
         "rstimes.Pddt.__array_wrap__",
         "rstimes.Pddt.__array_priority__",
@@ -9286,7 +9286,7 @@
     },
     {
       "id": "optional-missing-pandas",
-      "page": "compatibility/optional-dependencies.md",
+      "page": "compatibility/index.md",
       "format": "python",
       "covers": [
         "rstimes.Pddt"
@@ -11416,7 +11416,7 @@
         "convert-instant"
       ],
       "reviewed": true,
-      "page": "guides/pldt-factories.md"
+      "page": "guides/pldt.md"
     },
     {
       "id": "pldt-unsigned-calendar-columns",
@@ -11450,7 +11450,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-factories.md"
+      "page": "guides/pldt.md"
     },
     {
       "id": "pldt-combine-precise-clock",
@@ -11476,7 +11476,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-factories.md"
+      "page": "guides/pldt.md"
     },
     {
       "id": "pldt-local-daily-schedule",
@@ -11503,7 +11503,7 @@
         "native-range"
       ],
       "reviewed": true,
-      "page": "guides/pldt-ranges.md"
+      "page": "guides/pldt.md"
     },
     {
       "id": "pldt-subdivide-nanos-range",
@@ -11533,7 +11533,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/pldt-ranges.md"
+      "page": "guides/pldt.md"
     },
     {
       "id": "pldt-custom-holiday-range",
@@ -11559,7 +11559,7 @@
         "holiday"
       ],
       "reviewed": true,
-      "page": "guides/pldt-ranges.md"
+      "page": "guides/pldt.md"
     },
     {
       "id": "pldt-fit-next-month-end",
@@ -11588,7 +11588,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-calendar.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-replace-fields-positionally",
@@ -11615,11 +11615,11 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-calendar.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-series-replace",
-      "page": "guides/pldt-calendar.md",
+      "page": "guides/pldt-operations.md",
       "format": "python",
       "profiles": [
         "current",
@@ -11671,7 +11671,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-calendar.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-exact-month-boundary",
@@ -11702,7 +11702,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-boundaries.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-round-ties-even",
@@ -11728,7 +11728,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-boundaries.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-snap-period-start",
@@ -11754,7 +11754,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-boundaries.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-calendar-day-versus-duration",
@@ -11788,7 +11788,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-arithmetic.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-series-delta-precision",
@@ -11817,11 +11817,11 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-arithmetic.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-native-adjacent-diff",
-      "page": "guides/pldt-differences.md",
+      "page": "guides/pldt-operations.md",
       "format": "contract",
       "covers": [
         "rstimes.Pldt.diff"
@@ -11842,7 +11842,7 @@
     },
     {
       "id": "pldt-native-paired-subtraction",
-      "page": "guides/pldt-differences.md",
+      "page": "guides/pldt-operations.md",
       "format": "contract",
       "covers": [
         "rstimes.Pldt.__sub__"
@@ -11887,11 +11887,11 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-differences.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-series-diff",
-      "page": "guides/pldt-differences.md",
+      "page": "guides/pldt-operations.md",
       "format": "python",
       "profiles": [
         "current",
@@ -11939,7 +11939,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-differences.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-match-calendar-month",
@@ -11969,7 +11969,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-queries.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-extract-iso-week-struct",
@@ -11997,7 +11997,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-queries.md"
+      "page": "guides/pldt-operations.md"
     },
     {
       "id": "pldt-attach-and-convert-zone",
@@ -12112,7 +12112,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-output.md"
+      "page": "guides/pldt-interop-state.md"
     },
     {
       "id": "pldt-format-exact-fraction",
@@ -12139,7 +12139,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-output.md"
+      "page": "guides/pldt-interop-state.md"
     },
     {
       "id": "pldt-export-python-datetime",
@@ -12174,7 +12174,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-output.md"
+      "page": "guides/pldt-interop-state.md"
     },
     {
       "id": "pldt-numpy-explicit-nat-collision",
@@ -12201,7 +12201,7 @@
         "OverflowError"
       ],
       "reviewed": true,
-      "page": "guides/pldt-output.md"
+      "page": "guides/pldt-interop-state.md"
     },
     {
       "id": "pldt-read-numpy-seconds",
@@ -12230,7 +12230,7 @@
         "capacity-error"
       ],
       "reviewed": true,
-      "page": "guides/pldt-interop.md"
+      "page": "guides/pldt-interop-state.md"
     },
     {
       "id": "pldt-capture-date-column",
@@ -12257,7 +12257,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-interop.md"
+      "page": "guides/pldt-interop-state.md"
     },
     {
       "id": "pldt-read-index-utc-instants",
@@ -12285,7 +12285,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-pandas-arrow.md"
+      "page": "guides/pldt-interop-state.md"
     },
     {
       "id": "pldt-arrow-valid-endpoint-roundtrip",
@@ -12318,7 +12318,7 @@
         "OverflowError"
       ],
       "reviewed": true,
-      "page": "guides/pldt-pandas-arrow.md"
+      "page": "guides/pldt-interop-state.md"
     },
     {
       "id": "pldt-copy-business-column",
@@ -12349,7 +12349,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-state.md"
+      "page": "guides/pldt-interop-state.md"
     },
     {
       "id": "pldt-pickle-min-tick",
@@ -12380,11 +12380,11 @@
         "restored-column-name"
       ],
       "reviewed": true,
-      "page": "guides/pldt-state.md"
+      "page": "guides/pldt-interop-state.md"
     },
     {
       "id": "expr-input-execution-helper",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "format": "contract",
       "covers": [],
       "profiles": [
@@ -12476,7 +12476,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-inputs.md"
+      "page": "guides/expressions.md"
     },
     {
       "id": "expr-native-unsigned-calendar",
@@ -12506,7 +12506,8 @@
         "eager = frame.select(expr)",
         "collected = query.collect()",
         "assert eager.schema == schema == collected.schema",
-        "assert eager.equals(collected)"
+        "assert eager.equals(collected)",
+        "for vis_expr, col_name, expected_phys in [(iso_expr, 'iso', [1709164800000000, 1677715200000000, None]), (ord_expr, 'ord', [-62135596800000000, -62135683200000000, None])]:\n    q = frame.lazy().select(vis_expr)\n    s = q.collect_schema()\n    ea = frame.select(vis_expr)\n    co = q.collect()\n    assert ea.schema == s == co.schema == {col_name: pl.Datetime('us')}\n    assert ea.equals(co) and co[col_name].to_physical().to_list() == expected_phys"
       ],
       "scenarios": [
         "calendar-factory",
@@ -12517,7 +12518,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-inputs.md"
+      "page": "guides/expressions.md"
     },
     {
       "id": "expr-strptime-chosen-resolution",
@@ -12556,7 +12557,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-inputs.md"
+      "page": "guides/expressions.md"
     },
     {
       "id": "expr-report-invalid-row",
@@ -12594,7 +12595,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-inputs.md"
+      "page": "guides/expressions.md"
     },
     {
       "id": "expr-fit-date-in-next-month",
@@ -12632,7 +12633,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-calendar.md"
+      "page": "guides/expressions-operations.md"
     },
     {
       "id": "expr-replace-field-by-column",
@@ -12669,7 +12670,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-calendar.md"
+      "page": "guides/expressions-operations.md"
     },
     {
       "id": "expr-apply-concrete-delta",
@@ -12692,7 +12693,6 @@
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'event': pl.Datetime('ns')}",
         "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Datetime('ns')}\n    assert column.to_physical().to_list() == [123456790,None]",
-        "opposite = pl.col('event').pldt.sub_delta(Delta(nanoseconds=1))",
         "assert type(opposite) is pl.Expr",
         "query = frame.lazy().select(opposite)",
         "assert query.collect_schema() == {'event': pl.Datetime('ns')}",
@@ -12714,7 +12714,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-calendar.md"
+      "page": "guides/expressions-operations.md"
     },
     {
       "id": "expr-find-exact-month-end",
@@ -12747,7 +12747,8 @@
         "eager = frame.select(expr)",
         "collected = query.collect()",
         "assert eager.schema == schema == collected.schema",
-        "assert eager.equals(collected)"
+        "assert eager.equals(collected)",
+        "q_end = frame.lazy().select(check_end)\ns_end = q_end.collect_schema()\nea_end = frame.select(check_end)\nco_end = q_end.collect()\nassert ea_end.schema == s_end == co_end.schema == {'at_end': pl.Boolean}\nassert ea_end.equals(co_end) and co_end['at_end'].to_list() == [True, False]"
       ],
       "scenarios": [
         "calendar-month",
@@ -12759,7 +12760,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-boundaries.md"
+      "page": "guides/expressions-operations.md"
     },
     {
       "id": "expr-round-signed-ticks",
@@ -12798,7 +12799,8 @@
         "eager = frame.select(expr)",
         "collected = query.collect()",
         "assert eager.schema == schema == collected.schema",
-        "assert eager.equals(collected)"
+        "assert eager.equals(collected)",
+        "for vis_expr, col_name, expected_phys in [(up, 'up', [2000, 3000, -1000, None]), (down, 'down', [1000, 2000, -2000, None])]:\n    q = frame.lazy().select(vis_expr)\n    s = q.collect_schema()\n    ea = frame.select(vis_expr)\n    co = q.collect()\n    assert ea.schema == s == co.schema == {col_name: pl.Datetime('ns')}\n    assert ea.equals(co) and co[col_name].to_physical().to_list() == expected_phys"
       ],
       "scenarios": [
         "signed-date-rounding",
@@ -12810,7 +12812,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-boundaries.md"
+      "page": "guides/expressions-operations.md"
     },
     {
       "id": "expr-match-month-column",
@@ -12833,11 +12835,10 @@
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'match': pl.Boolean}",
         "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['match']\n    assert type(column) is pl.Series and result.schema == {'match': pl.Boolean}\n    assert column.to_list() == [True,False,False]",
-        "calendar_month = pl.col('event').pldt.month",
         "assert type(calendar_month) is pl.Expr",
         "query = frame.lazy().select(calendar_month)",
-        "assert query.collect_schema() == {'event': pl.Int64}",
-        "for result in (frame.select(calendar_month), query.collect(), query.collect(engine='streaming')):\n    column = result['event']\n    assert type(column) is pl.Series and result.schema == {'event': pl.Int64}\n    assert column.to_list() == [1,2,None]",
+        "assert query.collect_schema() == {'cal_month': pl.Int64}",
+        "for result in (frame.select(calendar_month), query.collect(), query.collect(engine='streaming')):\n    column = result['cal_month']\n    assert type(column) is pl.Series and result.schema == {'cal_month': pl.Int64}\n    assert column.to_list() == [1,2,None]",
         "query = frame.lazy().select(expr)",
         "schema = query.collect_schema()",
         "eager = frame.select(expr)",
@@ -12854,7 +12855,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-queries.md"
+      "page": "guides/expressions-operations.md"
     },
     {
       "id": "expr-count-month-crossings",
@@ -12891,7 +12892,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-queries.md"
+      "page": "guides/expressions-operations.md"
     },
     {
       "id": "expr-iso-field-structure",
@@ -12928,7 +12929,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-queries.md",
+      "page": "guides/expressions-operations.md",
       "execution_modes": [
         "select",
         "collect",
@@ -12977,7 +12978,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-timezones.md"
+      "page": "guides/expressions-timezones-output.md"
     },
     {
       "id": "expr-shift-daylight-saving-gap",
@@ -13021,7 +13022,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-timezones.md"
+      "page": "guides/expressions-timezones-output.md"
     },
     {
       "id": "expr-select-time-field-from-struct",
@@ -13044,11 +13045,10 @@
         "query = frame.lazy().select(expr)",
         "assert query.collect_schema() == {'hour': pl.Int8}",
         "for result in (frame.select(expr), query.collect(), query.collect(engine='streaming')):\n    column = result['hour']\n    assert type(column) is pl.Series and result.schema == {'hour': pl.Int8}\n    assert column.to_list() == [8,None]",
-        "utc_hour = pl.col('event').pldt.utctimedf().struct.field('tm_hour').alias('hour')",
         "assert type(utc_hour) is pl.Expr",
         "query = frame.lazy().select(utc_hour)",
-        "assert query.collect_schema() == {'hour': pl.Int8}",
-        "for result in (frame.select(utc_hour), query.collect(), query.collect(engine='streaming')):\n    column = result['hour']\n    assert type(column) is pl.Series and result.schema == {'hour': pl.Int8}\n    assert column.to_list() == [0,None]",
+        "assert query.collect_schema() == {'utc_hour': pl.Int8}",
+        "for result in (frame.select(utc_hour), query.collect(), query.collect(engine='streaming')):\n    column = result['utc_hour']\n    assert type(column) is pl.Series and result.schema == {'utc_hour': pl.Int8}\n    assert column.to_list() == [0,None]",
         "query = frame.lazy().select(expr)",
         "schema = query.collect_schema()",
         "eager = frame.select(expr)",
@@ -13065,7 +13065,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-output.md"
+      "page": "guides/expressions-timezones-output.md"
     },
     {
       "id": "expr-format-iso-to-text",
@@ -13104,7 +13104,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-output.md"
+      "page": "guides/expressions-timezones-output.md"
     },
     {
       "id": "expr-broadcast-group-offset",
@@ -13145,7 +13145,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-execution.md"
+      "page": "guides/expressions.md"
     },
     {
       "id": "expr-freeze-parser-default",
@@ -13188,7 +13188,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-execution.md"
+      "page": "guides/expressions.md"
     },
     {
       "id": "expr-restore-native-query",
@@ -13230,7 +13230,7 @@
         "collect"
       ],
       "reviewed": true,
-      "page": "guides/expressions-execution.md"
+      "page": "guides/expressions.md"
     },
     {
       "id": "ref-configs-allocate-order",
@@ -13256,7 +13256,7 @@
         "state"
       ],
       "reviewed": true,
-      "page": "api/inherited-configs.md"
+      "page": "api/host-python.md"
     },
     {
       "id": "ref-delta-default-format",
@@ -13281,7 +13281,7 @@
         "Delta"
       ],
       "reviewed": true,
-      "page": "api/inherited-delta.md"
+      "page": "api/host-python.md"
     },
     {
       "id": "ref-pydt-clock-output",
@@ -13311,7 +13311,7 @@
         "microseconds"
       ],
       "reviewed": true,
-      "page": "api/inherited-pydt.md"
+      "page": "api/host-python.md"
     },
     {
       "id": "ref-parse-field-error",
@@ -13393,7 +13393,7 @@
         "NaT"
       ],
       "reviewed": true,
-      "page": "api/array-dispatch-protocols.md"
+      "page": "api/host-python.md"
     },
     {
       "id": "ref-pddt-native-field",
@@ -13419,7 +13419,7 @@
         "NaT"
       ],
       "reviewed": true,
-      "page": "api/inherited-pddt-fields.md"
+      "page": "api/host-pandas.md"
     },
     {
       "id": "ref-pddt-take-missing",
@@ -13445,7 +13445,7 @@
         "NaT"
       ],
       "reviewed": true,
-      "page": "api/inherited-pddt-compatibility.md"
+      "page": "api/host-pandas.md"
     },
     {
       "id": "ref-pddt-exact-label",
@@ -13470,7 +13470,7 @@
         "KeyError"
       ],
       "reviewed": true,
-      "page": "api/inherited-pddt-indexing.md"
+      "page": "api/host-pandas.md"
     },
     {
       "id": "ref-pddt-drop-missing-duplicates",
@@ -13496,7 +13496,7 @@
         "NaT"
       ],
       "reviewed": true,
-      "page": "api/inherited-pddt-containers.md"
+      "page": "api/host-pandas.md"
     },
     {
       "id": "ref-pddt-export-index-series",
@@ -13524,7 +13524,7 @@
         "NaT"
       ],
       "reviewed": true,
-      "page": "api/inherited-pddt-output.md"
+      "page": "api/host-pandas.md"
     },
     {
       "id": "ref-pddt-numpy-equality",
@@ -13550,7 +13550,7 @@
         "NaT"
       ],
       "reviewed": true,
-      "page": "api/inherited-pddt-protocols.md"
+      "page": "api/host-pandas.md"
     },
     {
       "id": "ref-pldt-native-gather",
@@ -13577,7 +13577,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-container.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "ref-pldt-native-fill",
@@ -13603,7 +13603,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-transformations.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "ref-pldt-native-argmin",
@@ -13628,7 +13628,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-analysis.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "ref-pldt-native-rolling-min",
@@ -13654,7 +13654,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-windows.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "ref-pldt-native-date-comparison",
@@ -13679,7 +13679,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-comparisons.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "ref-pldt-native-frame",
@@ -13707,7 +13707,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-representations.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "ref-pldt-native-lower-bound",
@@ -13733,7 +13733,7 @@
         "valid-minimum"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-numeric.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "ref-pldt-native-registered-accessor",
@@ -13761,7 +13761,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-accessors.md"
+      "page": "guides/pldt.md"
     },
     {
       "id": "ref-pldt-native-epoch",
@@ -13789,7 +13789,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "api/inherited-polars-datetime.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "ref-pldt-native-arrow-array",
@@ -13815,7 +13815,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-arrow.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "ref-pldt-native-sql-sort",
@@ -13841,7 +13841,7 @@
         "timezone"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-sql.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "ref-pldt-missing-torch",
@@ -13868,7 +13868,7 @@
         "ModuleNotFoundError"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-optional-dependencies.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "ref-pldt-torch-integer-ticks",
@@ -13895,7 +13895,7 @@
         "validity"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-optional.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "compat-reject-custom-date-target",
@@ -14292,7 +14292,7 @@
         "null"
       ],
       "reviewed": true,
-      "page": "api/inherited-pldt-transformations.md"
+      "page": "api/host-polars.md"
     },
     {
       "id": "pydt-english-ctime",
@@ -14360,7 +14360,7 @@
         "windows-full"
       ],
       "reviewed": true,
-      "page": "guides/expressions-calendar.md",
+      "page": "guides/expressions-operations.md",
       "expectation_basis": "-1500 ns is between -2 and -1 us and the earlier tick is -2.",
       "scenarios": [
         "target-us",
@@ -14401,7 +14401,7 @@
         "windows-full"
       ],
       "reviewed": true,
-      "page": "guides/pldt-differences.md",
+      "page": "guides/pldt-operations.md",
       "expectation_basis": "2002 us minus 1001 us is 1001 us. The first and missing rows have no adjacent difference.",
       "scenarios": [
         "inherited-adjacent-difference",
@@ -14489,7 +14489,7 @@
         "invalid-anchor"
       ],
       "reviewed": true,
-      "page": "guides/pldt-ranges.md"
+      "page": "guides/pldt.md"
     },
     {
       "id": "pldt-wide-tick-error",
@@ -14514,11 +14514,11 @@
         "null"
       ],
       "reviewed": true,
-      "page": "guides/pldt-factories.md"
+      "page": "guides/pldt.md"
     },
     {
       "id": "pldt-series-fromseconds",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "polars.Series.pldt.fromseconds"
       ],
@@ -14548,7 +14548,7 @@
     },
     {
       "id": "pldt-expr-fromseconds",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.fromseconds"
       ],
@@ -14586,7 +14586,7 @@
     },
     {
       "id": "pldt-series-add",
-      "page": "guides/pldt-calendar.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "polars.Series.pldt.add"
       ],
@@ -14611,7 +14611,7 @@
     },
     {
       "id": "pldt-series-snap",
-      "page": "guides/pldt-boundaries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "polars.Series.pldt.snap"
       ],
@@ -14636,7 +14636,7 @@
     },
     {
       "id": "pldt-series-isocalendar",
-      "page": "guides/pldt-output.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "polars.Series.pldt.isocalendar"
       ],
@@ -14664,7 +14664,7 @@
     },
     {
       "id": "pldt-series-toseconds",
-      "page": "guides/pldt-output.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "polars.Series.pldt.toseconds"
       ],
@@ -14689,7 +14689,7 @@
     },
     {
       "id": "pldt-series-tomicroseconds",
-      "page": "guides/pldt-output.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "polars.Series.pldt.tomicroseconds"
       ],
@@ -14714,7 +14714,7 @@
     },
     {
       "id": "pldt-series-timestamp",
-      "page": "guides/pldt-output.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "polars.Series.pldt.timestamp"
       ],
@@ -14739,7 +14739,7 @@
     },
     {
       "id": "pldt-series-strftime",
-      "page": "guides/pldt-output.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "polars.Series.pldt.strftime"
       ],
@@ -14764,7 +14764,7 @@
     },
     {
       "id": "pldt-series-strptime",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "polars.Series.pldt.strptime"
       ],
@@ -14789,7 +14789,7 @@
     },
     {
       "id": "pldt-series-frommicroseconds",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "polars.Series.pldt.frommicroseconds"
       ],
@@ -14814,7 +14814,7 @@
     },
     {
       "id": "pldt-series-fromtimestamp",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "polars.Series.pldt.fromtimestamp"
       ],
@@ -14839,7 +14839,7 @@
     },
     {
       "id": "pldt-series-datetime",
-      "page": "guides/pldt-output.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "polars.Series.pldt.datetime"
       ],
@@ -14865,7 +14865,7 @@
     },
     {
       "id": "pldt-expr-snap",
-      "page": "guides/expressions-boundaries.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.snap"
       ],
@@ -14902,7 +14902,7 @@
     },
     {
       "id": "pldt-expr-toseconds",
-      "page": "guides/expressions-output.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.toseconds"
       ],
@@ -14939,7 +14939,7 @@
     },
     {
       "id": "pldt-expr-tomicroseconds",
-      "page": "guides/expressions-output.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.tomicroseconds"
       ],
@@ -14976,7 +14976,7 @@
     },
     {
       "id": "pldt-expr-timestamp",
-      "page": "guides/expressions-output.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.timestamp"
       ],
@@ -15013,7 +15013,7 @@
     },
     {
       "id": "pldt-expr-strftime",
-      "page": "guides/expressions-output.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.strftime"
       ],
@@ -15050,7 +15050,7 @@
     },
     {
       "id": "pldt-expr-frommicroseconds",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.frommicroseconds"
       ],
@@ -15087,7 +15087,7 @@
     },
     {
       "id": "pldt-expr-fromtimestamp",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.fromtimestamp"
       ],
@@ -15180,7 +15180,7 @@
     },
     {
       "id": "reader-pldt-month-boundaries",
-      "page": "guides/pldt-boundaries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.to_first_of",
         "rstimes.Pldt.to_start_of",
@@ -15209,7 +15209,7 @@
     },
     {
       "id": "reader-series-month-boundaries",
-      "page": "guides/pldt-boundaries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "polars.Series.pldt.to_first_of",
         "polars.Series.pldt.to_start_of",
@@ -15238,7 +15238,7 @@
     },
     {
       "id": "reader-expr-month-boundaries",
-      "page": "guides/expressions-boundaries.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.to_first_of",
         "polars.Expr.pldt.to_start_of",
@@ -15287,7 +15287,8 @@
         "eager = frame.select(end)",
         "collected = query.collect()",
         "assert eager.schema == schema == collected.schema",
-        "assert eager.equals(collected)"
+        "assert eager.equals(collected)",
+        "for vis_expr in (is_first, is_start):\n    q = frame.lazy().select(vis_expr)\n    s = q.collect_schema()\n    ea = frame.select(vis_expr)\n    co = q.collect()\n    assert ea.schema == s == co.schema\n    assert ea.equals(co)"
       ]
     },
     {
@@ -15342,7 +15343,7 @@
     },
     {
       "id": "reader-pldt-month-and-fields",
-      "page": "guides/pldt-calendar.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.to_next_month",
         "rstimes.Pldt.to_datetime",
@@ -15368,7 +15369,7 @@
     },
     {
       "id": "reader-series-month-and-fields",
-      "page": "guides/pldt-calendar.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "polars.Series.pldt.to_next_month",
         "polars.Series.pldt.to_datetime"
@@ -15393,7 +15394,7 @@
     },
     {
       "id": "reader-expr-month-and-fields",
-      "page": "guides/expressions-calendar.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.to_next_month",
         "polars.Expr.pldt.to_datetime"
@@ -15537,7 +15538,7 @@
     },
     {
       "id": "reader-expr-timezone-choices",
-      "page": "guides/expressions-timezones.md",
+      "page": "guides/expressions-timezones-output.md",
       "covers": [
         "polars.Expr.pldt.tz_localize",
         "polars.Expr.pldt.tz_convert",
@@ -15645,7 +15646,7 @@
     },
     {
       "id": "reader-pldt-three-epoch-inputs",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.fromseconds",
         "rstimes.Pldt.fromtimestamp",
@@ -15717,7 +15718,7 @@
     },
     {
       "id": "reader-pldt-datetime-source-zone",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.fromdatetime"
       ],
@@ -15741,7 +15742,7 @@
     },
     {
       "id": "reader-series-datetime-source-zone",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "polars.Series.pldt.fromdatetime"
       ],
@@ -15765,7 +15766,7 @@
     },
     {
       "id": "reader-expr-datetime-source-zone",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.fromdatetime"
       ],
@@ -15825,7 +15826,7 @@
     },
     {
       "id": "reader-pldt-iso-text",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.fromisoformat"
       ],
@@ -15849,7 +15850,7 @@
     },
     {
       "id": "reader-series-iso-text",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "polars.Series.pldt.fromisoformat"
       ],
@@ -15873,7 +15874,7 @@
     },
     {
       "id": "reader-expr-iso-text",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.fromisoformat"
       ],
@@ -15927,7 +15928,7 @@
     },
     {
       "id": "reader-pldt-numpy-date-input",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.fromdatetime64"
       ],
@@ -15974,7 +15975,7 @@
     },
     {
       "id": "reader-series-combine-clock",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "polars.Series.pldt.combine"
       ],
@@ -15998,7 +15999,7 @@
     },
     {
       "id": "reader-expr-combine-clock",
-      "page": "guides/expressions-inputs.md",
+      "page": "guides/expressions.md",
       "covers": [
         "polars.Expr.pldt.combine"
       ],
@@ -16081,7 +16082,7 @@
     },
     {
       "id": "reader-pldt-second-grid",
-      "page": "guides/pldt-boundaries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "rstimes.Pldt.fsp"
       ],
@@ -16105,7 +16106,7 @@
     },
     {
       "id": "reader-series-second-grid",
-      "page": "guides/pldt-boundaries.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "polars.Series.pldt.round",
         "polars.Series.pldt.ceil",
@@ -16132,7 +16133,7 @@
     },
     {
       "id": "reader-expr-second-grid",
-      "page": "guides/expressions-boundaries.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.round",
         "polars.Expr.pldt.ceil",
@@ -16207,7 +16208,7 @@
     },
     {
       "id": "reader-series-subtract-delta",
-      "page": "guides/pldt-arithmetic.md",
+      "page": "guides/pldt-operations.md",
       "covers": [
         "polars.Series.pldt.sub_delta"
       ],
@@ -16231,7 +16232,7 @@
     },
     {
       "id": "reader-expr-subtract-delta",
-      "page": "guides/expressions-calendar.md",
+      "page": "guides/expressions-operations.md",
       "covers": [
         "polars.Expr.pldt.sub_delta"
       ],
@@ -16262,7 +16263,7 @@
     },
     {
       "id": "reader-pldt-formatted-text",
-      "page": "guides/pldt-factories.md",
+      "page": "guides/pldt.md",
       "covers": [
         "rstimes.Pldt.strptime"
       ],
@@ -16286,7 +16287,7 @@
     },
     {
       "id": "reader-pldt-numpy-temporal-arithmetic",
-      "page": "guides/pldt-interop.md",
+      "page": "guides/pldt-interop-state.md",
       "covers": [
         "rstimes.Pldt.__array_ufunc__"
       ],
@@ -16343,7 +16344,7 @@
     },
     {
       "id": "pldt-add-calendar-month",
-      "page": "guides/pldt-calendar.md",
+      "page": "guides/pldt-operations.md",
       "format": "python",
       "covers": [
         "rstimes.Pldt.add"

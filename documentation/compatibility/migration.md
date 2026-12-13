@@ -1,51 +1,88 @@
-# Upgrade to rsTimes 1.1.1
+# Upgrade to rsTimes 1.1.2
 
-Upgrade the package within your environment. The command includes both optional
-adapters. Keep the extras your project uses and update its version pin and lock
-file to 1.1.1.
+Upgrade `rsTimes` while keeping the optional extras your environment uses:
 
 ```bash
-python -m pip install --upgrade "rsTimes[pandas,polars]==1.1.1"
+python -m pip install --upgrade "rsTimes[pandas,polars]==1.1.2"
 ```
 
-In the pandas table and Polars Struct returned by `isocalendar()`, the
-`year` field now uses `Int64` and can be negative. If you declare the
-result schema yourself, change `year` to `Int64`. The `week` and
-`day` fields still use `UInt32`. See the
-{ref}`Pddt example <pddt-iso-week-year>` and the
-{ref}`Polars example <pldt-extract-iso-week-struct>`.
+## What changed in 1.1.1 → 1.1.2 (who must change what)
 
-With 1.1.1, semi-month-start ranges require an anchor from day 2 through 27.
-Semi-month-end still accepts days 1 through 27. See the
-{ref}`Polars range guide <pldt-choose-range-frequency>` to choose the right
-frequency. Wide integer inputs that exceed the datetime tick capacity
-now report the first bad position. The
-{ref}`Polars factory guide <pldt-locate-wide-tick>` shows an eager call
-and its error.
+### 1. Re-export `1.1.1` `Pldt` pickles before upgrading
 
-The core package installs packaging. An installed pandas or Polars below
-its supported minimum emits {ref}`DependencyWarning <dependency-warning-filter>`
-when you first load the corresponding adapter. If a strict warning filter aborts
-that import, upgrade the dependency or adjust the filter before trying again.
+In `1.1.2`, `Pldt` pickle restoration moved from `rstimes._pldt_state.restore` to `rstimes.pldt._restore_pldt`, and the private module `rstimes._pldt_state` was removed. Unpickling a `1.1.1` `Pldt` file in `1.1.2` raises:
 
-Polars eager unit-conversion errors identify the first unrepresentable row
-and the target unit. Follow the
-{ref}`inexact conversion example <pldt-recover-inexact-eager-unit>` to choose
-between keeping the source resolution and flooring to the earlier output tick.
-See the [1.1.1 release notes](https://github.com/AresJef/rsTimes/releases/tag/v1.1.1).
-For an older installation, consult the
-[exact 1.1.0 documentation](https://aresjef.github.io/rsTimes/1.1.0/)
-or the [exact 1.0.0 documentation](https://aresjef.github.io/rsTimes/1.0.0/).
+```text
+ModuleNotFoundError: No module named 'rstimes._pldt_state'
+```
 
-## Changes included since the beta
+To migrate saved `Pldt` pickle files without losing `unit`, timezone, column name, `null`s, or valid `-(2**63)` (`i64::MIN`) ticks:
 
-For the earlier beta-to-1.0.0 upgrade and its installation steps, see the
-[1.0.0 migration guide](https://aresjef.github.io/rsTimes/1.0.0/compatibility/migration.html).
+1. **In your `1.1.1` environment**, load each pickled `Pldt` and write it to Arrow/Parquet (recommended—preserves exact physical ticks, unit, timezone, name, and independent `null` validity, including valid `-(2**63)` ticks) or ISO strings:
 
-## Create a configuration when date order changes
+   ```bash
+   # Run in rsTimes 1.1.1
+   python - <<'PY'
+   import pickle
+   import pyarrow.parquet as pq
 
-The flags you pass to `Configs` set the order for that instance. Use a new
-`Configs` if your next source uses another order.
+   with open("events_111.pkl", "rb") as fh:
+       col = pickle.load(fh)
+   pq.write_table(col.to_frame().to_arrow(), "events_111.parquet")
+   PY
+   ```
+
+2. **Upgrade to `1.1.2`**, read the Parquet file back through Polars/Arrow, wrap it in `Pldt`, and save a fresh `1.1.2` pickle (which now records `rstimes.pldt._restore_pldt`):
+
+   ```bash
+   # Run in rsTimes 1.1.2
+   python - <<'PY'
+   import pickle
+   import polars as pl
+   import pyarrow.parquet as pq
+   from rstimes import Pldt
+
+   series = pl.from_arrow(pq.read_table("events_111.parquet")).to_series()
+   col = Pldt(series)
+   with open("events_112.pkl", "wb") as fh:
+       pickle.dump(col, fh)
+   PY
+   ```
+
+### 2. Switch any private imports to public modules
+
+Internal Python helpers were reorganized under `_core`, `_pddt`, and `_pldt`. Replace any private imports with the public module paths: `rstimes`, `rstimes.delta`, `rstimes.parser`, `rstimes.pydt`, `rstimes.pddt`, `rstimes.pldt`, and `rstimes.errors`.
+
+### 3. `Configs` state format tightened to version 2
+
+`Configs.__reduce_ex__` emits a 6-tuple version 2 state payload. Calling `Configs.__setstate__` with an older 5-tuple version 1 state now raises `ValueError` (`Configs restore: unsupported state format`). Recreate `Configs` from your application setup code or re-pickle in `1.1.2`.
+
+### 4. `Delta` copying uses standard `copy.copy` / `copy.deepcopy`
+
+`Delta` no longer exposes direct `__copy__` or `__deepcopy__` methods; standard `copy.copy(delta)` and `copy.deepcopy(delta)` continue to work through `__reduce_ex__`.
+
+### 5. Public APIs and container inheritance carry over
+
+If you use only public APIs, public signatures, return types/dtypes, minimum dependency versions, and host container inheritance (`Pydt` subclasses `datetime.datetime`, `Pddt` subclasses `pandas.DatetimeIndex`, `Pldt` subclasses `polars.Series`) carry over unchanged from `1.1.1` (internal private mixin bases were reorganized under `_core` and `_pldt`). See the [1.1.2 release notes](https://github.com/AresJef/rsTimes/blob/v1.1.2/docs/releases/v1.1.2.md).
+
+## Upgrading from 1.1.0 (1.1.0 → 1.1.1+)
+
+In the pandas table and Polars Struct returned by `isocalendar()`, the `year` field now uses `Int64` and can be negative. If you declare the result schema yourself, change `year` to `Int64`. The `week` and `day` fields still use `UInt32`. See the {ref}`Pddt example <pddt-iso-week-year>` and the {ref}`Polars example <pldt-extract-iso-week-struct>`.
+
+Other `1.1.1+` changes that remain active in `1.1.2`:
+
+- Semi-month-start (`SMS`) ranges require an anchor from day `2` through `27` (`SMS-1` raises `ValueError`, even for `periods=0`), while semi-month-end (`SME`) accepts `1..27` ({ref}`Polars range frequencies <pldt-choose-range-frequency>`).
+- Wide integer inputs exceeding signed 64-bit tick capacity report the first failing row ({ref}`out-of-range tick example <pldt-locate-wide-tick>`).
+- Installed pandas or Polars versions below the supported minimum emit {ref}`DependencyWarning <dependency-warning-filter>`.
+- Eager Polars unit-conversion errors identify the first inexact row and target unit ({ref}`recovery example <pldt-recover-inexact-eager-unit>`).
+
+For earlier documentation sites, consult the [1.1.1 documentation](https://aresjef.github.io/rsTimes/1.1.1/), [1.1.0 documentation](https://aresjef.github.io/rsTimes/1.1.0/), or [1.0.0 documentation](https://aresjef.github.io/rsTimes/1.0.0/) (including the [beta-to-1.0.0 migration guide](https://aresjef.github.io/rsTimes/1.0.0/compatibility/migration.html)).
+
+## Earlier 1.0.x patterns still verified in 1.1.2
+
+### Create a new `Configs` when date order changes
+
+`yearfirst` and `dayfirst` are fixed when `Configs` is allocated. Create a separate `Configs` instance when parsing a source with a different date order:
 
 (upgrade-configs-date-order)=
 ```python
@@ -64,17 +101,11 @@ D/M/Y
 Y/M/D
 ```
 
-Calling `__init__` again keeps the instance's flags and vocabulary.
-`reset_settings()` restores the vocabulary and keeps the flags. See
-[how date parsing uses Configs](../guides/configs.md).
+Calling `reset_settings()` restores default token tables while keeping the instance's `yearfirst`/`dayfirst` flags (see [configure parsing rules](../guides/configs.md)).
 
-Date parsing reads the stored content of a `str` subclass. Apply
-`str(value)` yourself when you want its custom conversion before parsing.
+### Parse grouped numeric text
 
-## Read a grouped integer
-
-`parse_to_integer` and `parse_to_float` read numeric text.
-Choose integer parsing for a quantity such as `1,250`.
+Use `parse_to_integer` and `parse_to_float` with `allow_grouping=True` for grouped numeric strings:
 
 (upgrade-numeric-token)=
 ```python
@@ -90,13 +121,9 @@ print(quantity)
 1250
 ```
 
-[Date and epoch parsing](../guides/parsing.md) uses its own input rules.
+### Normalized workday ranges with offsets
 
-## Check workday ranges with offsets
-
-Both date column types preserve subsecond workday and work-month offsets.
-When you use a normalized workday with an offset, rsTimes applies the
-calendar rule and the offset before producing the normalized date.
+Both `Pddt.date_range` and `Pldt.date_range` apply calendar rules and subsecond offsets before normalizing to midnight:
 
 (upgrade-normalized-workday)=
 ```python
@@ -120,33 +147,4 @@ print(schedule[0].date())
 2024-01-16
 ```
 
-The Saturday start rolls to a working day. The two-hour offset moves the
-clock past midnight before normalization. A custom business-day rule can also
-account for holidays. If you depend on a custom calendar with `periods=0`,
-check the actual endpoints. A rolled endpoint can appear in the result.
-See [pandas ranges](../guides/pddt.md) and
-[Polars ranges](../guides/pldt-ranges.md).
-
-## Preserve the units and time zones your application needs
-
-ISO factories accept supported compact clocks and ISO week dates, including
-inputs with negative UTC offsets. An explicit unit must be fine enough for the
-result. A typed NumPy `NaT` retains its supported unit when broadcast by
-`Pddt.fromdatetime64`. Polars stores null validity separately, including for
-columns with a valid minimum integer tick. See
-[units and missing dates](../getting-started/concepts.md).
-
-With Polars, choose a supported IANA name, named zone object, or standard
-fixed offset for the target. A custom or file-backed zone that cannot be
-represented as a target raises `ValueError`. A genuine aware input to the
-ordinary constructor can use its own offset to determine the instant.
-See [Polars timezone conversions](../guides/pldt-timezones.md).
-
-## Check custom copy and state hooks
-
-Test shallow copy, deep copy, and state restoration if your application
-subclasses the date or Delta types. The library uses the documented custom
-copy and reduction choices. Preserve the original records when moving from a
-pre-nanosecond Delta state format. See
-[Delta protocol and state](../guides/delta.md) and
-[Polars date state](../guides/pldt-state.md).
+See [pandas date ranges](../guides/pddt.md), [Polars date ranges](../guides/pldt.md), [Delta state](../guides/delta.md), and [Pldt interop and state](../guides/pldt-interop-state.md).

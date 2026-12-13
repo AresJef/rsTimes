@@ -1,20 +1,14 @@
 [
-  "guides/pldt-factories.html",
-  "guides/pldt-boundaries.html",
-  "guides/expressions-boundaries.html",
-  "guides/expressions-calendar.html",
+  "guides/pldt.html",
+  "guides/pldt-operations.html",
+  "guides/expressions-operations.html",
   "guides/pydt.html",
-  "guides/pldt-calendar.html",
   "guides/pddt.html",
   "guides/pddt-operations.html",
-  "guides/pldt.html",
-  "guides/pldt-ranges.html",
-  "guides/pldt-queries.html",
-  "guides/pldt-output.html",
-  "guides/expressions-queries.html",
+  "guides/pldt-interop-state.html",
   "compatibility/free-threaded.html",
   "compatibility/known-issues.html",
   "compatibility/migration.html",
   "getting-started/index.html",
-  "development/contributing.html"
+  "development/index.html"
 ]

@@ -1,10 +1,31 @@
-# Run dates in a Polars query
+# Build and run Polars date expressions
 
-Load the integration with `import rstimes.pldt`. An Expr namespace
-call builds an ordinary Polars expression. The result is a native
-Polars column when the query runs.
+Import `rstimes.pldt` (after installing `"rsTimes[polars]"`) to register the `.pldt` namespace on Polars expressions (`pl.Expr`). Each `.pldt` call builds an ordinary Polars `Expr` backed by a native Rust plugin that executes on typed buffers without touching Python objects during worker execution.
 
-## Parse text in a lazy DataFrame
+## Parse a text column in a lazy query
+
+(getting-started-polars-parse-null)=
+```python
+import polars as pl
+import rstimes.pldt
+
+dates = ["2024-02-29", None]
+events = pl.DataFrame({"date": dates})
+source = pl.col("date")
+parsed = source.pldt.parse(unit="us")
+query = events.lazy().select(parsed)
+result = query.collect()
+column = result["date"]
+print(column.dt.date().to_list())
+```
+
+**Output**
+
+```text
+[datetime.date(2024, 2, 29), None]
+```
+
+The same expression runs in eager `frame.select(expr)` and lazy `frame.lazy().select(expr).collect()`:
 
 (expr-parse-native-query)=
 ```python
@@ -26,17 +47,307 @@ print(lazy["event"].to_physical().to_list())
 [123, None]
 ```
 
-The `event` dtype is Datetime(ns), and the missing row is null.
-Set `unit` explicitly for String input. Give aware text a target
-`tz`. Native Date and Datetime inputs can supply information
-from their declared dtype. Use `collect_schema()` to inspect
-the declared output and `collect()` to validate actual rows.
+When parsing aware text inside an expression, specify both `unit` and target `tz` so the output dtype is fixed at planning time:
 
-Build a Pldt when you need the eager date class or its checked
-exports. Eager-only operations include `fromdatetime64`,
-`date_range`, `now`, `today`, `utcnow`,
-Python datetime/time exports and Python timezone metadata.
-A completed native date Series can be passed as a literal.
+(expr-parse-aware-text-utc)=
+```python
+import polars as pl
+import rstimes.pldt
 
-Continue with [parse and build date inputs](expressions-inputs.md)
-or [pair row arguments, groups and windows](expressions-execution.md).
+frame = pl.DataFrame({"raw": ["1970-01-01T05:30:00+05:30", None]})
+expr = pl.col("raw").pldt.parse(unit="ns", tz="UTC").alias("event")
+print(frame.lazy().select(expr).collect()["event"].to_physical().to_list())
+```
+
+**Output**
+
+```text
+[0, None]
+```
+
+## Understand the three validation stages
+
+Because Polars separates expression creation, schema planning, and query evaluation, errors surface at three distinct stages:
+
+1. **Expression creation (Python)**: invalid static options—such as an unknown `unit`, an invalid `ambiguous`/`nonexistent` policy, or bad `Configs`/`Delta` values—raise Python `TypeError`, `ValueError`, or `OverflowError` immediately.
+2. **Schema planning (`collect_schema()`)**: unsupported input column dtypes or missing required `unit` arguments (for example, `parse()` on `String` input or `combine()` with `Time`, `Datetime("ns")`, `String`, or float clocks without `unit`) raise `polars.exceptions.ComputeError`.
+3. **Query evaluation (`select()` / `collect()`)**: row-level failures—such as malformed text or non-integer floats (`1.5`) in `parse()`, text or float values passed to integer coordinate/epoch factories (`fromordinal`, `fromisocalendar`, `fromdayofyear`, `frommicroseconds`, `fromtimestamp`, `utcfromtimestamp`), precision loss, timezone gaps/ambiguities, or overflow—raise `polars.exceptions.ComputeError` with the failing position inside the current batch.
+
+(expr-report-invalid-row)=
+```python
+import polars as pl
+import rstimes.pldt
+
+frame = pl.DataFrame({"raw": ["2024-02-29", "2024-02-30"]})
+expr = pl.col("raw").pldt.parse(unit="us", strict=True)
+try:
+    frame.lazy().select(expr).collect()
+except pl.exceptions.PolarsError as error:
+    print(type(error).__name__)
+```
+
+**Output**
+
+```text
+ComputeError
+```
+
+Set `strict=True` to reject out-of-range calendar fields (default parsing fits recognized fields to valid bounds).
+
+## Choose a factory by input column role
+
+(expr-factory-input-roles)=
+| Factory | Input role |
+| --- | --- |
+| `fromseconds`, `frommicroseconds` | Wall-clock epoch coordinates with optional target `tz`. |
+| `fromtimestamp`, `utcfromtimestamp` | POSIX seconds as instants (supply `unit` for floating-point seconds). |
+| `fromdate`, `fromdatetime` | Native Polars `Date` or `Datetime` columns. |
+| `fromordinal`, `fromisocalendar`, `fromdayofyear` | Integer calendar coordinates (default `unit="us"`). |
+| `fromisoformat`, `strptime` | Strict ISO text (requires explicit `unit`) or custom format text. |
+| `combine` | Calendar date column combined with a clock literal or column. |
+
+Eager-only factories (`fromdatetime64`, `date_range`, `now`, `today`, `utcnow`) and Python object exports belong on [`Pldt`](pldt.md); pass a completed `Pldt` into a query with `pl.lit(...)`.
+
+### Calendar coordinates (`fromdayofyear`, `fromisocalendar`, `fromordinal`)
+
+Calendar-coordinate factories accept native signed or unsigned integer columns (including `UInt128` for representable values) and default to `"us"`. Missing inputs propagate as `null`.
+
+(expr-native-unsigned-calendar)=
+```python
+import polars as pl
+import rstimes.pldt
+
+frame = pl.DataFrame({
+    "year": pl.Series([2024, 2023, None], dtype=pl.UInt16),
+    "doy": pl.Series([60, 60, None], dtype=pl.UInt8),
+    "week": pl.Series([9, 9, None], dtype=pl.UInt8),
+    "ordinal": pl.Series([1, 0, None], dtype=pl.UInt8),
+})
+expr = pl.col("year").pldt.fromdayofyear(pl.col("doy")).alias("event")
+iso_expr = pl.col("year").pldt.fromisocalendar(pl.col("week"), 4).alias("iso")
+ord_expr = pl.col("ordinal").pldt.fromordinal().alias("ord")
+out = frame.lazy().select(expr, iso_expr, ord_expr).collect()
+print(out["event"].to_list())
+print(out["iso"].to_list())
+print(out["ord"].dt.strftime("%Y-%m-%d").to_list())
+```
+
+**Output**
+
+```text
+[datetime.datetime(2024, 2, 29, 0, 0), datetime.datetime(2023, 3, 1, 0, 0), None]
+[datetime.datetime(2024, 2, 29, 0, 0), datetime.datetime(2023, 3, 2, 0, 0), None]
+['0001-01-01', '0000-12-31', None]
+```
+
+### Formatted text, ISO text, and clock combination
+
+`strptime` requires an explicit `unit` when the format contains a fractional directive such as `%f` (literal `%%f` keeps the `"us"` default), and an explicit `tz` when parsing a timezone. `fromisoformat` always requires an explicit `unit` on expressions.
+
+(expr-strptime-chosen-resolution)=
+```python
+import polars as pl
+import rstimes.pldt
+
+frame = pl.DataFrame({"raw": ["1970-01-01 00:00:00.123456789", None]})
+expr = pl.col("raw").pldt.strptime("%Y-%m-%d %H:%M:%S.%f", unit="us").alias("event")
+print(frame.select(expr)["event"].to_physical().to_list())
+```
+
+**Output**
+
+```text
+[123456, None]
+```
+
+(reader-expr-iso-text)=
+```python
+import polars as pl
+import rstimes.pldt
+
+raw = pl.Series('event', ['2024-02-29T03:04:05', None])
+frame = pl.DataFrame([raw])
+expr = pl.col('event').pldt.fromisoformat(unit='us')
+print(frame.lazy().select(expr.pldt.isoformat()).collect()['event'].to_list())
+```
+
+**Output**
+
+```text
+['2024-02-29T03:04:05', None]
+```
+
+(reader-expr-combine-clock)=
+```python
+from datetime import date, time
+import polars as pl
+import rstimes.pldt
+
+frame = pl.DataFrame({'event': [date(2024, 2, 29), date(2024, 3, 1)]})
+expr = pl.col('event').pldt.combine(time(9, 30), unit='us')
+print(frame.select(expr.pldt.isoformat())['event'].to_list())
+```
+
+**Output**
+
+```text
+['2024-02-29T09:30:00', '2024-03-01T09:30:00']
+```
+
+### Epoch columns and `fromdatetime` zone reinterpretation
+
+(pldt-expr-fromseconds)=
+```python
+import polars as pl
+import rstimes.pldt
+
+frame = pl.DataFrame({"seconds": [1, None, -1]})
+expr = pl.col("seconds").pldt.fromseconds(unit="ms")
+dates = frame.select(expr)["seconds"]
+print(dates.to_physical().to_list())
+```
+
+**Output**
+
+```text
+[1000, None, -1000]
+```
+
+(pldt-expr-frommicroseconds)=
+```python
+import polars as pl
+import rstimes.pldt
+frame = pl.DataFrame([pl.Series('event', [1, None, -1])])
+expr = pl.col('event').pldt.frommicroseconds(unit='ns')
+dates = frame.select(expr)['event']
+print(dates.to_physical().to_list())
+```
+
+**Output**
+
+```text
+[1000, None, -1000]
+```
+
+(pldt-expr-fromtimestamp)=
+```python
+import polars as pl
+import rstimes.pldt
+frame = pl.DataFrame([pl.Series('event', [0, None])])
+expr = pl.col('event').pldt.fromtimestamp(tz='Asia/Tokyo', unit='us')
+dates = frame.select(expr)['event']
+print(dates.dt.strftime('%Y-%m-%d %H:%M %z').to_list())
+```
+
+**Output**
+
+```text
+['1970-01-01 09:00 +0900', None]
+```
+
+Passing `tz` to `fromdatetime` reinterprets source wall clocks in that zone; call `.pldt.tz_convert(...)` afterward to keep the instant and change only the timezone display:
+
+(reader-expr-datetime-source-zone)=
+```python
+import polars as pl
+import rstimes.pldt
+
+source = pl.Series('event', [0], dtype=pl.Datetime('us', 'UTC'))
+frame = pl.DataFrame([source])
+original = pl.col('event').pldt.fromdatetime()
+new_zone = pl.col('event').pldt.fromdatetime(tz='Asia/Tokyo')
+print(frame.select(original.pldt.isoformat())['event'].to_list()[0])
+print(frame.select(new_zone.pldt.isoformat())['event'].to_list()[0])
+```
+
+**Output**
+
+```text
+1970-01-01T00:00:00+00:00
+1970-01-01T00:00:00+09:00
+```
+
+## Grouping, snapshots, and expression serialization
+
+### Broadcast scalar aggregates inside windows and groups
+
+A scalar expression such as `pl.lit(3)` or a group aggregate (`pl.col("days").max()`) broadcasts across its logical group, while a non-scalar column (including `head(1)`) must match the group's row length.
+
+(expr-broadcast-group-offset)=
+```python
+import polars as pl
+import rstimes.pldt
+
+frame = pl.DataFrame({
+    "event": pl.Series([0, 0, 0, None], dtype=pl.Datetime("us")),
+    "site": ["A", "B", "A", "B"],
+    "days": [1, 2, 3, 4],
+})
+expr = pl.col("event").pldt.add(days=pl.col("days").max()).over("site")
+print(frame.lazy().select(expr).collect()["event"].to_physical().to_list())
+```
+
+**Output**
+
+```text
+[259200000000, 345600000000, 259200000000, None]
+```
+
+### Captured configuration snapshots
+
+An expression captures its `Configs` snapshot, prepared `default` date, format specification, and concrete `Delta` rules when created. Later edits to the `Configs` instance affect only new expressions or eager calls:
+
+(expr-freeze-parser-default)=
+```python
+import polars as pl
+from rstimes import Configs
+import rstimes.pldt
+
+config = Configs()
+frame = pl.DataFrame({"raw": ["12:30", None]})
+expr = pl.col("raw").pldt.parse(
+    unit="us", cfg=config, default="14 Jan 2024",
+).alias("event")
+config.set_month({"jan": 8})
+print(frame.lazy().select(expr).collect()["event"].to_list())
+fresh = frame["raw"].pldt.parse(unit="us", cfg=config, default="14 Jan 2024")
+print(fresh.to_list())
+```
+
+**Output**
+
+```text
+[datetime.datetime(2024, 1, 14, 12, 30), None]
+[datetime.datetime(2024, 8, 14, 12, 30), None]
+```
+
+### Serialize and restore expressions in the same environment
+
+Polars can serialize and deserialize `.pldt` expressions within a compatible environment where the same rsTimes plugin is installed:
+
+(expr-restore-native-query)=
+```python
+import io
+
+import polars as pl
+import rstimes.pldt
+
+frame = pl.DataFrame({
+    "event": pl.Series([0, None], dtype=pl.Datetime("ns")),
+})
+prepared = pl.col("event").pldt.add(nanoseconds=1)
+expr = pl.Expr.deserialize(io.BytesIO(prepared.meta.serialize()))
+print(frame.select(expr)["event"].to_physical().to_list())
+```
+
+**Output**
+
+```text
+[1, None]
+```
+
+Elementwise expressions support Polars streaming execution; order-sensitive operations (such as `ambiguous="infer"`) evaluate across the full logical sequence within each group.
+
+Next steps:
+- [Shift, round, diff, and query in expressions](expressions-operations.md)
+- [Handle timezones and outputs in expressions](expressions-timezones-output.md)

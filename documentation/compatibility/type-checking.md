@@ -1,16 +1,14 @@
-# Type-check rsTimes in your application
+# Type-check rsTimes with Pyright
 
-Check against the installed release in your application environment.
-The rsTimes 1.1.1 development check uses Pyright 1.1.414. Select
-the same interpreter for runtime and checker resolution.
+rsTimes `1.1.2` ships PEP 561 type information (inline annotations on `Pydt`, `Pddt`, and `errors`, plus explicit `.pyi` stubs for `Delta`, `Parser`/`Configs`, and `Pldt`) and uses **Pyright 1.1.414** as its only Python type checker. Always point Pyright at the same Python interpreter where your `rsTimes` wheel is installed.
 
-## Describe an expression accessor to the checker
+## Scalar compatibility and conceptual types
 
-rsTimes registers a date namespace on native Series and Expr when
-the integration loads. A checker can still see a plain
-`polars.Expr` without the dynamically registered `.pldt`
-attribute. Give your application a structural type for the methods
-it uses, then keep using the actual Polars expression at runtime.
+Where docstrings and user guides write conceptual scalar types (`int`, `int | float`, `bool`, `str`), rsTimes-owned scalar parameters in the runtime and shipped `.pyi` stubs generally also accept compatible NumPy scalars (`numpy.integer`, `numpy.floating`, `numpy.bool_`), Python index-protocol integers (`SupportsIndex`), and real `str` subclasses (reading native stored string content directly). Numeric parameters always reject `bool` and `numpy.bool_`. Exact acceptance is governed per parameter by the shipped `.pyi` stubs and inline annotations (for example, `Pldt.__array__(copy=...)` accepts only `bool | None`, not `numpy.bool_`).
+
+## Type-check dynamically registered `.pldt` namespaces
+
+Importing `rstimes.pldt` registers `.pldt` on `polars.Series` and `polars.Expr` at runtime. An eager `Pldt` already exposes its declared `.pldt` type, while a static checker sees a plain `polars.Expr` without the dynamically registered attribute. Define a lightweight `Protocol` for the `.pldt` methods your query calls and cast the expression cleanly:
 
 (type-check-registered-expr)=
 ```python
@@ -40,42 +38,17 @@ print(frame.lazy().select(expr).collect()["event"].to_physical().to_list())
 [3, None]
 ```
 
-The local Protocol describes the string-frequency usage above.
-The cast supplies type information, while importing the integration
-registers the actual accessor. An eager `Pldt` already has its
-declared `.pldt` interface.
+## Check fixed frequencies without installing pandas at runtime
 
-## Check fixed frequencies in a Polars-only environment
+`floor`, `round`, and `ceil` on `Pldt`, `Series.pldt`, and `Expr.pldt` accept frequency strings (such as `"3ns"`) and `datetime.timedelta` in a Polars-only environment, plus pandas `Timedelta` and fixed offsets (`Day`, `Hour`, `Minute`, `Second`, `Milli`, `Micro`, `Nano`) when pandas is present. Passing an `int` or `numpy.timedelta64` raises `TypeError` at runtime.
 
-Date `floor`, `round`, and `ceil` accept fixed-frequency
-strings and standard `datetime.timedelta`. Supported pandas
-fixed offsets and Timedelta are available when pandas is installed.
-A plain `int` or a NumPy `timedelta64` raises `TypeError` for
-these methods.
+Without pandas or its stubs, Pyright 1.1.414 can miss invalid `int` / `numpy.timedelta64` arguments on those methods. To check the complete union without adding pandas to your runtime environment, install `pandas-stubs==3.0.5.260914` into a separate static-only directory (`pip install --no-deps --target /path/to/static-stubs pandas-stubs==3.0.5.260914`) and add it to `extraPaths` in `pyrightconfig.json`. Keep that directory out of `sys.path` at runtime.
 
-Pyright needs the matching pandas type information to check the full
-declared frequency union. With no pandas or pandas stubs, Pyright
-1.1.414 can miss those invalid argument types. To check the full
-signature without adding pandas to the runtime, install
-`pandas-stubs==3.0.5.260914` into a separate static-only directory
-and set Pyright's `extraPaths` to that directory. Keep it out
-of your application's runtime import path.
+## Units, `DatetimeLike`, and single-source `.pyi` generation
 
-## Check units and shared array metadata
+- `Pddt.as_unit()` accepts `"s"`, `"ms"`, `"us"`, or `"ns"` (unknown strings raise `ValueError`); `Pldt`, `Series.pldt`, and `Expr.pldt` use the three Polars unit literals (`"ms"`, `"us"`, `"ns"`).
+- `Delta.__array_priority__` is a float class attribute (`1000.0`) used by NumPy dispatch negotiation.
+- Use `rstimes.pydt.DatetimeLike` (under `if TYPE_CHECKING:`) when annotating scalar date inputs.
+- In rsTimes `1.1.2`, `src/rstimes/pldt.pyi` is generated from single-source templates in `tools/stubs/` and checked against runtime signature projections of `Pldt`, `Series.pldt`, and `Expr.pldt` via `tools/generate_pldt_stubs.py --check`, while `tools/check_typing.py` verifies `verifytypes --ignoreexternal`, 18 Pyright fixtures, and bidirectional `_native.pyi` FFI parity.
 
-`Pddt.as_unit()` accepts a string at the type boundary. The four
-runtime choices are `"s"`, `"ms"`, `"us"` and `"ns"`. An unknown
-unit raises `ValueError`. `Pldt.as_unit()` and the two Polars
-accessors use the three supported Polars unit literals.
-
-`Delta.__array_priority__` is a float class attribute used by NumPy
-when choosing which operand handles an operation. It can be read
-through the class or an instance and has the value `1000.0`.
-
-Use `rstimes.pydt.DatetimeLike` in type annotations. A consumer can
-import the alias under `if TYPE_CHECKING` and postpone annotation
-evaluation. At runtime pass a supported date, string or numeric value
-to the actual date API.
-
-See the [type-checking guide from the release source](https://github.com/AresJef/rsTimes/blob/v1.1.1/docs/type-checking.md)
-for the pinned analyzer installation and full project gate.
+See the [repository type-checking guide](https://github.com/AresJef/rsTimes/blob/v1.1.2/docs/type-checking.md) for the pinned Pyright setup and full verification gate.

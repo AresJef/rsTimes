@@ -1,150 +1,18 @@
 {
-  "api/inherited-delta.md": [
-    "api/inherited-delta.txt"
-  ],
-  "api/inherited-configs.md": [
-    "api/inherited-configs.txt"
-  ],
-  "compatibility/optional-dependencies.md": [
-    "compatibility/optional-dependencies.txt"
-  ],
   "api/errors.md": [
     "api/errors.txt"
-  ],
-  "api/inherited-pydt.md": [
-    "api/inherited-pydt.txt"
   ],
   "api/namespaces.md": [
     "api/namespaces.txt"
   ],
-  "guides/pldt.md": [
-    "guides/pldt.txt"
-  ],
-  "guides/pldt-factories.md": [
-    "guides/pldt-factories.txt"
-  ],
   "guides/pldt-timezones.md": [
     "guides/pldt-timezones.txt"
-  ],
-  "guides/pldt-ranges.md": [
-    "guides/pldt-ranges.txt"
-  ],
-  "guides/pldt-interop.md": [
-    "guides/pldt-interop.txt"
-  ],
-  "guides/pldt-output.md": [
-    "guides/pldt-output.txt"
-  ],
-  "guides/pldt-pandas-arrow.md": [
-    "guides/pldt-pandas-arrow.txt"
-  ],
-  "guides/pldt-calendar.md": [
-    "guides/pldt-calendar.txt"
-  ],
-  "guides/pldt-boundaries.md": [
-    "guides/pldt-boundaries.txt"
-  ],
-  "guides/pldt-queries.md": [
-    "guides/pldt-queries.txt"
-  ],
-  "guides/pldt-differences.md": [
-    "guides/pldt-differences.txt"
-  ],
-  "guides/pldt-arithmetic.md": [
-    "guides/pldt-arithmetic.txt"
-  ],
-  "guides/pldt-state.md": [
-    "guides/pldt-state.txt"
   ],
   "compatibility/known-issues.md": [
     "compatibility/known-issues.txt"
   ],
-  "guides/expressions.md": [
-    "guides/expressions.txt"
-  ],
-  "guides/expressions-inputs.md": [
-    "guides/expressions-inputs.txt"
-  ],
-  "guides/expressions-calendar.md": [
-    "guides/expressions-calendar.txt"
-  ],
-  "guides/expressions-boundaries.md": [
-    "guides/expressions-boundaries.txt"
-  ],
-  "guides/expressions-queries.md": [
-    "guides/expressions-queries.txt"
-  ],
-  "guides/expressions-timezones.md": [
-    "guides/expressions-timezones.txt"
-  ],
-  "guides/expressions-output.md": [
-    "guides/expressions-output.txt"
-  ],
-  "guides/expressions-execution.md": [
-    "guides/expressions-execution.txt"
-  ],
-  "api/inherited-polars-datetime.md": [
-    "api/inherited-polars-datetime.txt"
-  ],
-  "api/inherited-pddt-fields.md": [
-    "api/inherited-pddt-fields.txt"
-  ],
-  "api/inherited-pddt-indexing.md": [
-    "api/inherited-pddt-indexing.txt"
-  ],
-  "api/inherited-pddt-containers.md": [
-    "api/inherited-pddt-containers.txt"
-  ],
-  "api/inherited-pddt-output.md": [
-    "api/inherited-pddt-output.txt"
-  ],
-  "api/inherited-pddt-protocols.md": [
-    "api/inherited-pddt-protocols.txt"
-  ],
-  "api/inherited-pddt-compatibility.md": [
-    "api/inherited-pddt-compatibility.txt"
-  ],
-  "api/inherited-pldt-container.md": [
-    "api/inherited-pldt-container.txt"
-  ],
-  "api/inherited-pldt-accessors.md": [
-    "api/inherited-pldt-accessors.txt"
-  ],
-  "api/inherited-pldt-optional.md": [
-    "api/inherited-pldt-optional.txt"
-  ],
-  "api/inherited-pldt-optional-dependencies.md": [
-    "api/inherited-pldt-optional-dependencies.txt"
-  ],
-  "api/inherited-pldt-numeric.md": [
-    "api/inherited-pldt-numeric.txt"
-  ],
-  "api/inherited-pldt-comparisons.md": [
-    "api/inherited-pldt-comparisons.txt"
-  ],
-  "api/inherited-pldt-representations.md": [
-    "api/inherited-pldt-representations.txt"
-  ],
-  "api/inherited-pldt-transformations.md": [
-    "api/inherited-pldt-transformations.txt"
-  ],
-  "api/inherited-pldt-analysis.md": [
-    "api/inherited-pldt-analysis.txt"
-  ],
-  "api/inherited-pldt-windows.md": [
-    "api/inherited-pldt-windows.txt"
-  ],
-  "api/inherited-pldt-sql.md": [
-    "api/inherited-pldt-sql.txt"
-  ],
-  "api/inherited-pldt-arrow.md": [
-    "api/inherited-pldt-arrow.txt"
-  ],
   "compatibility/free-threaded.md": [
     "compatibility/free-threaded.txt"
-  ],
-  "api/array-dispatch-protocols.md": [
-    "api/array-dispatch-protocols.txt"
   ],
   "recipes.md": [
     "recipes/ingest-and-query.txt",
@@ -191,5 +59,69 @@
     "guides/pddt-output.txt",
     "guides/pddt-interop.txt",
     "guides/pddt-protocols.txt"
+  ],
+  "guides/pldt.md": [
+    "guides/pldt.txt",
+    "guides/pldt-factories.txt",
+    "guides/pldt-ranges.txt"
+  ],
+  "guides/pldt-operations.md": [
+    "guides/pldt-arithmetic.txt",
+    "guides/pldt-boundaries.txt",
+    "guides/pldt-calendar.txt",
+    "guides/pldt-differences.txt",
+    "guides/pldt-queries.txt"
+  ],
+  "guides/pldt-interop-state.md": [
+    "guides/pldt-interop.txt",
+    "guides/pldt-output.txt",
+    "guides/pldt-pandas-arrow.txt",
+    "guides/pldt-state.txt"
+  ],
+  "guides/expressions.md": [
+    "guides/expressions.txt",
+    "guides/expressions-execution.txt",
+    "guides/expressions-inputs.txt"
+  ],
+  "guides/expressions-operations.md": [
+    "guides/expressions-boundaries.txt",
+    "guides/expressions-calendar.txt",
+    "guides/expressions-queries.txt"
+  ],
+  "guides/expressions-timezones-output.md": [
+    "guides/expressions-output.txt",
+    "guides/expressions-timezones.txt"
+  ],
+  "api/host-python.md": [
+    "api/array-dispatch-protocols.txt",
+    "api/inherited-configs.txt",
+    "api/inherited-delta.txt",
+    "api/inherited-pydt.txt"
+  ],
+  "api/host-pandas.md": [
+    "api/inherited-pddt-compatibility.txt",
+    "api/inherited-pddt-containers.txt",
+    "api/inherited-pddt-fields.txt",
+    "api/inherited-pddt-indexing.txt",
+    "api/inherited-pddt-output.txt",
+    "api/inherited-pddt-protocols.txt"
+  ],
+  "api/host-polars.md": [
+    "api/inherited-pldt-accessors.txt",
+    "api/inherited-pldt-analysis.txt",
+    "api/inherited-pldt-arrow.txt",
+    "api/inherited-pldt-comparisons.txt",
+    "api/inherited-pldt-container.txt",
+    "api/inherited-pldt-numeric.txt",
+    "api/inherited-pldt-optional-dependencies.txt",
+    "api/inherited-pldt-optional.txt",
+    "api/inherited-pldt-representations.txt",
+    "api/inherited-pldt-sql.txt",
+    "api/inherited-pldt-transformations.txt",
+    "api/inherited-pldt-windows.txt",
+    "api/inherited-polars-datetime.txt"
+  ],
+  "compatibility/index.md": [
+    "compatibility/optional-dependencies.txt"
   ]
 }

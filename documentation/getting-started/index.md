@@ -59,5 +59,4 @@ Pick the class that matches the object you already hold and the output type you 
 
 install
 concepts
-polars-query
 ```

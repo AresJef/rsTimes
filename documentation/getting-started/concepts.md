@@ -14,7 +14,7 @@ Pick the timezone method that matches what you want to change:
 
 | Goal | Operation | What changes |
 | --- | --- | --- |
-| Attach a zone to naive local wall clocks | `Pydt.tz_localize(tz)` (scalars); `tz_localize(tz, ambiguous=..., nonexistent=...)` (`Pddt`/`Pldt`/`Expr.pldt`) | Wall clock stays the same (except when a column DST gap/overlap policy resolves it); timestamps become aware instants. On `Pydt`, `ambiguous`/`nonexistent` are not accepted (`TypeError`): nonexistent gaps raise `ValueError` even with `fold=1`, while repeated fall-back clocks default to `fold=0` (pass `fold=0`/`1` to pick the occurrence). On `Pddt`/`Pldt`, the missing-value policy token is `"NaT"` (`Pddt` produces `NaT`, `Pldt` produces `null`). |
+| Attach a zone to naive local wall clocks | `Pydt.tz_localize(tz)` (scalars); `tz_localize(tz, ambiguous=..., nonexistent=...)` (`Pddt`/`Pldt`/`Expr.pldt`) | Wall clock stays the same (except when a column DST gap/overlap policy resolves it); timestamps become aware instants. On `Pydt`, `ambiguous`/`nonexistent` are not accepted (`TypeError`): nonexistent gaps raise `ValueError` even with `fold=1`, while repeated fall-back clocks default to `fold=0` (set `fold=0`/`1` on `Pydt(...)` or `.replace(fold=...)`). On `Pddt`/`Pldt`, the missing-value policy token is `"NaT"` (`Pddt` produces `NaT`, `Pldt` produces `null`). |
 | View an aware instant in another zone | `tz_convert(tz)` / `astimezone(tz)` | The UTC instant stays identical; the timezone and displayed local wall clock change. |
 | Drop a timezone | `tz_localize(None)` or `tz_convert(None)` | `tz_localize(None)` keeps the local wall clock; `tz_convert(None)` converts to UTC first and drops the zone. |
 
