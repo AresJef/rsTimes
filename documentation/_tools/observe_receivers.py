@@ -329,7 +329,12 @@ class Observer:
 
     def parser_call(self, function, module_name, line):
         def observed(*args, **kwargs):
-            result = function(*args, **kwargs)
+            try:
+                result = function(*args, **kwargs)
+            except Exception as error:
+                self.record("rstimes." + function.__name__, module_name, "raises", line,
+                            exception=type(error).__name__)
+                raise
             supplied = inspect.signature(function).bind(*args, **kwargs).arguments.get("dtclass")
             details = {}
             if isinstance(supplied, type):

@@ -111,15 +111,57 @@ class Custom(datetime):
 
 def discard(*args, **kwargs):
     return None
+
+def fail(*args, **kwargs):
+    raise RuntimeError("constructor failed")
+
+class Broken(datetime):
+    __new__ = staticmethod(fail)
 """
         arguments = {"type": ", dtclass=Custom", "callable": ", dtclass=discard",
+                     "broken-type": ", dtclass=Broken", "broken-callback": ", dtclass=fail",
                      "plain": "", "base": ", dtclass=datetime",
                      "other": ", dtclass=lambda *args, **kwargs: datetime(2020, 1, 1)"}
         source += f'result = {name}("2020-01-01"{arguments[mode]})'
         observer = tool("observe_receivers")
         trace = observer["visible"](source, observer["Observer"](["rstimes." + name]), "parser", None)
-        self.assertIsNone(trace["exception"])
+        if mode.startswith("broken-"):
+            self.assertEqual(trace["exception"], "RuntimeError")
+            event, = trace["uses"]
+            self.assertEqual((event["effect"], event["exception"]), ("raises", "RuntimeError"))
+        else:
+            self.assertIsNone(trace["exception"])
         return trace["uses"]
+
+    def test_parser_raises(self):
+        observer = tool("observe_receivers")
+        receiver = tool("receiver_evidence")
+        for name in ("parse", "parse_str"):
+            path = "rstimes." + name
+            with self.subTest(function=name):
+                code = f'from rstimes import {name}\n{name}("2024-02-30", strict=True)'
+                trace = observer["visible"](code, observer["Observer"]([path]), "case", "ParseError")
+                self.assertEqual(trace["exception"], "ParseError")
+                self.assertEqual(trace["uses"], [dict(entry=path, receiver="rstimes", effect="raises",
+                                                     line=2, exception="ParseError", phase="visible")])
+                case = "invalid-date"
+                row = dict(path=path, examples=[case], rendered_example_links=[dict(id=case)])
+                index = {case: dict(format="python", observations=trace["uses"])}
+                self.assertEqual(receiver["add_reader_evidence"]([row], index), {"verified-reader-link": 1})
+                self.assertEqual(row["reader_witnesses"], [case])
+
+                original = RuntimeError("callback failed")
+
+                def fail(*args, **kwargs):
+                    raise original
+
+                audit = observer["Observer"]([path])
+                wrapped = audit.callable(getattr(rstimes, name), 3)
+                with self.assertRaises(RuntimeError) as raised:
+                    wrapped("2024-02-29", dtclass=fail)
+                self.assertIs(raised.exception, original)
+                event, = audit.observations()
+                self.assertEqual((event["effect"], event["exception"]), ("raises", "RuntimeError"))
 
     def test_links(self):
         links = tool("deeplinks")
@@ -216,7 +258,7 @@ def discard(*args, **kwargs):
             swap("parser.pyi", *pair)
             for row in pair:
                 case = cases[row["url"].split("#")[1]]
-                for mode in ("plain", "type", "callable", "other", "base"):
+                for mode in ("plain", "type", "callable", "other", "base", "broken-type", "broken-callback"):
                     if mode == row["overload"]:
                         continue
                     with self.subTest(name=name, role=row["overload"], supplied=mode):
