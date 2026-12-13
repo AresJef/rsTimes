@@ -271,7 +271,9 @@ fn construct<'py>(
 ///     Optional vocabulary, timezone-name, and date-order rules. None uses
 ///     the library defaults.
 /// dtclass : type[datetime] | Callable[..., datetime subclass | None] | None, default None
-///     Target datetime class or callable constructor. None constructs a
+///     Target datetime class or callable constructor (called with keyword
+///     arguments year, month, day, hour, minute, second, microsecond, tzinfo,
+///     and fold; must return a datetime instance or None). None constructs a
 ///     standard-library datetime.datetime.
 ///
 /// Returns
@@ -284,15 +286,18 @@ fn construct<'py>(
 /// Raises
 /// ------
 /// TypeError
-///     dtstr is not a str, or an option has an unsupported type.
+///     dtstr is not a str, an option has an unsupported type, or a custom
+///     dtclass callable returns a value other than a datetime instance or
+///     None.
 /// ParseError
 ///     Text cannot be interpreted, a required date part is missing, or a
 ///     strict rule fails.
 /// ValueError
 ///     default is NaN/NaT, or the target constructor rejects the completed
-///     fields. Errors raised by dtclass propagate unchanged.
+///     fields (such as a year outside 1..9999). Errors raised by dtclass
+///     propagate unchanged.
 /// OverflowError
-///     An integer field or year exceeds the supported range.
+///     An integer field exceeds the supported conversion range.
 ///
 /// Notes
 /// -----
@@ -386,28 +391,35 @@ fn parse_string<'py>(
 ///     or arrays are rejected.
 /// default : date-like | None, default None
 ///     Complete fallback date used when dtobj is text missing year, month, or
-///     day. A datetime default also supplies fold; otherwise fold=0.
+///     day. Read and validated on text inputs (even when the text already has
+///     a full date) and ignored on non-text inputs. A datetime default also
+///     supplies fold; otherwise fold=0.
 /// yearfirst : bool | None, default None
 ///     Prefer a leading year in ambiguous numeric date text. None uses cfg
-///     (or True when cfg is None).
+///     (or True when cfg is None). Validated on both text and non-text inputs.
 /// dayfirst : bool | None, default None
 ///     Prefer day before month in ambiguous numeric date text. None uses cfg
-///     (or False when cfg is None).
+///     (or False when cfg is None). Validated on both text and non-text
+///     inputs.
 /// ignoretz : bool, default True
 ///     For text, True discards recognized timezone offsets and names without
 ///     changing the clock; False attaches the recognized timezone. Existing
 ///     datetime inputs keep their own timezone regardless of ignoretz.
+///     Validated on both text and non-text inputs.
 /// isoformat : bool, default True
-///     For text, try ISO 8601 forms before the general grammar.
+///     For text, try ISO 8601 forms before the general grammar. Validated on
+///     both text and non-text inputs.
 /// strict : bool, default False
 ///     For text, True rejects invalid or conflicting fields, inconsistent
 ///     weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
-///     fields without carrying.
+///     fields without carrying. Validated on both text and non-text inputs.
 /// cfg : Configs | None, default None
 ///     Optional vocabulary, timezone-name, and date-order rules for text
-///     inputs. Validated even for non-text inputs.
+///     inputs. Validated on both text and non-text inputs.
 /// dtclass : type[datetime] | Callable[..., datetime subclass | None] | None, default None
-///     Target datetime class or callable constructor. None constructs a
+///     Target datetime class or callable constructor (called with keyword
+///     arguments year, month, day, hour, minute, second, microsecond, tzinfo,
+///     and fold; must return a datetime instance or None). None constructs a
 ///     standard-library datetime.datetime.
 ///
 /// Returns
@@ -420,15 +432,19 @@ fn parse_string<'py>(
 /// Raises
 /// ------
 /// TypeError
-///     dtobj or an option has an unsupported type (including bool for dtobj).
+///     dtobj or a validated option has an unsupported type (including bool for
+///     dtobj), or a custom dtclass callable returns something other than a
+///     datetime instance or None.
 /// ParseError
 ///     Text cannot be interpreted, a required date part is missing, or a
 ///     strict rule fails.
 /// ValueError
-///     dtobj or default is NaN or NaT, or the target constructor rejects the
-///     completed fields. Errors raised by dtclass propagate unchanged.
+///     dtobj (or default on text inputs) is NaN or NaT, or the target
+///     constructor rejects the completed fields (for example, a parsed text
+///     year outside 1..9999). Errors raised by dtclass propagate unchanged.
 /// OverflowError
-///     An epoch value or year exceeds the supported range.
+///     A numeric epoch value (when dtclass is None) or intermediate integer
+///     exceeds the supported range.
 ///
 /// Notes
 /// -----

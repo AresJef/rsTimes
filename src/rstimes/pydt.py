@@ -181,11 +181,12 @@ class Pydt(_PydtBase, _CalendarMethods):
     Raises
     ------
     TypeError
-        A date/clock field is not an int (booleans rejected), fold is invalid,
-        or tzinfo is neither None, tzinfo, nor str.
+        A date/clock field is not an int (booleans rejected), fold has an
+        unsupported type, or tzinfo is neither None, tzinfo, nor str.
     ValueError
-        The calendar date is invalid, the IANA timezone name is unknown, or
-        the local time does not exist in a regional timezone.
+        The calendar date is invalid, fold is an integer other than 0 or 1,
+        the IANA timezone name is unknown, or the local time does not exist in
+        a regional timezone.
     OverflowError
         An integer argument exceeds the supported range.
 
@@ -197,8 +198,9 @@ class Pydt(_PydtBase, _CalendarMethods):
     - Period boundaries (to_start_of, to_end_of) stay inside the requested
       period; round, ceil, and floor round local clock fields to the grid.
     - Comparisons, hashing, and subtraction with standard datetimes follow
-      Python semantics. Subtracting or comparing a pandas Timestamp preserves
-      nanoseconds until a single final microsecond rounding (ties to even).
+      Python semantics. Comparisons with a pandas Timestamp preserve exact
+      nanoseconds without rounding; subtracting a pandas Timestamp rounds once
+      to microseconds (ties to even).
 
     Examples
     --------
@@ -244,10 +246,11 @@ class Pydt(_PydtBase, _CalendarMethods):
         Raises
         ------
         TypeError
-            A field or tzinfo has an unsupported type (booleans rejected for
-            date/clock fields).
+            A field, fold, or tzinfo has an unsupported type (booleans rejected
+            for date/clock fields).
         ValueError
-            The date, timezone name, or regional local time is invalid.
+            The date, fold value (not 0 or 1), timezone name, or regional local
+            time is invalid.
         OverflowError
             An integer argument exceeds the supported range.
         """
@@ -274,16 +277,18 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Shifted value of the same Pydt subclass (may return self if
-            unchanged).
+            unchanged). Keeps the clock when that local time exists in a
+            regional timezone; across a DST gap, selects an existing local
+            time.
 
         Raises
         ------
         TypeError
             offset or day is not an int (booleans are rejected).
         ValueError
-            day is outside 1..31, or the destination year is outside 1..9999.
+            day is outside 1..31.
         OverflowError
-            offset or the resulting year exceeds the supported range.
+            offset or the resulting date falls outside years 1..9999.
         """
         try:
             return _pydt_shift(self, offset, 0, None, day)
@@ -312,26 +317,33 @@ class Pydt(_PydtBase, _CalendarMethods):
             rejected.
         default : DatetimeLike | None, default None
             Complete fallback date used to fill missing year, month, and day in
-            text inputs. A datetime default also supplies fold; otherwise
-            fold=0.
+            text inputs. Read and validated on text inputs (even when the text
+            already specifies a full date) and ignored on non-text inputs. A
+            datetime default also supplies fold; otherwise fold=0.
         yearfirst : bool | None, default None
             Prefer a leading year in ambiguous numeric date text. None uses cfg
-            (or True when cfg is None).
+            (or True when cfg is None). Validated on both text and non-text
+            inputs.
         dayfirst : bool | None, default None
             Prefer day before month in ambiguous numeric date text. None uses
-            cfg (or False when cfg is None).
+            cfg (or False when cfg is None). Validated on both text and
+            non-text inputs.
         ignoretz : bool, default True
             For text, True discards recognized timezone offsets and names;
             False attaches them. Existing datetime inputs keep their own
-            timezone regardless of ignoretz.
+            timezone regardless of ignoretz. Validated on both text and
+            non-text inputs.
         isoformat : bool, default True
-            For text, try ISO 8601 forms before the general grammar.
+            For text, try ISO 8601 forms before the general grammar. Validated
+            on both text and non-text inputs.
         strict : bool, default False
             For text, True rejects invalid or conflicting fields, inconsistent
             weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
-            fields without carrying.
+            fields without carrying. Validated on both text and non-text
+            inputs.
         cfg : Configs | None, default None
             Optional vocabulary, timezone-name, and date-order rules for text.
+            Validated on both text and non-text inputs.
 
         Returns
         -------
@@ -341,15 +353,15 @@ class Pydt(_PydtBase, _CalendarMethods):
         Raises
         ------
         TypeError
-            dtobj or an option has an unsupported type.
+            dtobj or a validated option has an unsupported type.
         ParseError
             Text cannot be interpreted, a required date part is missing, or a
             strict rule fails.
         ValueError
-            dtobj or default is NaN/NaT, or the parsed regional local time does
-            not exist.
+            dtobj (or default on text inputs) is NaN/NaT, a decoded year is
+            outside 1..9999, or the parsed regional local time does not exist.
         OverflowError
-            An epoch value or year exceeds years 1..9999.
+            A numeric epoch value exceeds the supported conversion range.
 
         Examples
         --------
@@ -462,10 +474,11 @@ class Pydt(_PydtBase, _CalendarMethods):
         TypeError
             date, time, or tz has an unsupported type.
         ValueError
-            An input is NaN/NaT, tz is invalid, or the combined local time does
+            An input is NaN/NaT, unparseable text (ParseError), a decoded year
+            is outside 1..9999, tz is invalid, or the combined local time does
             not exist in a regional timezone.
         OverflowError
-            A date or epoch value exceeds years 1..9999.
+            A numeric epoch input overflows the supported conversion range.
 
         Examples
         --------
@@ -596,10 +609,10 @@ class Pydt(_PydtBase, _CalendarMethods):
             seconds is bool/str/bytes or not numeric, or tz has an unsupported
             type.
         ValueError
-            seconds is NaN, tz is invalid, or the local time does not exist in
-            tz.
+            seconds is NaN, the decoded year is outside 1..9999, tz is invalid,
+            or the local time does not exist in tz.
         OverflowError
-            seconds falls outside years 1..9999.
+            seconds overflows the supported microsecond conversion range.
 
         Examples
         --------
@@ -694,9 +707,10 @@ class Pydt(_PydtBase, _CalendarMethods):
         TypeError
             ts is a bool or not numeric, or tz has an unsupported type.
         ValueError
-            ts is NaN or out of platform range, or tz is invalid.
+            ts is NaN, the decoded year is outside 1..9999, or tz is invalid.
         OverflowError
-            ts exceeds the supported datetime range.
+            ts is out of range for the platform timestamp conversion (exact
+            boundary is platform-dependent).
 
         Examples
         --------
@@ -742,9 +756,10 @@ class Pydt(_PydtBase, _CalendarMethods):
         TypeError
             ts is a bool or not numeric.
         ValueError
-            ts is NaN or out of platform range.
+            ts is NaN or the decoded year is outside 1..9999.
         OverflowError
-            ts exceeds the supported datetime range.
+            ts is out of range for the platform timestamp conversion (exact
+            boundary is platform-dependent).
         """
         try:
             if issubclass(type(ts), _BOOL_TYPES):
@@ -825,10 +840,11 @@ class Pydt(_PydtBase, _CalendarMethods):
             year, week, or weekday is not an int (booleans rejected), or tz has
             an unsupported type.
         ValueError
-            year is outside 1..9999, week or weekday is below 1, or the
-            resulting date/local time is invalid.
+            year is outside 1..9999, week or weekday is below 1, tz is invalid,
+            or the local time does not exist in tz.
         OverflowError
-            An integer argument exceeds the supported range.
+            An integer argument exceeds the supported range, or a valid ISO
+            date resolves outside Gregorian years 1..9999.
         """
         try:
             return _pydt_from_iso(cls, year, week, weekday, _timezone(tz))
@@ -1077,9 +1093,10 @@ class Pydt(_PydtBase, _CalendarMethods):
             dt64 is not a numpy.datetime64 scalar, or tz has an unsupported
             type.
         ValueError
-            dt64 is NaT, tz is invalid, or the local time does not exist in tz.
+            dt64 is NaT, the decoded year is outside 1..9999, tz is invalid, or
+            the local time does not exist in tz.
         OverflowError
-            dt64 falls outside years 1..9999.
+            dt64 overflows the supported calendar conversion range.
 
         Examples
         --------
@@ -1121,10 +1138,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         TypeError
             dtstr or fmt is not a str, or cfg is neither None nor a Configs.
         ValueError
-            dtstr does not match fmt, fmt is invalid, or the parsed regional
-            local time does not exist.
-        OverflowError
-            A parsed year exceeds years 1..9999.
+            dtstr does not match fmt, fmt is invalid, the parsed year is
+            outside 1..9999, or the parsed regional local time does not exist.
 
         Examples
         --------
@@ -1312,17 +1327,18 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Shifted value of the same Pydt subclass (may return self if
-            unchanged).
+            unchanged). Keeps the clock when that local time exists in a
+            regional timezone; across a DST gap, selects an existing local
+            time.
 
         Raises
         ------
         TypeError
             An argument has an unsupported type (booleans rejected).
         ValueError
-            month or day is out of range, month is an unknown name, or the
-            resulting year is outside 1..9999.
+            month or day is out of range, or month is an unknown name.
         OverflowError
-            offset or the resulting year exceeds the supported range.
+            offset or the resulting date falls outside years 1..9999.
         """
         try:
             return _pydt_move(self, 0, offset, month, day)
@@ -1330,7 +1346,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_year", "arguments", None)
 
     def to_curr_year(self, month: SupportsIndex | str | None=None, day: SupportsIndex | None=None) -> Self:
-        """Select a date in the current year while keeping the clock and timezone.
+        """Select a date in the current year, keeping the clock when valid in the timezone.
 
         Parameters
         ----------
@@ -1345,7 +1361,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Updated value of the same Pydt subclass (may return self if
-            unchanged).
+            unchanged). Across a regional DST gap, selects an existing local
+            time.
 
         Raises
         ------
@@ -1362,7 +1379,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_curr_year", "arguments", None)
 
     def to_prev_year(self, month: SupportsIndex | str | None=None, day: SupportsIndex | None=None) -> Self:
-        """Select a date in the previous year while keeping the clock and timezone.
+        """Select a date in the previous year, keeping the clock when valid in the timezone.
 
         Parameters
         ----------
@@ -1376,17 +1393,18 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         Pydt
-            Updated value of the same Pydt subclass.
+            Updated value of the same Pydt subclass. Across a regional DST gap,
+            selects an existing local time.
 
         Raises
         ------
         TypeError
             month or day has an unsupported type (booleans rejected).
         ValueError
-            month or day is out of range, month is an unknown name, or the
-            previous year is before year 1.
+            month or day is out of range, or month is an unknown name.
         OverflowError
-            An integer argument exceeds the supported range.
+            An integer argument exceeds the supported range, or the previous
+            year falls before year 1.
         """
         try:
             return _pydt_move(self, 0, -1, month, day)
@@ -1394,7 +1412,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_prev_year", "arguments", None)
 
     def to_next_year(self, month: SupportsIndex | str | None=None, day: SupportsIndex | None=None) -> Self:
-        """Select a date in the next year while keeping the clock and timezone.
+        """Select a date in the next year, keeping the clock when valid in the timezone.
 
         Parameters
         ----------
@@ -1408,17 +1426,18 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         Pydt
-            Updated value of the same Pydt subclass.
+            Updated value of the same Pydt subclass. Across a regional DST gap,
+            selects an existing local time.
 
         Raises
         ------
         TypeError
             month or day has an unsupported type (booleans rejected).
         ValueError
-            month or day is out of range, month is an unknown name, or the
-            next year exceeds year 9999.
+            month or day is out of range, or month is an unknown name.
         OverflowError
-            An integer argument exceeds the supported range.
+            An integer argument exceeds the supported range, or the next year
+            exceeds year 9999.
         """
         try:
             return _pydt_move(self, 0, 1, month, day)
@@ -1449,17 +1468,18 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Shifted value of the same Pydt subclass (may return self if
-            unchanged).
+            unchanged). Keeps the clock when that local time exists in a
+            regional timezone; across a DST gap, selects an existing local
+            time.
 
         Raises
         ------
         TypeError
             An argument is not an int (booleans rejected).
         ValueError
-            month is outside 1..3, day is outside 1..31, or the resulting year
-            is outside 1..9999.
+            month is outside 1..3 or day is outside 1..31.
         OverflowError
-            offset or the resulting year exceeds the supported range.
+            offset or the resulting date falls outside years 1..9999.
         """
         try:
             return _pydt_move(self, 1, offset, month, day)
@@ -1467,7 +1487,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_quarter", "arguments", None)
 
     def to_curr_quarter(self, month: SupportsIndex | None=None, day: SupportsIndex | None=None) -> Self:
-        """Select a date in the current quarter while keeping the clock and timezone.
+        """Select a date in the current quarter, keeping the clock when valid in the timezone.
 
         Parameters
         ----------
@@ -1482,7 +1502,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Updated value of the same Pydt subclass (may return self if
-            unchanged).
+            unchanged). Across a regional DST gap, selects an existing local
+            time.
 
         Raises
         ------
@@ -1499,7 +1520,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_curr_quarter", "arguments", None)
 
     def to_prev_quarter(self, month: SupportsIndex | None=None, day: SupportsIndex | None=None) -> Self:
-        """Select a date in the previous quarter while keeping the clock and timezone.
+        """Select a date in the previous quarter, keeping the clock when valid in the timezone.
 
         Parameters
         ----------
@@ -1513,17 +1534,18 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         Pydt
-            Updated value of the same Pydt subclass.
+            Updated value of the same Pydt subclass. Across a regional DST gap,
+            selects an existing local time.
 
         Raises
         ------
         TypeError
             month or day is not an int (booleans rejected).
         ValueError
-            month is outside 1..3, day is outside 1..31, or the target falls
-            before year 1.
+            month is outside 1..3 or day is outside 1..31.
         OverflowError
-            An integer argument exceeds the supported range.
+            An integer argument exceeds the supported range, or the target
+            falls before year 1.
         """
         try:
             return _pydt_move(self, 1, -1, month, day)
@@ -1531,7 +1553,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_prev_quarter", "arguments", None)
 
     def to_next_quarter(self, month: SupportsIndex | None=None, day: SupportsIndex | None=None) -> Self:
-        """Select a date in the next quarter while keeping the clock and timezone.
+        """Select a date in the next quarter, keeping the clock when valid in the timezone.
 
         Parameters
         ----------
@@ -1545,17 +1567,18 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         Pydt
-            Updated value of the same Pydt subclass.
+            Updated value of the same Pydt subclass. Across a regional DST gap,
+            selects an existing local time.
 
         Raises
         ------
         TypeError
             month or day is not an int (booleans rejected).
         ValueError
-            month is outside 1..3, day is outside 1..31, or the target exceeds
-            year 9999.
+            month is outside 1..3 or day is outside 1..31.
         OverflowError
-            An integer argument exceeds the supported range.
+            An integer argument exceeds the supported range, or the target
+            exceeds year 9999.
         """
         try:
             return _pydt_move(self, 1, 1, month, day)
@@ -1578,7 +1601,9 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Shifted value of the same Pydt subclass (may return self if
-            unchanged).
+            unchanged). Keeps the clock when that local time exists in a
+            regional timezone; across a DST gap, selects an existing local
+            time.
 
         Raises
         ------
@@ -1586,10 +1611,9 @@ class Pydt(_PydtBase, _CalendarMethods):
             offset is not an int, or weekday has an unsupported type (booleans
             rejected).
         ValueError
-            weekday is outside 0..6, is an unknown name, or the result exceeds
-            years 1..9999.
+            weekday is outside 0..6 or is an unknown name.
         OverflowError
-            offset or the resulting date exceeds the supported range.
+            offset or the resulting date falls outside years 1..9999.
         """
         try:
             return _pydt_move(self, 3, offset, weekday)
@@ -1597,7 +1621,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_weekday", "arguments", None)
 
     def to_curr_weekday(self, weekday: SupportsIndex | str | None=None) -> Self:
-        """Select a weekday in the current Monday..Sunday week, keeping the clock and timezone.
+        """Select a weekday in the current Monday..Sunday week, keeping the clock when valid.
 
         Parameters
         ----------
@@ -1609,17 +1633,18 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Updated value of the same Pydt subclass (may return self if
-            unchanged).
+            unchanged). Across a regional DST gap, selects an existing local
+            time.
 
         Raises
         ------
         TypeError
             weekday has an unsupported type (booleans rejected).
         ValueError
-            weekday is outside 0..6, is an unknown name, or the target exceeds
-            years 1..9999.
+            weekday is outside 0..6 or is an unknown name.
         OverflowError
-            An integer argument exceeds the supported range.
+            An integer argument exceeds the supported range, or the target date
+            falls outside years 1..9999.
         """
         try:
             return _pydt_move(self, 3, 0, weekday)
@@ -1627,7 +1652,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_curr_weekday", "arguments", None)
 
     def to_prev_weekday(self, weekday: SupportsIndex | str | None=None) -> Self:
-        """Select a weekday in the previous Monday..Sunday week, keeping the clock and timezone.
+        """Select a weekday in the previous Monday..Sunday week, keeping the clock when valid.
 
         Parameters
         ----------
@@ -1638,17 +1663,18 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         Pydt
-            Updated value of the same Pydt subclass.
+            Updated value of the same Pydt subclass. Across a regional DST gap,
+            selects an existing local time.
 
         Raises
         ------
         TypeError
             weekday has an unsupported type (booleans rejected).
         ValueError
-            weekday is outside 0..6, is an unknown name, or the target falls
-            before year 1.
+            weekday is outside 0..6 or is an unknown name.
         OverflowError
-            An integer argument exceeds the supported range.
+            An integer argument exceeds the supported range, or the target
+            falls before year 1.
         """
         try:
             return _pydt_move(self, 3, -1, weekday)
@@ -1656,7 +1682,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_prev_weekday", "arguments", None)
 
     def to_next_weekday(self, weekday: SupportsIndex | str | None=None) -> Self:
-        """Select a weekday in the next Monday..Sunday week, keeping the clock and timezone.
+        """Select a weekday in the next Monday..Sunday week, keeping the clock when valid.
 
         Parameters
         ----------
@@ -1667,17 +1693,18 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         Pydt
-            Updated value of the same Pydt subclass.
+            Updated value of the same Pydt subclass. Across a regional DST gap,
+            selects an existing local time.
 
         Raises
         ------
         TypeError
             weekday has an unsupported type (booleans rejected).
         ValueError
-            weekday is outside 0..6, is an unknown name, or the target exceeds
-            year 9999.
+            weekday is outside 0..6 or is an unknown name.
         OverflowError
-            An integer argument exceeds the supported range.
+            An integer argument exceeds the supported range, or the target
+            exceeds year 9999.
         """
         try:
             return _pydt_move(self, 3, 1, weekday)
@@ -1697,7 +1724,9 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Updated value of the same Pydt subclass (may return self if
-            unchanged).
+            unchanged). Keeps the clock when that local time exists in a
+            regional timezone; across a DST gap, selects an existing local
+            time.
 
         Raises
         ------
@@ -1725,16 +1754,19 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         Pydt
-            Updated value of the same Pydt subclass.
+            Updated value of the same Pydt subclass. Keeps the clock when that
+            local time exists in a regional timezone; across a DST gap, selects
+            an existing local time.
 
         Raises
         ------
         TypeError
             day is not an int (booleans rejected).
         ValueError
-            day is outside 1..31, or the previous month falls before year 1.
+            day is outside 1..31.
         OverflowError
-            day exceeds the supported integer range.
+            day exceeds the supported integer range, or the previous month
+            falls before year 1.
         """
         try:
             return _pydt_shift(self, -1, 0, None, day)
@@ -1753,16 +1785,19 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         Pydt
-            Updated value of the same Pydt subclass.
+            Updated value of the same Pydt subclass. Keeps the clock when that
+            local time exists in a regional timezone; across a DST gap, selects
+            an existing local time.
 
         Raises
         ------
         TypeError
             day is not an int (booleans rejected).
         ValueError
-            day is outside 1..31, or the next month exceeds year 9999.
+            day is outside 1..31.
         OverflowError
-            day exceeds the supported integer range.
+            day exceeds the supported integer range, or the next month exceeds
+            year 9999.
 
         Examples
         --------
@@ -1775,13 +1810,14 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_next_month", "arguments", None)
 
     def to_monday(self) -> Self:
-        """Return Monday in this week, retaining the time.
+        """Return Monday of this week, keeping the clock when valid in the timezone.
 
         Returns
         -------
         Pydt
-            An immutable Pydt value of the same subclass.
-            A convenience operation may return the original value when nothing changes.
+            Monday of this week as the same Pydt subclass (may return self if
+            unchanged). Across a regional DST gap, selects an existing local
+            time.
         """
         try:
             return _pydt_move(self, 3, 0, 0)
@@ -1789,13 +1825,14 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_monday", "arguments", None)
 
     def to_tuesday(self) -> Self:
-        """Return Tuesday in this week, retaining the time.
+        """Return Tuesday of this week, keeping the clock when valid in the timezone.
 
         Returns
         -------
         Pydt
-            An immutable Pydt value of the same subclass.
-            A convenience operation may return the original value when nothing changes.
+            Tuesday of this week as the same Pydt subclass (may return self if
+            unchanged). Across a regional DST gap, selects an existing local
+            time.
         """
         try:
             return _pydt_move(self, 3, 0, 1)
@@ -1803,13 +1840,14 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_tuesday", "arguments", None)
 
     def to_wednesday(self) -> Self:
-        """Return Wednesday in this week, retaining the time.
+        """Return Wednesday of this week, keeping the clock when valid in the timezone.
 
         Returns
         -------
         Pydt
-            An immutable Pydt value of the same subclass.
-            A convenience operation may return the original value when nothing changes.
+            Wednesday of this week as the same Pydt subclass (may return self
+            if unchanged). Across a regional DST gap, selects an existing local
+            time.
         """
         try:
             return _pydt_move(self, 3, 0, 2)
@@ -1817,13 +1855,14 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_wednesday", "arguments", None)
 
     def to_thursday(self) -> Self:
-        """Return Thursday in this week, retaining the time.
+        """Return Thursday of this week, keeping the clock when valid in the timezone.
 
         Returns
         -------
         Pydt
-            An immutable Pydt value of the same subclass.
-            A convenience operation may return the original value when nothing changes.
+            Thursday of this week as the same Pydt subclass (may return self if
+            unchanged). Across a regional DST gap, selects an existing local
+            time.
         """
         try:
             return _pydt_move(self, 3, 0, 3)
@@ -1831,13 +1870,14 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_thursday", "arguments", None)
 
     def to_friday(self) -> Self:
-        """Return Friday in this week, retaining the time.
+        """Return Friday of this week, keeping the clock when valid in the timezone.
 
         Returns
         -------
         Pydt
-            An immutable Pydt value of the same subclass.
-            A convenience operation may return the original value when nothing changes.
+            Friday of this week as the same Pydt subclass (may return self if
+            unchanged). Across a regional DST gap, selects an existing local
+            time.
         """
         try:
             return _pydt_move(self, 3, 0, 4)
@@ -1845,13 +1885,19 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_friday", "arguments", None)
 
     def to_saturday(self) -> Self:
-        """Return Saturday in this week, retaining the time.
+        """Return Saturday of this week, keeping the clock when valid in the timezone.
 
         Returns
         -------
         Pydt
-            An immutable Pydt value of the same subclass.
-            A convenience operation may return the original value when nothing changes.
+            Saturday of this week as the same Pydt subclass (may return self if
+            unchanged). Across a regional DST gap, selects an existing local
+            time.
+
+        Raises
+        ------
+        OverflowError
+            Saturday of this week exceeds year 9999.
         """
         try:
             return _pydt_move(self, 3, 0, 5)
@@ -1859,13 +1905,19 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_saturday", "arguments", None)
 
     def to_sunday(self) -> Self:
-        """Return Sunday in this week, retaining the time.
+        """Return Sunday of this week, keeping the clock when valid in the timezone.
 
         Returns
         -------
         Pydt
-            An immutable Pydt value of the same subclass.
-            A convenience operation may return the original value when nothing changes.
+            Sunday of this week as the same Pydt subclass (may return self if
+            unchanged). Across a regional DST gap, selects an existing local
+            time.
+
+        Raises
+        ------
+        OverflowError
+            Sunday of this week exceeds year 9999.
         """
         try:
             return _pydt_move(self, 3, 0, 6)
@@ -1873,7 +1925,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_sunday", "arguments", None)
 
     def to_day(self, offset: SupportsIndex) -> Self:
-        """Shift by offset whole calendar days, keeping the clock and timezone.
+        """Shift by offset whole calendar days, keeping the clock when valid in the timezone.
 
         Parameters
         ----------
@@ -1885,7 +1937,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Shifted value of the same Pydt subclass (may return self if
-            unchanged).
+            unchanged). Across a regional DST gap, selects an existing local
+            time.
 
         Raises
         ------
@@ -1900,13 +1953,18 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_day", "arguments", None)
 
     def to_yesterday(self) -> Self:
-        """Return the preceding calendar day at the same time.
+        """Return the preceding calendar day, keeping the clock when valid in the timezone.
 
         Returns
         -------
         Pydt
-            An immutable Pydt value of the same subclass.
-            A convenience operation may return the original value when nothing changes.
+            Preceding calendar day as the same Pydt subclass. Across a regional
+            DST gap, selects an existing local time.
+
+        Raises
+        ------
+        OverflowError
+            The preceding calendar day falls before year 1.
         """
         try:
             return _pydt_shift(self, 0, -1)
@@ -1914,13 +1972,18 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_yesterday", "arguments", None)
 
     def to_tomorrow(self) -> Self:
-        """Return the next calendar day at the same time.
+        """Return the next calendar day, keeping the clock when valid in the timezone.
 
         Returns
         -------
         Pydt
-            An immutable Pydt value of the same subclass.
-            A convenience operation may return the original value when nothing changes.
+            Next calendar day as the same Pydt subclass. Across a regional DST
+            gap, selects an existing local time.
+
+        Raises
+        ------
+        OverflowError
+            The next calendar day exceeds year 9999.
         """
         try:
             return _pydt_shift(self, 0, 1)
@@ -1930,13 +1993,15 @@ class Pydt(_PydtBase, _CalendarMethods):
     def normalize(self) -> Self:
         """Return the first existing local time on this date, retaining the timezone.
 
-        A missing midnight selects the first existing time within this date; it never uses the preceding date as a substitute. A wholly missing date has no valid beginning.
+        A missing midnight selects the first existing time within this date; it
+        never uses the preceding date as a substitute. A wholly missing date has
+        no valid beginning.
 
         Returns
         -------
         Pydt
-            An immutable Pydt value of the same subclass.
-            A convenience operation may return the original value when nothing changes.
+            First existing local time on this date as the same Pydt subclass
+            (may return self if already at that instant).
         """
         try:
             return _pydt_boundary(self, "D", False, True)
@@ -2096,7 +2161,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.to_time", "arguments", None)
 
     def to_first_of(self, unit: str | Literal['Y', 'Q', 'M', 'W']) -> Self:
-        """Move to the first calendar day of the given period or named month, keeping the clock.
+        """Move to the first calendar day of the given period or named month, keeping the clock when valid.
 
         Parameters
         ----------
@@ -2108,7 +2173,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Updated value on the period's first calendar day (may return self
-            if unchanged).
+            if unchanged). Across a regional DST gap, selects an existing local
+            time.
 
         Raises
         ------
@@ -2160,7 +2226,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.is_first_of", "arguments", None)
 
     def to_last_of(self, unit: str | Literal['Y', 'Q', 'M', 'W']) -> Self:
-        """Move to the last calendar day of the given period or named month, keeping the clock.
+        """Move to the last calendar day of the given period or named month, keeping the clock when valid.
 
         Parameters
         ----------
@@ -2172,7 +2238,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Updated value on the period's last calendar day (may return self if
-            unchanged).
+            unchanged). Across a regional DST gap, selects an existing local
+            time.
 
         Raises
         ------
@@ -2180,6 +2247,9 @@ class Pydt(_PydtBase, _CalendarMethods):
             unit is not a str.
         ValueError
             unit is empty or unrecognized.
+        OverflowError
+            The period's last day (for example, week end near 9999-12-31)
+            exceeds year 9999.
 
         Examples
         --------
@@ -2229,8 +2299,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         Parameters
         ----------
         unit : str
-            Period or clock unit: Y, Q, M, W, D, h, m, s, ms, or us (plus ns
-            as an alias for us), or a default month or weekday name.
+            Period or clock unit: Y, Q, M, W, D, h, m, min, s, ms, or us (plus
+            ns as an alias for us), or a default month or weekday name.
 
         Returns
         -------
@@ -2244,6 +2314,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         ValueError
             unit is empty or unrecognized, or the entire period is skipped in a
             regional timezone.
+        OverflowError
+            The target weekday or period boundary falls outside years 1..9999.
 
         Examples
         --------
@@ -2268,8 +2340,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         Parameters
         ----------
         unit : str
-            Period or clock unit: Y, Q, M, W, D, h, m, s, ms, or us (plus ns
-            as an alias for us), or a default month or weekday name.
+            Period or clock unit: Y, Q, M, W, D, h, m, min, s, ms, or us (plus
+            ns as an alias for us), or a default month or weekday name.
 
         Returns
         -------
@@ -2304,8 +2376,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         Parameters
         ----------
         unit : str
-            Period or clock unit: Y, Q, M, W, D, h, m, s, ms, or us (plus ns
-            as an alias for us), or a default month or weekday name.
+            Period or clock unit: Y, Q, M, W, D, h, m, min, s, ms, or us (plus
+            ns as an alias for us), or a default month or weekday name.
 
         Returns
         -------
@@ -2319,6 +2391,9 @@ class Pydt(_PydtBase, _CalendarMethods):
         ValueError
             unit is empty or unrecognized, or the entire period is skipped in a
             regional timezone.
+        OverflowError
+            The period's end boundary (for example, week end near 9999-12-31)
+            exceeds year 9999.
 
         Examples
         --------
@@ -2339,8 +2414,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         Parameters
         ----------
         unit : str
-            Period or clock unit: Y, Q, M, W, D, h, m, s, ms, or us (plus ns
-            as an alias for us), or a default month or weekday name.
+            Period or clock unit: Y, Q, M, W, D, h, m, min, s, ms, or us (plus
+            ns as an alias for us), or a default month or weekday name.
 
         Returns
         -------
@@ -2800,15 +2875,17 @@ class Pydt(_PydtBase, _CalendarMethods):
         Parameters
         ----------
         targ_tz : datetime.tzinfo | str | None
-            Target timezone object or IANA name. None strips the timezone while
-            keeping clock fields unchanged.
+            Target timezone object or IANA name. None immediately strips any
+            timezone without checking base_tz or shifting clock fields, always
+            returning a naive Pydt regardless of naive.
         base_tz : datetime.tzinfo | str | None, default None
             Source timezone used to localize a naive Pydt before converting to
             targ_tz. Required when self is naive and targ_tz is not None;
-            ignored when self is already aware.
+            ignored when self is already aware or targ_tz is None.
         naive : bool, default False
-            True strips targ_tz after conversion, returning a naive Pydt in
-            targ_tz's wall clock. False returns an aware Pydt.
+            When targ_tz is not None, True strips targ_tz after conversion,
+            returning a naive Pydt in targ_tz's wall clock, and False returns
+            an aware Pydt. When targ_tz is None, the result is always naive.
 
         Returns
         -------
@@ -2882,7 +2959,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Shifted value of the same Pydt subclass (may return self if all
-            arguments are 0).
+            arguments are 0). Across a regional DST gap, selects an existing
+            local time.
 
         Raises
         ------
@@ -2925,7 +3003,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         -------
         Pydt
             Shifted value of the same Pydt subclass (may return self if all
-            arguments are 0).
+            arguments are 0). Across a regional DST gap, selects an existing
+            local time.
 
         Raises
         ------
@@ -2948,10 +3027,15 @@ class Pydt(_PydtBase, _CalendarMethods):
         absolute: bool | np.bool_=False,
         inclusive: Literal['one', 'both', 'neither']='one',
     ) -> int:
-        """Count crossed unit boundaries from dtobj to self (positive when self > dtobj).
+        """Count crossed unit boundaries from dtobj to self.
 
-        Counts unit transitions rather than elapsed duration (for example,
-        2024-01-01 23:59 to 2024-01-02 00:01 crosses 1 day boundary).
+        Counts unit-bucket transitions rather than elapsed duration (for
+        example, 2024-01-01 23:59 to 2024-01-02 00:01 crosses 1 day boundary).
+        Aware datetimes are converted to UTC before bucketing, so two local
+        times on adjacent local dates can fall in the same UTC day (diff 0).
+        Computes the signed bucket difference (self_bucket - dtobj_bucket),
+        applies abs() when absolute=True, and finally applies the inclusive
+        endpoint adjustment.
 
         Parameters
         ----------
@@ -2963,16 +3047,22 @@ class Pydt(_PydtBase, _CalendarMethods):
             Calendar or clock boundary unit: Y, Q, M, W, D, h, m, min, s, ms,
             or us.
         absolute : bool, default False
-            True returns the non-negative magnitude; False preserves the sign.
+            True takes abs() of the bucket difference before applying
+            inclusive; False preserves the bucket difference's sign. Because
+            inclusive='neither' runs last, same-bucket inputs return -1 for
+            both absolute=False and absolute=True.
         inclusive : str, default 'one'
-            Endpoint convention: one counts one endpoint, both adds 1 to the
-            magnitude, and neither subtracts 1 (equal boundaries with
-            absolute=True and inclusive='neither' return -1).
+            Endpoint adjustment applied after optional abs(): one leaves the
+            count unchanged, both shifts away from 0 by 1 (adding 1 when
+            non-negative or subtracting 1 when negative), and neither shifts
+            toward 0 by 1 (subtracting 1 when non-negative, so 0 becomes -1,
+            and adding 1 when negative).
 
         Returns
         -------
         int
-            Signed (or absolute) boundary count in unit.
+            Boundary count in unit after optional abs() and inclusive
+            adjustment.
 
         Raises
         ------
@@ -2980,9 +3070,10 @@ class Pydt(_PydtBase, _CalendarMethods):
             dtobj, unit, absolute, or inclusive has an unsupported type, or
             aware and naive datetimes are mixed.
         ValueError
-            unit or inclusive is invalid, or dtobj is NaN/NaT or unparseable.
+            unit or inclusive is invalid, or dtobj is NaN/NaT, unparseable
+            (ParseError), or has a decoded year outside 1..9999.
         OverflowError
-            dtobj falls outside years 1..9999.
+            A numeric dtobj overflows the supported calendar range.
 
         Examples
         --------
@@ -3001,23 +3092,34 @@ class Pydt(_PydtBase, _CalendarMethods):
     def __add__(self, other: _dt.timedelta | Delta | relativedelta | np.timedelta64) -> Self:
         """Add a duration or calendar adjustment, returning the same Pydt subclass.
 
+        Direct calls handle datetime.timedelta, dateutil.relativedelta
+        (delegated to dateutil), and NumPy timedelta64. Passing a Delta (or
+        another unsupported type) directly to __add__ returns NotImplemented;
+        the self + delta expression then delegates to Delta.__radd__, which
+        returns the same Pydt subclass (raising ValueError if the resulting
+        year is outside 1..9999).
+
         Parameters
         ----------
         other : timedelta | Delta | relativedelta | numpy.timedelta64
-            Elapsed duration or calendar adjustment to add. Unsupported types
-            return NotImplemented so Python can try reflected arithmetic.
+            Duration or calendar adjustment to add.
 
         Returns
         -------
         Pydt
-            Adjusted value of the same Pydt subclass.
+            Adjusted value of the same Pydt subclass (or NotImplemented when
+            called directly with Delta or an unsupported type).
 
         Raises
         ------
+        TypeError
+            other is a NumPy timedelta64 with an unsupported unit.
         ValueError
-            other is NumPy NaT, or a relativedelta sets unsupported rules.
+            other is NumPy NaT, or a Delta expression produces a year outside
+            1..9999.
         OverflowError
-            The shifted date falls outside years 1..9999.
+            A timedelta, timedelta64, or relativedelta shift exceeds years
+            1..9999.
 
         Examples
         --------
@@ -3034,6 +3136,11 @@ class Pydt(_PydtBase, _CalendarMethods):
     def __radd__(self, other: _TimedeltaT | Delta | relativedelta | np.timedelta64) -> Self:
         """Add a left-hand duration or calendar adjustment (other + self), keeping this Pydt subclass.
 
+        Direct calls handle datetime.timedelta, dateutil.relativedelta
+        (delegated to dateutil), and NumPy timedelta64; direct calls with a
+        Delta or an unsupported type return NotImplemented (delta + self is
+        handled by Delta.__add__).
+
         Parameters
         ----------
         other : timedelta | Delta | relativedelta | numpy.timedelta64
@@ -3042,7 +3149,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         Pydt
-            Adjusted value of the same Pydt subclass.
+            Adjusted value of the same Pydt subclass (or NotImplemented when
+            called directly with Delta or an unsupported type).
         """
         try:
             return cast("Self", _pydt_binary(self, other, False))
@@ -3051,28 +3159,38 @@ class Pydt(_PydtBase, _CalendarMethods):
 
     @overload
     def __sub__(self, other: _dt.datetime | _dt.date | str | np.datetime64) -> _dt.timedelta:
-        """Return the elapsed difference (self - other) as a datetime.timedelta.
+        """Subtract a date, datetime, string, or datetime64, returning a datetime.timedelta.
+
+        Follows standard Python datetime subtraction semantics: two datetimes
+        sharing the same tzinfo object subtract wall-clock fields directly
+        (ignoring DST offset changes across a transition); datetimes with
+        different tzinfo objects subtract UTC instants. A pandas Timestamp
+        operand preserves nanoseconds until a single final microsecond rounding
+        (ties to even). String operands are parsed with timezones preserved;
+        text with no recognizable date/time fields returns NotImplemented from
+        __sub__ (so self - text raises TypeError), while field, constructor, or
+        naive/aware errors propagate.
 
         Parameters
         ----------
         other : datetime | date | str | numpy.datetime64
-            Right-hand date or datetime to subtract. Date strings are parsed
-            with parse().
+            Right-hand date, datetime, date string, or NumPy datetime64 to
+            subtract.
 
         Returns
         -------
         timedelta
-            Signed datetime.timedelta. Standard datetimes follow Python
-            subtraction rules; pandas Timestamp preserves nanoseconds until a
-            single final microsecond rounding (ties to even).
+            Signed datetime.timedelta (or NotImplemented when called directly
+            with an unrecognizable string or unsupported type).
 
         Raises
         ------
         TypeError
-            other has an unsupported type, or aware and naive datetimes are
-            mixed.
+            In a subtraction expression, other is unsupported or an
+            unrecognizable string, or aware and naive datetimes are mixed.
         ValueError
-            other is NaT or an invalid date string.
+            other is NaT, or a recognized date string has invalid date fields
+            or an out-of-range year.
         OverflowError
             The difference exceeds datetime.timedelta's supported range.
 
@@ -3090,6 +3208,12 @@ class Pydt(_PydtBase, _CalendarMethods):
     def __sub__(self, other: _dt.timedelta | Delta | relativedelta | np.timedelta64) -> Self:
         """Subtract a duration or calendar adjustment, returning the same Pydt subclass.
 
+        Direct calls handle datetime.timedelta, dateutil.relativedelta
+        (delegated to dateutil), and NumPy timedelta64. Passing a Delta
+        directly to __sub__ returns NotImplemented; the self - delta expression
+        then delegates to Delta.__rsub__, which returns the same Pydt subclass
+        (raising ValueError if the resulting year is outside 1..9999).
+
         Parameters
         ----------
         other : timedelta | Delta | relativedelta | numpy.timedelta64
@@ -3098,16 +3222,20 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         Pydt
-            Adjusted value of the same Pydt subclass.
+            Adjusted value of the same Pydt subclass (or NotImplemented when
+            called directly with Delta or an unsupported type).
 
         Raises
         ------
         TypeError
-            other has an unsupported type or unsupported NumPy timedelta64 unit.
+            other has an unsupported type (in a subtraction expression) or an
+            unsupported NumPy timedelta64 unit.
         ValueError
-            other is NumPy NaT, or a relativedelta sets unsupported rules.
+            other is NumPy NaT, or a Delta expression produces a year outside
+            1..9999.
         OverflowError
-            The shifted date falls outside years 1..9999.
+            A timedelta, timedelta64, or relativedelta shift exceeds years
+            1..9999.
         """
         ...
 
@@ -3115,20 +3243,28 @@ class Pydt(_PydtBase, _CalendarMethods):
         self,
         other: _dt.datetime | _dt.date | str | np.datetime64 | _dt.timedelta | Delta | relativedelta | np.timedelta64,
     ) -> _dt.timedelta | Self | NotImplementedType:
-        """Subtract a date/datetime (returning timedelta) or a duration (returning Pydt).
+        """Subtract a date/datetime/string (returning timedelta) or a duration (returning Pydt).
+
+        Subtracting a datetime follows Python's datetime rules (same tzinfo
+        object subtracts wall-clock fields; different tzinfo objects subtract
+        UTC instants; pandas Timestamp rounds once to microseconds). String
+        operands preserve timezones when parsed; strings with no recognizable
+        date/time fields and direct Delta arguments return NotImplemented (the
+        self - delta expression delegates to Delta.__rsub__, while self - text
+        raises TypeError when no date/time is found).
 
         Parameters
         ----------
         other : datetime | date | str | numpy.datetime64 | timedelta | Delta | relativedelta | numpy.timedelta64
-            Subtracting a date/datetime/text returns a datetime.timedelta;
-            subtracting a duration or calendar adjustment shifts self and
-            returns the same Pydt subclass.
+            Right-hand date/datetime/text (returns datetime.timedelta) or
+            duration/calendar adjustment (returns the same Pydt subclass).
 
         Returns
         -------
         timedelta | Pydt | NotImplemented
-            Elapsed timedelta for date operands, shifted Pydt for duration
-            operands, or NotImplemented for unsupported types.
+            Signed timedelta for date operands, shifted Pydt for duration
+            operands, or NotImplemented for direct Delta calls, unrecognizable
+            strings, or unsupported types.
 
         Examples
         --------

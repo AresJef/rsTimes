@@ -44,10 +44,14 @@ pub(crate) use runtime::PreparedAddition;
 /// weekday : int | None, default None
 ///     Move the result to a weekday in its ISO week: 0 (Monday) through
 ///     6 (Sunday). None leaves the weekday unchanged.
-/// hour, minute, second, millisecond : int | None, default None
-///     Replace clock fields: hour (0..23), minute (0..59), second (0..59),
-///     and millisecond (0..999). None leaves a field unchanged; 0 sets it
-///     explicitly to zero.
+/// hour, minute, second : int | None, default None
+///     Replace clock fields: hour (0..23), minute (0..59), and second
+///     (0..59). None leaves a field unchanged; 0 sets it explicitly to zero.
+/// millisecond : int | None, default None
+///     Replace the millisecond field (0..999). Setting millisecond replaces
+///     the fractional second and, when nanosecond is None, clears any
+///     sub-microsecond tail on the target (and sub-millisecond microseconds
+///     unless microsecond is also set).
 /// microsecond : int | None, default None
 ///     Replace the microsecond field (0..999999). When millisecond is also
 ///     set, only the last three digits of microsecond are used. Setting
@@ -55,7 +59,8 @@ pub(crate) use runtime::PreparedAddition;
 ///     target.
 /// nanosecond : int | None, keyword-only, default None
 ///     Replace the sub-microsecond tail after the six microsecond digits
-///     (0..999). None leaves the tail unchanged; 0 clears it explicitly.
+///     (0..999). None leaves the tail unchanged only when neither millisecond
+///     nor microsecond is set; 0 clears it explicitly.
 ///
 /// Returns
 /// -------
@@ -594,20 +599,20 @@ impl Delta {
     /// Return True if another Delta has identical normalized fields.
     ///
     /// Compares all 8 relative fields and all 9 absolute fields; subclass
-    /// attributes do not affect equality. Non-Delta operands return
-    /// NotImplemented (so Python evaluates o != self as False for ==).
+    /// attributes do not affect equality. Direct calls with non-Delta operands
+    /// return NotImplemented, which Python evaluates as False for ==.
     ///
     /// Parameters
     /// ----------
     /// o : object
-    ///     Object to compare against this Delta.
+    ///     Positional-only object to compare against this Delta.
     ///
     /// Returns
     /// -------
     /// bool
-    ///     True if o is a Delta with identical relative and absolute fields;
-    ///     False otherwise (or NotImplemented for non-Delta types when called
-    ///     directly).
+    ///     True if o is a Delta with identical relative and absolute fields,
+    ///     False if o is a Delta with different fields, or NotImplemented when
+    ///     called directly with a non-Delta operand.
     ///
     /// Notes
     /// -----
@@ -630,18 +635,22 @@ impl Delta {
             .into_any())
     }
 
-    /// Return True if another object is not an equal Delta.
+    /// Return True if another Delta differs in any normalized field.
+    ///
+    /// Direct calls with non-Delta operands return NotImplemented, which
+    /// Python evaluates as True for !=.
     ///
     /// Parameters
     /// ----------
     /// o : object
-    ///     Object to compare against this Delta.
+    ///     Positional-only object to compare against this Delta.
     ///
     /// Returns
     /// -------
     /// bool
-    ///     True if o is not a Delta or differs in any normalized field; False
-    ///     if all relative and absolute fields match.
+    ///     True if o is a Delta with different relative or absolute fields,
+    ///     False if all fields match, or NotImplemented when called directly
+    ///     with a non-Delta operand.
     ///
     /// Notes
     /// -----
@@ -1085,9 +1094,10 @@ impl Delta {
     }
     /// Absolute nanosecond replacement after the microsecond digits (0..999), or None.
     ///
-    /// None leaves a target's sub-microsecond tail unchanged (unless microsecond
-    /// is set without nanosecond). Setting nanosecond=0 explicitly clears the
-    /// tail and makes the Delta truthy.
+    /// None leaves a target's sub-microsecond tail unchanged only when neither
+    /// millisecond nor microsecond is set; setting either millisecond or
+    /// microsecond with nanosecond=None clears the tail. Setting nanosecond=0
+    /// explicitly clears the tail and makes the Delta truthy.
     ///
     /// Returns
     /// -------
@@ -1113,8 +1123,8 @@ impl Delta {
     /// Parameters
     /// ----------
     /// other : date | datetime | Delta | timedelta | relativedelta | numpy.datetime64 | numpy.timedelta64
-    ///     Right-hand operand. NumPy arrays are not supported; unsupported types
-    ///     return NotImplemented.
+    ///     Positional-only right-hand operand. NumPy arrays are not supported;
+    ///     unsupported types return NotImplemented.
     ///
     /// Returns
     /// -------
@@ -1129,12 +1139,14 @@ impl Delta {
     /// Raises
     /// ------
     /// TypeError
-    ///     other uses an unsupported NumPy timedelta64 unit (ps, fs, or as).
+    ///     other uses an unsupported NumPy datetime64 or timedelta64 unit
+    ///     (ps, fs, or as).
     /// ValueError
     ///     other is NaT, a relativedelta sets weekday or nonzero leapdays, or
-    ///     the adjusted date is invalid.
+    ///     the adjusted date is invalid or outside the target type's year
+    ///     range (such as year 10000 on date/datetime).
     /// OverflowError
-    ///     Numeric conversion or calendar arithmetic overflows.
+    ///     Numeric conversion or internal 64-bit arithmetic overflows.
     /// Exception
     ///     Errors from third-party conversions or custom constructors propagate
     ///     unchanged.
@@ -1142,28 +1154,35 @@ impl Delta {
     /// Notes
     /// -----
     /// When adding to a date or datetime, Delta replaces absolute fields first,
-    /// adds relative amounts second, and adjusts weekday last. Datetime results
-    /// preserve tzinfo and fold and round sub-microsecond totals once to
-    /// microseconds (ties to even); pandas Timestamp retains nanoseconds unless
-    /// an absolute millisecond or microsecond setting replaces the fractional
-    /// second. When combining two Deltas, relative amounts add and right-hand
-    /// absolute fields take precedence over left-hand settings on the same field.
+    /// adds relative amounts second, and adjusts weekday last. Standard
+    /// datetime results preserve tzinfo and fold and round sub-microsecond
+    /// totals once to microseconds (ties to even); Pydt results resolve
+    /// regional local time via Pydt rules (preferring the original offset on
+    /// repeated times, setting fold=0 when unambiguous, and choosing an
+    /// existing local time across DST gaps); pandas Timestamp retains
+    /// nanoseconds unless an absolute millisecond or microsecond setting
+    /// replaces the fractional second. When combining two Deltas, relative
+    /// amounts add and right-hand absolute fields take precedence over
+    /// left-hand settings on the same field.
     pub(crate) fn __add__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         self.binary_op(other, false, false)
     }
 
     /// Apply reflected addition (other + self) to a date, duration, or NumPy scalar.
     ///
-    /// Follows the same date and duration rules as __add__. NumPy may convert a
-    /// left-hand datetime64 scalar before reflected dispatch (for example, a
-    /// day-unit scalar may become a datetime.date). Direct reflected calls with
-    /// another Delta return NotImplemented.
+    /// Follows the same date, tzinfo/fold, and duration rules as __add__. In
+    /// an expression other + self, NumPy converts coarse datetime64 units
+    /// (Y, M, W, D) to datetime.date (returning datetime.date) and raises
+    /// TypeError for Y/M timedelta64 before reflected dispatch; calling
+    /// self.__radd__(other) directly returns a naive datetime or Delta,
+    /// respectively. Direct reflected calls with another Delta return
+    /// NotImplemented.
     ///
     /// Parameters
     /// ----------
     /// other : date | datetime | timedelta | relativedelta | numpy.datetime64 | numpy.timedelta64
-    ///     Left-hand operand. NumPy arrays are not supported; unsupported types
-    ///     return NotImplemented.
+    ///     Positional-only left-hand operand. NumPy arrays are not supported;
+    ///     unsupported types return NotImplemented.
     ///
     /// Returns
     /// -------
@@ -1175,12 +1194,14 @@ impl Delta {
     /// Raises
     /// ------
     /// TypeError
-    ///     other uses an unsupported NumPy timedelta64 unit (ps, fs, or as).
+    ///     other uses an unsupported NumPy datetime64 or timedelta64 unit
+    ///     (ps, fs, or as), or NumPy rejects Y/M timedelta64 on the left of +.
     /// ValueError
     ///     other is NaT, a relativedelta sets weekday or nonzero leapdays, or
-    ///     the adjusted date is invalid.
+    ///     the adjusted date is invalid or outside the target type's year
+    ///     range (such as year 10000 on date/datetime).
     /// OverflowError
-    ///     Numeric conversion or calendar arithmetic overflows.
+    ///     Numeric conversion or internal 64-bit arithmetic overflows.
     /// Exception
     ///     Errors from third-party conversions or custom constructors propagate
     ///     unchanged.
@@ -1191,14 +1212,20 @@ impl Delta {
     /// Subtract this Delta from a left-hand date, duration, or NumPy scalar (other - self).
     ///
     /// For dates and datetimes, replaces absolute fields first, subtracts
-    /// relative amounts second, and adjusts weekday last. Direct reflected calls
-    /// with another Delta return NotImplemented.
+    /// relative amounts second, and adjusts weekday last (standard datetime
+    /// preserves tzinfo and fold; Pydt resolves regional local time via Pydt
+    /// rules). In an expression other - self, NumPy converts coarse datetime64
+    /// units (Y, M, W, D) to datetime.date (returning datetime.date) and
+    /// raises TypeError for Y/M timedelta64 before reflected dispatch; calling
+    /// self.__rsub__(other) directly returns a naive datetime or Delta,
+    /// respectively. Direct reflected calls with another Delta return
+    /// NotImplemented.
     ///
     /// Parameters
     /// ----------
     /// other : date | datetime | timedelta | relativedelta | numpy.datetime64 | numpy.timedelta64
-    ///     Left-hand operand. NumPy arrays are not supported; unsupported types
-    ///     return NotImplemented.
+    ///     Positional-only left-hand operand. NumPy arrays are not supported;
+    ///     unsupported types return NotImplemented.
     ///
     /// Returns
     /// -------
@@ -1210,12 +1237,14 @@ impl Delta {
     /// Raises
     /// ------
     /// TypeError
-    ///     other uses an unsupported NumPy timedelta64 unit (ps, fs, or as).
+    ///     other uses an unsupported NumPy datetime64 or timedelta64 unit
+    ///     (ps, fs, or as), or NumPy rejects Y/M timedelta64 on the left of -.
     /// ValueError
     ///     other is NaT, a relativedelta sets weekday or nonzero leapdays, or
-    ///     the adjusted date is invalid.
+    ///     the adjusted date is invalid or outside the target type's year
+    ///     range (such as year 10000 on date/datetime).
     /// OverflowError
-    ///     Negation, subtraction, or calendar arithmetic overflows.
+    ///     Negation, subtraction, or internal 64-bit arithmetic overflows.
     /// Exception
     ///     Errors from third-party conversions or custom constructors propagate
     ///     unchanged.
@@ -1225,14 +1254,15 @@ impl Delta {
 
     /// Subtract another duration from this Delta, returning a new base Delta.
     ///
-    /// Subtracts the right-hand relative amounts from self. Dates and datetimes
-    /// cannot be subtracted from a Delta (use date - delta instead).
+    /// Subtracts the right-hand relative amounts from self. Direct calls with
+    /// dates, datetimes, or other unsupported operands return NotImplemented
+    /// (so delta - date raises TypeError; use date - delta instead).
     ///
     /// Parameters
     /// ----------
     /// other : timedelta | Delta | relativedelta | numpy.timedelta64
-    ///     Duration or relative adjustment to subtract. Dates and unsupported
-    ///     types return NotImplemented.
+    ///     Positional-only duration or relative adjustment to subtract. Dates
+    ///     and unsupported types return NotImplemented.
     ///
     /// Returns
     /// -------
@@ -1243,7 +1273,8 @@ impl Delta {
     /// Raises
     /// ------
     /// TypeError
-    ///     other uses an unsupported NumPy timedelta64 unit (ps, fs, or as).
+    ///     other uses an unsupported NumPy timedelta64 unit (ps, fs, or as), or
+    ///     the - expression fails after NotImplemented.
     /// ValueError
     ///     other is NaT, or a relativedelta sets weekday or nonzero leapdays.
     /// OverflowError

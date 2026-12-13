@@ -85,10 +85,10 @@ class _CalendarMethods(_CalendarBase):
             _raise_argument_context(error, "Pydt.is_year", "arguments", None)
 
     def leap_bt_year(self, year: SupportsIndex) -> int:
-        """Count leap years in the half-open interval between self.year and year.
+        """Count leap years in the half-open range [min(self.year, year), max(self.year, year)).
 
-        Returns a positive count when year > self.year, a negative count when
-        year < self.year, and 0 when equal.
+        Includes the smaller year if it is a leap year and excludes the larger
+        year; the result is always non-negative regardless of argument order.
 
         Parameters
         ----------
@@ -98,7 +98,8 @@ class _CalendarMethods(_CalendarBase):
         Returns
         -------
         int
-            Signed count of leap years between self.year and year.
+            Non-negative count of leap years from the smaller year (inclusive)
+            up to the larger year (exclusive).
 
         Raises
         ------

@@ -46,11 +46,15 @@ macro_rules! config_methods {
                     display(slf, $index)
                 }
 
-                #[doc = concat!("Replace the ", stringify!($name), " table and return True.\n\n",
-                    "Pass ", $table_doc, ", or None to restore defaults. ",
-                    "An empty container clears this table. Tokens are stored in lowercase. ",
-                    "Invalid inputs or cross-table conflicts leave the previous table unchanged. ",
-                    "Existing copies keep their own rules.")]
+                #[doc = concat!(
+                    "Replace the ", stringify!($name), " table and return True.\n\n",
+                    "Parameters\n----------\n",
+                    stringify!($table), " : ", $table_doc, "\n\n",
+                    "Returns\n-------\nbool\n    True after the replacement succeeds.\n\n",
+                    "Raises\n------\nTypeError\n    ", stringify!($table), " has an unsupported container, key, or value type (booleans and floats are rejected for integer values).\n",
+                    "ConfigError\n    A token is empty, cannot be read as a single recognizable word (tzoffset requires ASCII letters only), conflicts between two non-jump tables, or has an out-of-range value.\n",
+                    "OverflowError\n    For integer-valued tables, an integer value exceeds the supported range."
+                )]
                 #[pyo3(signature=($table=None))]
                 fn $set(slf: &Bound<'_, Self>, $table: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
                     const ENTRY: &str = concat!("Configs.", stringify!($set));
@@ -58,8 +62,14 @@ macro_rules! config_methods {
                     replace(slf, $index, $table).map_err(|error| edit_error(slf, ENTRY, error))
                 }
 
-                #[doc = concat!("Remove a ", stringify!($name), " token and return whether it was present.\n\n",
-                    "token must be a nonempty str (matched case-insensitively).")]
+                #[doc = concat!(
+                    "Remove a ", stringify!($name), " token and return whether it was present.\n\n",
+                    "Parameters\n----------\n",
+                    "token : str\n    Nonempty ", stringify!($name), " token (matched case-insensitively).\n\n",
+                    "Returns\n-------\nbool\n    True if the token existed and was removed; False if it was absent.\n\n",
+                    "Raises\n------\nTypeError\n    token is not a str.\n",
+                    "ConfigError\n    token is empty."
+                )]
                 fn $del(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny>) -> PyResult<bool> {
                     const ENTRY: &str = concat!("Configs.", stringify!($del));
                     let _edit = edit(slf, ENTRY)?;
@@ -67,10 +77,19 @@ macro_rules! config_methods {
                 }
 
                 $(
-                    #[doc = concat!("Add or update a ", stringify!($name), " token and return True.\n\n",
-                        "token must be a nonempty str. Stored in lowercase and matched in ",
-                        "lowercase, uppercase, and titlecase. Conflicts with non-jump tables ",
-                        "raise ConfigError." $(, " ", $code_doc)?)]
+                    #[doc = concat!(
+                        "Add or update a ", stringify!($name), " token and return True.\n\n",
+                        "Parameters\n----------\n",
+                        "token : str\n    Nonempty single recognizable word token (stored in lowercase and matched in lowercase, uppercase, and titlecase). Jump tokens may overlap other tables; conflicts between two non-jump tables raise ConfigError.\n",
+                        $(stringify!($code), " : int\n    ", $code_doc, " Booleans and floats are rejected.\n",)?
+                        "\nReturns\n-------\nbool\n    True after the edit succeeds.\n\n",
+                        "Raises\n------\nTypeError\n    token is not a str"
+                        $(, ", or ", stringify!($code), " is not an int (booleans are rejected)")?,
+                        ".\nConfigError\n    token is empty, cannot be read as a single recognizable word, or conflicts between two non-jump tables"
+                        $(, ", or ", stringify!($code), " is out of range")?,
+                        "."
+                        $(, "\nOverflowError\n    ", stringify!($code), " exceeds the supported integer range.")?
+                    )]
                     fn $add(slf: &Bound<'_, Self>, token: &Bound<'_, PyAny> $(, $code: &Bound<'_, PyAny>)?) -> PyResult<bool> {
                         const ENTRY: &str = concat!("Configs.", stringify!($add));
                         let _edit = edit(slf, ENTRY)?;
@@ -85,49 +104,92 @@ macro_rules! config_methods {
 }
 
 config_methods! {
-    0: jump, set_jump(tokens, "a set of strings"), del_jump, add_jump;
+    0: jump, set_jump(tokens, "set[str] | None, default None\n    Set of nonempty single recognizable skip-word tokens (stored in lowercase; may overlap other tables). None restores defaults; an empty set clears the table. Invalid inputs leave the previous table unchanged."), del_jump, add_jump;
     /// Independent copy of lowercase tokens the parser skips during tokenization.
     ///
     /// Mutating the returned set does not change this configuration; use
     /// add_jump, del_jump, or set_jump to edit it.
-    1: pertain, set_pertain(tokens, "a set of strings"), del_pertain, add_pertain;
+    ///
+    /// Returns
+    /// -------
+    /// set[str]
+    ///     Lowercase skip words (for example, "at" or ",").
+    1: pertain, set_pertain(tokens, "set[str] | None, default None\n    Set of nonempty single recognizable relationship-word tokens (stored in lowercase; must not conflict with other non-jump tables). None restores defaults; an empty set clears the table. Invalid inputs leave the previous table unchanged."), del_pertain, add_pertain;
     /// Independent copy of lowercase relationship words such as "of".
     ///
     /// Mutating the returned set does not change this configuration; use
     /// add_pertain, del_pertain, or set_pertain to edit it.
-    2: utc, set_utc(tokens, "a set of strings"), del_utc, add_utc;
+    ///
+    /// Returns
+    /// -------
+    /// set[str]
+    ///     Lowercase joining words.
+    2: utc, set_utc(tokens, "set[str] | None, default None\n    Set of nonempty single recognizable UTC alias tokens (stored in lowercase; must not conflict with other non-jump tables). None restores defaults; an empty set clears the table. Invalid inputs leave the previous table unchanged."), del_utc, add_utc;
     /// Independent copy of lowercase tokens recognized as UTC (zero offset).
     ///
     /// Mutating the returned set does not change this configuration; use
     /// add_utc, del_utc, or set_utc to edit it.
-    3: tzoffset, set_tzoffset(mapping, "a dict with string keys and integer values in -86399..86399"), del_tzoffset;
+    ///
+    /// Returns
+    /// -------
+    /// set[str]
+    ///     Lowercase UTC alias tokens (for example, "utc", "gmt", "z").
+    3: tzoffset, set_tzoffset(mapping, "dict | None, default None\n    Dictionary with string keys (ASCII letters only, stored in lowercase; must not conflict with other non-jump tables) and integer values representing UTC offsets in seconds (-86399..86399). None restores defaults; an empty dictionary clears the table. Invalid inputs leave the previous table unchanged."), del_tzoffset;
     /// Independent copy mapping lowercase timezone aliases to fixed UTC offsets in seconds.
     ///
     /// Mutating the returned dictionary does not change this configuration;
     /// use add_tzoffset, del_tzoffset, or set_tzoffset to edit it.
-    4: month, set_month(mapping, "a dict with string keys and integer values in 1..12"), del_month, add_month(month, "Month number from 1 (January) through 12 (December).");
+    ///
+    /// Returns
+    /// -------
+    /// dict[str, int]
+    ///     Lowercase alias names mapped to signed UTC offsets in seconds
+    ///     (-86399..86399).
+    4: month, set_month(mapping, "dict | None, default None\n    Dictionary with string keys (single recognizable words, stored in lowercase; must not conflict with other non-jump tables) and integer values from 1 (January) through 12 (December). None restores defaults; an empty dictionary clears the table. Invalid inputs leave the previous table unchanged."), del_month, add_month(month, "Month number from 1 (January) through 12 (December).");
     /// Independent copy mapping lowercase month aliases to month numbers (1..12).
     ///
     /// Mutating the returned dictionary does not change this configuration;
     /// use add_month, del_month, or set_month to edit it.
+    ///
+    /// Returns
+    /// -------
+    /// dict[str, int]
+    ///     Lowercase month aliases mapped to integers from 1 (January)
+    ///     through 12 (December).
 
-    5: weekday, set_weekday(mapping, "a dict with string keys and integer values in 0..6"), del_weekday, add_weekday(weekday, "Weekday number from 0 (Monday) through 6 (Sunday).");
+    5: weekday, set_weekday(mapping, "dict | None, default None\n    Dictionary with string keys (single recognizable words, stored in lowercase; must not conflict with other non-jump tables) and integer values from 0 (Monday) through 6 (Sunday). None restores defaults; an empty dictionary clears the table. Invalid inputs leave the previous table unchanged."), del_weekday, add_weekday(weekday, "Weekday number from 0 (Monday) through 6 (Sunday).");
     /// Independent copy mapping lowercase weekday aliases to numbers (0=Monday..6=Sunday).
     ///
     /// Mutating the returned dictionary does not change this configuration;
     /// use add_weekday, del_weekday, or set_weekday to edit it.
+    ///
+    /// Returns
+    /// -------
+    /// dict[str, int]
+    ///     Lowercase weekday aliases mapped to 0 (Monday) through 6 (Sunday).
 
-    6: hms, set_hms(mapping, "a dict with string keys and integer values (0=hours, 1=minutes, 2=seconds)"), del_hms, add_hms(flag, "0 for hours, 1 for minutes, or 2 for seconds.");
+    6: hms, set_hms(mapping, "dict | None, default None\n    Dictionary with string keys (single recognizable words, stored in lowercase; must not conflict with other non-jump tables) and integer values (0 for hours, 1 for minutes, 2 for seconds). None restores defaults; an empty dictionary clears the table. Invalid inputs leave the previous table unchanged."), del_hms, add_hms(flag, "0 for hours, 1 for minutes, or 2 for seconds.");
     /// Independent copy mapping lowercase clock-unit aliases to codes (0=h, 1=m, 2=s).
     ///
     /// Mutating the returned dictionary does not change this configuration;
     /// use add_hms, del_hms, or set_hms to edit it.
+    ///
+    /// Returns
+    /// -------
+    /// dict[str, int]
+    ///     Lowercase clock-unit aliases mapped to 0 (hours), 1 (minutes), or
+    ///     2 (seconds).
 
-    7: ampm, set_ampm(mapping, "a dict with string keys and integer values (0=AM, 1=PM)"), del_ampm, add_ampm(flag, "0 for AM or 1 for PM.");
+    7: ampm, set_ampm(mapping, "dict | None, default None\n    Dictionary with string keys (single recognizable words, stored in lowercase; must not conflict with other non-jump tables) and integer values (0 for AM, 1 for PM). None restores defaults; an empty dictionary clears the table. Invalid inputs leave the previous table unchanged."), del_ampm, add_ampm(flag, "0 for AM or 1 for PM.");
     /// Independent copy mapping lowercase AM/PM aliases to codes (0=AM, 1=PM).
     ///
     /// Mutating the returned dictionary does not change this configuration;
     /// use add_ampm, del_ampm, or set_ampm to edit it.
+    ///
+    /// Returns
+    /// -------
+    /// dict[str, int]
+    ///     Lowercase AM/PM aliases mapped to 0 (AM) or 1 (PM).
 
     methods {
     /// Allocate and initialize a Configs instance with default multilingual rules.
@@ -380,6 +442,12 @@ config_methods! {
     ///     state contains an invalid token, offset, or cross-table conflict.
     /// OverflowError
     ///     A numeric offset or code exceeds the supported integer range.
+    ///
+    /// Notes
+    /// -----
+    /// Unlike add_tzone and set_tzone, restoring an IANA timezone key that is
+    /// unavailable on the current machine emits a RuntimeWarning and retains
+    /// the key in tzone rather than raising ConfigError.
     fn __setstate__(slf: &Bound<'_, Self>, state: &Bound<'_, PyAny>) -> PyResult<()> {
         Self::restore_state(slf, state)
     }
@@ -470,9 +538,9 @@ config_methods! {
     /// TypeError
     ///     key is not a str.
     /// ConfigError
-    ///     key is empty or invalid.
-    /// zoneinfo.ZoneInfoNotFoundError
-    ///     No timezone database entry exists for key on this system.
+    ///     key is empty, invalid, or unavailable in the system timezone
+    ///     database (chains zoneinfo.ZoneInfoNotFoundError as __cause__ when
+    ///     the key is not found).
     fn add_tzone(slf: &Bound<'_, Self>, key: &Bound<'_, PyAny>) -> PyResult<bool> {
         let _edit = edit(slf, "Configs.add_tzone")?;
         let result: PyResult<bool> = (|| {
@@ -537,9 +605,9 @@ config_methods! {
     /// TypeError
     ///     keys is neither None nor a set of str.
     /// ConfigError
-    ///     A key is empty or invalid.
-    /// zoneinfo.ZoneInfoNotFoundError
-    ///     Any key cannot be found in the system timezone database.
+    ///     A key is empty, invalid, or unavailable in the system timezone
+    ///     database (chains zoneinfo.ZoneInfoNotFoundError as __cause__ when
+    ///     a key is not found).
     #[pyo3(signature=(keys=None))]
     fn set_tzone(slf: &Bound<'_, Self>, keys: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
         let _edit = edit(slf, "Configs.set_tzone")?;
@@ -639,8 +707,10 @@ config_methods! {
     /// Parameters
     /// ----------
     /// token : str
-    ///     Nonempty alias token. Stored in lowercase and matched in lowercase,
-    ///     uppercase, and titlecase. Must not conflict with non-jump tables.
+    ///     Nonempty ASCII-letter alias token (digits, whitespace, punctuation,
+    ///     and non-ASCII characters are rejected). Stored in lowercase and
+    ///     matched in lowercase, uppercase, and titlecase. Must not conflict
+    ///     with non-jump tables.
     /// hours, minutes, seconds : int, default 0
     ///     Signed offset components. Booleans, floats, and None are rejected
     ///     (use minutes=30 for a half-hour offset).
@@ -656,8 +726,9 @@ config_methods! {
     ///     token is not a str, or an offset component is not an int (booleans
     ///     are rejected).
     /// ConfigError
-    ///     token is empty or conflicts with another non-jump table, or the
-    ///     combined offset is outside -86399..86399 seconds.
+    ///     token is empty, contains non-ASCII or non-letter characters, or
+    ///     conflicts with another non-jump table, or the combined offset is
+    ///     outside -86399..86399 seconds.
     /// OverflowError
     ///     An offset integer exceeds the supported range.
     #[pyo3(signature=(token, hours=None, minutes=None, seconds=None), text_signature="(self, token, hours=0, minutes=0, seconds=0)")]

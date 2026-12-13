@@ -218,6 +218,12 @@ class Configs:
             state contains an invalid token, offset, or cross-table conflict.
         OverflowError
             A numeric offset or code exceeds the supported integer range.
+
+        Notes
+        -----
+        Unlike add_tzone and set_tzone, restoring an IANA timezone key that is
+        unavailable on the current machine emits a RuntimeWarning and retains
+        the key in tzone rather than raising ConfigError.
         """
         ...
 
@@ -334,13 +340,15 @@ class Configs:
         ...
 
     def add_jump(self, token: str) -> bool:
-        """Add a skip word to jump and return True.
+        """Add or update a jump token and return True.
 
         Parameters
         ----------
         token : str
-            Nonempty word token. Stored in lowercase and matched in lowercase,
-            uppercase, and titlecase. Jump words may overlap other tables.
+            Nonempty single recognizable word token (stored in lowercase and
+            matched in lowercase, uppercase, and titlecase). Jump tokens may
+            overlap other tables; conflicts between two non-jump tables raise
+            ConfigError.
 
         Returns
         -------
@@ -352,17 +360,17 @@ class Configs:
         TypeError
             token is not a str.
         ConfigError
-            token is empty or contains invalid characters.
+            token is empty or cannot be read as a single recognizable word.
         """
         ...
 
     def del_jump(self, token: str) -> bool:
-        """Remove a skip word from jump and return whether it was present.
+        """Remove a jump token and return whether it was present.
 
         Parameters
         ----------
         token : str
-            Nonempty word token (matched case-insensitively).
+            Nonempty jump token (matched case-insensitively).
 
         Returns
         -------
@@ -379,14 +387,15 @@ class Configs:
         ...
 
     def set_jump(self, tokens: set[str] | None=None) -> bool:
-        """Replace the jump skip-word table and return True.
+        """Replace the jump table and return True.
 
         Parameters
         ----------
         tokens : set[str] | None, default None
-            Set of nonempty strings to install. None restores the default skip
-            words; an empty set removes all skip words. Invalid inputs leave
-            the previous table unchanged.
+            Set of nonempty single recognizable skip-word tokens (stored in
+            lowercase; may overlap other tables). None restores defaults; an
+            empty set clears the table. Invalid inputs leave the previous table
+            unchanged.
 
         Returns
         -------
@@ -398,7 +407,7 @@ class Configs:
         TypeError
             tokens is neither None nor a set of str.
         ConfigError
-            An entry is empty or invalid.
+            A token is empty or cannot be read as a single recognizable word.
         """
         ...
 
@@ -417,13 +426,15 @@ class Configs:
         ...
 
     def add_pertain(self, token: str) -> bool:
-        """Add a date-joining word (such as "of") to pertain and return True.
+        """Add or update a pertain token and return True.
 
         Parameters
         ----------
         token : str
-            Nonempty word token. Stored in lowercase and matched in lowercase,
-            uppercase, and titlecase. Must not conflict with non-jump tables.
+            Nonempty single recognizable word token (stored in lowercase and
+            matched in lowercase, uppercase, and titlecase). Jump tokens may
+            overlap other tables; conflicts between two non-jump tables raise
+            ConfigError.
 
         Returns
         -------
@@ -435,17 +446,18 @@ class Configs:
         TypeError
             token is not a str.
         ConfigError
-            token is empty or conflicts with another non-jump table.
+            token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables.
         """
         ...
 
     def del_pertain(self, token: str) -> bool:
-        """Remove a date-joining word from pertain and return whether it was present.
+        """Remove a pertain token and return whether it was present.
 
         Parameters
         ----------
         token : str
-            Nonempty word token (matched case-insensitively).
+            Nonempty pertain token (matched case-insensitively).
 
         Returns
         -------
@@ -462,14 +474,15 @@ class Configs:
         ...
 
     def set_pertain(self, tokens: set[str] | None=None) -> bool:
-        """Replace the pertain date-joining word table and return True.
+        """Replace the pertain table and return True.
 
         Parameters
         ----------
         tokens : set[str] | None, default None
-            Set of nonempty strings to install. None restores defaults; an
-            empty set clears the table. Invalid inputs leave the previous
-            table unchanged.
+            Set of nonempty single recognizable relationship-word tokens
+            (stored in lowercase; must not conflict with other non-jump
+            tables). None restores defaults; an empty set clears the table.
+            Invalid inputs leave the previous table unchanged.
 
         Returns
         -------
@@ -481,7 +494,8 @@ class Configs:
         TypeError
             tokens is neither None nor a set of str.
         ConfigError
-            An entry is empty or conflicts with another non-jump table.
+            A token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables.
         """
         ...
 
@@ -500,13 +514,15 @@ class Configs:
         ...
 
     def add_utc(self, token: str) -> bool:
-        """Add a UTC (zero-offset) alias token and return True.
+        """Add or update a utc token and return True.
 
         Parameters
         ----------
         token : str
-            Nonempty word token. Stored in lowercase and matched in lowercase,
-            uppercase, and titlecase. Must not conflict with non-jump tables.
+            Nonempty single recognizable word token (stored in lowercase and
+            matched in lowercase, uppercase, and titlecase). Jump tokens may
+            overlap other tables; conflicts between two non-jump tables raise
+            ConfigError.
 
         Returns
         -------
@@ -518,17 +534,18 @@ class Configs:
         TypeError
             token is not a str.
         ConfigError
-            token is empty or conflicts with another non-jump table.
+            token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables.
         """
         ...
 
     def del_utc(self, token: str) -> bool:
-        """Remove a UTC alias token and return whether it was present.
+        """Remove a utc token and return whether it was present.
 
         Parameters
         ----------
         token : str
-            Nonempty word token (matched case-insensitively).
+            Nonempty utc token (matched case-insensitively).
 
         Returns
         -------
@@ -545,14 +562,15 @@ class Configs:
         ...
 
     def set_utc(self, tokens: set[str] | None=None) -> bool:
-        """Replace the UTC alias table and return True.
+        """Replace the utc table and return True.
 
         Parameters
         ----------
         tokens : set[str] | None, default None
-            Set of nonempty strings to install. None restores defaults; an
-            empty set clears the table. Invalid inputs leave the previous
-            table unchanged.
+            Set of nonempty single recognizable UTC alias tokens (stored in
+            lowercase; must not conflict with other non-jump tables). None
+            restores defaults; an empty set clears the table. Invalid inputs
+            leave the previous table unchanged.
 
         Returns
         -------
@@ -564,7 +582,8 @@ class Configs:
         TypeError
             tokens is neither None nor a set of str.
         ConfigError
-            An entry is empty or conflicts with another non-jump table.
+            A token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables.
         """
         ...
 
@@ -592,8 +611,10 @@ class Configs:
         Parameters
         ----------
         token : str
-            Nonempty alias token. Stored in lowercase and matched in lowercase,
-            uppercase, and titlecase. Must not conflict with non-jump tables.
+            Nonempty ASCII-letter alias token (digits, whitespace, punctuation,
+            and non-ASCII characters are rejected). Stored in lowercase and
+            matched in lowercase, uppercase, and titlecase. Must not conflict
+            with non-jump tables.
         hours, minutes, seconds : int, default 0
             Signed offset components. Booleans, floats, and None are rejected
             (use minutes=30 for a half-hour offset).
@@ -609,25 +630,26 @@ class Configs:
             token is not a str, or an offset component is not an int (booleans
             are rejected).
         ConfigError
-            token is empty or conflicts with another non-jump table, or the
-            combined offset is outside -86399..86399 seconds.
+            token is empty, contains non-ASCII or non-letter characters, or
+            conflicts with another non-jump table, or the combined offset is
+            outside -86399..86399 seconds.
         OverflowError
             An offset integer exceeds the supported range.
         """
         ...
 
     def del_tzoffset(self, token: str) -> bool:
-        """Remove a fixed-offset timezone alias and return whether it was present.
+        """Remove a tzoffset token and return whether it was present.
 
         Parameters
         ----------
         token : str
-            Nonempty alias token (matched case-insensitively).
+            Nonempty tzoffset token (matched case-insensitively).
 
         Returns
         -------
         bool
-            True if the alias existed and was removed; False if it was absent.
+            True if the token existed and was removed; False if it was absent.
 
         Raises
         ------
@@ -639,15 +661,16 @@ class Configs:
         ...
 
     def set_tzoffset(self, mapping: dict[str, _MapValue] | None=None) -> bool:
-        """Replace the fixed-offset timezone alias table and return True.
+        """Replace the tzoffset table and return True.
 
         Parameters
         ----------
         mapping : dict | None, default None
-            Dictionary with string keys and integer values representing UTC
-            offsets in seconds (-86399..86399). Booleans, floats, and numeric
-            text raise TypeError. None restores defaults; an empty dictionary
-            clears the table. Invalid inputs leave the previous table unchanged.
+            Dictionary with string keys (ASCII letters only, stored in
+            lowercase; must not conflict with other non-jump tables) and
+            integer values representing UTC offsets in seconds (-86399..86399).
+            None restores defaults; an empty dictionary clears the table.
+            Invalid inputs leave the previous table unchanged.
 
         Returns
         -------
@@ -657,11 +680,12 @@ class Configs:
         Raises
         ------
         TypeError
-            mapping is neither None nor a dict with string keys and integer
-            values.
+            mapping has an unsupported container, key, or value type (booleans
+            and floats are rejected for integer values).
         ConfigError
-            A token is empty or conflicts with another non-jump table, or an
-            offset is outside -86399..86399 seconds.
+            A token is empty, contains non-ASCII or non-letter characters, or
+            conflicts between two non-jump tables, or an offset is outside
+            -86399..86399 seconds.
         OverflowError
             An offset integer exceeds the supported range.
         """
@@ -705,9 +729,9 @@ class Configs:
         TypeError
             key is not a str.
         ConfigError
-            key is empty or invalid.
-        zoneinfo.ZoneInfoNotFoundError
-            No timezone database entry exists for key on this system.
+            key is empty, invalid, or unavailable in the system timezone
+            database (chains zoneinfo.ZoneInfoNotFoundError as __cause__ when
+            the key is not found).
         """
         ...
 
@@ -753,9 +777,9 @@ class Configs:
         TypeError
             keys is neither None nor a set of str.
         ConfigError
-            A key is empty or invalid.
-        zoneinfo.ZoneInfoNotFoundError
-            Any key cannot be found in the system timezone database.
+            A key is empty, invalid, or unavailable in the system timezone
+            database (chains zoneinfo.ZoneInfoNotFoundError as __cause__ when
+            a key is not found).
         """
         ...
 
@@ -775,13 +799,15 @@ class Configs:
         ...
 
     def add_month(self, token: str, month: SupportsIndex) -> bool:
-        """Add or update a month alias mapping to 1..12 and return True.
+        """Add or update a month token and return True.
 
         Parameters
         ----------
         token : str
-            Nonempty month alias. Stored in lowercase and matched in lowercase,
-            uppercase, and titlecase. Must not conflict with non-jump tables.
+            Nonempty single recognizable word token (stored in lowercase and
+            matched in lowercase, uppercase, and titlecase). Jump tokens may
+            overlap other tables; conflicts between two non-jump tables raise
+            ConfigError.
         month : int
             Month number from 1 (January) through 12 (December). Booleans and
             floats are rejected.
@@ -796,25 +822,25 @@ class Configs:
         TypeError
             token is not a str, or month is not an int (booleans are rejected).
         ConfigError
-            token is empty or conflicts with another non-jump table, or month
-            is outside 1..12.
+            token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables, or month is out of range.
         OverflowError
             month exceeds the supported integer range.
         """
         ...
 
     def del_month(self, token: str) -> bool:
-        """Remove a month alias and return whether it was present.
+        """Remove a month token and return whether it was present.
 
         Parameters
         ----------
         token : str
-            Nonempty month alias (matched case-insensitively).
+            Nonempty month token (matched case-insensitively).
 
         Returns
         -------
         bool
-            True if the alias existed and was removed; False if it was absent.
+            True if the token existed and was removed; False if it was absent.
 
         Raises
         ------
@@ -826,15 +852,16 @@ class Configs:
         ...
 
     def set_month(self, mapping: dict[str, _MapValue] | None=None) -> bool:
-        """Replace the month alias table and return True.
+        """Replace the month table and return True.
 
         Parameters
         ----------
         mapping : dict | None, default None
-            Dictionary with string keys and integer values from 1 (January)
-            through 12 (December). Booleans, floats, and numeric text raise
-            TypeError. None restores defaults; an empty dictionary clears the
-            table. Invalid inputs leave the previous table unchanged.
+            Dictionary with string keys (single recognizable words, stored in
+            lowercase; must not conflict with other non-jump tables) and
+            integer values from 1 (January) through 12 (December). None
+            restores defaults; an empty dictionary clears the table. Invalid
+            inputs leave the previous table unchanged.
 
         Returns
         -------
@@ -844,11 +871,12 @@ class Configs:
         Raises
         ------
         TypeError
-            mapping is neither None nor a dict with string keys and integer
-            values.
+            mapping has an unsupported container, key, or value type (booleans
+            and floats are rejected for integer values).
         ConfigError
-            A token is empty or conflicts with another non-jump table, or a
-            month number is outside 1..12.
+            A token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables, or a month number is outside
+            1..12.
         OverflowError
             A month integer exceeds the supported range.
         """
@@ -869,14 +897,15 @@ class Configs:
         ...
 
     def add_weekday(self, token: str, weekday: SupportsIndex) -> bool:
-        """Add or update a weekday alias mapping to 0..6 and return True.
+        """Add or update a weekday token and return True.
 
         Parameters
         ----------
         token : str
-            Nonempty weekday alias. Stored in lowercase and matched in
-            lowercase, uppercase, and titlecase. Must not conflict with
-            non-jump tables.
+            Nonempty single recognizable word token (stored in lowercase and
+            matched in lowercase, uppercase, and titlecase). Jump tokens may
+            overlap other tables; conflicts between two non-jump tables raise
+            ConfigError.
         weekday : int
             Weekday number from 0 (Monday) through 6 (Sunday). Booleans and
             floats are rejected.
@@ -892,25 +921,25 @@ class Configs:
             token is not a str, or weekday is not an int (booleans are
             rejected).
         ConfigError
-            token is empty or conflicts with another non-jump table, or weekday
-            is outside 0..6.
+            token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables, or weekday is out of range.
         OverflowError
             weekday exceeds the supported integer range.
         """
         ...
 
     def del_weekday(self, token: str) -> bool:
-        """Remove a weekday alias and return whether it was present.
+        """Remove a weekday token and return whether it was present.
 
         Parameters
         ----------
         token : str
-            Nonempty weekday alias (matched case-insensitively).
+            Nonempty weekday token (matched case-insensitively).
 
         Returns
         -------
         bool
-            True if the alias existed and was removed; False if it was absent.
+            True if the token existed and was removed; False if it was absent.
 
         Raises
         ------
@@ -922,15 +951,16 @@ class Configs:
         ...
 
     def set_weekday(self, mapping: dict[str, _MapValue] | None=None) -> bool:
-        """Replace the weekday alias table and return True.
+        """Replace the weekday table and return True.
 
         Parameters
         ----------
         mapping : dict | None, default None
-            Dictionary with string keys and integer values from 0 (Monday)
-            through 6 (Sunday). Booleans, floats, and numeric text raise
-            TypeError. None restores defaults; an empty dictionary clears the
-            table. Invalid inputs leave the previous table unchanged.
+            Dictionary with string keys (single recognizable words, stored in
+            lowercase; must not conflict with other non-jump tables) and
+            integer values from 0 (Monday) through 6 (Sunday). None restores
+            defaults; an empty dictionary clears the table. Invalid inputs
+            leave the previous table unchanged.
 
         Returns
         -------
@@ -940,11 +970,12 @@ class Configs:
         Raises
         ------
         TypeError
-            mapping is neither None nor a dict with string keys and integer
-            values.
+            mapping has an unsupported container, key, or value type (booleans
+            and floats are rejected for integer values).
         ConfigError
-            A token is empty or conflicts with another non-jump table, or a
-            weekday number is outside 0..6.
+            A token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables, or a weekday number is
+            outside 0..6.
         OverflowError
             A weekday integer exceeds the supported range.
         """
@@ -966,14 +997,15 @@ class Configs:
         ...
 
     def add_hms(self, token: str, flag: SupportsIndex) -> bool:
-        """Add or update a clock-unit alias (0=hours, 1=minutes, 2=seconds) and return True.
+        """Add or update a hms token and return True.
 
         Parameters
         ----------
         token : str
-            Nonempty clock-unit alias. Stored in lowercase and matched in
-            lowercase, uppercase, and titlecase. Must not conflict with
-            non-jump tables.
+            Nonempty single recognizable word token (stored in lowercase and
+            matched in lowercase, uppercase, and titlecase). Jump tokens may
+            overlap other tables; conflicts between two non-jump tables raise
+            ConfigError.
         flag : int
             0 for hours, 1 for minutes, or 2 for seconds. Booleans and floats
             are rejected.
@@ -988,25 +1020,25 @@ class Configs:
         TypeError
             token is not a str, or flag is not an int (booleans are rejected).
         ConfigError
-            token is empty or conflicts with another non-jump table, or flag is
-            not 0, 1, or 2.
+            token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables, or flag is out of range.
         OverflowError
             flag exceeds the supported integer range.
         """
         ...
 
     def del_hms(self, token: str) -> bool:
-        """Remove a clock-unit alias and return whether it was present.
+        """Remove a hms token and return whether it was present.
 
         Parameters
         ----------
         token : str
-            Nonempty clock-unit alias (matched case-insensitively).
+            Nonempty hms token (matched case-insensitively).
 
         Returns
         -------
         bool
-            True if the alias existed and was removed; False if it was absent.
+            True if the token existed and was removed; False if it was absent.
 
         Raises
         ------
@@ -1018,15 +1050,16 @@ class Configs:
         ...
 
     def set_hms(self, mapping: dict[str, _MapValue] | None=None) -> bool:
-        """Replace the clock-unit alias table and return True.
+        """Replace the hms table and return True.
 
         Parameters
         ----------
         mapping : dict | None, default None
-            Dictionary with string keys and integer values (0 for hours, 1 for
-            minutes, 2 for seconds). Booleans, floats, and numeric text raise
-            TypeError. None restores defaults; an empty dictionary clears the
-            table. Invalid inputs leave the previous table unchanged.
+            Dictionary with string keys (single recognizable words, stored in
+            lowercase; must not conflict with other non-jump tables) and
+            integer values (0 for hours, 1 for minutes, 2 for seconds). None
+            restores defaults; an empty dictionary clears the table. Invalid
+            inputs leave the previous table unchanged.
 
         Returns
         -------
@@ -1036,11 +1069,11 @@ class Configs:
         Raises
         ------
         TypeError
-            mapping is neither None nor a dict with string keys and integer
-            values.
+            mapping has an unsupported container, key, or value type (booleans
+            and floats are rejected for integer values).
         ConfigError
-            A token is empty or conflicts with another non-jump table, or a
-            code is not 0, 1, or 2.
+            A token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables, or a code is not 0, 1, or 2.
         OverflowError
             A code integer exceeds the supported range.
         """
@@ -1061,13 +1094,15 @@ class Configs:
         ...
 
     def add_ampm(self, token: str, flag: SupportsIndex) -> bool:
-        """Add or update an AM/PM alias (0=AM, 1=PM) and return True.
+        """Add or update a ampm token and return True.
 
         Parameters
         ----------
         token : str
-            Nonempty AM/PM alias. Stored in lowercase and matched in lowercase,
-            uppercase, and titlecase. Must not conflict with non-jump tables.
+            Nonempty single recognizable word token (stored in lowercase and
+            matched in lowercase, uppercase, and titlecase). Jump tokens may
+            overlap other tables; conflicts between two non-jump tables raise
+            ConfigError.
         flag : int
             0 for AM or 1 for PM. Booleans and floats are rejected.
 
@@ -1081,25 +1116,25 @@ class Configs:
         TypeError
             token is not a str, or flag is not an int (booleans are rejected).
         ConfigError
-            token is empty or conflicts with another non-jump table, or flag is
-            not 0 or 1.
+            token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables, or flag is out of range.
         OverflowError
             flag exceeds the supported integer range.
         """
         ...
 
     def del_ampm(self, token: str) -> bool:
-        """Remove an AM/PM alias and return whether it was present.
+        """Remove a ampm token and return whether it was present.
 
         Parameters
         ----------
         token : str
-            Nonempty AM/PM alias (matched case-insensitively).
+            Nonempty ampm token (matched case-insensitively).
 
         Returns
         -------
         bool
-            True if the alias existed and was removed; False if it was absent.
+            True if the token existed and was removed; False if it was absent.
 
         Raises
         ------
@@ -1111,15 +1146,16 @@ class Configs:
         ...
 
     def set_ampm(self, mapping: dict[str, _MapValue] | None=None) -> bool:
-        """Replace the AM/PM alias table and return True.
+        """Replace the ampm table and return True.
 
         Parameters
         ----------
         mapping : dict | None, default None
-            Dictionary with string keys and integer values (0 for AM, 1 for
-            PM). Booleans, floats, and numeric text raise TypeError. None
-            restores defaults; an empty dictionary clears the table. Invalid
-            inputs leave the previous table unchanged.
+            Dictionary with string keys (single recognizable words, stored in
+            lowercase; must not conflict with other non-jump tables) and
+            integer values (0 for AM, 1 for PM). None restores defaults; an
+            empty dictionary clears the table. Invalid inputs leave the
+            previous table unchanged.
 
         Returns
         -------
@@ -1129,11 +1165,11 @@ class Configs:
         Raises
         ------
         TypeError
-            mapping is neither None nor a dict with string keys and integer
-            values.
+            mapping has an unsupported container, key, or value type (booleans
+            and floats are rejected for integer values).
         ConfigError
-            A token is empty or conflicts with another non-jump table, or a
-            code is not 0 or 1.
+            A token is empty, cannot be read as a single recognizable word, or
+            conflicts between two non-jump tables, or a code is not 0 or 1.
         OverflowError
             A code integer exceeds the supported range.
         """
@@ -1228,9 +1264,10 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
     ValueError
-        default is NaN/NaT, or datetime.datetime rejects the completed fields.
+        default is NaN/NaT, or datetime.datetime rejects the completed fields
+        (such as a year outside 1..9999).
     OverflowError
-        An integer field or year exceeds the supported range.
+        An integer field exceeds the supported conversion range.
 
     Notes
     -----
@@ -1302,10 +1339,10 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
     ValueError
-        default is NaN/NaT, or dtclass rejects the completed fields. Errors
-        raised by dtclass propagate unchanged.
+        default is NaN/NaT, or dtclass rejects the completed fields (such as a
+        year outside 1..9999). Errors raised by dtclass propagate unchanged.
     OverflowError
-        An integer field or year exceeds the supported range.
+        An integer field exceeds the supported conversion range.
 
     Notes
     -----
@@ -1359,8 +1396,9 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
         Optional vocabulary, timezone-name, and date-order rules. None uses
         the library defaults.
     dtclass : Callable[..., datetime subclass | None]
-        Callable that constructs and returns a datetime subclass instance or
-        None from the parsed fields.
+        Callable invoked with keyword arguments year, month, day, hour, minute,
+        second, microsecond, tzinfo, and fold; must return a datetime instance
+        or None (other return values raise TypeError).
 
     Returns
     -------
@@ -1370,7 +1408,8 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
     Raises
     ------
     TypeError
-        dtstr is not a str, or an option has an unsupported type.
+        dtstr is not a str, an option has an unsupported type, or dtclass
+        returns a value other than a datetime instance or None.
     ParseError
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
@@ -1378,7 +1417,7 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
         default is NaN/NaT, or dtclass rejects the completed fields. Errors
         raised by dtclass propagate unchanged.
     OverflowError
-        An integer field or year exceeds the supported range.
+        An integer field exceeds the supported conversion range.
 
     Notes
     -----
@@ -1409,26 +1448,31 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
         or arrays are rejected.
     default : date-like | None, default None
         Complete fallback date used when dtobj is text missing year, month, or
-        day. A datetime default also supplies fold; otherwise fold=0.
+        day. Read and validated on text inputs (even when the text already has
+        a full date) and ignored on non-text inputs. A datetime default also
+        supplies fold; otherwise fold=0.
     yearfirst : bool | None, default None
         Prefer a leading year in ambiguous numeric date text. None uses cfg
-        (or True when cfg is None).
+        (or True when cfg is None). Validated on both text and non-text inputs.
     dayfirst : bool | None, default None
         Prefer day before month in ambiguous numeric date text. None uses cfg
-        (or False when cfg is None).
+        (or False when cfg is None). Validated on both text and non-text
+        inputs.
     ignoretz : bool, default True
         For text, True discards recognized timezone offsets and names without
         changing the clock; False attaches the recognized timezone. Existing
         datetime inputs keep their own timezone regardless of ignoretz.
+        Validated on both text and non-text inputs.
     isoformat : bool, default True
-        For text, try ISO 8601 forms before the general grammar.
+        For text, try ISO 8601 forms before the general grammar. Validated on
+        both text and non-text inputs.
     strict : bool, default False
         For text, True rejects invalid or conflicting fields, inconsistent
         weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
-        fields without carrying.
+        fields without carrying. Validated on both text and non-text inputs.
     cfg : Configs | None, default None
         Optional vocabulary, timezone-name, and date-order rules for text
-        inputs. Validated even for non-text inputs.
+        inputs. Validated on both text and non-text inputs.
     dtclass : None, default None
         None constructs a standard-library datetime.datetime.
 
@@ -1440,15 +1484,18 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
     Raises
     ------
     TypeError
-        dtobj or an option has an unsupported type (including bool for dtobj).
+        dtobj or a validated option has an unsupported type (including bool for
+        dtobj).
     ParseError
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
     ValueError
-        dtobj or default is NaN or NaT, or datetime.datetime rejects the
-        completed fields.
+        dtobj (or default on text inputs) is NaN or NaT, or datetime.datetime
+        rejects the completed fields (for example, a parsed text year outside
+        1..9999).
     OverflowError
-        An epoch value or year exceeds Python's supported datetime range.
+        A numeric epoch value or intermediate integer exceeds Python's
+        supported datetime range.
 
     Notes
     -----
@@ -1481,26 +1528,31 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
         or arrays are rejected.
     default : date-like | None, default None
         Complete fallback date used when dtobj is text missing year, month, or
-        day. A datetime default also supplies fold; otherwise fold=0.
+        day. Read and validated on text inputs (even when the text already has
+        a full date) and ignored on non-text inputs. A datetime default also
+        supplies fold; otherwise fold=0.
     yearfirst : bool | None, default None
         Prefer a leading year in ambiguous numeric date text. None uses cfg
-        (or True when cfg is None).
+        (or True when cfg is None). Validated on both text and non-text inputs.
     dayfirst : bool | None, default None
         Prefer day before month in ambiguous numeric date text. None uses cfg
-        (or False when cfg is None).
+        (or False when cfg is None). Validated on both text and non-text
+        inputs.
     ignoretz : bool, default True
         For text, True discards recognized timezone offsets and names without
         changing the clock; False attaches the recognized timezone. Existing
         datetime inputs keep their own timezone regardless of ignoretz.
+        Validated on both text and non-text inputs.
     isoformat : bool, default True
-        For text, try ISO 8601 forms before the general grammar.
+        For text, try ISO 8601 forms before the general grammar. Validated on
+        both text and non-text inputs.
     strict : bool, default False
         For text, True rejects invalid or conflicting fields, inconsistent
         weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
-        fields without carrying.
+        fields without carrying. Validated on both text and non-text inputs.
     cfg : Configs | None, default None
         Optional vocabulary, timezone-name, and date-order rules for text
-        inputs. Validated even for non-text inputs.
+        inputs. Validated on both text and non-text inputs.
     dtclass : type[datetime]
         Datetime subclass to construct (for example, Pydt).
 
@@ -1512,15 +1564,17 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
     Raises
     ------
     TypeError
-        dtobj or an option has an unsupported type (including bool for dtobj).
+        dtobj or a validated option has an unsupported type (including bool for
+        dtobj).
     ParseError
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
     ValueError
-        dtobj or default is NaN or NaT, or dtclass rejects the completed
-        fields. Errors raised by dtclass propagate unchanged.
+        dtobj (or default on text inputs) is NaN or NaT, or dtclass rejects the
+        completed fields (for example, a year outside 1..9999). Errors raised
+        by dtclass propagate unchanged.
     OverflowError
-        An epoch value or year exceeds the supported range.
+        A numeric epoch value overflows the supported conversion range.
 
     Notes
     -----
@@ -1551,29 +1605,35 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
         or arrays are rejected.
     default : date-like | None, default None
         Complete fallback date used when dtobj is text missing year, month, or
-        day. A datetime default also supplies fold; otherwise fold=0.
+        day. Read and validated on text inputs (even when the text already has
+        a full date) and ignored on non-text inputs. A datetime default also
+        supplies fold; otherwise fold=0.
     yearfirst : bool | None, default None
         Prefer a leading year in ambiguous numeric date text. None uses cfg
-        (or True when cfg is None).
+        (or True when cfg is None). Validated on both text and non-text inputs.
     dayfirst : bool | None, default None
         Prefer day before month in ambiguous numeric date text. None uses cfg
-        (or False when cfg is None).
+        (or False when cfg is None). Validated on both text and non-text
+        inputs.
     ignoretz : bool, default True
         For text, True discards recognized timezone offsets and names without
         changing the clock; False forwards the recognized timezone. Existing
         datetime inputs keep their own timezone regardless of ignoretz.
+        Validated on both text and non-text inputs.
     isoformat : bool, default True
-        For text, try ISO 8601 forms before the general grammar.
+        For text, try ISO 8601 forms before the general grammar. Validated on
+        both text and non-text inputs.
     strict : bool, default False
         For text, True rejects invalid or conflicting fields, inconsistent
         weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
-        fields without carrying.
+        fields without carrying. Validated on both text and non-text inputs.
     cfg : Configs | None, default None
         Optional vocabulary, timezone-name, and date-order rules for text
-        inputs. Validated even for non-text inputs.
+        inputs. Validated on both text and non-text inputs.
     dtclass : Callable[..., datetime subclass | None]
-        Callable that constructs and returns a datetime subclass instance or
-        None from the parsed fields.
+        Callable invoked with keyword arguments year, month, day, hour, minute,
+        second, microsecond, tzinfo, and fold; must return a datetime instance
+        or None (other return values raise TypeError).
 
     Returns
     -------
@@ -1583,15 +1643,17 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
     Raises
     ------
     TypeError
-        dtobj or an option has an unsupported type (including bool for dtobj).
+        dtobj or a validated option has an unsupported type (including bool for
+        dtobj), or dtclass returns a value other than a datetime instance or
+        None.
     ParseError
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
     ValueError
-        dtobj or default is NaN or NaT, or dtclass rejects the completed
-        fields. Errors raised by dtclass propagate unchanged.
+        dtobj (or default on text inputs) is NaN or NaT, or dtclass rejects the
+        completed fields. Errors raised by dtclass propagate unchanged.
     OverflowError
-        An epoch value or year exceeds the supported range.
+        A numeric epoch value overflows the supported conversion range.
 
     Notes
     -----
@@ -1625,25 +1687,31 @@ def parse_to_epoch(dtobj: _EpochInput, unit: str='us', default: _Default | None=
         are floored, including for dates before 1970.
     default : date-like | None, default None
         Complete fallback date used when dtobj is text missing year, month, or
-        day. A datetime default also supplies fold; otherwise fold=0.
+        day. Read and validated on text inputs (even when the text already has
+        a full date) and ignored on non-text inputs. A datetime default also
+        supplies fold; otherwise fold=0.
     yearfirst : bool | None, default None
         Prefer a leading year in ambiguous numeric date text. None uses cfg
-        (or True when cfg is None).
+        (or True when cfg is None). Validated on both text and non-text inputs.
     dayfirst : bool | None, default None
         Prefer day before month in ambiguous numeric date text. None uses cfg
-        (or False when cfg is None).
+        (or False when cfg is None). Validated on both text and non-text
+        inputs.
     ignoretz : bool, default False
         False applies timezone offsets to compute UTC epoch ticks. True reads
         local clock fields without subtracting the timezone offset (applies
         to text, aware datetime, pandas Timestamp, and Polars Datetime).
+        Validated on both text and non-text inputs.
     isoformat : bool, default True
-        For text, try ISO 8601 forms before the general grammar.
+        For text, try ISO 8601 forms before the general grammar. Validated on
+        both text and non-text inputs.
     strict : bool, default False
         For text, True rejects invalid or conflicting fields, inconsistent
         weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
-        fields without carrying.
+        fields without carrying. Validated on both text and non-text inputs.
     cfg : Configs | None, default None
         Optional vocabulary, timezone-name, and date-order rules for text.
+        Validated on text inputs and ignored on non-text inputs.
     input_unit : str, default 's'
         Resolution of numeric dtobj inputs only: 's', 'ms', 'us', or 'ns'.
         Temporal objects (datetime, datetime64, Series) keep their own unit.
@@ -1657,13 +1725,14 @@ def parse_to_epoch(dtobj: _EpochInput, unit: str='us', default: _Default | None=
     Raises
     ------
     TypeError
-        dtobj or an option has an unsupported type (including bool for dtobj).
+        dtobj or a validated option has an unsupported type (including bool for
+        dtobj).
     ParseError
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
     ValueError
-        unit or input_unit is invalid, dtobj or default is NaN/NaT/null, or a
-        Polars Series does not have length 1.
+        unit or input_unit is invalid, dtobj (or default on text inputs) is
+        NaN/NaT/null, or a Polars Series does not have length 1.
     OverflowError
         An intermediate calculation or numeric epoch exceeds the supported
         range.

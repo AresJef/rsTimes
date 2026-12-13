@@ -618,25 +618,31 @@ impl<'py> IntoPyObject<'py> for EpochInteger {
 ///     are floored, including for dates before 1970.
 /// default : date-like | None, default None
 ///     Complete fallback date used when dtobj is text missing year, month, or
-///     day. A datetime default also supplies fold; otherwise fold=0.
+///     day. Read and validated on text inputs (even when the text already has
+///     a full date) and ignored on non-text inputs. A datetime default also
+///     supplies fold; otherwise fold=0.
 /// yearfirst : bool | None, default None
 ///     Prefer a leading year in ambiguous numeric date text. None uses cfg
-///     (or True when cfg is None).
+///     (or True when cfg is None). Validated on both text and non-text inputs.
 /// dayfirst : bool | None, default None
 ///     Prefer day before month in ambiguous numeric date text. None uses cfg
-///     (or False when cfg is None).
+///     (or False when cfg is None). Validated on both text and non-text
+///     inputs.
 /// ignoretz : bool, default False
 ///     False applies timezone offsets to compute UTC epoch ticks. True reads
 ///     local clock fields without subtracting the timezone offset (applies
 ///     to text, aware datetime, pandas Timestamp, and Polars Datetime).
+///     Validated on both text and non-text inputs.
 /// isoformat : bool, default True
-///     For text, try ISO 8601 forms before the general grammar.
+///     For text, try ISO 8601 forms before the general grammar. Validated on
+///     both text and non-text inputs.
 /// strict : bool, default False
 ///     For text, True rejects invalid or conflicting fields, inconsistent
 ///     weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
-///     fields without carrying.
+///     fields without carrying. Validated on both text and non-text inputs.
 /// cfg : Configs | None, default None
 ///     Optional vocabulary, timezone-name, and date-order rules for text.
+///     Validated on text inputs and ignored on non-text inputs.
 /// input_unit : str, default 's'
 ///     Resolution of numeric dtobj inputs only: 's', 'ms', 'us', or 'ns'.
 ///     Temporal objects (datetime, datetime64, Series) keep their own unit.
@@ -650,13 +656,14 @@ impl<'py> IntoPyObject<'py> for EpochInteger {
 /// Raises
 /// ------
 /// TypeError
-///     dtobj or an option has an unsupported type (including bool for dtobj).
+///     dtobj or a validated option has an unsupported type (including bool for
+///     dtobj).
 /// ParseError
 ///     Text cannot be interpreted, a required date part is missing, or a
 ///     strict rule fails.
 /// ValueError
-///     unit or input_unit is invalid, dtobj or default is NaN/NaT/null, or a
-///     Polars Series does not have length 1.
+///     unit or input_unit is invalid, dtobj (or default on text inputs) is
+///     NaN/NaT/null, or a Polars Series does not have length 1.
 /// OverflowError
 ///     An intermediate calculation or numeric epoch exceeds the supported
 ///     range.
