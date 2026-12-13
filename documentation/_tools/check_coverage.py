@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = re.compile(r"^\x60{3}\{doctest\} ([^\n]+)\n(.*?)^\x60{3}[ \t]*$", re.M | re.S)
 SCAN = runpy.run_path(str(ROOT / "_tools/example_blocks.py"))["scan_examples"]
 MAPPINGS = runpy.run_path(str(ROOT / "_tools/sync_coverage.py"))
+REQUIRE_EXPRESSIONS = runpy.run_path(str(ROOT / "_tools/receiver_evidence.py"))["require_registered_expressions"]
 
 
 class APISections(HTMLParser):
@@ -194,6 +195,14 @@ def build_problems(html, identity, target):
     return problems
 
 
+def expression_problems(entry, examples, receipts):
+    try:
+        REQUIRE_EXPRESSIONS(entry["path"], entry["examples"], examples, receipts)
+    except (KeyError, ValueError) as error:
+        return [str(error)]
+    return []
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reports", type=Path, required=True)
@@ -278,7 +287,6 @@ def main():
             else:
                 problems.append(f"Current passing execution missing or contradicted: {name}/{profile}")
 
-    receiver_tool = runpy.run_path(str(ROOT / "_tools/receiver_evidence.py"))
     receipts = read_json(args.identity.with_name("receivers.json"))
     anchors, records = {}, []
     for entry in selected:
@@ -303,13 +311,7 @@ def main():
                                f"extra {sorted(set(actual) - set(expected))}, or noncanonical list.")
         locations = linked_locations(page_name, dom.links.get(entry["anchor"], []))
         linked_cases = [visible_locations[location] for location in locations if location in visible_locations]
-        if path.startswith("polars.Expr.pldt."):
-            for case in linked_cases:
-                if path in case["covers"] and not case.get("raises"):
-                    try:
-                        receiver_tool["require_expression"](path, receipts[case["id"]]["observations"])
-                    except (KeyError, ValueError) as error:
-                        invalid.append(str(error))
+        invalid.extend(expression_problems(entry, examples, receipts))
         if path in reader_targets:
             preferred = reader_targets[path]
             expected = examples.get(preferred, {})

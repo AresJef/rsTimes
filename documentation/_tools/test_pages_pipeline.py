@@ -1,5 +1,6 @@
 """Installed-wheel regression tests for the Pages evidence producers."""
 import ast
+from collections import defaultdict
 import hashlib
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import rstimes
 
@@ -100,45 +102,134 @@ class Pipeline(unittest.TestCase):
                                         cwd=cwd, capture_output=True)
                 self.assertNotEqual(result.returncode, 0)
 
+    def parser_events(self, name, mode):
+        source = f"""from datetime import datetime
+from rstimes import {name}
+
+class Custom(datetime):
+    pass
+
+def discard(*args, **kwargs):
+    return None
+"""
+        arguments = {"type": ", dtclass=Custom", "callable": ", dtclass=discard",
+                     "plain": "", "base": ", dtclass=datetime",
+                     "other": ", dtclass=lambda *args, **kwargs: datetime(2020, 1, 1)"}
+        source += f'result = {name}("2020-01-01"{arguments[mode]})'
+        observer = tool("observe_receivers")
+        trace = observer["visible"](source, observer["Observer"](["rstimes." + name]), "parser", None)
+        self.assertIsNone(trace["exception"])
+        return trace["uses"]
+
     def test_links(self):
         links = tool("deeplinks")
-        payload = {p.relative_to(PACKAGE).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                   for p in PACKAGE.rglob("*") if p.suffix in {".py", ".pyi", ".so", ".pyd"}}
-        identity = dict(product_version="1.1.2", wheel_sha256="fixture", payload=payload,
+        contract = json.loads((DATA / "deeplink-1.1.2-contract.json").read_text())
+        rules = contract["links"]
+        self.assertEqual(len({r["source"] for r in rules}), 54)
+        self.assertEqual(len({r["target"] for r in rules}), 56)
+        self.assertEqual(len(contract["page_only"]), 2)
+        self.assertTrue(all(r["locations"] for r in rules))
+        self.assertEqual(sum(len(r["locations"]) for r in rules), 174)
+        documents, cases, targets = {}, {}, {}
+        document = tool("check_site")["Document"]
+        for rule in rules:
+            page, fragment = rule["target"].split("/rsTimes/")[1].split("#")
+            documents.setdefault(page, document()).feed(f'<p id="{fragment}">example</p>')
+            events = [dict(entry=p, receiver=r, effect="called", phase="visible") for p, r in rule["receivers"]]
+            if "overload" in rule:
+                events = self.parser_events(rule["locations"][0]["declaration"], rule["overload"])
+            cases[fragment] = dict(example_link=page.split("/", 1)[1] + "#" + fragment, observations=events)
+            for location in rule["locations"]:
+                key = (location["file"], location["declaration"], location["overload"], location["slot"])
+                self.assertNotIn(key, targets)
+                targets[key] = rule
+
+        def identity(root):
+            payload = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                       for p in root.rglob("*") if p.suffix in {".py", ".pyi", ".so", ".pyd"}}
+            return dict(product_version="1.1.2", wheel_sha256="fixture", payload=payload,
                         native={k: v for k, v in payload.items() if k.endswith((".so", ".pyd"))})
-        manifest = links["scan"](PACKAGE, identity)
-        rules = json.loads((DATA / "deeplink-1.1.2-contract.json").read_text())
-        expected = {rule["source"] for rule in rules["links"]}
-        observed = {o["url"] for o in manifest["occurrences"]}
-        if observed == expected:
-            self.assertEqual(len(manifest["occurrences"]), 174)
-        else:
-            self.assertEqual(observed, {rule["target"] for rule in rules["links"]})
-        self.assertEqual(len(expected), 54)
-        self.assertEqual(len({r["target"] for r in rules["links"]}), 58)
-        self.assertEqual(sum(len(r["locations"]) for r in rules["links"]), 174)
-        rule = rules["links"][0]
-        manifest["occurrences"] = [dict(manifest["occurrences"][0], url=rule["target"])]
-        page, fragment = rule["target"].split("/rsTimes/")[1].split("#")
-        document = tool("check_site")["Document"]()
-        document.feed(f'<p id="{fragment}">example</p>')
-        trace = dict(example_link=page.split("/", 1)[1] + "#" + fragment,
-                     observations=[dict(entry=p, receiver=r, effect="called", phase="visible") for p, r in rule["receivers"]])
+
+        baseline = links["scan"](PACKAGE, identity(PACKAGE))
+        self.assertEqual(len(baseline["occurrences"]), 174)
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for file in baseline["sources"]:
+            path = root / file
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((PACKAGE / file).read_bytes())
+        by_file = defaultdict(list)
+        for row in baseline["occurrences"]:
+            key = (row["file"], row["declaration"], row["overload"], row["slot"])
+            rule = targets[key]
+            self.assertIn(row["url"], (rule["source"], rule["target"]))
+            by_file[row["file"]].append((row, rule["target"]))
+        for file, changes in by_file.items():
+            path = root / file
+            lines = path.read_text().splitlines(keepends=True)
+            for row, url in reversed(changes):
+                i, j = row["line"] - 1, row["column"] - 1
+                lines[i] = lines[i][:j] + url + lines[i][j + len(row["url"]):]
+            path.write_text("\n" + "".join(lines))  # Declaration identity survives line drift.
+
         def check():
-            links["validate"](manifest, identity, {"links": [rule]}, {page: document}, {fragment: trace})
-        check()
-        old = trace["observations"]
-        trace["observations"] = [dict(o, receiver="wrong") for o in old]
+            wheel = identity(root)
+            manifest = links["scan"](root, wheel)
+            links["validate"](manifest, wheel, contract, documents, cases)
+            return manifest, wheel
+
+        manifest, wheel = check()
+        validate = links["validate"]
+        for rows in ([], manifest["occurrences"][1:]):
+            with self.assertRaises(ValueError):
+                validate(dict(manifest, occurrences=rows), wheel, contract, documents, cases)
         with self.assertRaises(ValueError):
-            check()
-        trace["observations"] = old
-        document.ids.append(fragment)
+            validate(manifest, dict(wheel, wheel_sha256="other"), contract, documents, cases)
         with self.assertRaises(ValueError):
-            check()
-        document.ids.pop()
-        manifest["occurrences"].clear()
-        with self.assertRaises(ValueError):
-            check()
+            validate(dict(manifest, sources={}), wheel, contract, documents, cases)
+
+        def swap(file, first, second):
+            path = root / file
+            original = path.read_text()
+            lines = original.splitlines(keepends=True)
+            a, b = first["line"] - 1, second["line"] - 1
+            lines[a] = lines[a].replace(first["url"], second["url"])
+            lines[b] = lines[b].replace(second["url"], first["url"])
+            path.write_text("".join(lines))
+            try:
+                with self.assertRaisesRegex(ValueError, "Declaration mismatch"):
+                    check()
+            finally:
+                path.write_text(original)
+
+        rows = manifest["occurrences"]
+        pair = [r for r in rows if r["file"] == "pldt.pyi" and r["declaration"] in
+                {"_SeriesNamespace.fromisoformat", "_ExprNamespace.fromisoformat"}]
+        swap("pldt.pyi", *pair)
+        shared = next(r for r in rows if r["slot"] > 1)
+        sibling = next(r for r in rows if r["file"] == shared["file"]
+                       and r["declaration"] == shared["declaration"] and r["slot"] == 1)
+        swap(shared["file"], sibling, shared)
+        for name in ("parse_str", "parse"):
+            pair = [r for r in rows if r["file"] == "parser.pyi" and r["declaration"] == name]
+            swap("parser.pyi", *pair)
+            for row in pair:
+                case = cases[row["url"].split("#")[1]]
+                for mode in ("plain", "type", "callable", "other", "base"):
+                    if mode == row["overload"]:
+                        continue
+                    with self.subTest(name=name, role=row["overload"], supplied=mode):
+                        with patch.dict(case, observations=self.parser_events(name, mode)):
+                            with self.assertRaisesRegex(ValueError, "Missing dtclass"):
+                                validate(manifest, wheel, contract, documents, cases)
+        page, fragment = rules[0]["target"].split("/rsTimes/")[1].split("#")
+        with patch.dict(cases[fragment]["observations"][0], receiver="wrong"):
+            with self.assertRaisesRegex(ValueError, "Wrong receiver"):
+                validate(manifest, wheel, contract, documents, cases)
+        documents[page].ids.append(fragment)
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            validate(manifest, wheel, contract, documents, cases)
 
     def test_expression(self):
         observer = tool("observe_receivers")
@@ -146,21 +237,96 @@ class Pipeline(unittest.TestCase):
         validate = tool("receiver_evidence")["require_expression"]
         code = """import polars as pl
 import rstimes.pldt
-frame = pl.DataFrame({"date": pl.Series([1000], dtype=pl.Datetime("ns"))})
+frame = pl.DataFrame({"date": pl.Series([1001], dtype=pl.Datetime("ns"))})
 expr = pl.col("date").pldt.as_unit("us")
 table = frame.select(expr)
+assert table.to_series().to_physical().to_list() == [1]
 """
         def evidence(source, checks):
             trace = observer["visible"](source, observer["Observer"]([entry]), "test", None, checks)
             self.assertIsNone(trace["exception"])
             return trace["uses"]
+
         checks = "query = frame.lazy().select(expr)\nquery.collect_schema()\nquery.collect()"
         validate(entry, evidence(code, checks))
+        other = 'other = pl.col("date").pldt.as_unit("ms")'
+        lazy = checks.replace("select(expr)", "select(other)").replace(
+            "query.collect()", "assert query.collect().to_series().to_physical().to_list() == [0]")
+        generated = code.replace('expr = pl.col("date").pldt.as_unit("us")',
+                                 'expr, other = (pl.col("date").pldt.as_unit(unit) for unit in ["us", "ms"])')
         for source, backend in [(code, ""), (code, checks.replace("query.collect_schema()", "")),
+                                (code, checks.replace("query.collect()", "")),
+                                (code.split("table =")[0], checks),
                                 (code, checks.replace("frame.lazy().select(expr)", "table.lazy()")),
-                                ("", code + checks)]:
-            with self.assertRaises(ValueError):
-                validate(entry, evidence(source, backend))
+                                (code, "\n\n\n" + other + "\n" + lazy),
+                                (generated, lazy), ("", code + checks)]:
+            events = evidence(source, backend)
+            with self.subTest(source=source, checks=backend), self.assertRaises(ValueError):
+                validate(entry, events)
+
+    def test_unlinked_examples(self):
+        receiver = tool("receiver_evidence")
+        coverage = tool("check_coverage")
+        observer = tool("observe_receivers")
+        entry = "polars.Expr.pldt.parse"
+        main, other = "getting-started-polars-parse-null", "expr-parse-aware-text-utc"
+        row = dict(path=entry, kind="method", examples=[main, other], rendered_example_links=[dict(id=main)])
+        registry = receiver["registrations"]()
+        source = """import polars as pl
+import rstimes.pldt
+frame = pl.DataFrame({"date": ["2020-01-01"]})
+expr = pl.col("date").pldt.parse(unit="us")
+frame.lazy().select(expr).collect()
+"""
+        checks = "frame.lazy().select(expr).collect_schema()\nframe.select(expr)"
+
+        def trace(code, backend):
+            result = observer["visible"](code, observer["Observer"]([entry]), "case", None, backend)
+            self.assertIsNone(result["exception"])
+            return dict(format="python", observations=result["uses"])
+
+        index = {main: trace(source, checks)}
+        for code, backend in [(source, ""), ("", source + checks)]:
+            index[other] = trace(code, backend)
+            with self.assertRaisesRegex(ValueError, other):
+                receiver["add_reader_evidence"]([row], index)
+            self.assertIn(other, coverage["expression_problems"](row, registry, index)[0])
+        index[other] = trace(source, checks)
+        self.assertEqual(receiver["add_reader_evidence"]([row], index), {"verified-reader-link": 1})
+        self.assertEqual(coverage["expression_problems"](row, registry, index), [])
+
+    def test_exception_and_recipe(self):
+        receiver = tool("receiver_evidence")
+        observer = tool("observe_receivers")
+        entry = "polars.Expr.pldt.as_unit"
+        code = 'import polars as pl\nimport rstimes.pldt\npl.col("date").pldt.as_unit("bad")'
+        trace = observer["visible"](code, observer["Observer"]([entry]), "case", "ValueError")
+        self.assertEqual(trace["exception"], "ValueError")
+        receiver["require_expression"](entry, trace["uses"], "ValueError")
+        with self.assertRaises(ValueError):
+            receiver["require_expression"](entry, trace["uses"], "TypeError")
+        entry = "polars.Expr.pldt.parse"
+        source = """import polars as pl
+import rstimes.pldt
+frame = pl.DataFrame({"raw": ["2024-02-30"]})
+expr = pl.col("raw").pldt.parse(unit="us", strict=True)
+"""
+        for action, stage in [("frame.select(expr)", "select-raises"),
+                              ("frame.lazy().select(expr).collect()", "collect-raises")]:
+            trace = observer["visible"](source + action, observer["Observer"]([entry]), "case", "ComputeError")
+            self.assertEqual(trace["exception"], "ComputeError")
+            self.assertIn(stage, {event["effect"] for event in trace["uses"]})
+            receiver["require_expression"](entry, trace["uses"], "ComputeError")
+
+        case = receiver["registrations"]()[receiver["RECIPE"]]
+        groups = tool("fixtures")["groups"](DATA.parent, case["page"], tool("check_coverage")["CONTRACT"])
+        bodies = next(group for _, group in groups if case["id"] in group)
+        result = observer["contracts"](bodies, observer["Observer"](case["covers"]), case["page"])
+        self.assertEqual(result[case["id"]]["failures"], 0)
+        recipe = result[case["id"]]["uses"]
+        receiver["check_recipe"](recipe)
+        with self.assertRaises(ValueError):
+            receiver["check_recipe"](recipe + [dict(entry="polars.Expr.pldt.parse", effect="select")])
 
 
 if __name__ == "__main__":

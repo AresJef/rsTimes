@@ -154,19 +154,41 @@ def bind_cases(source, exact, reports, identity, cases):
     return index
 
 
-def require_expression(path, events):
-    """Require one visible origin to reach schema, eager and lazy results."""
+def require_expression(path, events, raises=None):
+    """Follow one visible construction through its own query effects."""
     origins = defaultdict(set)
     visible = set()
     for event in events:
         if event["entry"] != path or event["receiver"] != "polars.expr.expr.Expr":
             continue
-        line = event["line"]
-        if event.get("phase") == "visible" and event["effect"] in {"called", "read"}:
-            visible.add(line)
-        origins[line].add(event["effect"])
-    if not any({"select", "collect", "collect_schema"} <= origins[line] for line in visible):
+        effect = event["effect"]
+        if raises and event.get("phase") == "visible" and event.get("exception") == raises:
+            if effect in {"raises", "select-raises", "collect-raises"}:
+                return
+        number = event.get("expression_id")
+        if type(number) is not int or event.get("origin_phase") != "visible":
+            continue
+        if event.get("phase") == "visible" and effect in {"called", "read"}:
+            visible.add(number)
+        origins[number].add(effect)
+    if raises:
+        raise ValueError(f"{path}: no visible operation raised {raises}")
+    if not any({"select", "collect", "collect_schema"} <= origins[number] for number in visible):
         raise ValueError(f"{path}: missing visible expression or schema/eager/lazy execution")
+
+
+def require_registered_expressions(path, names, registry, traces):
+    """Check all registered examples independently of the signature's preferred link."""
+    if not path.startswith("polars.Expr.pldt."):
+        return
+    for name in names:
+        case = registry[name]
+        if case["format"] != "python":
+            continue
+        try:
+            require_expression(path, traces[name]["observations"], case.get("raises"))
+        except (KeyError, ValueError) as error:
+            raise ValueError(f"{name}: {error}") from error
 
 
 def is_witness(row, event, visible):
@@ -176,7 +198,7 @@ def is_witness(row, event, visible):
     if event["entry"] != path:
         return False
     if path.startswith("polars.Expr.pldt."):
-        return event["effect"] in ({"called", "read"} if visible else EXECUTIONS)
+        return event["effect"] in ({"called", "read", "raises"} if visible else EXECUTIONS)
     if visible and path.startswith("polars.Series.pldt") and event["receiver"] != "polars.series.series.Series":
         return False
     if event["effect"] == "read":
@@ -185,6 +207,7 @@ def is_witness(row, event, visible):
 
 
 def add_reader_evidence(rows, index):
+    registry = registrations()
     required = read(DOC / "_data/reader-targets.json")
     visible_by_entry = defaultdict(set)
     for case, trace in index.items():
@@ -206,9 +229,7 @@ def add_reader_evidence(rows, index):
             raise ValueError(f"{row['path']}: no visible receiver on the linked examples")
         if preferred and preferred not in current:
             raise ValueError(f"{row['path']}: missing required visible receiver {preferred}")
-        if row["path"].startswith("polars.Expr.pldt."):
-            for name in current:
-                require_expression(row["path"], index[name]["observations"])
+        require_registered_expressions(row["path"], row["examples"], registry, index)
         if current:
             status = "verified-reader-link"
         elif actual:
