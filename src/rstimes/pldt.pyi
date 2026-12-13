@@ -11869,10 +11869,13 @@ class _ExprNamespace:
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Some unsupported input dtypes fail during planning, while other
-            unsupported dtypes (such as string columns), invalid values,
-            precision loss, localization failures, or unit overflow fail during
-            select or collect.
+            Unsupported input dtypes (such as Boolean, Binary, Duration, List,
+            or Time as a date column) and missing required options (such as a
+            Time, Datetime(ns), String, or floating-point clock expression
+            without an explicit unit) fail during planning; invalid values
+            (such as unparseable date or time text), precision loss,
+            localization failures, or unit overflow fail during select or
+            collect.
 
         Notes
         -----
@@ -12123,11 +12126,12 @@ class _ExprNamespace:
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
         polars.exceptions.ComputeError
-            Missing required options for a source dtype (such as String input
-            without an explicit unit) fail during planning; other unsupported
-            dtypes (such as floating-point columns), invalid text, precision
-            loss, localization failures, or unit overflow fail during select
-            or collect.
+            Unsupported input dtypes (such as Boolean, Binary, Time, or List)
+            and missing required options for a source dtype (such as String
+            input without an explicit unit) fail during planning; invalid text,
+            non-integer floating-point tick values, precision loss,
+            localization failures, or unit overflow fail during select or
+            collect.
 
         Notes
         -----
