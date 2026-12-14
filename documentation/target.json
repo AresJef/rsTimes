@@ -2,7 +2,7 @@
   "version": "1.1.2",
   "expected_release": "1.1.2",
   "status": "released",
-  "description": "Published rsTimes 1.1.2 distribution (Stage A: exact 1.1.2 pages published while default documentation remains 1.1.1).",
+  "description": "Published rsTimes 1.1.2 distribution.",
   "publication_allowed": true,
   "source_commit": "1d50ad4cb71be93616459fd1f5a6430225397e75",
   "source_tag": "v1.1.2",
@@ -14,5 +14,5 @@
     "1.1.0": "retained-1.1.0.json",
     "1.0.0": "previous-site.json"
   },
-  "default_version": "1.1.1"
+  "default_version": "1.1.2"
 }
