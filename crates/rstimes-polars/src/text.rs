@@ -201,6 +201,7 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
     } else {
         Unit::Second
     });
+    rows.reserve(values.len())?;
     let format = run
         .format
         .map(|format| FormatReader::new(format, run.unicode));
