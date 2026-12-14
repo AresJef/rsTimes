@@ -269,7 +269,10 @@ pub fn fixed_day_move(
             && begin <= wall
             && wall < end
         {
-            return shift_wall(wall, delta);
+            // The cached target is an i64 ordinal in nanos plus at most
+            // i64 hours and smaller components (< 10^33 ns in total).
+            // Within one source day the result differs by less than NS_DAY.
+            return Ok(wall + delta);
         }
         let (target, clock) = moved_wall(wall, kind, increment, |i| scalar(i).flatten())?;
         let begin = wall - clock;
