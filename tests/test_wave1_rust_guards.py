@@ -632,23 +632,28 @@ def _expr_boundaries(root_tokens):
 def _python_cfgs(tokens):
     groups = _rust_groups(tokens)
     for index, token in enumerate(tokens):
+        token = token.removeprefix("r#")
         if token not in ("cfg", "cfg_attr"):
             continue
-        if tokens[index:index + 2] == ["cfg", "!"]:
+        if token == "cfg" and index + 2 in groups and tokens[index + 1] == "!":
             opening = index + 2
         elif index and tokens[index - 1] in ("[", ",") and index + 1 in groups:
             opening = index + 1
         else:
             continue
         condition = next(_split_rust(tokens[opening + 1:groups[opening]], ","))
-        yield from (name for name in condition if name.startswith("Py_"))
+        for name in condition:
+            name = name.removeprefix("r#")
+            if name.startswith("Py_"):
+                yield name
 
 
 def _adapter_violations(tokens):
     for index, token in enumerate(tokens):
+        token = token.removeprefix("r#")
         if token == "PyListObject":
             yield token
-        if token not in ("get_or_try_init", "r#get_or_try_init"):
+        if token != "get_or_try_init":
             continue
         cursor = index + 1
         if tokens[cursor:cursor + 2] == ["::", "<"]:
@@ -676,6 +681,8 @@ def test_rust_boundary_tokens(tmp_path):
         let raw = r#"get_or_try_init::<Py<PyModule>, PyErr>("#;
         let method = PyOnceLock::get_or_try_init::<_, PyErr>;
         task.run::<Py<PyModule>>(); lock.get_or_try_init_other::<_, PyErr>();
+        cfg != other; self.cfg != other.cfg; assert!(cfg != 0); stringify!(cfg!);
+        macro_rules! yes { (cfg ! unix) => { true } }
         #[cfg_attr(unix, allow(Py_name))] fn ok() { task.run(); obj.cfg(Py_value); }
     ''', encoding="utf-8")
     tokens = _rust_tokens(path)
@@ -688,6 +695,14 @@ def test_rust_boundary_tokens(tmp_path):
     tokens = _rust_tokens(path)
     assert list(_python_cfgs(tokens)) == ["Py_GIL_DISABLED", "Py_3_13", "Py_LIMITED_API"]
     assert list(_adapter_violations(tokens)) == ["get_or_try_init", "PyListObject"]
+
+    path.write_text("""#[cfg(r#Py_GIL_DISABLED)] #[r#cfg_attr(r#Py_DEBUG, inline)]
+        fn f() { cfg!(r#Py_3_15); r#cfg![Py_A]; cfg!{Py_B} ::core::cfg!(Py_C); }
+        type List = ::pyo3::ffi::r#PyListObject;
+    """, encoding="utf-8")
+    tokens = _rust_tokens(path)
+    assert list(_python_cfgs(tokens)) == ["Py_GIL_DISABLED", "Py_DEBUG", "Py_3_15", "Py_A", "Py_B", "Py_C"]
+    assert list(_adapter_violations(tokens)) == ["PyListObject"]
 
     for call in (
         "lock.get_or_try_init(py, f)",

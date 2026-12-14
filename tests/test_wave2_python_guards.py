@@ -28,15 +28,17 @@ def _python_violations(source):
 
 def test_production_python_boundaries():
     package = Path(__file__).resolve().parents[1] / "src" / "rstimes"
-    for path in sorted(package.rglob("*.py")):
+    paths = sorted(package.rglob("*.py"))
+    assert paths, package
+    for path in paths:
         assert not list(_python_violations(path.read_text(encoding="utf-8"))), path
 
 
 def test_python_boundary_syntax():
     assert not list(_python_violations("obj.eval(); obj.exec(); vars(x); copy._reconstruct(x)"))
-    source = "assert ok\neval(code)\nexec(code)\nvars(x).update(fields)"
-    assert list(_python_violations(source)) == [
-        (1, "assert"), (2, "eval"), (3, "exec"), (4, "vars().update"),
+    source = "eval(code)\nassert ok\nexec(code)\nvars(x).update(fields)"
+    assert sorted(_python_violations(source)) == [
+        (1, "eval"), (2, "assert"), (3, "exec"), (4, "vars().update"),
     ]
 
 
