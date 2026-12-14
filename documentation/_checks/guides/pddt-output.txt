@@ -115,13 +115,15 @@ ValueError
 ```{doctest} pddt-naive-timestamp-local
 >>> import os, subprocess, sys
 >>> program = '\n'.join([
+...     'import sys',
+...     'assert sys.flags.isolated and sys.flags.dont_write_bytecode',
 ...     'from rstimes import Pddt',
 ...     "for text in ('2024-03-10 02:30', '2024-11-03 01:30'):",
 ...     '    try: Pddt([text]).timestamp()',
 ...     "    except ValueError as error: assert 'tz_localize' in str(error)",
 ...     "    else: raise AssertionError('ambiguous local timestamp was guessed')",
 ... ])
->>> result = subprocess.run([sys.executable, '-I', '-c', program], env=dict(os.environ, TZ='America/New_York'), capture_output=True, text=True, check=True, timeout=20)
+>>> result = subprocess.run([sys.executable, '-I', '-B', '-c', program], env=dict(os.environ, TZ='America/New_York'), capture_output=True, text=True, check=True, timeout=20)
 >>> (result.returncode, result.stdout, result.stderr)
 (0, '', '')
 ```

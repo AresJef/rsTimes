@@ -58,13 +58,75 @@ def for_website(node, module):
     node.body[0].value.value = content
 
 
+def parser_description(group):
+    # Share the option descriptions and Notes once across all three constructors.
+    default = ast.get_docstring(group[0])
+    anchor = group[0].name.replace("_", "-")
+    options = default.split("Parameters\n----------\n", 1)[1].split("dtclass : ", 1)[0]
+    errors = default.split("Raises\n------\n", 1)[1]
+    errors = errors.replace("\nParseError\n", "\n    A custom callable returned neither a datetime instance nor None.\nParseError\n")
+    intro = ("Parse date or datetime text." if group[0].name == "parse_str"
+             else "Convert text or a scalar date/time value.")
+    return f"""{intro}
+
+Parameters
+----------
+{options}dtclass : datetime subclass, callable or None, default None
+    Select how to construct the result from the completed fields.
+    Exceptions from a supplied class or callable propagate unchanged.
+
+Returns
+-------
+datetime.datetime
+    With dtclass=None or omitted, return a standard-library datetime.
+datetime subclass
+    With a :ref:`datetime subclass <{anchor}-dtclass-type>`, return an
+    instance of that subclass. The subclass handles regional time gaps
+    and repeated times.
+datetime instance or None
+    With a :ref:`custom callable <{anchor}-dtclass-callable>`, return its
+    result. The callable receives year, month, day, hour, minute, second,
+    microsecond, tzinfo and fold by keyword.
+
+Raises
+------
+{errors}"""
+
+
+def merge_overloads(tree):
+    # AutoAPI 3.9 keeps every signature but replaces the group docstring on
+    # each declaration. Only the final shadow declaration needs the full text.
+    for owner in [tree, *(node for node in tree.body if isinstance(node, ast.ClassDef))]:
+        groups = {}
+        for node in owner.body:
+            if isinstance(node, ast.FunctionDef) and overloaded(node):
+                groups.setdefault(node.name, []).append(node)
+        for name, group in groups.items():
+            if len(group) < 2:
+                continue
+            if owner is tree and name in {"parse", "parse_str"}:
+                content = parser_description(group)
+            else:
+                branches = []
+                for node in group:
+                    operand = (node.args.posonlyargs + node.args.args)[-1]
+                    heading = f"{ast.unparse(operand.annotation)} → {ast.unparse(node.returns)}"
+                    branches.append(f".. rubric:: {heading}\n\n{ast.get_docstring(node)}")
+                # Two blank lines close the preceding NumPy section in Napoleon.
+                content = "\n\n\n".join(branches)
+            group[-1].body[0].value.value = content
+
+
+wheel_ast = runpy.run_path(str(Path(__file__).with_name("_wheel_ast.py")))
+overloaded = wheel_ast["overloaded"]
 type_definitions = {}
 for name in ("__init__", "delta", "parser", "pydt", "pddt", "pldt", "errors"):
-    tree = runpy.run_path(str(Path(__file__).with_name("_wheel_ast.py")))["declarations"](package / (name + ".pyi"))
+    tree = wheel_ast["declarations"](package / (name + ".pyi"))
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef)):
             for_website(node, name)
     type_definitions[name] = present_public_types(tree)
+    merge_overloads(tree)
     if name == 'pldt':
         namespaces = []
         for cls in (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in ('_SeriesNamespace', '_ExprNamespace')):

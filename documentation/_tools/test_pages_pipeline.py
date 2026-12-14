@@ -23,6 +23,37 @@ def tool(name):
 
 
 class Pipeline(unittest.TestCase):
+    def test_publication_stage(self):
+        check = tool("check_site")["check_publication_stage"]
+        target = json.loads((TOOLS.parent / "target.json").read_text())
+        self.assertEqual(target["publication_stage"], "redirect")
+        check(target, "redirect")
+        check({"publication_stage": "preserve"}, "preserve")
+        for configured, built in [("preserve", "redirect"), ("redirect", "preserve")]:
+            with self.assertRaisesRegex(ValueError, "require redirect"):
+                check(dict(target, publication_stage=configured), built)
+
+    def test_datetime_shadow(self):
+        tree = ast.parse("import datetime as _dt\nfrom datetime import datetime, date as _date")
+        tool("public_types")["present"](tree)
+        self.assertEqual(ast.unparse(tree), "import datetime as _dt\nfrom datetime import date as _date")
+        reader = tool("check_reader_copy")
+        html = '<dl><dt class="sig" id="dst">datetime.datetime.<span>timedelta</span></dt></dl>'
+        page = reader["BeautifulSoup"](html, "html.parser")
+        self.assertEqual(list(reader["signature_problems"](page.select("dt.sig"))),
+                         [("dst", "Nested datetime class in signature")])
+
+    def test_tail_only_description(self):
+        reader = tool("check_reader_copy")
+        html = '''<dl><dt class="sig" id="rstimes.pydt.Pydt.__sub__">date → timedelta</dt>
+            <dt class="sig">timedelta → Self</dt><dd>
+            <p class="rubric">timedelta → Self</p>
+            <dl class="field-list"><dt>Returns</dt><dd>Self</dd></dl></dd></dl>'''
+        page = reader["BeautifulSoup"](html, "html.parser")
+        problems = list(reader["signature_problems"](page.select("dt.sig")))
+        self.assertEqual(problems, [("rstimes.pydt.Pydt.__sub__",
+                                     "Expected one operand and result description per overload")])
+
     def test_declarations(self):
         read = tool("_wheel_ast")["declarations"]
         aliases = tool("public_types")["declarations"]
@@ -174,14 +205,14 @@ class Broken(datetime):
         self.assertEqual(sum(len(r["locations"]) for r in rules), 174)
         documents, cases, targets = {}, {}, {}
         document = tool("check_site")["Document"]
-        for rule in rules:
+        for rule in [*rules, *contract["page_only"]]:
             page, fragment = rule["target"].split("/rsTimes/")[1].split("#")
             documents.setdefault(page, document()).feed(f'<p id="{fragment}">example</p>')
             events = [dict(entry=p, receiver=r, effect="called", phase="visible") for p, r in rule["receivers"]]
             if "overload" in rule:
                 events = self.parser_events(rule["locations"][0]["declaration"], rule["overload"])
             cases[fragment] = dict(example_link=page.split("/", 1)[1] + "#" + fragment, observations=events)
-            for location in rule["locations"]:
+            for location in rule.get("locations", []):
                 key = (location["file"], location["declaration"], location["overload"], location["slot"])
                 self.assertNotIn(key, targets)
                 targets[key] = rule
@@ -223,6 +254,10 @@ class Broken(datetime):
 
         manifest, wheel = check()
         validate = links["validate"]
+        page_only = contract["page_only"][0]["target"].split("#")[1]
+        event = cases[page_only]["observations"][0]
+        with patch.dict(event, receiver="wrong"), self.assertRaisesRegex(ValueError, "Wrong receiver for"):
+            validate(manifest, wheel, contract, documents, cases)
         for rows in ([], manifest["occurrences"][1:]):
             with self.assertRaises(ValueError):
                 validate(dict(manifest, occurrences=rows), wheel, contract, documents, cases)

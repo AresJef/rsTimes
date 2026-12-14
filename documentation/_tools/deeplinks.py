@@ -99,7 +99,8 @@ def validate(manifest, identity, contract, documents, cases):
         actual[binding(row, row["url"])] += 1
     if sum(required.values()) != contract["baseline_occurrences"] or required != actual:
         raise ValueError(f"Declaration mismatch: missing {required - actual}, unexpected {actual - required}")
-    for url, rule in expected.items():
+    for rule in [*expected.values(), *contract.get("page_only", [])]:
+        url = rule["target"]
         page, fragment = url.removeprefix("https://aresjef.github.io/rsTimes/").split("#")
         if page not in documents or documents[page].ids.count(fragment) != 1:
             raise ValueError(f"Missing or ambiguous target {url}")

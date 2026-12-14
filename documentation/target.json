@@ -8,7 +8,7 @@
   "source_tag": "v1.1.2",
   "github_release_url": null,
   "pypi_url": null,
-  "publication_stage": "preserve",
+  "publication_stage": "redirect",
   "retained_versions": {
     "1.1.1": "retained-1.1.1.json",
     "1.1.0": "retained-1.1.0.json",

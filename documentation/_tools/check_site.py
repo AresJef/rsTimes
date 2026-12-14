@@ -172,6 +172,11 @@ def verify_receiver_exports(site, version, documents, hashes, problems):
             problems.append(f'{extra["case"]}: successful worker record is not accessible')
 
 
+def check_publication_stage(target, mode):
+    if "retained_versions" in target and "preserve" in (target["publication_stage"], mode):
+        raise ValueError("Retained versions require redirect mode")
+
+
 def verify_migration(site, documents, hashes, preview, problems):
     plan = json.loads((DOC / '_data/legacy-pages.json').read_text())
     build = json.loads((site / '_meta/build.json').read_text())
@@ -179,6 +184,7 @@ def verify_migration(site, documents, hashes, preview, problems):
     version = plan['version']
     legacy = plan['old_version']
     target = json.loads((DOC / 'target.json').read_text())
+    check_publication_stage(target, mode)
     active = target['version']
     snapshots = runpy.run_path(str(DOC / '_tools/legacy_site.py'))['retained_snapshots'](target)
     exact_versions = [active, *snapshots]

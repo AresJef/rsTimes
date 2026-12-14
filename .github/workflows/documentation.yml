@@ -47,6 +47,8 @@ jobs:
           assert target["status"] in ("candidate", "released")
           assert re.fullmatch("[0-9a-f]{40}", source)
           assert target["expected_release"] == version and target["source_tag"] == tag
+          if "retained_versions" in target and target["publication_stage"] == "preserve":
+              raise ValueError("Retained versions require redirect mode")
           candidate = target["status"] == "candidate"
           output = {"candidate": str(candidate).lower(), "commit": source}
           if candidate:
