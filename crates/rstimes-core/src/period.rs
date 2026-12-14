@@ -314,6 +314,10 @@ impl RoundGrid {
         let Some(wall) = tick.checked_add(self.offset) else {
             // The sum of two i64s rounded by at most one i64 step fits in i128.
             let offset = i128::from(self.offset);
+            #[expect(
+                clippy::expect_used,
+                reason = "Two i64 operands and at most one i64 rounding step fit in i128"
+            )]
             return rounded(i128::from(tick) + offset, i128::from(self.step), self.mode)
                 .expect("bounded tick grid fits i128")
                 - offset;

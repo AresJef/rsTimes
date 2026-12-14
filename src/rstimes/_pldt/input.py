@@ -457,7 +457,8 @@ def _range_factory(cls: type[_SeriesT], start=None, *, end=None, periods=None, f
         if not delegated:
             result = _pldt_range(output, inputs, periods, plan, policy, inclusive, name or "")
         else:
-            assert pd is not None
+            if pd is None:
+                raise ImportError("this special date_range rule requires optional pandas; install rstimes[pandas]")
             first, last, carrier_unit = inputs.carrier()
             first = None if first is None else pd.Timestamp(np.datetime64(first, carrier_unit))
             last = None if last is None else pd.Timestamp(np.datetime64(last, carrier_unit))

@@ -29,11 +29,8 @@ from ._pldt.tz import prepare_timezone as _prepare_zone
 from .errors import _own_error, _raise_argument_context
 from ._core.types import is_text, public_method_names
 
-from typing import Any, SupportsIndex, Self, TYPE_CHECKING, cast
+from typing import Any, SupportsIndex, Self, cast
 from types import MethodType, NotImplementedType
-
-if TYPE_CHECKING:
-    from ._native import _PldtField
 
 from ._pldt import (
     _ActualDateInput,
@@ -73,10 +70,6 @@ from ._pldt.period import _PeriodMethods
 from ._pldt.query import _QueryMethods
 from ._pldt.transform import _TransformMethods, _binary_eager
 from ._pldt.tz import _TimezoneMetadata, _as_unit, _timezone_policy, _tz_eager
-
-
-if TYPE_CHECKING:
-    from ._backend_types import _PandasTicks, _PandasDateTicks
 
 
 def _restore_pldt(cls, marker, version, data, validity, unit, zone, name, sorted):

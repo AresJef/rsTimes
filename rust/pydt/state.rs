@@ -33,7 +33,7 @@ pub(super) fn _pydt_register(
             "Pydt must inherit datetime",
         ));
     }
-    CLASS.get_or_try_init(class.py(), || -> PyResult<_> { Ok(class.clone().unbind()) })?;
+    let _ = CLASS.set(class.py(), class.clone().unbind());
     crate::state::object_getstate(class.py())?;
     crate::python_cache::get_or_prepare(&REPLACE_TIMEZONE, class.py(), || -> PyResult<_> {
         Ok(resolve_timezone.clone().unbind())

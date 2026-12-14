@@ -383,6 +383,7 @@ pub fn default_calendar_name(token: &str, weekday: bool) -> i32 {
                 .map(|(word, &value)| {
                     // Defaults are created exclusively from Rust string chars;
                     // their u32 values are therefore Unicode scalars by construction.
+                    #[expect(clippy::expect_used, reason = "Only Rust chars populate the default vocabulary, so every unit is a Unicode scalar")]
                     let text = word
                         .iter()
                         .map(|&unit| {

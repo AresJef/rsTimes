@@ -698,7 +698,10 @@ impl<'py> IntoPyObject<'py> for EpochInteger {
 /// >>> parse_to_epoch("10000-01-02", "ns") > 2**63
 /// True
 #[pyfunction]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "PyO3 binds each public parse_to_epoch option to a separate argument"
+)]
 #[pyo3(signature=(dtobj,unit=EpochUnit::Known(Unit::Microsecond),default=None,yearfirst=None,dayfirst=None,ignoretz=Truth(false),isoformat=Truth(true),strict=Truth(false),cfg=None,*,input_unit=EpochUnit::Known(Unit::Second)), text_signature="(dtobj, unit='us', default=None, yearfirst=None, dayfirst=None, ignoretz=False, isoformat=True, strict=False, cfg=None, *, input_unit='s')")]
 fn parse_to_epoch(
     dtobj: &Bound<'_, PyAny>,

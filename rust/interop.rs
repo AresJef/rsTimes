@@ -1016,7 +1016,6 @@ pub(crate) fn apply_datetime_fields_vector<'py>(
 /// # Errors
 /// Preserves normalization, boundaries and custom constructor exception handling.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)] // Native batch preparation is passed without a per-row allocation.
 fn apply_datetime_fields_impl<'py, const BUILTIN: bool>(
     fields: &crate::delta::value::DeltaValue,
     empty: bool,

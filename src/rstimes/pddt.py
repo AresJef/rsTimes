@@ -127,7 +127,7 @@ type _StoredSelection = SupportsIndex | str | None | Iterable[SupportsIndex | st
 _STORAGE_FRACTION_DIGITS = {"s": 0, "ms": 3, "us": 6, "ns": 9}
 
 if TYPE_CHECKING:
-    from ._backend_types import _PandasDateTicks, _PandasTicks
+    from ._backend_types import _PandasDateTicks
 
 
 _pddt_register(pd.NA, pd.NaT, _timezone)

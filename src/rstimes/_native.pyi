@@ -1,8 +1,6 @@
 """Static signatures for the private Rust boundary."""
-from collections.abc import Callable
 from datetime import date, datetime, time, timedelta, tzinfo
 from time import struct_time
-from types import NotImplementedType
 from typing import Literal, SupportsIndex, TypeAlias, TypeVar, type_check_only
 import numpy as np
 import polars as pl
