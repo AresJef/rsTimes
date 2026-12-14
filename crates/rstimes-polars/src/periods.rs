@@ -262,6 +262,18 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
     let mut flags =
         BooleanChunkedBuilder::new(source.name().clone(), if query { source.len() } else { 0 });
     let mut driver = Driver::new(spec.operation.into(), unit.nanos(), fixed_ns, zone, true)?;
+    // Calendar start/end transforms at a fixed offset have one result per
+    // local day. Clock-preserving modes and regional projections do not.
+    let day_offset = match spec.operation {
+        Operation::Boundary {
+            period: Period::Year | Period::Quarter | Period::Month | Period::Week,
+            mode: 2 | 3,
+            query: false,
+        } => fixed_ns,
+        _ => None,
+    };
+    const DAY: i128 = 86_400_000_000_000;
+    let mut previous_day = None;
     let mut push = |row: usize, source: Option<i128>| -> Result<(), Failure> {
         let Some(source) = source else {
             if query {
@@ -280,6 +292,12 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
                         .map_err(|_| Failure::new(Kind::Capacity, "date capacity exceeded"))?,
                 )
             }
+            return Ok(());
+        }
+        if let Some((start, tick)) = previous_day
+            && (start..start + DAY).contains(&source)
+        {
+            dates.append_value(tick);
             return Ok(());
         }
         let target = driver
@@ -308,6 +326,12 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
                     )
                     .at(row),
                 })?;
+            if let Some(offset) = day_offset {
+                // Cache only a successfully validated output tick. Source
+                // coordinates come from i64 ticks widened to nanoseconds.
+                let start = source - (source + offset).rem_euclid(DAY);
+                previous_day = Some((start, value));
+            }
             dates.append_value(value);
         }
         Ok(())
