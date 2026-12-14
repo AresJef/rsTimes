@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Hashable, Iterable
 import datetime as _dt
-from datetime import date, timezone
+from datetime import timezone
 from types import NotImplementedType
 from typing import (
     TYPE_CHECKING, Generic, Literal, Self, SupportsFloat, SupportsIndex, TypeVar,

@@ -7,7 +7,7 @@ require Polars.
 
 from __future__ import annotations
 
-from datetime import date, timezone
+from datetime import timezone
 
 import numpy as np
 
