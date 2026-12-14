@@ -101,8 +101,54 @@ fn validate_version(options: &Options) -> Result<(), Failure> {
     Ok(())
 }
 use super::input::visit_ticks as visit;
-use super::operations::NumericOutput;
 use crate::calendar_query::LocalDay;
+
+// Only callers that prove a valid input always yields a valid result may
+// select Dense. Keep a nullable builder for missing inputs.
+enum NumericOutput<T: PolarsNumericType> {
+    Dense(PlSmallStr, Vec<T::Native>),
+    Nullable(PrimitiveChunkedBuilder<T>),
+}
+
+impl<T: PolarsNumericType> NumericOutput<T> {
+    fn new(name: PlSmallStr, len: usize, dense: bool) -> Self {
+        if dense {
+            Self::Dense(name, Vec::with_capacity(len))
+        } else {
+            Self::Nullable(PrimitiveChunkedBuilder::new(name, len))
+        }
+    }
+
+    #[inline]
+    fn append_value(&mut self, value: T::Native) {
+        match self {
+            Self::Dense(_, values) => values.push(value),
+            Self::Nullable(builder) => builder.append_value(value),
+        }
+    }
+
+    fn append_null(&mut self) {
+        match self {
+            Self::Nullable(builder) => builder.append_null(),
+            Self::Dense(name, values) => {
+                // Fail safe if a future operation introduces missing results.
+                let mut builder = PrimitiveChunkedBuilder::new(name.clone(), values.capacity());
+                for &value in values.iter() {
+                    builder.append_value(value);
+                }
+                builder.append_null();
+                *self = Self::Nullable(builder);
+            }
+        }
+    }
+
+    fn finish(self) -> ChunkedArray<T> {
+        match self {
+            Self::Dense(name, values) => ChunkedArray::from_vec(name, values),
+            Self::Nullable(builder) => builder.finish(),
+        }
+    }
+}
 
 fn calendar_source(source: &Series, zone: Option<&Zone>) -> (i128, Option<LocalDay>) {
     // visit_ticks projects Date into milliseconds.
