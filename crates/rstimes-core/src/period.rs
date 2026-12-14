@@ -438,6 +438,38 @@ fn project_fixed(target: i128, offset_ns: i128) -> Result<i128, Error> {
         .ok_or(Error::Capacity("rounded date overflow"))
 }
 
+/// Half-open wall interval and its aligned UTC edge, if representable.
+pub type FixedBoundary = ((i128, i128), Option<i128>);
+
+/// Resolve one fixed-offset period at a positive storage quantum.
+pub fn fixed_boundary(
+    period: Period,
+    end: bool,
+    offset: i128,
+    quantum: i128,
+    wall: i128,
+) -> Result<FixedBoundary, Error> {
+    let bounds = period.bounds(wall)?;
+    Ok((bounds, fixed_point(bounds, end, offset, quantum)?))
+}
+
+// The driver can already have bounds from a previous row.
+fn fixed_point(
+    (lower, upper): (i128, i128),
+    end: bool,
+    offset: i128,
+    quantum: i128,
+) -> Result<Option<i128>, Error> {
+    let start = project_fixed(lower, offset)?;
+    let value = if start % quantum == 0 && (upper - lower) % quantum == 0 {
+        if end { upper - quantum - offset } else { start }
+    } else {
+        let edge = if end { upper - 1 } else { lower };
+        align(project_fixed(edge, offset)?, quantum, end)?
+    };
+    Ok((lower..upper).contains(&(value + offset)).then_some(value))
+}
+
 /// Prepared period calculation over valid epoch nanoseconds. The caller
 /// owns missing values, physical capacity checks and row diagnostics.
 pub struct Driver<Z> {
@@ -558,20 +590,8 @@ impl<Z: RegionalZone> Driver<Z> {
                         if let Some(point) = self.month.and_then(|month| month.fixed_point) {
                             return Ok(Some(point));
                         }
-                        let start = project_fixed(lower, *offset).map_err(Z::period_error)?;
-                        let value =
-                            if start % self.quantum == 0 && (upper - lower) % self.quantum == 0 {
-                                if end {
-                                    upper - self.quantum - offset
-                                } else {
-                                    start
-                                }
-                            } else {
-                                project_fixed(edge, *offset)
-                                    .and_then(|instant| align(instant, self.quantum, end))
-                                    .map_err(Z::period_error)?
-                            };
-                        let point = (lower..upper).contains(&(value + offset)).then_some(value);
+                        let point = fixed_point((lower, upper), end, *offset, self.quantum)
+                            .map_err(Z::period_error)?;
                         if let Some(month) = &mut self.month {
                             month.fixed_point = point;
                         }
@@ -643,6 +663,46 @@ impl<Z: RegionalZone> Driver<Z> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_calendar_edges_match_the_utc_lattice_and_driver() {
+        use crate::zone::temporal_zone::Zone;
+        // 1970-01-01 is a Thursday. Use independent wall bounds around epoch.
+        for (period, days) in [
+            (Period::Year, (0, 365)),
+            (Period::Quarter, (0, 90)),
+            (Period::Month, (0, 31)),
+            (Period::Week, (-3, 4)),
+        ] {
+            let bounds = (days.0 * NS_DAY, days.1 * NS_DAY);
+            for offset in [0, -18_000_000_000_000, 28_800_000_000_000, -501, 501] {
+                for end in [false, true] {
+                    let quantum = 1000;
+                    let expected = if end {
+                        (bounds.1 - offset - 1).div_euclid(quantum) * quantum
+                    } else {
+                        (bounds.0 - offset + quantum - 1).div_euclid(quantum) * quantum
+                    };
+                    let edge = fixed_boundary(period, end, offset, quantum, 0).unwrap();
+                    assert_eq!(edge, (bounds, Some(expected)));
+                    let operation = Operation::Boundary {
+                        period,
+                        mode: if end { 3 } else { 2 },
+                        query: false,
+                    };
+                    let mut driver =
+                        Driver::<Zone>::new(operation, quantum, Some(offset), None, true).unwrap();
+                    assert_eq!(driver.point(-offset).unwrap(), edge.1);
+                }
+            }
+        }
+        assert_eq!(
+            fixed_boundary(Period::Month, false, -1, 40 * NS_DAY, 0)
+                .unwrap()
+                .1,
+            None
+        );
+    }
 
     #[test]
     fn boundary_grid_requires_exact_edges_and_checks_only_final_ticks() {

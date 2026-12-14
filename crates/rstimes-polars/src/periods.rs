@@ -171,6 +171,28 @@ fn tick_grid(
     super::input::visit_ticks(source, push)?;
     finish_dates(dates.finish(), field)
 }
+fn output_tick(target: Option<i128>, quantum: i128, row: usize) -> Result<i64, Failure> {
+    let target = target.ok_or_else(|| {
+        Failure::new(
+            Kind::Value,
+            "the requested period has no existing representable local time",
+        )
+        .at(row)
+    })?;
+    crate::precision::epoch_tick(target, quantum, false).map_err(|e| match e {
+        crate::precision::TickError::Precision => Failure::new(
+            Kind::Value,
+            "result precision does not fit the current unit; use as_unit explicitly",
+        )
+        .at(row),
+        crate::precision::TickError::Capacity => Failure::new(
+            Kind::Capacity,
+            "period result exceeds the current unit capacity; use as_unit explicitly",
+        )
+        .at(row),
+    })
+}
+
 /// Run the prepared operation on native Series without Python objects.
 pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
     let field = meta(
@@ -222,6 +244,63 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         .as_ref()
         .map_or(Some(0), Zone::fixed_seconds)
         .map(|s| i128::from(s) * 1_000_000_000);
+    if !unchanged
+        && let Some(offset) = fixed_ns
+        && let Operation::Boundary {
+            period: period @ (Period::Year | Period::Quarter | Period::Month | Period::Week),
+            mode: mode @ (2 | 3),
+            query,
+        } = spec.operation
+    {
+        let resolve = |wall, row| {
+            crate::period::fixed_boundary(period, mode == 3, offset, unit.nanos(), wall)
+                .map_err(|error| Failure::from(error).at(row))
+        };
+        if query {
+            let mut flags = BooleanChunkedBuilder::new(source.name().clone(), source.len());
+            let mut cached = None;
+            super::input::visit_nanos(source, |row, value| {
+                let Some(instant) = value else {
+                    flags.append_value(false);
+                    return Ok(());
+                };
+                let wall = instant + offset;
+                let point = match cached {
+                    Some(((lower, upper), point)) if (lower..upper).contains(&wall) => point,
+                    _ => {
+                        let boundary = resolve(wall, row)?;
+                        cached = Some(boundary);
+                        boundary.1
+                    }
+                };
+                flags.append_value(point == Some(instant));
+                Ok(())
+            })?;
+            return Ok(flags.finish().into_series());
+        }
+        let mut dates =
+            PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+        let mut cached = None;
+        super::input::visit_nanos(source, |row, value| {
+            let Some(instant) = value else {
+                dates.append_null();
+                return Ok(());
+            };
+            let wall = instant + offset;
+            let tick = match cached {
+                Some(((lower, upper), tick)) if (lower..upper).contains(&wall) => tick,
+                _ => {
+                    let (bounds, point) = resolve(wall, row)?;
+                    let tick = output_tick(point, unit.nanos(), row)?;
+                    cached = Some((bounds, tick));
+                    tick
+                }
+            };
+            dates.append_value(tick);
+            Ok(())
+        })?;
+        return finish_dates(dates.finish(), field);
+    }
     if let Some(offset) = fixed_ns
         && let Some(grid) = BoundaryGrid::new(spec.operation.into(), offset, unit.nanos())
     {
@@ -255,90 +334,50 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
             field,
         );
     }
+    let mut dates = PrimitiveChunkedBuilder::<Int64Type>::new(
+        source.name().clone(),
+        if query { 0 } else { source.len() },
+    );
+    let mut flags =
+        BooleanChunkedBuilder::new(source.name().clone(), if query { source.len() } else { 0 });
     let mut driver = Driver::new(spec.operation.into(), unit.nanos(), fixed_ns, zone, true)?;
-    if query {
-        let mut flags = BooleanChunkedBuilder::new(source.name().clone(), source.len());
-        super::input::visit_nanos(source, |row, value| {
-            let matches = match value {
-                None => false,
-                Some(_) if unchanged => true,
-                Some(instant) => {
-                    driver
-                        .point(instant)
-                        .map_err(|error| Failure::from(error).at(row))?
-                        == Some(instant)
-                }
-            };
-            flags.append_value(matches);
-            Ok(())
-        })?;
-        return Ok(flags.finish().into_series());
-    }
-
-    let mut dates = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
-    // Calendar start/end transforms at a fixed offset have one result per
-    // local day. Clock-preserving modes and regional projections do not.
-    let day_offset = match spec.operation {
-        Operation::Boundary {
-            period: Period::Year | Period::Quarter | Period::Month | Period::Week,
-            mode: 2 | 3,
-            query: false,
-        } => fixed_ns,
-        _ => None,
-    };
-    const DAY: i128 = 86_400_000_000_000;
-    let mut previous_day = None;
-    super::input::visit_nanos(source, |row, source| {
+    let mut push = |row: usize, source: Option<i128>| -> Result<(), Failure> {
         let Some(source) = source else {
-            dates.append_null();
+            if query {
+                flags.append_value(false)
+            } else {
+                dates.append_null()
+            }
             return Ok(());
         };
         if unchanged {
-            dates.append_value(
-                crate::precision::epoch_tick(source, unit.nanos(), false)
-                    .map_err(|_| Failure::new(Kind::Capacity, "date capacity exceeded"))?,
-            );
-            return Ok(());
-        }
-        if let Some((start, tick)) = previous_day
-            && (start..start + DAY).contains(&source)
-        {
-            dates.append_value(tick);
+            if query {
+                flags.append_value(true)
+            } else {
+                dates.append_value(
+                    crate::precision::epoch_tick(source, unit.nanos(), false)
+                        .map_err(|_| Failure::new(Kind::Capacity, "date capacity exceeded"))?,
+                )
+            }
             return Ok(());
         }
         let target = driver
             .point(source)
             .map_err(|error| Failure::from(error).at(row))?;
-        let target = target.ok_or_else(|| {
-            Failure::new(
-                Kind::Value,
-                "the requested period has no existing representable local time",
-            )
-            .at(row)
-        })?;
-        let value =
-            crate::precision::epoch_tick(target, unit.nanos(), false).map_err(|e| match e {
-                crate::precision::TickError::Precision => Failure::new(
-                    Kind::Value,
-                    "result precision does not fit the current unit; use as_unit explicitly",
-                )
-                .at(row),
-                crate::precision::TickError::Capacity => Failure::new(
-                    Kind::Capacity,
-                    "period result exceeds the current unit capacity; use as_unit explicitly",
-                )
-                .at(row),
-            })?;
-        if let Some(offset) = day_offset {
-            // Cache only a successfully validated output tick. Source
-            // coordinates come from i64 ticks widened to nanoseconds.
-            let start = source - (source + offset).rem_euclid(DAY);
-            previous_day = Some((start, value));
+        if query {
+            flags.append_value(target == Some(source));
+        } else {
+            let value = output_tick(target, unit.nanos(), row)?;
+            dates.append_value(value);
         }
-        dates.append_value(value);
         Ok(())
-    })?;
-    finish_dates(dates.finish(), field)
+    };
+    super::input::visit_nanos(source, &mut push)?;
+    if query {
+        Ok(flags.finish().into_series())
+    } else {
+        finish_dates(dates.finish(), field)
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -357,4 +396,30 @@ pub fn pldt_period(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
     polars_ensure!(inputs.len()==1,InvalidOperation:"period operations require one source");
     let spec = kwargs.prepared;
     execute(&inputs[0], &spec).map_err(|e| e.polars(&spec.entry))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_boundary_ticks_preserve_failure_kind_and_row() {
+        for (target, kind, message) in [
+            (None, Kind::Value, "no existing"),
+            (Some(1), Kind::Value, "precision"),
+            (
+                Some((i128::from(i64::MAX) + 1) * 1000),
+                Kind::Capacity,
+                "capacity",
+            ),
+        ] {
+            let failure = output_tick(target, 1000, 3).unwrap_err();
+            assert_eq!(failure.row, Some(3));
+            assert_eq!(
+                std::mem::discriminant(&failure.kind),
+                std::mem::discriminant(&kind)
+            );
+            assert!(failure.message.contains(message));
+        }
+    }
 }

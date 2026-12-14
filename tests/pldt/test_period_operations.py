@@ -492,3 +492,63 @@ def test_dense_replace_can_generate_missing_in_dst_gap():
         assert result.dtype == values.dtype and result.name == "time"
         assert result.is_null().to_list() == [True, False]
         assert ticks(result) == [None, tick("2024-03-11T06:30", "us")]
+
+
+@pytest.mark.parametrize("zone", [None, "Etc/GMT-8", "Etc/GMT+5", "America/New_York"])
+@pytest.mark.parametrize("period,edges", [
+    ("Y", ("2023-01-01", "2024-01-01", "2025-01-01")),
+    ("Q", ("2024-01-01", "2024-04-01", "2024-07-01")),
+    ("M", ("2024-02-01", "2024-03-01", "2024-04-01")),
+    ("W", ("2024-02-26", "2024-03-04", "2024-03-11")),
+])
+def test_calendar_interval_cache_across_edges_and_reversed_rows(zone, period, edges):
+    from zoneinfo import ZoneInfo
+
+    def utc_tick(text):
+        local = datetime.fromisoformat(text)
+        offset = local.replace(tzinfo=ZoneInfo(zone)).utcoffset() if zone else timedelta()
+        return tick(text) - int(offset.total_seconds()) * 10**9
+
+    first, split, after = map(utc_tick, edges)
+    raw = [split, split + 1, after - 1, after - 2, None, split - 1, split - 2,
+           first, first + 1, first, split, utc_tick("2024-02-29"), split - 1]
+    source = pl.Series("time", raw, dtype=pl.Datetime("ns", zone))
+    frame = source.to_frame()
+    for end in (False, True):
+        left, right = (split - 1, after - 1) if end else (first, split)
+        targets = [None if t is None else left if t < split else right for t in raw]
+        for query in (False, True):
+            method = ("is_" if query else "to_") + ("end_of" if end else "start_of")
+            expected = ([t is not None and t == edge for t, edge in zip(raw, targets)]
+                        if query else targets)
+            dtype = pl.Boolean if query else source.dtype
+            expr = getattr(pl.col("time").pldt, method)(period)
+            plan = frame.lazy().select(expr)
+            assert plan.collect_schema() == {"time": dtype}
+            for result in (getattr(Pldt(source), method)(period), frame.select(expr)["time"],
+                           plan.collect()["time"], plan.collect(engine="streaming")["time"]):
+                assert result.name == "time" and result.dtype == dtype
+                assert ticks(result) == expected
+    assert ticks(source) == raw
+
+
+@pytest.mark.parametrize("method,limit", [("to_start_of", -(2**63)), ("to_end_of", 2**63 - 1)])
+def test_calendar_cache_reports_first_invalid_period(method, limit):
+    raw = [0, None, 1, limit, limit]
+    source = pl.Series("time", raw, dtype=pl.Datetime("ns"))
+    with pytest.raises(OverflowError, match=r"data\[3\].*capacity"):
+        getattr(Pldt(source), method)("Y")
+    with pytest.raises(pl.exceptions.ComputeError, match="batch item 3.*capacity"):
+        source.to_frame().select(getattr(pl.col("time").pldt, method)("Y"))
+    assert ticks(source) == raw
+
+
+@pytest.mark.parametrize("period", ["Y", "Q", "M", "W"])
+def test_calendar_boundaries_still_reject_date_storage(period):
+    source = pl.Series("time", [date(2024, 2, 29), None])
+    for method in ("is_start_of", "is_end_of", "to_start_of", "to_end_of"):
+        with pytest.raises(TypeError, match="Datetime"):
+            getattr(source.pldt, method)(period)
+        expr = getattr(pl.col("time").pldt, method)(period)
+        with pytest.raises(pl.exceptions.PolarsError, match="Datetime"):
+            source.to_frame().lazy().select(expr).collect_schema()
