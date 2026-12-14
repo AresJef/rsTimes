@@ -461,3 +461,115 @@ def test_fixed_aliases_keep_first_representative():
     result = Pddt(stream())
     assert result.tz is first
     assert result.asi8.tolist() == [-300000000] * 5001
+
+
+def _close_transition_zone(offsets):
+    from io import BytesIO
+    from struct import pack
+
+    header = pack(">4sc15x6I", b"TZif", b"\0", 0, 0, 0, 2, 3, 6)
+    transitions = pack(">2i2B", -1800, 1800, 1, 2)
+    types = b"".join(pack(">iBB", offset, 0, i * 2) for i, offset in enumerate(offsets))
+    return ZoneInfo.from_file(BytesIO(header + transitions + types + b"A\0B\0C\0"),
+                              key="America/New_York")
+
+
+@pytest.mark.parametrize("unit,scale", [("us", 10**6), ("ns", 10**9)])
+@pytest.mark.parametrize("method,seconds,offsets", [
+    ("to_start_of", -1200, (-3600, 0, -7200)),
+    ("to_end_of", -3600, (-3600, -1800, -7200)),
+])
+def test_file_zone_hour_reprojection_keeps_nulls_and_original_rules(unit, scale, method, seconds, offsets):
+    zone = _close_transition_zone(offsets)
+    instant = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=seconds)
+    source = Pddt([instant, None, instant], unit=unit).tz_convert(zone)
+    result = getattr(source, method)("h")
+    tick = 3600 * scale - int(method == "to_end_of")
+    assert result.tz is zone and result.unit == unit
+    assert result.asi8.tolist() == [tick, pd.NaT.value, tick]
+
+
+@pytest.mark.parametrize("unit", ["us", "ns"])
+def test_file_zone_inconsistent_fromutc_offset_is_rejected(unit):
+    zone = _close_transition_zone((-1800, -5400, -7200))
+    epoch = datetime(1970, 1, 1, tzinfo=zone)
+    local = zone.fromutc(epoch)
+    assert local - local.utcoffset() != epoch
+    source = Pddt([epoch.replace(tzinfo=timezone.utc)], unit=unit).tz_convert(zone)
+    with pytest.raises(ValueError, match="did not preserve the actual instant"):
+        source.to_start_of("h")
+
+
+@pytest.mark.parametrize("mode", ["retry", "reenter", "concurrent", "builtin"])
+def test_fromutc_descriptor_first_use(mode):
+    # Substitute the retained class before importing the extension in a fresh
+    # interpreter so descriptor preparation is observable and can fail or reenter.
+    import subprocess
+    import sys
+    from textwrap import dedent
+
+    script = """
+        from concurrent.futures import ThreadPoolExecutor
+        from struct import pack
+        import sys
+        from threading import Barrier
+        import zoneinfo
+
+        mode = sys.argv[1]
+        gil = getattr(sys, "_is_gil_enabled", lambda: True)
+        initial = gil()
+        reads = []
+        failure = RuntimeError("descriptor unavailable")
+        barrier = Barrier(4, timeout=15)
+        armed = False
+
+        class Meta(type):
+            def __getattribute__(cls, name):
+                if armed and name == "fromutc":
+                    reads.append(name)
+                    if mode == "retry" and len(reads) == 1:
+                        raise failure
+                    if mode == "reenter" and len(reads) == 1:
+                        convert()
+                        return None  # The nested publication must win.
+                    if mode == "concurrent":
+                        barrier.wait()
+                return super().__getattribute__(name)
+
+        class Observed(zoneinfo.ZoneInfo, metaclass=Meta):
+            pass
+
+        if mode != "builtin":
+            zoneinfo.ZoneInfo = Observed
+        from rstimes import _native
+        zone = zoneinfo.ZoneInfo("America/New_York")
+
+        def convert():
+            if mode == "builtin":
+                barrier.wait()
+            result = _native._pddt_wall(pack("=q", 0), "us", zone, "Pddt.snap")
+            assert result == pack("=q", -18000 * 10**6)
+            assert gil() == initial
+
+        armed = True
+        if mode == "retry":
+            try:
+                convert()
+            except RuntimeError as exc:
+                assert exc is failure
+            else:
+                raise AssertionError("failed preparation did not propagate")
+        if mode in ("concurrent", "builtin"):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                futures = [pool.submit(convert) for _ in range(4)]
+                for future in futures:
+                    future.result()
+        if mode == "builtin":
+            assert gil() == initial
+            sys.exit(0)
+        convert()
+        convert()
+        assert len(reads) == (4 if mode == "concurrent" else 2), reads
+    """
+    subprocess.run([sys.executable, "-I", "-B", "-c", dedent(script), mode],
+                   timeout=45, check=True)
