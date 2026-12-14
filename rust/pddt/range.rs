@@ -550,10 +550,11 @@ fn _pddt_range_sequence<'py>(
         known_end,
     };
     if policy.is_scalar()
-        && match target {
-            None => true,
-            Some(zone) => zone.as_ptr() == PyTzInfo::utc(py)?.as_ptr(),
-        }
+        && (matches!(input.frequency.map(|f| &f.kind), Some(Kind::Fixed(_)))
+            || match target {
+                None => true,
+                Some(zone) => zone.as_ptr() == PyTzInfo::utc(py)?.as_ptr(),
+            })
         && let Some(range) = crate::range_generate::physical_range(&input, i64::MIN + 1)
     {
         Rows::check_capacity(range.len)?;

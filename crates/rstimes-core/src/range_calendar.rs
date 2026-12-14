@@ -320,6 +320,35 @@ impl Frequency {
             result
         })
     }
+    // Only ordinary boundaries stay in their indexed month. In particular,
+    // sparse working calendars can roll a boundary into a different month.
+    pub(crate) fn stepper(
+        &self,
+        first: i128,
+    ) -> impl FnMut(i128) -> Result<i128, &'static str> + '_ {
+        let mut cursor = match self.kind {
+            Kind::Boundary {
+                stride: 1 | 3 | 12,
+                business: false,
+                ..
+            } if self.offset == 0 && !self.normalize => {
+                split(first).ok().and_then(|(day, clock)| {
+                    let [year, month, _] = fields(day).ok()?;
+                    let step = self.n.checked_mul(self.month_stride())?;
+                    Some((month_index(year, month).ok()?, step, clock))
+                })
+            }
+            _ => None,
+        };
+        move |current| {
+            let Some((month, step, clock)) = &mut cursor else {
+                return self.apply(current, 1);
+            };
+            *month = month.checked_add(*step).ok_or(OVERFLOW)?;
+            Ok(i128::from(self.point(*month)?) * NS_DAY + *clock)
+        }
+    }
+
     fn advance_day(&self, day: i64, n: i64) -> Result<i64, &'static str> {
         let target = match self.kind {
             Kind::Days => day.checked_add(n).ok_or(OVERFLOW)?,
@@ -528,6 +557,9 @@ mod tests {
                 for (i, &choice) in choices.iter().enumerate() {
                     let source = (19_723 + i as i128) * NS_DAY;
                     let expected = anchors[usize::from(choice - b'A')] * NS_DAY - 1_000;
+                    if multiplier == 1 {
+                        assert_eq!(frequency.stepper(source)(source), Ok(expected));
+                    }
                     assert_eq!(
                         frequency.apply(source, multiplier),
                         Ok(expected),

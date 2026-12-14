@@ -164,3 +164,35 @@ def test_fixed_range_preserves_first_bad_tick_and_generation_precedence(zone):
     assert "result[" not in str(error.value)
     descending = Pddt.date_range(10, end=0, freq="-3ns", inclusive="neither", unit="ns", tz=zone)
     assert descending.asi8.tolist() == [7, 4, 1]
+
+
+@pytest.mark.parametrize("seconds", [19800, -12600, 17])
+def test_prepared_fixed_instants_and_known_endpoint_override(seconds):
+    zone = timezone(timedelta(seconds=seconds))
+    policy = _pddt_policies("raise", "raise")
+    plan, _, _ = frequency("3ns")
+    data, unit, target, left, right = _pddt_range_sequence(
+        0, 10, None, plan, policy, "ns", zone, "neither",
+    )
+    assert (unit, target, left, right) == ("ns", zone, 1, 0)
+    assert np.frombuffer(data, dtype="i8").tolist() == [0, 3, 6, 9]
+    data, _, _, left, right = _pddt_range_sequence(
+        0, 9, None, plan, policy, "ns", zone, "neither", known_start=-1, known_end=11,
+    )
+    assert (left, right) == (1, 1)
+    assert np.frombuffer(data, dtype="i8").tolist() == [-1, 3, 6, 11]
+    with pytest.raises(ValueError, match="length"):
+        _pddt_range_sequence(0, 9, None, plan, _pddt_policies([False, False], "raise"),
+                             "ns", zone, "neither")
+
+
+@pytest.mark.parametrize("freq,start,expected", [
+    ("ME", "2024-01-03", ["2024-01-31", "2024-02-29", "2024-03-31"]),
+    ("-2QE-FEB", "2024-09-12", ["2024-08-31", "2024-02-29", "2023-08-31"]),
+    ("-1YE-FEB", "2025-04-01", ["2025-02-28", "2024-02-29", "2023-02-28"]),
+    ("WOM-2MON", "2024-01-01", ["2024-01-08", "2024-02-12", "2024-03-11"]),
+])
+def test_rolled_monthly_points_keep_nanosecond_clock(freq, start, expected):
+    clock = "T17:23:42.123456789"
+    result = sequence(start=start + clock, periods=3, freq=freq, unit="ns")
+    np.testing.assert_array_equal(result, np.array([day + clock for day in expected], dtype="datetime64[ns]"))

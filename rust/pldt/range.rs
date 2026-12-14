@@ -350,7 +350,8 @@ fn _pldt_range<'py>(
         known_end: inputs.known[1],
     };
     if policy.value.is_scalar()
-        && inputs.zone.as_ref().is_none_or(|zone| zone.fixed_seconds() == Some(0))
+        && (plan.as_ref().is_some_and(|plan| matches!(plan.frequency.kind, Kind::Fixed(_)))
+            || inputs.zone.as_ref().is_none_or(|zone| zone.fixed_seconds() == Some(0)))
         && let Ok(closed) = inclusive(closed)
         && let Some(range) = range_generate::physical_range(&input(closed), i64::MIN)
         // Keep the original Rows capacity gate for excessive period counts.
