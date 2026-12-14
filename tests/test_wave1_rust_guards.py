@@ -646,14 +646,36 @@ def _python_cfgs(tokens):
 
 def _adapter_violations(tokens):
     for index, token in enumerate(tokens):
-        if token == "PyListObject" or tokens[index:index + 2] == ["get_or_try_init", "("]:
+        if token == "PyListObject":
             yield token
+        if token not in ("get_or_try_init", "r#get_or_try_init"):
+            continue
+        cursor = index + 1
+        if tokens[cursor:cursor + 2] == ["::", "<"]:
+            # Skip nested type arguments, ignoring comparisons in const blocks and ->.
+            groups = _rust_groups(tokens)
+            cursor += 2
+            depth = 1
+            while cursor < len(tokens) and depth:
+                if tokens[cursor] == "<":
+                    depth += 1
+                elif tokens[cursor] == ">" and tokens[cursor - 1] != "-":
+                    depth -= 1
+                cursor = groups.get(cursor, cursor) + 1
+        if tokens[cursor:cursor + 1] == ["("]:
+            yield "get_or_try_init"
 
 
 def test_rust_boundary_tokens(tmp_path):
     path = tmp_path / "sample.rs"
     path.write_text('''// #[cfg(Py_DEBUG)] PyListObject
         /* cfg!(Py_DEBUG) */ let s = r#"PyListObject get_or_try_init( cfg!(Py_DEBUG)"#;
+        // lock.get_or_try_init::<_, PyErr>(f)
+        /* lock.get_or_try_init::<Py<PyModule>, PyErr>(f) */
+        let text = "get_or_try_init::<_, PyErr>(";
+        let raw = r#"get_or_try_init::<Py<PyModule>, PyErr>("#;
+        let method = PyOnceLock::get_or_try_init::<_, PyErr>;
+        task.run::<Py<PyModule>>(); lock.get_or_try_init_other::<_, PyErr>();
         #[cfg_attr(unix, allow(Py_name))] fn ok() { task.run(); obj.cfg(Py_value); }
     ''', encoding="utf-8")
     tokens = _rust_tokens(path)
@@ -666,6 +688,17 @@ def test_rust_boundary_tokens(tmp_path):
     tokens = _rust_tokens(path)
     assert list(_python_cfgs(tokens)) == ["Py_GIL_DISABLED", "Py_3_13", "Py_LIMITED_API"]
     assert list(_adapter_violations(tokens)) == ["get_or_try_init", "PyListObject"]
+
+    for call in (
+        "lock.get_or_try_init(py, f)",
+        "MODULE.get_or_try_init::<_, PyErr>(py, f)",
+        "lock.get_or_try_init /* gap */ ::\n<Py<PyModule>, PyErr> /* gap */ (py, f)",
+        "PyOnceLock::get_or_try_init(&MODULE, py, f)",
+        "PyOnceLock::get_or_try_init::<_, PyErr>(&MODULE, py, f)",
+        "lock.r#get_or_try_init::<fn() -> Result<T, E>, E>(py, f)",
+    ):
+        path.write_text(call, encoding="utf-8")
+        assert list(_adapter_violations(_rust_tokens(path))) == ["get_or_try_init"], call
 
 
 def test_w1_01_workspace_zero_pyo3_isolation():
