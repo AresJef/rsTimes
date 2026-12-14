@@ -705,7 +705,17 @@ class Pddt(pd.DatetimeIndex):
             else:
                 if target is None:
                     return self
-                values = _localize_values(_utc_values(array), target, policy, "Pddt.tz_localize")
+                values = _utc_values(array)
+                if target is timezone.utc:
+                    from ._native import _PddtTicks
+
+                    # Bytes are an immutable owner or a fresh snapshot. Only a
+                    # native TickSpan proves the original slice can be reused.
+                    captured = _snapshot_ticks(values)
+                    if type(captured) is not _PddtTicks:
+                        values = _date_ticks(captured, array.unit)
+                else:
+                    values = _localize_values(values, target, policy, "Pddt.tz_localize")
             return _finish(type(self), values, zone=target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.tz_localize", "arguments", None)

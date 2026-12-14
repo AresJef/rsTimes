@@ -573,3 +573,29 @@ def test_fromutc_descriptor_first_use(mode):
     """
     subprocess.run([sys.executable, "-I", "-B", "-c", dedent(script), mode],
                    timeout=45, check=True)
+
+
+def test_fractional_fixed_offset_only_rejects_inexact_valid_rows():
+    zone = timezone(timedelta(milliseconds=500))
+    for values in ([], [None, None]):
+        result = Pddt(values, unit="s").tz_localize(zone)
+        assert result.tz is zone and result.unit == "s"
+        assert result.isna().tolist() == [True] * len(values)
+    with pytest.raises(ValueError, match=r"result\[1\]"):
+        Pddt([None, 0], unit="s").tz_localize(zone)
+    exact = Pddt([None, 0], unit="ms").tz_localize(zone)
+    assert exact.asi8.tolist() == [-(2**63), -500]
+
+
+@pytest.mark.parametrize("tick,seconds", [(-(2**63) + 1, 1), (-(2**63) + 1, 2), (2**63 - 1, -1)])
+def test_fixed_offset_rejects_nat_collision_and_overflow(tick, seconds):
+    source = Pddt([tick], unit="s")
+    with pytest.raises(OverflowError, match=r"result\[0\]"):
+        source.tz_localize(timezone(timedelta(seconds=seconds)))
+    assert source.asi8.tolist() == [tick]
+
+
+def test_named_zero_offset_retains_target_identity():
+    zone = timezone(timedelta(0), "desk")
+    result = Pddt([0], unit="s").tz_localize(zone)
+    assert result.tz is zone and result.tz.tzname(None) == "desk"

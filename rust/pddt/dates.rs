@@ -2,7 +2,7 @@
 use super::common::{NS_DAY, Rows, broadcast_tick, finish};
 use crate::epoch::{self, Parsed, Unit, Zone};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyList, PyTuple};
 
 struct NumpyDate {
     ticks: i64,
@@ -139,6 +139,9 @@ fn _pddt_date_objects<'py>(
             return Err(crate::error_context::value_error(
                 "omit size for a collection",
             ));
+        }
+        if data.is_exact_instance_of::<PyList>() || data.is_exact_instance_of::<PyTuple>() {
+            rows.reserve(data.len()?)?;
         }
         for (i, item) in data
             .try_iter()

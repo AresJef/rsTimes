@@ -102,3 +102,42 @@ def test_numpy_factory_keeps_original_iterator_error_and_independent_controls():
     value = np.datetime64("NaT", "ns")
     assert Pddt(np.array([value])).unit == "ns"
     assert Pddt.parse(np.array([value])).isna().tolist() == [True]
+
+
+@pytest.mark.parametrize("unit", ("s", "ms", "us", "ns"))
+def test_same_unit_factory_copies_ticks_and_validates_mask(unit):
+    source = np.array([1, NAT, 3], dtype=f"datetime64[{unit}]")[::-1]
+    result = Pddt.fromdatetime64(source, unit=unit, name="dates")
+    assert result.unit == unit and result.name == "dates"
+    source[:] = np.datetime64(0, unit)
+    assert result.asi8.tolist() == [3, NAT, 1]
+    with pytest.raises(ValueError, match="ambiguous mask length"):
+        Pddt.fromdatetime64(source, ambiguous=[True])
+
+
+def test_cross_unit_factory_preserves_result_role_and_mask_priority():
+    source = np.array([0, 1], dtype="datetime64[ns]")
+    with pytest.raises(ValueError, match=r"result\[1\]") as caught:
+        Pddt.fromdatetime64(source, unit="us")
+    assert "round_ok" not in str(caught.value)
+    with pytest.raises(ValueError, match="ambiguous mask length"):
+        Pddt.fromdatetime64(source, unit="us", ambiguous=[True])
+    with pytest.raises(OverflowError, match=r"result\[1\]"):
+        Pddt.fromdatetime64(np.array([0, 2**63 - 1], dtype="datetime64[s]"), unit="ns")
+
+
+def test_date_iterator_never_requests_length():
+    class Dates:
+        def __init__(self):
+            self.values = iter([np.datetime64(7, "ms")])
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            return next(self.values)
+
+        def __len__(self):
+            raise AssertionError("unexpected length probe")
+
+    assert Pddt.fromdatetime64(Dates()).asi8.tolist() == [7]

@@ -147,6 +147,15 @@ def _from_dates(cls: type[_PddtT], data, size, tz, unit, name, ambiguous, nonexi
             source, multiplier = np.datetime_data(values.dtype)
             if not values.dtype.isnative:
                 values = values.astype(values.dtype.newbyteorder("="))
+            if (
+                kind == "numpy" and source in ("s", "ms", "us", "ns")
+                and multiplier == 1 and (unit is None or unit == source)
+                and source_zone is None and target is None and validity is None
+            ):
+                from .._native import _pddt_check_policies
+
+                _pddt_check_policies(policy, len(values))
+                return _finish(cls, values.copy(), name=source_name if name is None else name)
             packed, selected, zone = _pddt_date_buffer(_snapshot_ticks(values), policy, kind,
                 source, multiplier, unit, source_zone, target, entry, validity)
         else:

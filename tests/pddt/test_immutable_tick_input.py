@@ -164,3 +164,21 @@ def test_public_queries_and_rescale_keep_nat_name_unit_and_source():
     assert result.unit == "ns" and result.name == "time"
     assert result.asi8.tolist() == [1704198896123456000, -(2**63)]
     assert value.unit == "us" and value.asi8.tolist() == [1704198896123456, -(2**63)]
+
+
+def test_utc_localization_snapshots_readonly_view_of_mutable_base():
+    base = np.arange(24, dtype="i8").view("datetime64[ns]")
+    view = base[2:20]
+    view.flags.writeable = False
+    source = Pddt(view, copy=False)
+    result = source.tz_localize("UTC")
+    base[:] = np.datetime64(99, "ns")
+    assert result.asi8.tolist() == list(range(2, 20))
+
+
+def test_utc_localization_keeps_immutable_span_bounds():
+    base = np.frombuffer(np.arange(24, dtype="i8").tobytes(), dtype="datetime64[ns]")
+    source = Pddt(base[2:20], copy=False)
+    result = source.tz_localize("UTC")
+    assert result.asi8.tolist() == list(range(2, 20))
+    assert np.shares_memory(result.asi8, source.asi8)
