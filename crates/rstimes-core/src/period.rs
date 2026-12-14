@@ -533,7 +533,10 @@ impl<Z: RegionalZone> Driver<Z> {
                 };
                 let end = mode % 2 == 1;
                 let edge = if end { upper - 1 } else { lower };
-                if query || mode < 2 {
+                // A fixed month has one aligned instant for the whole interval.
+                // Both predicate adapters compare that cached instant to the source.
+                let fixed_month = self.month.is_some() && matches!(self.zone, Projection::Fixed(_));
+                if mode < 2 || (query && !fixed_month) {
                     let day = edge.div_euclid(NS_DAY);
                     if mode < 2 {
                         if query {
