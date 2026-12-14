@@ -30,17 +30,47 @@ class ReaderCopyTest(unittest.TestCase):
         self.assertEqual(problems(html), [("rstimes.pydt.Pydt.__sub__",
                                            "Expected one operand and result description per overload")])
 
+    def test_operator_needs_returns_in_each_field_list(self):
+        html = """<dl><dt class="sig" id="rstimes.pydt.Pydt.__sub__">date → timedelta</dt>
+            <dt class="sig">timedelta → Self</dt><dd>
+            <p class="rubric">date → timedelta</p>
+            <dl class="field-list"><dt>Parameters</dt><dd>date</dd>
+            <dt>Returns</dt><dd>timedelta</dd></dl>
+            <p class="rubric">timedelta → Self</p>
+            <dl class="field-list"><dt>Parameters</dt><dd>timedelta</dd>
+            <dt>Returns</dt><dd>Self</dd><dt>Return type</dt><dd>Self</dd></dl></dd></dl>"""
+        self.assertEqual(problems(html), [])
+        missing = html.replace("<dt>Returns</dt><dd>Self</dd>", "")
+        self.assertEqual(problems(missing), [("rstimes.pydt.Pydt.__sub__",
+                                              "Expected one operand and result description per overload")])
+
     def test_missing_parser_result_branch(self):
-        branches = ("dtclass=None returns datetime", "return an instance of that subclass",
-                    "a custom callable returns datetime or None")
+        branches = (
+            "<li><p><code>datetime.datetime</code> – With dtclass=None or omitted, "
+            "return a standard-library datetime.</p></li>",
+            "<li><p><code>datetime subclass</code> – With a <a>datetime subclass</a>, "
+            "return an instance of that subclass.</p></li>",
+            "<li><p><code>datetime instance</code> or <code>None</code> – "
+            "With a <a>custom callable</a>, return its result.</p></li>",
+        )
+        returns = ('<dt>Returns<span class="colon">:</span></dt>'
+                   '<dd><p><ul class="simple">' + "".join(branches) + '</ul></p></dd>')
         for entry in ("rstimes.parser.parse", "rstimes.parser.parse_str"):
-            signatures = f"""<dt class="sig" id="{entry}">dtclass=None</dt>
-                <dt class="sig">dtclass=type</dt><dt class="sig">dtclass=callable</dt>"""
-            for missing in branches:
+            html = f"""<dl><dt class="sig" id="{entry}">dtclass=None</dt>
+                <dt class="sig">dtclass=type</dt><dt class="sig">dtclass=callable</dt>
+                <dd><dl class="field-list simple">
+                <dt>Parameters<span class="colon">:</span></dt>
+                <dd><ul><li><strong>dtclass</strong> (datetime subclass, callable or None)</li></ul></dd>
+                {returns}
+                <dt>Raises<span class="colon">:</span></dt>
+                <dd><ul><li><strong>TypeError</strong> – A custom callable returned neither a datetime instance nor None.</li></ul></dd>
+                </dl><p class="rubric">Notes</p><p>Boolean options accept bool.</p></dd></dl>"""
+            with self.subTest(entry=entry, complete=True):
+                self.assertEqual(problems(html), [])
+            for missing in (*branches, returns):
                 with self.subTest(entry=entry, missing=missing):
-                    body = " ".join(branch for branch in branches if branch != missing)
-                    html = f"<dl>{signatures}<dd>{body}</dd></dl>"
-                    self.assertEqual(problems(html), [(entry, "Missing dtclass result branch")])
+                    self.assertEqual(problems(html.replace(missing, "")),
+                                     [(entry, "Missing dtclass result branch")])
 
 
 if __name__ == "__main__":

@@ -77,6 +77,34 @@ def method_description(find_id, entry):
     return head.find_next_sibling("dd") if head else None
 
 
+def field_body(fields, name):
+    for label in fields.find_all("dt", recursive=False):
+        if visible(label).removesuffix(":").strip() == name:
+            body = label.find_next_sibling()
+            if body and body.name == "dd" and visible(body):
+                return body
+    return None
+
+
+def parser_results_complete(fields):
+    returns = field_body(fields, "Returns")
+    if returns is None:
+        return False
+    # Napoleon renders one list item per result. Never borrow words from
+    # Parameters, Raises, or another result in the list.
+    items = returns.select(":scope > ul > li, :scope > p > ul > li")
+    results = [" ".join(visible(item).split()) for item in items]
+    required = (
+        ("datetime.datetime", "dtclass=None"),
+        ("datetime subclass", "instance of that subclass"),
+        ("datetime instance or None", "custom callable"),
+    )
+    for result_type, description in required:
+        if not any(text.startswith(result_type) and description in text for text in results):
+            return False
+    return True
+
+
 def signature_problems(signatures):
     for tag in signatures:
         entry = tag.get("id") or owner(tag)
@@ -90,19 +118,18 @@ def signature_problems(signatures):
         if count < 2:
             continue
         body = panel.find("dd", recursive=False)
-        if body is None:
-            yield entry, "Missing overload descriptions"
-            continue
+        fields = body.select(":scope > dl.field-list") if body else []
         if entry in {"rstimes.parser.parse", "rstimes.parser.parse_str"}:
-            text = " ".join(visible(body).split())
-            phrases = ("dtclass=None", "instance of that subclass", "custom callable", "or None")
-            if not all(phrase in text for phrase in phrases):
+            if not any(parser_results_complete(group) for group in fields):
                 yield entry, "Missing dtclass result branch"
+        elif body is None:
+            yield entry, "Missing overload descriptions"
         else:
             headings = [visible(item) for item in body.select(":scope > p.rubric")
                         if "→" in visible(item)]
-            fields = body.select(":scope > dl.field-list")
-            if len(set(headings)) != count or len(fields) != count:
+            complete = all(field_body(group, "Parameters") and field_body(group, "Returns")
+                           for group in fields)
+            if len(set(headings)) != count or len(fields) != count or not complete:
                 yield entry, "Expected one operand and result description per overload"
 
 
