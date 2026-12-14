@@ -70,7 +70,7 @@ When switching a candidate preview PR to public release sources, apply changes i
 2. **Stage B (switch the site default to `1.1.2`)**:
    - After Stage A is deployed and archived, update `"default_version"` in `documentation/target.json` from `"1.1.1"` to `"1.1.2"` and redeploy.
 3. **Default rollback vs exact-version recovery**:
-   - Reverting `"default_version"` back to `"1.1.1"` changes only the root redirect and default version selector without altering the published `/1.1.2/` tree. To roll back or repair an exact version path (`/1.1.2/`), restore the previously verified site artifact or fix the source, re-run full verification, and redeploy.
+   - Reverting `"default_version"` back to `"1.1.1"` updates the default entry pages/redirects, version switcher, and site build metadata, but does not restore the contents of an already-published exact version directory (such as `/1.1.2/`). To roll back or repair an exact version path, restore its previously verified archived site artifact or fix the source, re-run full verification, and redeploy.
 
 ```{toctree}
 :maxdepth: 1

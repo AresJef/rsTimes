@@ -52,7 +52,7 @@ Every `Pldt` keeps a fixed `unit` of `"ms"`, `"us"`, or `"ns"` (Polars has no `"
 | Date strings and Python `datetime` values | `"us"` (7–9 fractional digits in text, including trailing zeros, select `"ns"`). |
 | Bare integer ticks | `"ns"`. |
 
-Because Polars tracks `null` in a separate validity bitmap, `-(2**63)` stays a valid timestamp rather than becoming missing data (NumPy and pandas reserve `-(2**63)` for `NaT`; see [export, interop, and state](pldt-interop-state.md)):
+Because Polars tracks `null` in a separate validity bitmap, `-(2**63)` stays a valid timestamp rather than becoming missing data. NumPy and NumPy-backed pandas reserve `-(2**63)` for `NaT`, so default `to_pandas()` rejects a valid `-(2**63)` tick with `OverflowError`, whereas Arrow-backed `to_pandas(use_pyarrow_extension_array=True)` preserves both `-(2**63)` and `null` (see [export, interop, and state](pldt-interop-state.md)):
 
 (pldt-read-independent-null-mask)=
 ```python
@@ -117,7 +117,7 @@ Class factories on `Pldt` repeat a scalar when you pass `size`; omit `size` for 
 
 ### Wall-clock epoch coordinates vs POSIX instants
 
-`fromseconds` and `frommicroseconds` decode numbers as wall-clock fields since `1970-01-01 00:00:00` and then attach `tz`. `fromtimestamp` treats numbers as POSIX UTC seconds and converts that instant into `tz` (or local wall clock if omitted); `utcfromtimestamp` returns aware UTC. All three work on `Pldt` and on numeric Polars `Series` via `.pldt`, preserving column name and `null` positions:
+`fromseconds` and `frommicroseconds` decode numbers as wall-clock fields since `1970-01-01 00:00:00` and then attach `tz`. `fromtimestamp` treats numbers as POSIX UTC seconds and converts that instant into `tz` (or local wall clock if omitted); `utcfromtimestamp` returns aware UTC. All four work on `Pldt` and on numeric Polars `Series` via `.pldt`, preserving column name and `null` positions:
 
 (pldt-attach-or-convert-epoch)=
 ```python
@@ -389,7 +389,7 @@ print(dates.to_physical().to_list())
 
 ## Generate a date range
 
-`Pldt.date_range` builds a `Pldt` schedule from any two of `start`, `end`, and `periods` with `freq`, or all three with `freq=None` to subdivide on the integer tick grid (only `start` may be positional; bare numeric endpoints are ticks, default `"ns"`). Calendar `"D"` preserves local wall clock across DST (use `"24h"` for fixed elapsed hours); `inclusive` accepts `"both"`, `"left"`, `"right"`, or `"neither"`, and all supplied endpoints must fit `unit` even when excluded or `periods=0` (`normalize=True` zeroes the clock first):
+`Pldt.date_range` builds a `Pldt` schedule from any two of `start`, `end`, and `periods` with `freq`, or all three with `freq=None` to subdivide on the integer tick grid (only `start` may be positional; bare numeric endpoints are ticks, default `"ns"`). Calendar `"D"` preserves local wall clock across DST (use `"24h"` for fixed elapsed hours); `inclusive` accepts `"both"`, `"left"`, `"right"`, or `"neither"`, and all supplied endpoints must fit `unit` even when excluded or `periods=0` (`normalize=True` zeroes the clock before the endpoint check):
 
 (pldt-local-daily-schedule)=
 ```python

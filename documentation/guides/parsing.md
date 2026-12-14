@@ -115,7 +115,7 @@ None [(2024, 5, 7, 12, 30)]
 
 ### Supply missing calendar fields with `default`
 
-Pass a complete `date` or `datetime` as `default` when text omits date fields or uses a two-digit year (a `datetime` `default` can also provide `fold`; clock fields and timezones come from the text, and native date inputs ignore unused defaults). For ambiguous numeric dates (`01/02/2024`), explicit `yearfirst` and `dayfirst` override `Configs` (defaults: `yearfirst=True`, `dayfirst=False`; see [Configure parsing rules](configs.md)):
+Pass a complete `date` or `datetime` as `default` when text omits date fields or uses a two-digit year. A `datetime` `default` can also provide `fold`; clock fields and timezones come from the text, and native date inputs ignore unused defaults. For ambiguous numeric dates (`01/02/2024`), explicit `yearfirst` and `dayfirst` override `Configs` (defaults: `yearfirst=True`, `dayfirst=False`; see [Configure parsing rules](configs.md)):
 
 (parse-fill-calendar-default)=
 ```python
@@ -171,7 +171,7 @@ print(value.isoformat())
 
 ## Match explicit formats and ISO 8601 strings
 
-When every string follows one known format, use `Pydt.strptime` (consumes full fractional seconds to microsecond precision); for compact or extended ISO 8601 strings—including week dates like `"2024-W09-4"`—use `Pydt.fromisoformat` (the general parser's `isoformat=True` tries ISO 8601 first and falls back to the general grammar):
+When every string follows one known format, use `Pydt.strptime`, which consumes full fractional seconds to microsecond precision. For compact or extended ISO 8601 strings—including week dates like `"2024-W09-4"`—use `Pydt.fromisoformat`; the general parser's `isoformat=True` tries ISO 8601 first and falls back to the general grammar:
 
 (parse-explicit-format-fraction)=
 ```python
@@ -323,7 +323,7 @@ print(value.isoformat())
 
 ## Parse integers and decimals from text
 
-Use `parse_to_integer` for signed 128-bit integers (`-2**127` through `2**127 - 1`) and `parse_to_float` for IEEE-754 `float` values (preserving `-0.0` and scientific notation such as `1.25e-3`). Default `strict=True` requires a complete numeric token; pass `strict=False` to skip a non-numeric prefix and extract the first contiguous number:
+Use `parse_to_integer` for signed 128-bit integers (`-2**127` through `2**127 - 1`) and `parse_to_float` for IEEE-754 `float` values (preserving `-0.0` and scientific notation such as `1.25e-3`). Default `strict=True` requires a complete numeric token with no surrounding text or whitespace; pass `strict=False` to skip a non-numeric prefix and extract the first contiguous number:
 
 (numeric-grouped-integer)=
 ```python
@@ -372,7 +372,7 @@ print(value)
 | `"1,234,567"` | `1234567` | `1234567.0` |
 | `"1.234,56"` | `ValueError` | `1234.56` |
 
-Malformed grouping (groups other than 3 digits after the leading 1–3 digits) raises `ValueError` in both modes, and out-of-range values raise `OverflowError`:
+Malformed grouping (groups other than 3 digits after the leading 1–3 digits) raises `ValueError` in both strict and loose modes, and out-of-range values raise `OverflowError`:
 
 (numeric-invalid-integer-groups)=
 ```python

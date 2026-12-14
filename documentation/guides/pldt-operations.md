@@ -4,7 +4,7 @@ Calendar transforms, arithmetic, rounding, and boundary snaps on `Pldt` and `Ser
 
 ## Shift by calendar fields or move to a target period
 
-Use `to_year`, `to_quarter`, `to_month`, `to_weekday`, and `to_day` (plus their `current`, `prev`, and `next` variants) to move to a target calendar period. Target days clamp to the last valid day of the destination month; weekdays number Monday=`0` through Sunday=`6` (or call `to_monday` through `to_sunday` for the current week).
+Use `to_year`, `to_quarter`, `to_month`, `to_weekday`, and `to_day` (plus their current, previous, and next variants: `to_curr_*`, `to_prev_*`, and `to_next_*`) to move to a target calendar period. Target days clamp to the last valid day of the destination month; weekdays number Monday=`0` through Sunday=`6` (or call `to_monday` through `to_sunday` for the current week).
 
 (pldt-fit-next-month-end)=
 ```python
@@ -22,7 +22,7 @@ print(moved.isoformat().to_list())
 ['2024-02-29T12:00:00.123456789', None]
 ```
 
-`to_datetime` and `to_date` set calendar fields with month-end clamping (`day` `1..31` clamps to the target month; `day=0` or `day=32` raises `ValueError`). `to_time` sets only clock fields (`hour`..`nanosecond`; date keywords raise `TypeError`). Setting `microsecond` clears any previous nanosecond tail (`Pldt([1789], unit="ns").to_time(microsecond=1)` gives `1000` ns); other fields keep sub-second fractions:
+`to_datetime` and `to_date` set calendar fields with month-end clamping (`day` `1..31` clamps to the target month; `day=0` or `day=32` raises `ValueError`). `to_time` sets only clock fields (`hour`, `minute`, `second`, `microsecond`, `nanosecond`; date keywords raise `TypeError`). In `to_datetime` and `to_time`, setting `microsecond` clears any previous nanosecond tail (`Pldt([1789], unit="ns").to_time(microsecond=1)` gives `1000` ns) unless `nanosecond` is also passed to set the new tail; setting `nanosecond` alone replaces only the `0..999` tail while keeping existing microseconds, and modifying date or whole-second clock fields (`year` through `second`) preserves existing sub-second fractions:
 
 (reader-pldt-month-and-fields)=
 ```python
@@ -61,7 +61,7 @@ print(edited.strftime('%Y-%m-%d %H:%M').to_list()[0])
 
 ### Replace exact calendar fields without clamping
 
-Call `.pldt.replace(...)` for strict date-field replacement without clamping (inherited `Series.replace(...)` replaces whole values). Scalars broadcast; column arguments align positionally with matching length, and `None` leaves a field unchanged:
+Call `.pldt.replace(...)` for strict calendar- and clock-field replacement without clamping (inherited `Series.replace(...)` replaces whole values). Scalars broadcast, and column arguments align positionally with matching length. Passing `None` for ordinary calendar or whole-second clock fields (`year` through `second`) leaves them unchanged; for sub-second fields, setting `microsecond` clears any previous nanosecond tail (even when `nanosecond=None`) unless an explicit `nanosecond` sets the new tail, while setting `nanosecond` alone replaces only the tail and keeps existing microseconds. Omitting `tzinfo` keeps the existing timezone, whereas passing explicit `tzinfo=None` keeps local wall clocks and drops the timezone:
 
 (pldt-replace-fields-positionally)=
 ```python
@@ -142,7 +142,7 @@ print(dates.isoformat().to_list())
 
 ### Calendar days (`Delta`) vs fixed elapsed duration (`timedelta` / `Duration`)
 
-`Delta` shifts follow local wall clock (landing in a regional DST gap shifts in the direction of movement), whereas Python `timedelta`, NumPy `timedelta64`, and Polars `Duration` advance fixed elapsed time:
+`Delta` shifts (as well as `add` and `sub`) follow local wall clock—if a calendar move lands in a regional DST spring-forward gap, it adjusts in the direction of movement (forward moves after the gap; backward moves before the gap). Python `timedelta`, NumPy `timedelta64`, and Polars `Duration` advance fixed elapsed time:
 
 (pldt-calendar-day-versus-duration)=
 ```python
@@ -403,7 +403,7 @@ print(days.to_list())
 ```
 
 (pldt-count-endpoint-inclusion)=
-In `.pldt.diff(...)`, `absolute=True` applies before `inclusive`: `"one"` (default) keeps raw crossings, `"both"` adds one step away from zero, and `"neither"` subtracts one step (giving `0`, `1`, and `-1` at zero).
+In `.pldt.diff(...)`, `absolute=True` applies before `inclusive`: `"one"` (default) keeps raw signed crossings, `"both"` expands nonzero counts by one step away from zero (and gives `1` at zero), and `"neither"` shrinks nonzero counts by one step toward zero—for example, `[-2, 0, 2]` becomes `[-1, -1, 1]` (giving `0`, `1`, and `-1` at zero).
 
 (pldt-measure-actual-duration)=
 ```python
@@ -472,4 +472,4 @@ print(weeks.to_list())
 ```
 
 (pldt-query-now-and-zone)=
-`is_utc()` and `is_local()` return whole-column Python booleans; `is_dst()` returns a Boolean Series, and `utcoffset_seconds()` returns `Int64` (`null` for missing or naive rows). `is_past()` and `is_future()` compare strictly against now (equality matches neither). See [Polars expression operations](expressions-operations.md) for lazy equivalents.
+`is_utc()` and `is_local()` return whole-column Python booleans; `is_dst()` returns a Boolean Series, and `utcoffset_seconds()` returns `Int64` (`null` for missing or naive rows). `is_past()` and `is_future()` compare strictly against the current instant (for aware columns) or local wall clock (for naive columns); equality matches neither. See [Polars expression operations](expressions-operations.md) for lazy equivalents.
