@@ -50,9 +50,11 @@ True
 >>> 'harvest' in source.month
 True
 >>> older = (state[0], 1, state[2], state[3], state[4])
->>> restored.__setstate__(older)
->>> (restored.month['harvest'], restored.tzone)
-(10, set())
+>>> try:
+...     restored.__setstate__(older)
+... except ValueError as error:
+...     print(type(error).__name__, 'harvest' in restored.month, 'Asia/Shanghai' in restored.tzone)
+ValueError False True
 ```
 
 ```{doctest} configs-invalid-state

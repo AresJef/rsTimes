@@ -97,7 +97,7 @@ True
 (True, True, True, True)
 >>> initializations
 [1]
->>> (value.__copy__() == value, value.__deepcopy__({}) == value)
+>>> (copy(value) == value, deepcopy(value) == value)
 (True, True)
 ```
 

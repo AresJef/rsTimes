@@ -1,10 +1,10 @@
-# Work with timezone, copy, and error protocols
+# Known issues and external protocol limits
 
-The first sections explain changes to timezone and object protocols
-since the beta. The final section shows how to recover from an inexact
-Polars unit conversion in this release.
+This page records timezone, copy/reduction, callback-exception, and unit-conversion boundaries in rsTimes `1.1.2`.
 
-## Choose a representable target timezone
+## Custom `ZoneInfo` subclasses cannot be Polars target timezones (RV03)
+
+Because a Polars `Datetime` dtype only stores standard IANA names, `UTC`, or supported fixed offsets, passing a `ZoneInfo` subclass or custom `tzinfo` as a target `tz` raises `ValueError` instead of silently dropping the subclass offset (RV03):
 
 (compat-reject-custom-date-target)=
 ```python
@@ -30,14 +30,11 @@ except ValueError as error:
 ValueError
 ```
 
-In 1.0.0, a custom target that cannot be represented in a Polars
-dtype is rejected. The beta accepted this target by its key and
-lost its custom offset (RV03). An aware source can supply its
-actual offset before conversion to a standard zone.
-{ref}`Convert an aware source <pldt-business-zone-as-source>`
-for that example.
+An aware *source* datetime using a custom `ZoneInfo` subclass still supplies its real `utcoffset` when converted into a standard target zone; see {ref}`converting an aware business-zone source <pldt-business-zone-as-source>`.
 
-## Let a copy use your application reduction
+## Subclass copy and reduction protocols are respected (RV04)
+
+`Pddt.copy()` and `Pldt.copy()` delegate to a subclass's active copy or reduction protocol rather than bypassing it (RV04):
 
 (compat-copy-business-reduction)=
 ```python
@@ -61,14 +58,11 @@ print(events.copy())
 application copy
 ```
 
-Named Pddt and Pldt copies in 1.0.0 use the genuine available
-copy or reduction protocol. The beta missed the fallback in
-this case (RV04). Custom protocols choose their result and can
-raise application exceptions. For normal copy and memo behavior,
-see [Pddt state](../guides/pddt-protocols.md) and
-[Pldt state](../guides/pldt-state.md).
+See [Pddt interop and state](../guides/pddt-timezones-interop.md) and [Pldt interop and state](../guides/pldt-interop-state.md) for standard shallow/deep copy and pickle behavior.
 
-## Catch the application exception raised by an integer input
+## Original callback and `__index__` exceptions propagate untouched (RV05)
+
+Exceptions raised inside user-defined integer index protocols, constructors, or timezone callbacks propagate with their original object identity and type intact (RV05):
 
 (compat-preserve-index-exception)=
 ```python
@@ -95,26 +89,15 @@ except ProjectInputError as caught:
 True
 ```
 
-1.0.0 preserves this exception. The beta could replace an
-original integer error with one from formatting an unusual
-type name (RV05). The release regression also exercises that
-type-name path along with Pddt and Pldt factory errors.
-See [error handling](../api/errors.md) for domain and built-in errors.
+See [errors and exception protocols](../api/errors.md) for domain vs callback error rules.
 
-## Call external timezone code with a standard datetime
+## Calling `ZoneInfo.fromutc(...)` directly on a `Pydt`
 
-Pydt's own `tz_convert` and `astimezone` preserve the intended
-instant. A direct call such as `ZoneInfo.fromutc(value)` runs an
-external standard-library protocol. During the repeated New York
-hour, it can choose the later instant for a Pydt.
-[Use a standard datetime carrier](../guides/pydt-timezones.md)
-with the same clock, zone and fold when passing it to external code.
+`Pydt.tz_convert()` and `Pydt.astimezone()` preserve the exact UTC instant across fall-back overlaps. Calling the standard library's `ZoneInfo.fromutc(value)` directly on a `Pydt` runs external stdlib code that may pick the opposite occurrence during a repeated hour; pass a plain `datetime.datetime` carrying the same fields, timezone, and `fold` when calling external timezone APIs directly (see [Pydt timezones](../guides/pydt-timezones-interop.md)).
 
-## Recover from an eager unit conversion error
+## Recovering from an inexact Polars `as_unit` conversion
 
-With `round_ok=False`, `Pldt.as_unit` and `Series.pldt.as_unit` report the
-first value that cannot be represented in the requested unit. In this example,
-row 1 contains −1,500 nanoseconds, which lies between two microsecond ticks.
+With `round_ok=False`, `Pldt.as_unit()` and `Series.pldt.as_unit()` report the zero-based index of the first row that cannot be represented exactly in the requested `unit`:
 
 (pldt-recover-inexact-eager-unit)=
 ```python
@@ -139,9 +122,4 @@ Series.pldt.as_unit(): data[1]: precision cannot be preserved in 'us'; keep the 
 [1, -2, None]
 ```
 
-Keep the source unit to preserve precision. Choose `round_ok=True` when
-earlier-tick rounding is appropriate. An `OverflowError` means the result
-does not fit the target unit even with rounding. Choose a coarser unit
-with sufficient range or keep the source unit.
-
-For an expression, see {ref}`convert a column in a query <pldt-expr-as-unit>`.
+Keep the source `unit` to retain full precision, or pass `round_ok=True` (the default) when flooring toward the earlier tick is acceptable. If `as_unit` raises `OverflowError`, the timestamp exceeds signed 64-bit capacity even with rounding; keep a coarser unit. For lazy expressions, see {ref}`converting a column's unit inside a query <pldt-expr-as-unit>`.

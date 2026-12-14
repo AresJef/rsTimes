@@ -1,46 +1,115 @@
-# Troubleshooting rsTimes date workflows
+# Troubleshooting rsTimes
 
-Start from the input role, destination and actual result type. An exception
-can be the intended rejection of a lossy conversion or unsupported input.
-The linked guides show the calls and their observed results.
+Diagnose errors by checking three things: the **failing phase** (creation, query planning, or evaluation), the **storage `unit` and timezone**, and whether the exception comes from `rsTimes` or from Python, pandas, or Polars.
 
-| Symptom | Check | Next step |
-|---|---|---|
-| An optional integration is unavailable | Was its package installed before this interpreter started? | Install the matching extra and restart Python; see [optional dependencies](compatibility/optional-dependencies.md) |
-| `.pldt` is missing on a Polars Series/Expr | Has the rsTimes Pldt namespace been registered in this process? | Import Pldt from rstimes; see [expressions](guides/expressions.md) |
-| A type checker cannot find the registered Expr accessor | Registration occurs when the integration loads | [Describe the accessor for static analysis](compatibility/type-checking.md) |
-| An Expr exists but no rows were computed | Expression construction is deferred work | Execute select or LazyFrame collect; see [execution and errors](guides/expressions-execution.md) |
-| An Expr still uses an earlier configuration | Its configuration can be a construction-time snapshot | Rebuild the expression after editing configuration; see [Expr inputs](guides/expressions-inputs.md) |
-| A recognizable date field was fitted to its valid range | Was generic parsing permissive? | Use {ref}`strict parsing <parse-reject-impossible-day>` to reject invalid explicit fields |
-| A date conversion rejects a finer fraction | The requested destination may not represent it exactly | Keep the finer unit or deliberately choose as_unit; see [checked output](guides/pldt-output.md) |
-| A valid minimum tick cannot be exported to NumPy | NumPy reserves that tick for NaT | Use separate validity/Arrow, or explicitly accept the collision; see [exact interchange](recipes/precise-exchange.md) |
-| A timezone input is ambiguous or nonexistent | Local fields do not uniquely identify an instant | Choose the documented scalar/mask/inference/rejection policy in the [timezone concepts](concepts/time-and-calendars.md) |
-| Adding a month and subtracting it does not recover the original day | Month-end clamping changed the starting day for the second operation | See [the calendar recipe](recipes/calendar-across-containers.md) |
-| A result is a native Series, Index or scalar | Inherited and field operations have their own return rules | See [return types and protocols](concepts/returns-and-protocols.md) |
-| A native numeric operation rejects Datetime | The inherited entry requires a different dtype | Choose an explicit date difference or numerical representation; see [date analysis](api/inherited-pldt-analysis.md) |
-| Date-field replace is unavailable or means something else | Native value replacement is a separate operation | Use Pddt `.pddt.replace` or Polars `.pldt.replace`; see the [API reference](api/index.md) |
-| A copy hook returns another type | Real application hooks can choose their result | Check the specific [copy/state guarantees](guides/pldt-state.md) and deferred cases below |
+<div class="rstimes-filter-bar">
+  <input type="search" data-filter-input placeholder="Filter by error, method, or symptom (e.g. ParseError, NaT, DST, pickle)..." aria-label="Filter troubleshooting entries">
+</div>
 
-## Check the documented rsTimes protocol cases
+## Common errors and recovery steps
 
-For a custom target zone, choose a representable timezone or convert the
-genuinely aware source. Named copies use available application reduction
-hooks. External datetime conversions of a Pydt at a repeated clock may
-require a standard datetime carrier. See
-[timezone, copy, and error protocols](compatibility/known-issues.md)
-for current behavior and earlier changes. Filter the rsTimes
-{ref}`optional dependency warning <dependency-warning-filter>` by its category.
+<div class="rstimes-trouble-item" data-filter-row>
 
-## Report an rsTimes problem with enough context
+**`ParseError` — text rejected or calendar field clamped**
 
-Include the exact rsTimes version, Python/ABI, relevant optional package
-versions, a minimal input, the method and arguments, and the actual versus
-expected result. For date results include dtype/unit, timezone, null/NaT
-positions and the return type. For expressions include an executed select or
-collect and the relevant input schema. Preserve the original exception and
-traceback when relevant.
+- **Trigger**: `parse_str("2024-02-30", strict=True)` or unrecognizable text passed to `parse_str`, `Pddt.parse`, or `Pldt.parse`.
+- **Phase**: Evaluation (or `select()`/`collect()` for `Expr.pldt.parse`).
+- **Recovery & trade-off**: Inspect the reported position and preview. Use `strict=True` (see {ref}`strict parsing <parse-reject-impossible-day>`) when you want impossible calendar days like February 30 to raise `ParseError`; use default permissive parsing only when clamping invalid days or inferring missing fields is acceptable. For custom month/weekday words or day-first order, pass an explicit `Configs` object ([Configure parsing rules](guides/configs.md)).
 
-Check whether the actual operation belongs to rsTimes or an inherited
-provider, and whether rsTimes adds a wrapper or an extra promise. Report
-rsTimes implementation, conversion, validation or contract failures through
-[the repository issue tracker](https://github.com/AresJef/rsTimes/issues).
+</div>
+
+<div class="rstimes-trouble-item" data-filter-row>
+
+**`ConfigError` or `RuntimeError` — invalid parser configuration or concurrent edit**
+
+- **Trigger**: Registering an invalid timezone offset or conflicting vocabulary entry via `Configs.add_*` / `Configs.set_*` (`Configs.tzoffset` is a read-only dictionary snapshot), or overlapping edits and reads on the same `Configs` instance from multiple threads.
+- **Phase**: Configuration mutation (`add_tzoffset`, `set_tzoffset`, `add_*`, `set_*`) or concurrent parse.
+- **Recovery & trade-off**: Fix the malformed token or offset range (`[-86399, 86399]` seconds) before parsing. In multi-threaded or free-threaded code, finish all `Configs` edits before publishing the instance to threads, synchronize external edits, or make independent copies beforehand with `copy.copy(cfg)` (`Configs` has no `.copy()` method). Concurrent edits can conflict or raise `RuntimeError`, so do not rely on exceptions to detect every race ([Configure parsing rules](guides/configs.md) and [Free-threaded Python](compatibility/free-threaded.md)).
+
+</div>
+
+<div class="rstimes-trouble-item" data-filter-row>
+
+**`ValueError` — fixed `unit` cannot represent a finer fraction (operations vs `as_unit` vs `to_pydatetime`)**
+
+- **Trigger**: In-unit operations such as `Pddt([0], unit="us") + Delta(nanoseconds=1)`, lossless `fromisoformat`/`parse` with sub-unit digits, or calling `as_unit("us", round_ok=False)` on a nanosecond column with nonzero sub-microsecond ticks. (By contrast, `as_unit("us")` with default `round_ok=True` floors toward the earlier tick—including negative timestamps—and `Pddt.to_pydatetime()` returns microsecond `datetime` values without raising `ValueError`.)
+- **Phase**: In-unit arithmetic/parsing (`+`, `-`, `fromisoformat`, `parse`) or checked conversion (`as_unit(..., round_ok=False)`).
+- **Recovery & trade-off**: Existing `Pddt` (`s`/`ms`/`us`/`ns`) and `Pldt` (`ms`/`us`/`ns`) objects never silently change their `unit`. Call `col.as_unit("ns")` before the operation to keep nanoseconds (trade-off: `"ns"` has a **narrower** representable year range than `"us"`, `"ms"`, or `"s"`, so distant dates such as year `10000` raise `OverflowError`), or explicitly floor/round/truncate sub-unit precision first ([Core concepts](getting-started/concepts.md)).
+
+</div>
+
+<div class="rstimes-trouble-item" data-filter-row>
+
+**`OverflowError` or `ValueError` — date out of range or NumPy `NaT` collision**
+
+- **Trigger**: `Pydt` calendar methods (`add`, `sub`, `to_*`) moving outside years `1..9999` (`OverflowError`), `Pydt + Delta(...)` / `Pydt - Delta(...)` moving outside years `1..9999` (`ValueError`, e.g. `year 10000 is out of range`), `Pddt`/`Pldt` overflowing 64-bit storage bounds (`OverflowError`, such as converting year `10000` to `"ns"`), or `Pldt.to_numpy()` encountering a valid `-(2**63)` tick (`OverflowError`).
+- **Phase**: Evaluation, unit conversion (`as_unit("ns")`), or export (`to_numpy()`).
+- **Recovery & trade-off**: For wide historical/future years on columns, keep a coarser storage unit (`"us"` or `"ms"` instead of `"ns"`). For `Pldt` columns containing valid `-(2**63)`, export via `to_arrow()` to keep independent validity, or pass `allow_nat_collision=True` to `to_numpy()` if converting that tick to `NaT` is acceptable ({ref}`Exchange exact timestamps through Arrow <exchange-roundtrip-full-date-tick>`).
+
+</div>
+
+<div class="rstimes-trouble-item" data-filter-row>
+
+**DST `ambiguous` or `nonexistent` wall clock raises `ValueError` (or `TypeError` on `Pydt`)**
+
+- **Trigger**: Localizing a spring-forward gap (`2024-03-10 02:30` in `"America/New_York"`) or fall-back overlap (`2024-11-03 01:30`) without a supported policy, or passing `ambiguous=`/`nonexistent=` to scalar `Pydt.tz_localize`.
+- **Phase**: Localization (`tz_localize`, `tz_switch`) or `Pydt` construction.
+- **Recovery & trade-off**:
+  - **`Pddt`, `Pldt`, and `Expr.pldt`**: pass `ambiguous` as `"raise"`, `"NaT"`, `"infer"`, a `bool`, or an equal-length boolean sequence, and `nonexistent` as `"raise"`, `"NaT"`, `"shift_forward"`, `"shift_backward"`, or a `timedelta`. Use the string `"NaT"` on both containers (`Pddt` produces `NaT`, `Pldt` produces Polars `null`); `"earliest"`, `"latest"`, and `"null"` are rejected with `ValueError`.
+  - **`Pydt`**: does not accept `ambiguous`/`nonexistent` (`TypeError`). Nonexistent wall times raise `ValueError` even with `fold=1`; repeated fall-back wall times default to `fold=0` and use `fold=0`/`1` to choose the occurrence. See [Pydt timezones](guides/pydt-timezones-interop.md), [Pddt timezones](guides/pddt-timezones-interop.md), and [Pldt timezones](guides/pldt-timezones.md).
+
+</div>
+
+<div class="rstimes-trouble-item" data-filter-row>
+
+**Polars `ComputeError` — expression runs but fails at `select()` / `collect()`**
+
+- **Trigger**: A bad input value, out-of-range regional timezone date, or precision mismatch inside an `Expr.pldt.*` expression.
+- **Phase**: Execution (`DataFrame.select()` or `LazyFrame.collect()`), not expression creation.
+- **Recovery & trade-off**: Expression construction validates arguments and captures a configuration snapshot immediately, then defers row evaluation to Polars execution. If you edited `Configs` after creating the expression, rebuild the expression. Inspect the failing column dtype/unit with `collect_schema()` before running `collect()` ([Polars expressions](guides/expressions.md)).
+
+</div>
+
+<div class="rstimes-trouble-item" data-filter-row>
+
+**`DependencyWarning` or missing optional integration (`.pldt`, pandas, dateutil)**
+
+- **Trigger**: Accessing `Pddt`, `Pldt`, `Series.pldt`, `Expr.pldt`, or `from_relativedelta` when the optional package is missing, below the supported floor, or installed after Python started.
+- **Phase**: Import or first access to the optional entry point.
+- **Recovery & trade-off**: Install the matching extra (`rsTimes[pandas]`, `rsTimes[polars]`, or `rsTimes[dateutil]`) and restart Python. To register `.pldt` on native Polars `Series`/`Expr`, import `rstimes.pldt` (or `from rstimes import Pldt`). Filter version warnings specifically via {ref}`DependencyWarning <dependency-warning-filter>` rather than silencing all warnings ([Installation](getting-started/install.md) and [Compatibility](compatibility/index.md)).
+
+</div>
+
+<div class="rstimes-trouble-item" data-filter-row>
+
+**`ModuleNotFoundError: No module named 'rstimes._pldt_state'` after upgrading to 1.1.2**
+
+- **Trigger**: Calling `pickle.loads(...)` in `rsTimes 1.1.2` on a `Pldt` pickle written by `rsTimes 1.1.1`.
+- **Phase**: Deserialization (`pickle.load` / `pickle.loads`).
+- **Recovery & trade-off**: In `1.1.2`, `Pldt` pickle restoration moved to `rstimes.pldt._restore_pldt` and `rstimes._pldt_state` was removed. Load the old pickle in `1.1.1`, export the column to Arrow/Parquet (recommended) or nullable physical integer ticks with `unit`/`tz`/`name` (use ISO strings only for ordinary parseable years), upgrade to `1.1.2`, and recreate the `Pldt` object. See the [Migration guide](compatibility/migration.md).
+
+</div>
+
+<div class="rstimes-trouble-item" data-filter-row>
+
+**Unexpected return type, direct `.replace` behavior, or month-end drift**
+
+- **Trigger**: Calling an inherited host method (returning a plain `datetime`, `DatetimeIndex`, or `polars.Series`), calling `Pddt.replace(...)` directly (raises `AttributeError` on pandas 2.3/3.0 where `pandas.DatetimeIndex` has no `.replace` method, or calls inherited whole-value `Index.replace(...)` on pandas 3.1+, returning a plain `pandas.DatetimeIndex` and raising `TypeError` for field keywords such as `day=1`), calling `Pldt.replace` (inherited `Series.replace`) instead of `.pldt.replace`, or adding then subtracting one month from January 31.
+- **Phase**: Runtime result inspection.
+- **Recovery & trade-off**: Use `Pddt.pddt.replace(...)` or `Pldt.pldt.replace(...)` for strict date-field replacement across all supported pandas and Polars versions (on pandas 3.1+ and Polars, inherited `.replace(...)` replaces whole values). Month-end clamping is not reversible (`Jan 31 + 1m → Feb 29`, `Feb 29 - 1m → Jan 29`). For static typing of registered `.pldt` accessors, see [Type checking](compatibility/type-checking.md); for host return rules, see [Core concepts](getting-started/concepts.md) and [API reference](api/index.md).
+
+</div>
+
+---
+
+## Protocol edge cases and known limitations
+
+External callbacks, custom `tzinfo` objects, and subclass copy hooks preserve their real Python behavior and original exceptions. For documented edge cases—including custom timezone carriers at repeated fall-back folds and copy/pickle reduction hooks—see [Known issues and protocol limits](compatibility/known-issues.md).
+
+## Reporting a bug
+
+When opening an issue on [GitHub](https://github.com/AresJef/rsTimes/issues), include:
+
+1. `rsTimes` version (`importlib.metadata.version("rsTimes")`), Python version/ABI (including whether free-threaded `t`), and optional dependency versions (`numpy`, `pandas`, `polars`, `pyarrow`, `python-dateutil`).
+2. A minimal standalone reproducer showing exact inputs, storage `unit`, timezone, and missing values (`NaT`/`null`).
+3. For Polars expressions, both `collect_schema()` and the failing `select()` or `collect()` call with the full traceback.

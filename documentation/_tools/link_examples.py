@@ -24,7 +24,9 @@ def load_links(app):
         if page not in titles:
             title = (root / page).read_text(encoding="utf-8").splitlines()[0]
             titles[page] = title.lstrip("# ").strip()
-        if case["format"] == "python":
+        # Protocol dispatch and checks outside the displayed block can cover
+        # an entry without demonstrating its receiver in the visible code.
+        if case["format"] == "python" and not entry.get("guide_link_only"):
             target = ("ref", case["id"], titles[page])
         else:
             target = ("doc", "/" + Path(page).with_suffix("").as_posix(), titles[page])

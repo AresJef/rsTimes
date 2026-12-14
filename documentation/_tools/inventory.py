@@ -5,6 +5,7 @@ Run with the isolated example interpreter. This is documentation tooling only.
 from __future__ import annotations
 
 import argparse
+import runpy
 import ast
 from collections import Counter
 import hashlib
@@ -91,9 +92,12 @@ def inventory() -> dict:
         ])
     specs.extend((f"rstimes.errors.{name}", getattr(errors, name), "errors.pyi", name) for name in errors.__all__)
     rows, exclusions = [], []
-    trees = {p.name: ast.parse(p.read_text()) for p in package.glob("*.pyi")}
+    read = runpy.run_path(str(Path(__file__).with_name("_wheel_ast.py")))["declarations"]
+    trees = {name: read(package / name) for name in {s[2] for s in specs if s[2]} | {"__init__.pyi", "parser.pyi"}}
     for prefix, typ, stub, clsname in specs:
         cls = next((n for n in trees[stub].body if isinstance(n, ast.ClassDef) and n.name == clsname), None) if stub else None
+        if stub and not (package / stub).is_file():
+            stub = Path(stub).with_suffix(".py").name
         declared: dict[str, list[ast.FunctionDef]] = {}
         if cls:
             for node in cls.body:
@@ -147,14 +151,16 @@ def inventory() -> dict:
             rows.append({
                 "path": f"{prefix}.{name}", "owner": prefix, "name": name,
                 "kind": "attribute" if name in ("__array_priority__", "__pandas_priority__", "__cause__", "__context__", "__suppress_context__", "__traceback__", "__notes__") else "protocol" if name.startswith("__") else "namespace_accessor" if namespace_accessor else "property" if isinstance(descriptor, property) or inspect.isdatadescriptor(descriptor) else "method",
-                "declared_in_stub": bool(nodes), "stub": stub,
+                "declared_in_stub": bool(nodes),
+                "stub": getattr(nodes[0], "declaration_file", stub) if nodes else stub,
                 "stub_lines": [n.lineno for n in nodes],
                 "signatures": [signature(n) for n in nodes],
                 "runtime_signature": runtime_signature,
                 "runtime_present": runtime_present,
                 "disabled": runtime_present and descriptor is None,
                 "provider": f"{provider.__module__}.{provider.__qualname__}" if provider else None,
-                "origin": "library" if provider and provider.__module__.startswith("rstimes") else "inherited",
+                "origin": "library" if ((provider and provider.__module__.startswith("rstimes"))
+                                        or (prefix == "rstimes.Pldt" and name == "pldt")) else "inherited",
                 "source_description": f"Array dispatch priority metadata: {prefix}.{name} = {getattr(typ, name)!r}." if name in ("__array_priority__", "__pandas_priority__") else ast.get_docstring(nodes[-1]) if nodes else doc,
                 "page": None, "anchor": None, "examples": [], "scenarios": [],
                 "status": "unmapped",

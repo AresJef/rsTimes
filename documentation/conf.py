@@ -7,12 +7,13 @@ HERE = Path(__file__).resolve().parent
 TARGET = json.loads((HERE / "target.json").read_text())
 runpy.run_path(str(HERE / '_tools/render_namespaces.py'))['render'](
     HERE / '_stubs/rstimes/namespaces.json', HERE / 'api')
+runpy.run_path(str(HERE / "_tools/render_host_index.py"))["render"](HERE)
 project = "rsTimes"
 author = "rsTimes contributors"
 copyright = "2026, rsTimes contributors"
 language = "en"
 version = release = TARGET["version"]
-extensions = ["myst_parser", "autoapi.extension", "sphinx.ext.napoleon", "sphinx.ext.doctest", "sphinx_copybutton"]
+extensions = ["sphinx_design", "myst_parser", "autoapi.extension", "sphinx.ext.napoleon", "sphinx.ext.doctest", "sphinx_copybutton"]
 source_suffix = {".md": "markdown", ".rst": "restructuredtext"}
 exclude_patterns = ["_build", "_checks", "_migration", "_stubs", "_tools", "_data", "**/.DS_Store"]
 myst_enable_extensions = ["colon_fence", "deflist", "fieldlist"]
@@ -26,6 +27,8 @@ html_js_files = ["rstimes-docs.js"]
 html_favicon = '_static/favicon.svg'
 html_theme_options = {
     "logo": {"text": "rsTimes"},
+    # pydata-sphinx-theme 0.24.0 avoids 1-item dropdowns; keep 6 reader links in desktop top nav and link Development in footer.
+    "header_links_before_dropdown": 7,
     "navbar_end": ["theme-switcher", "navbar-icon-links"],
     "navbar_persistent": ["search-button"],
     "github_url": "https://github.com/AresJef/rsTimes",
@@ -33,6 +36,7 @@ html_theme_options = {
     "show_toc_level": 2,
     "navigation_depth": 3,
     "footer_start": ["copyright"],
+    "footer_center": ["development-link"],
     "footer_end": ["sphinx-version"],
 }
 html_context = {"default_mode": "auto"}

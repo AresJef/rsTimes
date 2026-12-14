@@ -47,6 +47,8 @@ jobs:
           assert target["status"] in ("candidate", "released")
           assert re.fullmatch("[0-9a-f]{40}", source)
           assert target["expected_release"] == version and target["source_tag"] == tag
+          if "retained_versions" in target and target["publication_stage"] == "preserve":
+              raise ValueError("Retained versions require redirect mode")
           candidate = target["status"] == "candidate"
           output = {"candidate": str(candidate).lower(), "commit": source}
           if candidate:
@@ -77,11 +79,9 @@ jobs:
           - {profile: full, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
           - {profile: core, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
           - {profile: pandas2, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
-          - {profile: pandas-current, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
+          - {profile: current, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
           - {profile: polars-only, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
-          - {profile: polars-current, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
           - {profile: optional-exports, python: "3.13.17", runner: macos-15, freethreaded: false}
-          - {profile: optional-exports-current, python: "3.13.17", runner: macos-15, freethreaded: false}
           - {profile: public-install, python: "3.13.17", runner: ubuntu-24.04, freethreaded: false}
           - {profile: windows-full, python: "3.13.17", runner: windows-2025, freethreaded: false}
           - {profile: nogil314, python: "3.14.10", runner: macos-15, freethreaded: true, abi: cp314t}
@@ -174,8 +174,11 @@ jobs:
         with:
           python-version: "3.13.17"
       - run: python -m pip install --disable-pip-version-check -r requirements-docs.txt
-      - name: Test upgrade-command detection
-        run: python -I -B documentation/_tools/test_check_upgrade.py -v
+      - name: Test upgrade commands and final package identities
+        run: |
+          python -I -B documentation/_tools/test_check_upgrade.py -v
+          python -I -B documentation/_tools/test_site_package_bindings.py -v
+          python -I -B documentation/_tools/test_check_reader_copy.py -v
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: docs-evidence-*
@@ -240,9 +243,10 @@ jobs:
         run: |
           mode_args=()
           if [[ "$DOC_CANDIDATE" == "true" ]]; then
-              mode_args+=(--preview)
+              mode_args+=(--preview --release-manifest .local/verified-ci/release-manifest.json)
           fi
-          python -I documentation/_tools/check_site.py --site .local/pages --output .local/docs-site-check.json "${mode_args[@]}"
+          python -I documentation/_tools/check_site.py --site .local/pages --producers .local/docs-producers \
+            --output .local/docs-site-check.json "${mode_args[@]}"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: "26.7.0"

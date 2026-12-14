@@ -174,9 +174,8 @@ def run_page(page: Path, profile: str) -> dict:
     registrations = {item["id"]: item for item in entries}
     programs = SCAN_EXAMPLES(text, page.suffix)
     legacy = [block[1].strip() for block in BLOCK.finditer(text)]
-    check_file = ROOT / "_checks" / Path(relative).with_suffix(".txt")
-    regression_text = check_file.read_text(encoding="utf-8") if check_file.is_file() else ""
-    contract_names = [block[1].strip() for block in BLOCK.finditer(regression_text)]
+    fixtures = list(runpy.run_path(str(Path(__file__).with_name("fixtures.py")))["groups"](ROOT, relative, BLOCK))
+    contract_names = [name for _, bodies in fixtures for name in bodies]
     declared = [example.name for example in programs] + legacy + contract_names
     if (len(declared) != len(set(declared)) or len(registrations) != len(entries)
             or set(declared) != set(registrations)):
@@ -189,10 +188,16 @@ def run_page(page: Path, profile: str) -> dict:
             raise ValueError(f"{relative}: {name} must be registered as a behavior check")
     groups = standalone_groups(programs, registrations, profile, expected["gil_enabled"])
     legacy_source = text if any(profile in registrations[name]["profiles"] for name in legacy) else ""
-    check_source = regression_text if any(profile in registrations[name]["profiles"] for name in contract_names) else ""
     old, old_tries, old_failures, transcript = regression_groups(page, legacy_source, "legacy")
-    regressions, regression_tries, regression_failures, regression_output = regression_groups(page, check_source, "contract")
-    transcript += regression_output
+    regressions = []
+    regression_tries = regression_failures = 0
+    for text, bodies in fixtures:
+        if any(profile in registrations[name]["profiles"] for name in bodies):
+            group, tries, failed, log = regression_groups(page, text, "contract")
+            regressions.extend(group)
+            regression_tries += tries
+            regression_failures += failed
+            transcript += log
     failures = [group for group in groups if group["status"] != "pass"]
     if failures:
         transcript += json.dumps(failures, ensure_ascii=False, indent=2)
@@ -224,9 +229,12 @@ def main() -> int:
     args.evidence_dir.mkdir(parents=True, exist_ok=True)
     pages = [(ROOT / p).resolve() for p in args.pages] or sorted(
         {ROOT / row["page"] for row in load_data("examples")["examples"] if args.profile in row["profiles"]})
+    if not pages:
+        parser.error("No registered pages for profile")
     if any(not page.is_relative_to(ROOT) for page in pages):
         parser.error("Examples must come from this documentation tree")
     if args.single:
+        runpy.run_path(str(ROOT / "_tools/installed.py"))["verify"]()
         assert len(pages) == 1
         result = run_page(pages[0], args.profile)
         dest = args.evidence_dir / (pages[0].relative_to(ROOT).as_posix().replace("/", "--") + ".json")
@@ -243,13 +251,15 @@ def main() -> int:
     failed = 0
     for page in pages:
         command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), str(page), "--profile", args.profile, "--evidence-dir", str(args.evidence_dir.resolve()), "--single"]
-        result = subprocess.run(command, check=False, timeout=900)
+        with TemporaryDirectory(prefix="rstimes-contract-") as cwd:
+            result = subprocess.run(command, cwd=cwd, check=False, timeout=900)
         failed += int(result.returncode != 0)
     return int(failed > 0)
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--execute"]:
+        runpy.run_path(str(ROOT / "_tools/installed.py"))["verify"]()
         # A copied script can define importable __main__ classes while keeping
         # the example namespace free of any verifier imports or variables.
         example_main = ModuleType("__main__")

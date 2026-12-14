@@ -10,6 +10,14 @@ import shutil
 DOC = Path(__file__).resolve().parents[1]
 
 
+def validate_projection(profile, path):
+    projections = runpy.run_path(str(DOC / "_tools/ci_profile.py"))["projections"]
+    if profile in projections:
+        report = json.loads(path.read_text())
+        if report.get("projection") != projections[profile] or report.get("status") != "pass":
+            raise ValueError("Missing or wrong inventory projection for " + profile)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=Path, required=True)
@@ -63,8 +71,7 @@ def main():
         if current['product_version'] != identity['product_version'] or current['stubs'] != identity['stubs'] or current['public_api_paths'] != identity['public_api_paths']:
             parser.error('Producers disagree about the public package or inventory')
         inventory = directory / 'inventory.json'
-        if inventory.exists() and json.loads(inventory.read_text())['status'] != 'pass':
-            parser.error('Actual runtime/stub inventory failed: ' + profile)
+        validate_projection(profile, inventory)
         if profile not in profiles:
             if not inventory.exists():
                 parser.error('Missing supported-Python inventory projection')

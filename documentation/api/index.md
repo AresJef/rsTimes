@@ -1,75 +1,108 @@
 # API reference
 
-Find the signature, arguments, return type and errors for a public entry
-by its name. The rsTimes classes and functions use the declarations from
-the installed 1.1.1 wheel. The Series and Expr references describe their
-registered namespaces. Follow an example link to see a runnable use.
+Find exact signatures, parameters, return types, and raised exceptions for every public `rsTimes` class, function, namespace, and host protocol extracted from the installed `1.1.2` wheel. Follow an example link on any entry to jump straight to a runnable snippet.
 
-| Task | Reference |
-| --- | --- |
-| Parse a date or numeric token, or configure parsing | [Parser and Configs](reference/rstimes/parser/index.rst) |
-| Change an elapsed or calendar amount | [Delta](reference/rstimes/delta/index.rst) |
-| Work with a Python datetime | [Pydt](reference/rstimes/pydt/index.rst) |
-| Work with a pandas datetime index | [Pddt](reference/rstimes/pddt/index.rst) |
-| Work with a native Polars date column | [Pldt](reference/rstimes/pldt/index.rst) and [Series.pldt](polars-series.rst) |
-| Build a native date expression | [Expr.pldt](polars-expressions.rst) |
-| Diagnose a failed call | [Errors](errors.md) and [troubleshooting](../troubleshooting.md) |
+<div class="rstimes-filter-bar">
+  <input type="search" data-filter-input placeholder="Filter API reference by module, class, namespace, or task (e.g. Pldt, Expr, pandas, errors)..." aria-label="Filter API reference entries">
+</div>
 
-The inherited references describe supported arguments, return families, and
-date-dtype limits on actual rsTimes objects. They link to native parameter
-references for additional options.
+## Browse by surface
+
+<table class="table">
+  <thead>
+    <tr>
+      <th>Surface</th>
+      <th>What it covers</th>
+      <th>Reference</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr data-filter-row>
+      <td><code>rstimes</code></td>
+      <td>Top-level exports: <code>Delta</code>, <code>Configs</code>, <code>parse</code>, <code>parse_str</code>, <code>parse_to_epoch</code>, <code>Pydt</code>, <code>Pddt</code>, <code>Pldt</code>.</td>
+      <td><a href="reference/rstimes/index.html">Package root</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td><code>rstimes.delta</code> · <code>Delta</code></td>
+      <td>Immutable calendar and clock shifts, fixed-duration conversions, and date arithmetic.</td>
+      <td><a href="reference/rstimes/delta/index.html">Delta reference</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td><code>rstimes.parser</code> · <code>Configs</code>, <code>parse*</code></td>
+      <td>Date and numeric text parsing, custom vocabularies, timezone offsets, and <code>dateutil</code> adapters.</td>
+      <td><a href="reference/rstimes/parser/index.html">Parser &amp; Configs reference</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td><code>rstimes.pydt</code> · <code>Pydt</code></td>
+      <td>Scalar <code>datetime.datetime</code> subclass with calendar moves, period boundaries, and timezone helpers.</td>
+      <td><a href="reference/rstimes/pydt/index.html">Pydt reference</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td><code>rstimes.pddt</code> · <code>Pddt</code></td>
+      <td><code>pandas.DatetimeIndex</code> subclass with fixed <code>s</code>/<code>ms</code>/<code>us</code>/<code>ns</code> units, ranges, and calendar operations.</td>
+      <td><a href="reference/rstimes/pddt/index.html">Pddt reference</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td><code>rstimes.pldt</code> · <code>Pldt</code></td>
+      <td><code>polars.Series</code> subclass with <code>ms</code>/<code>us</code>/<code>ns</code> units, independent <code>null</code> validity, and checked exports.</td>
+      <td><a href="reference/rstimes/pldt/index.html">Pldt reference</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td><code>Pddt.pddt</code> &amp; <code>Pldt.pldt</code></td>
+      <td>Date-field replacement on <code>Pddt</code> and the registered Series/Expr date namespaces.</td>
+      <td><a href="namespaces.html">Date namespaces</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td><code>Series.pldt</code></td>
+      <td>Registered Polars <code>Series</code> date namespace (returns eager <code>Pldt</code> or Polars columns).</td>
+      <td><a href="polars-series.html">Series.pldt reference</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td><code>Expr.pldt</code></td>
+      <td>Registered Polars <code>Expr</code> date namespace for lazy DataFrame and LazyFrame queries.</td>
+      <td><a href="polars-expressions.html">Expr.pldt reference</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td><code>rstimes.errors</code></td>
+      <td><code>RstimesError</code>, <code>ParseError</code>, <code>ConfigError</code>, <code>DependencyWarning</code>, and E01–E32 diagnostics.</td>
+      <td><a href="errors.html">Errors &amp; protocols</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td>Python host protocols</td>
+      <td>Library overrides and inherited Python <code>datetime</code>/<code>object</code>/array-dispatch protocols on <code>Pydt</code>, <code>Delta</code>, <code>Configs</code>, and <code>Pddt</code>.</td>
+      <td><a href="host-python.html">Python host protocols</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td>pandas host differences</td>
+      <td>Where <code>Pddt</code> preserves its subclass and unit vs where pandas delegation returns a plain <code>DatetimeIndex</code>.</td>
+      <td><a href="host-pandas.html">pandas host differences</a> · <a href="host-pandas-index.html">pandas member index</a></td>
+    </tr>
+    <tr data-filter-row>
+      <td>Polars host differences</td>
+      <td>How <code>Pldt</code> interacts with inherited <code>polars.Series</code> methods, native <code>.dt</code>, <code>.ext</code>, SQL, Arrow, and optional exports.</td>
+      <td><a href="host-polars.html">Polars host differences</a> · <a href="host-polars-index.html">Polars member index</a></td>
+    </tr>
+  </tbody>
+</table>
 
 ```{toctree}
 :maxdepth: 1
-:caption: Classes, functions and protocols
+:caption: Modules and namespaces
 
 reference/rstimes/index
-inherited-delta
-inherited-configs
-inherited-pydt
+namespaces
+polars-series
+polars-expressions
 errors
 ```
 
 ```{toctree}
 :maxdepth: 1
-:caption: Registered date namespaces
+:caption: Host containers and member indexes
 
-namespaces
-polars-series
-polars-expressions
-```
-
-```{toctree}
-:maxdepth: 1
-:caption: pandas inherited entries
-
-inherited-pddt-reference
-inherited-pddt-fields
-inherited-pddt-indexing
-inherited-pddt-containers
-inherited-pddt-output
-inherited-pddt-protocols
-array-dispatch-protocols
-inherited-pddt-compatibility
-```
-
-```{toctree}
-:maxdepth: 1
-:caption: Polars inherited entries
-
-inherited-pldt-reference
-inherited-pldt-container
-inherited-pldt-transformations
-inherited-pldt-analysis
-inherited-pldt-windows
-inherited-pldt-comparisons
-inherited-pldt-representations
-inherited-pldt-numeric
-inherited-pldt-accessors
-inherited-polars-datetime-reference
-inherited-polars-datetime
-inherited-pldt-arrow
-inherited-pldt-sql
-inherited-pldt-optional
-inherited-pldt-optional-dependencies
+host-python
+host-pandas
+host-pandas-index
+host-polars
+host-polars-index
 ```

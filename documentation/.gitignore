@@ -5,3 +5,5 @@ __pycache__/
 /api/reference/
 /api/polars-series.rst
 /api/polars-expressions.rst
+/api/host-pandas-index.rst
+/api/host-polars-index.rst

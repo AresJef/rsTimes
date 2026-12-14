@@ -1,25 +1,19 @@
-# Run rsTimes with the GIL disabled
+# Run rsTimes on free-threaded (no-GIL / nogil) Python (3.14t / 3.15t)
 
-Choose a wheel that matches your free-threaded CPython 3.14t or
-3.15t interpreter and platform. Ordinary CPython and free-threaded
-ABIs use distinct wheels. See [platform support](platforms.md)
-for the exact interpreter and dependency matrix.
+rsTimes `1.1.2` ships wheels for ordinary CPython `3.12`–`3.15` and free-threaded (nogil) CPython `3.14t` / `3.15t` with identical date semantics and public APIs. Always install the wheel built for your exact interpreter ABI (`cp314t` or `cp315t`); renaming or installing an ordinary wheel does not enable GIL-free execution. See the [compatibility matrix](index.md) for OS targets.
 
-## Use compatible native dependencies
+## Interpreter and dependency qualification
 
-The core requires NumPy 2.5.3 or newer and `packaging>=22.0`. Windows
-also installs tzdata. The pandas extra requires pandas 3.0.6 on Python
-3.15 or Windows ARM64 and 2.3.3 elsewhere. The free-threaded qualification
-uses pandas 3.0.6. The Polars extra has a 2.0.0 minimum. For free-threaded
-Pldt, use an upstream Polars runtime
-compatible with your platform and interpreter. The documented
-qualification uses Polars 2.1.0 from the fixed official source
-revision `7f902bd3ffd27ff82d14278a09a295ff2f7aed92`.
-Obtain compatible builds from upstream.
-Free-threaded Intel macOS and the NumPy-dependent ARM64 Python
-3.14 and 3.15 profiles require macOS 14 or newer.
+Every native extension loaded into a free-threaded process must support GIL-free execution:
 
-## Verify state after a real date calculation
+- **Core (`Delta`, `Configs`, `parse*`, `Pydt`)**: requires `numpy>=2.5.3` and `packaging>=22.0` (plus `tzdata>=2026.5` on Windows); does not require pandas or Polars.
+- **`Pddt` (pandas)**: install floor is `pandas>=2.3.3` (`>=3.0.6` on Python 3.15 or Windows ARM64), and free-threaded qualification uses **`pandas 3.0.6`**.
+- **`Pldt` (Polars)**: ordinary install floor remains `polars>=2.0.0`, while free-threaded qualification uses an upstream **`Polars 2.1.0`** runtime built from official source commit `7f902bd3ffd27ff82d14278a09a295ff2f7aed92`. Obtain compatible Polars builds from upstream; rsTimes does not patch or ship a Polars runtime.
+- **macOS floor**: Intel macOS free-threaded builds and NumPy `2.5.3` macOS ARM64 CPython `3.14`/`3.15` profiles require macOS 14.0 or later.
+
+## Verify GIL state at startup, after import, and after real work
+
+Importing an extension that lacks free-threaded support can silently re-enable the GIL. Check `sys._is_gil_enabled()` at startup, after imports, and after executing real date calculations (never force `-X gil=0` or `PYTHON_GIL=0` to mask it):
 
 (free-threaded-check-after-query)=
 ```python
@@ -55,12 +49,9 @@ print(before, after_import, after_query)
 False False False
 ```
 
-The three booleans show the state at startup, after imports, and after both
-queries. Using ordinary CPython or starting with `-X gil=1` stops with
-an environment message. If an extension enables the GIL, check the ABI
-and the native dependencies for that interpreter.
+## Share `Configs` safely across threads
 
-## Share a completed month vocabulary
+Finish all `Configs` edits before submitting parsing work to worker threads. Concurrent read-only parsing on a shared `Configs` instance—including first-time readonly cache preparation—is supported:
 
 (free-threaded-read-shared-month)=
 ```python
@@ -84,8 +75,8 @@ with ThreadPoolExecutor(max_workers=2) as pool:
 [10, 10]
 ```
 
-Finish application edits before sharing a configuration for reads.
-Different instances can be edited independently. Synchronize
-overlapping read and edit operations on one instance, which can
-raise `RuntimeError`. Shared native input buffers and application
-callbacks retain their normal ownership and synchronization roles.
+Different `Configs` instances can be mutated concurrently on separate threads. Overlapping edits or concurrent edit/read calls on the **same** `Configs` instance can conflict or raise `RuntimeError`; synchronize access in application code or make separate instances beforehand with `copy.copy(cfg)`.
+
+## Input stability and thread pools
+
+Keep shared input buffers stable during a call; application-defined `dtclass` constructors, `tzinfo` callbacks, and subclass hooks remain your synchronization responsibility. rsTimes does not spawn its own user thread pool, though Polars retains its internal worker pool when evaluating expressions.

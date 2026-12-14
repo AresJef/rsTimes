@@ -1,12 +1,10 @@
 # Attach, convert, or remove a Polars date timezone
 
-The Datetime dtype stores one zone for the whole column. Use a supported
-IANA name, UTC, or a standard fixed offset that can be represented by an
-equivalent native zone. For example, Asia/Shanghai and UTC are ordinary
-targets. A fractional fixed offset or custom timezone rule can describe
-an aware source instant. Choose a supported target for the resulting dtype.
+A `Pldt` column stores one optional timezone in its Polars `Datetime` dtype (`UTC`, an IANA region name such as `"America/New_York"` or `"Asia/Shanghai"`, or a supported fixed offset). When a timestamp falls outside a regional timezone's supported date range, eager `Pldt` and `Series.pldt` operations raise `OverflowError`.
 
-## Interpret wall clocks and convert their instants
+## Attach a wall-clock zone or convert an instant
+
+Use `tz_localize` to attach a timezone to naive wall clocks (or strip a zone while keeping local wall clocks), and `tz_convert` to move aware instants into another zone:
 
 (pldt-attach-and-convert-zone)=
 ```python
@@ -27,87 +25,15 @@ print(utc.isoformat().to_list())
 ['1970-01-01T00:00:00+00:00', None]
 ```
 
-| Call | Meaning |
+| Call | Behavior |
 | --- | --- |
-| `tz_localize(zone)` | Interpret naive clock fields as local to the supplied zone. |
-| `tz_localize(None)` or `tz_switch(None)` | Remove the zone and keep local clock fields. |
-| `tz_convert(zone)` | Convert an aware instant to a new zone. `None` returns a UTC clock with no zone. |
-| `tz_switch(zone, base_tz=...)` | Supply the source zone for naive data. `naive=True` keeps the converted clock without its zone. |
-| `astimezone()` | Use the system-local zone as the target. |
+| `tz_localize(zone)` | Interpret naive wall clocks in `zone`. |
+| `tz_localize(None)` or `tz_switch(None)` | Remove the timezone and keep the local wall-clock reading. |
+| `tz_convert(zone)` | Keep the UTC instant and display it in `zone`. Passing `None` converts to UTC and drops the timezone. |
+| `tz_switch(zone, base_tz=...)` | Localize naive data with `base_tz` (if needed) and convert to `zone`; `naive=True` drops the timezone after converting. |
+| `astimezone(zone=None)` | Convert an aware column to `zone` (or the system-local zone when omitted). |
 
-(pldt-zone-metadata)=
-## Inspect the zone stored by the column
-
-`tzinfo` is the normalized Python representation of the column's zone.
-Read `dtype.time_zone` for the Polars name. Region names in source
-text require Configs registration. A target argument takes a supported
-zone directly.
-
-## Select an occurrence of a repeated clock
-
-(pldt-choose-repeated-clock)=
-```python
-from rstimes import Pldt
-
-events = Pldt(
-    ["2024-11-03 01:30", None, "2024-11-03 01:30"],
-    tz="America/New_York", ambiguous=[True, False, False],
-)
-print(events.tz_convert("UTC").isoformat().to_list())
-```
-
-**Output**
-
-```text
-['2024-11-03T05:30:00+00:00', None, '2024-11-03T06:30:00+00:00']
-```
-
-The Boolean mask spans every input position, including nulls. For
-this New York transition True selects the DST occurrence. Use
-`ambiguous="raise"`, `"NaT"` or `"infer"` when that policy
-fits. Inference uses the original row order and needs sufficient evidence.
-
-(pldt-handle-missing-clock)=
-## Resolve a missing clock
-
-For missing clocks, `nonexistent` supports `"raise"`, `"NaT"`,
-`"shift_forward"`, `"shift_backward"` and one timedelta.
-Boundary shifts select the nearest real clock at the current unit.
-A timedelta moves by the specified amount and must land on a valid
-clock. Explicit `"NaT"` handles the corresponding timezone ambiguity
-or gap. Invalid date text still raises a parsing error.
-
-## Convert an aware datetime that uses business timezone rules
-
-(pldt-business-zone-as-source)=
-```python
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
-
-from rstimes import Pldt
-
-class BusinessZone(ZoneInfo):
-    def utcoffset(self, value):
-        return timedelta(hours=2)
-
-source = datetime(2024, 1, 1, 12, tzinfo=BusinessZone("UTC"))
-events = Pldt([source], tz="UTC")
-print(events.isoformat().to_list())
-```
-
-**Output**
-
-```text
-['2024-01-01T10:00:00+00:00']
-```
-
-The aware source supplies its actual two-hour offset. A file-backed or
-custom rule that cannot be encoded in a native dtype raises
-`ValueError` when supplied as a target. Use a standard named
-target. See [troubleshooting](../troubleshooting.md) for more
-error cases.
-
-## Attach, convert or remove a timezone
+Compare all five calls on `Pldt` and on an ordinary `polars.Series`:
 
 (reader-pldt-timezone-choices)=
 ```python
@@ -135,11 +61,6 @@ print(switched.isoformat().to_list()[0])
 2024-01-01T15:00:00+00:00
 2024-01-01T15:00:00
 ```
-
-Removing a zone with tz_localize keeps the clock. Passing None to tz_convert keeps the instant as a UTC clock.
-
-
-## Attach, convert or remove a timezone on an existing Series
 
 (reader-series-timezone-choices)=
 ```python
@@ -170,4 +91,60 @@ print(switched.isoformat().to_list()[0])
 2024-01-01T15:00:00
 ```
 
-Removing a zone with tz_localize keeps the clock. Passing None to tz_convert keeps the instant as a UTC clock.
+(pldt-zone-metadata)=
+Read `col.tzinfo` for the normalized Python `tzinfo` object and `col.dtype.time_zone` for the Polars timezone string. Named timezone abbreviations inside raw text require `Configs` registration; target `tz` arguments accept standard zone names directly.
+
+## Handle ambiguous (repeated) and nonexistent local times
+
+Regional DST transitions create two edge cases during localization:
+
+- **Repeated wall clocks (`ambiguous`)**: accepts `"raise"` (default), `"NaT"` (produces Polars `null` at ambiguous rows), `"infer"` (uses surrounding row order), `bool`, or an equal-length boolean sequence spanning every input row including `null`s (`True` picks the earlier occurrence, `False` picks the later occurrence). Passing `"null"`, `"earliest"`, or `"latest"` raises `ValueError`.
+- **Skipped wall clocks (`nonexistent`)**: accepts `"raise"` (default), `"NaT"` (produces Polars `null` at nonexistent rows), `"shift_forward"`, `"shift_backward"`, or a `datetime.timedelta` (must land on a valid wall clock). Passing `"null"` raises `ValueError`.
+
+(pldt-choose-repeated-clock)=
+```python
+from rstimes import Pldt
+
+events = Pldt(
+    ["2024-11-03 01:30", None, "2024-11-03 01:30"],
+    tz="America/New_York", ambiguous=[True, False, False],
+)
+print(events.tz_convert("UTC").isoformat().to_list())
+```
+
+**Output**
+
+```text
+['2024-11-03T05:30:00+00:00', None, '2024-11-03T06:30:00+00:00']
+```
+
+(pldt-handle-missing-clock)=
+Boundary shifts (`"shift_forward"` and `"shift_backward"`) pick the nearest valid tick in the column's `unit`. `"NaT"` handles only timezone gaps or overlaps—invalid calendar text still raises `ParseError`.
+
+## Custom `ZoneInfo` subclasses: source vs target
+
+An aware Python `datetime` with a custom `ZoneInfo` or `tzinfo` subclass is read using its actual `utcoffset(...)` when converting into a supported target timezone:
+
+(pldt-business-zone-as-source)=
+```python
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from rstimes import Pldt
+
+class BusinessZone(ZoneInfo):
+    def utcoffset(self, value):
+        return timedelta(hours=2)
+
+source = datetime(2024, 1, 1, 12, tzinfo=BusinessZone("UTC"))
+events = Pldt([source], tz="UTC")
+print(events.isoformat().to_list())
+```
+
+**Output**
+
+```text
+['2024-01-01T10:00:00+00:00']
+```
+
+However, `ZoneInfo` subclasses and file-backed or custom `tzinfo` rules are rejected with `ValueError` when passed as a target `tz` because Polars `Datetime` dtypes cannot encode custom Python timezone classes. Pass a standard IANA name or `"UTC"` as the target. See [troubleshooting](../troubleshooting.md) for common timezone errors.

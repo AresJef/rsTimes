@@ -1,52 +1,36 @@
 # Documentation verification evidence
 
-These receipts describe the rsTimes 1.1.1 documentation and its
-actual build and execution context.
+These machine-readable receipts bind the rsTimes `1.1.2` documentation site to the exact installed wheel, native extension SHA-256, extracted stubs, and live example executions.
 
-- <a href="../verification/coverage.csv">Full entry, scenario, page, example, environment and evidence table in CSV</a>
-- <a href="../verification/coverage.json">The same coverage table in JSON</a>
-- <a href="../verification/receivers.json">Observed receivers, actions and receipts by example ID</a>
-- <a href="../verification/execution-counts.json">Successful worker records and registered successful combinations</a>
-- <a href="../_meta/build.json">Documented product, documentation commit, wheel identities and build context</a>
-- <a href="../../_meta/files.json">Checksums of site files</a>
+- <a href="../verification/coverage.csv">Full entry, scenario, page, example, environment, and evidence table (CSV)</a>
+- <a href="../verification/coverage.json">Full coverage table (JSON)</a>
+- <a href="../verification/receivers.json">Observed receivers, actions, and receipts by example ID</a>
+- <a href="../verification/execution-counts.json">Successful worker records and registered case/profile combinations</a>
+- <a href="../_meta/build.json">Documented product version, commit, wheel identities, and build context</a>
+- <a href="../../_meta/files.json">Checksums of published site files</a>
 
-The reader status distinguishes a link with a verified receiver from a case
-seen only in a backend check or a case whose receiver still needs checking.
-Use the example ID to find an observed receiver and action, the dependency
-profile, and the report path and SHA-256. Paths are relative to this exact
-version's documentation root. For expressions, constructing an expression and
-executing it with `select` or `collect` are separate actions.
+## 13-lane verification pipeline (`documentation.yml`)
 
-The execution counts distinguish all successful groups emitted by workers from
-successful case/profile pairs registered for that profile. The three
-inventory-only profiles check the public API without running examples.
+The English documentation workflow verifies the `1.1.2` wheel across 13 distinct lanes:
 
-The canonical public entries include rsTimes-owned APIs,
-registered namespaces and supported documentation for inherited
-operations on rsTimes objects. Module re-exports use the
-canonical entry's result. Separate profile records show the
-actual installed wheel, interpreter, dependencies and example
-source. Expr evidence comes from executed queries.
-Wrong identities, missing cases and stale page results prevent
-a complete gate from passing.
+- **Execution profiles**: `full`, `core`, `polars-only`, `pandas2`, `current`, `nogil314`, `nogil315`, `optional-exports`, `public-install`, and `windows-full` run every applicable visible Python block and `_checks/` contract group in isolated `-I -B` subprocesses outside the source tree.
+- **Inventory-only profiles**: three additional lanes verify public API projections across platform/ABI targets without duplicating example runs.
+- **Hybrid wheel extraction (`_wheel_ast.py` & `extract_stubs.py`)**: builds the AutoAPI and namespace `.pyi` stubs directly from the verified installed wheel (combining inline `.py` annotations and `.pyi` stubs without importing a source checkout).
 
-Use the hash for the bytes you downloaded.
+## Dual-sided H5 expression evidence and deep-link closure
 
-- `report_sha256` verifies the linked report in this site. The
-  report uses a generic package path and omits the full transcript.
-- `ci_report_sha256` verifies the sanitized report member in the
-  Actions producer ZIP. Line endings can make its bytes differ from
-  those of the report linked here.
-- `original_report_sha256` records the worker report's hash before
-  export. It appears in the exported report. Verification of that
-  hash requires the original worker bytes.
+- **Receiver observation & H5 Expr gate**: `observe_receivers.py` instruments every registered example to verify the real receiver (`Pydt`, `Pddt`, `Pldt`, `Series.pldt`, `Expr.pldt`) and actual execution effects. Every registered Python `Expr.pldt.*` example must construct its expression visibly and pass `collect_schema()`, eager `select()`, and lazy `collect()` on that same visible expression (`receiver_evidence.require_registered_expressions` and `check_coverage.expression_problems`).
+- **56 in-wheel deep-link targets (174 occurrences) + 2 `page_only` targets**: `deeplinks.py` scans the installed wheel's `.py`/`.pyi` docstrings against `deeplink-1.1.2-contract.json` (binding all 174 occurrences across the 56 in-wheel targets) and validates both the 56 in-wheel targets and the 2 `page_only` targets for unique default-visible HTML anchors and matching observed receivers.
+- **506 host member index entries & regional ISO checks**: `render_host_index.py` generates `api/host-pandas-index.rst` (180 entries) and `api/host-polars-index.rst` (326 entries) from `_data/host-index.json`, while `check_regional_raises.py` and `check_reader_copy.py` verify `isocalendar()` `Int64`/`UInt32` schemas, regional timezone `OverflowError`/`ComputeError` documentation, and rendered API copy hygiene.
 
-A preview identifies the local verifier receipts with
-`report_origin` and `local_report_sha256`. When it reuses a matching
-historical Actions producer receipt, it identifies the historical
-origin and retains that producer member's hash.
+## Version retention and report checksums
 
-The public records cover documentation and example execution.
-Product distribution qualifications and performance comparisons
-are recorded with the [1.1.1 release](https://github.com/AresJef/rsTimes/releases/tag/v1.1.1).
-For maintenance, see [verify and publish these docs](documentation.md).
+Publishing `1.1.2` retains the historical documentation trees and machine receipts for **`1.0.0`**, **`1.1.0`**, and **`1.1.1`** untouched alongside the new version.
+
+Use the hash matching the exact file you downloaded:
+
+- `report_sha256`: checksum of the sanitized report published on this site (generic package path, compact transcript).
+- `ci_report_sha256`: checksum of the sanitized report member inside the GitHub Actions producer ZIP.
+- `original_report_sha256`: checksum of the raw worker report before export.
+
+Local preview builds mark local receipts with `report_origin` and `local_report_sha256`, and retain historical producer hashes when reusing matching Actions receipts. Verified release distributions and checksums are published with the [1.1.2 release](https://github.com/AresJef/rsTimes/releases/tag/v1.1.2); performance receipts are attached only when a release carries certified performance claims for that version. For local build commands, see [development and documentation maintenance](index.md).

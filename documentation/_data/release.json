@@ -1,574 +1,586 @@
 {
   "schema": 2,
-  "version": "1.1.1",
-  "source_commit": "5039f6cdba69baae96f284c0d55538517e86de16",
-  "tag": "v1.1.1",
-  "github_release_url": "https://github.com/AresJef/rsTimes/releases/tag/v1.1.1",
-  "pypi_url": "https://pypi.org/project/rsTimes/1.1.1/",
+  "version": "1.1.2",
+  "source_commit": "1d50ad4cb71be93616459fd1f5a6430225397e75",
+  "tag": "v1.1.2",
+  "github_release_url": "https://github.com/AresJef/rsTimes/releases/tag/v1.1.2",
+  "pypi_url": "https://pypi.org/project/rsTimes/1.1.2/",
   "files": {
-    "rstimes-1.1.1-cp312-cp312-macosx_11_0_arm64.whl": {
-      "sha256": "98376c5404ffb7319d73028fc3fdc278f1438413478e1e7bc045a8a1bcb01f19",
-      "size": 7349581,
+    "rstimes-1.1.2-cp312-cp312-macosx_11_0_arm64.whl": {
+      "sha256": "b84b12eb28e6bd48e8a1223256033e727749739bee57c9ecd4611240d09ddea8",
+      "size": 7554408,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/38/15/7525993502b6cdcc844d3caed588d606eb1d394989d0422e50fa66d3a251/rstimes-1.1.1-cp312-cp312-macosx_11_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/b9/df/665c0cd0234dcee5dac287a85b9e1b473409f0917024dbf3b141c7de2075/rstimes-1.1.2-cp312-cp312-macosx_11_0_arm64.whl",
       "tags": [
         "cp312-cp312-macosx_11_0_arm64"
       ],
       "native": "rstimes/_native.cpython-312-darwin.so",
-      "native_sha256": "f999d27d1eccd5ef5431a940a2354f0c9241fd1cac2284769bac83c6f808ac0a"
+      "native_sha256": "3b1993b8a9613dbc895cb68d563c07104b8636d66a489872d1388e0b6bc87c79"
     },
-    "rstimes-1.1.1-cp312-cp312-macosx_11_0_x86_64.whl": {
-      "sha256": "a33a2eaa165383e048d3f5ebee450b9b441c5c52946d7080fdff7548ead6c901",
-      "size": 8073757,
+    "rstimes-1.1.2-cp312-cp312-macosx_11_0_x86_64.whl": {
+      "sha256": "fb32189dccb7bec9897c106ddce7c5f1808f1e50ff295b2b5c5fa06ddf107b8b",
+      "size": 8303660,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/02/70/a8698fc452c502fd28416751048432835bda9e864d654a8faa695ccc383c/rstimes-1.1.1-cp312-cp312-macosx_11_0_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/0e/0f/69d544799823a3ff8d48b948eedb010cc10a0f09de1439b2c154b5173a5d/rstimes-1.1.2-cp312-cp312-macosx_11_0_x86_64.whl",
       "tags": [
         "cp312-cp312-macosx_11_0_x86_64"
       ],
       "native": "rstimes/_native.cpython-312-darwin.so",
-      "native_sha256": "0a9c1c8a28841fd81d41931a684f117db8808a3824e088aad8a9ece9e98787ea"
+      "native_sha256": "e2c4592a2551a31128e3ea7512660b872420b19f6c87280376192f487c4aa1c0"
     },
-    "rstimes-1.1.1-cp312-cp312-manylinux_2_28_aarch64.whl": {
-      "sha256": "175c55a41c4275bdb690ae4985a402fd10e6e475b420de3a3d5c375bedeba39f",
-      "size": 7706691,
+    "rstimes-1.1.2-cp312-cp312-manylinux_2_28_aarch64.whl": {
+      "sha256": "20ec068f216c384f9e579f00e50f79e753f9a1230a6f4f59986b80fc38beebed",
+      "size": 7948187,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/dd/c0/64b562e41d7819d057a9d76be93233e671f480222e12f6105a41493be4ba/rstimes-1.1.1-cp312-cp312-manylinux_2_28_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/fa/b3/31e7a1a2890bf353076c51724b7b9664c9022a2b55ad443856c62da82836/rstimes-1.1.2-cp312-cp312-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp312-cp312-manylinux_2_28_aarch64"
       ],
       "native": "rstimes/_native.cpython-312-aarch64-linux-gnu.so",
-      "native_sha256": "2d7e71709047a1a394698cc155c0b9ec6b937aee672d6dcb26b8d59bfc8bb86e"
+      "native_sha256": "8d8ec103dd6559c52eb2f47d0811f713406c97a35d2f9a67dd95d8140eb7c297"
     },
-    "rstimes-1.1.1-cp312-cp312-manylinux_2_28_x86_64.whl": {
-      "sha256": "611105af5bc37875e634963d94e7fb73317febff7246defa42d07f06478e7611",
-      "size": 8174139,
+    "rstimes-1.1.2-cp312-cp312-manylinux_2_28_x86_64.whl": {
+      "sha256": "afc51ac7e7304ca4a8b6ca51c34e466022b59e774064863885c613352f608580",
+      "size": 8408335,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/17/c0/811472264ba4e4ed42a219bc0d57ce38e4adc7ebe951cc6027100114acc6/rstimes-1.1.1-cp312-cp312-manylinux_2_28_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/8e/2f/32dbb2d96c8bbb1106c90238379103ae5d61371a707d2a8133f17264aae4/rstimes-1.1.2-cp312-cp312-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp312-cp312-manylinux_2_28_x86_64"
       ],
       "native": "rstimes/_native.cpython-312-x86_64-linux-gnu.so",
-      "native_sha256": "fed260229fea5012ac472f5508eb5641aa00b0e9ac22f3facf403328741c3fe5"
+      "native_sha256": "5c4e4703ac801fd3cd3327c4ce4ec62c1afae9c4c55b5b0cbe5e547fe023a538"
     },
-    "rstimes-1.1.1-cp312-cp312-musllinux_1_2_aarch64.whl": {
-      "sha256": "81709707fddf5dadd4cb5d63a9c005343c89dc3d7b38bbc65452171a74a61941",
-      "size": 7776796,
+    "rstimes-1.1.2-cp312-cp312-musllinux_1_2_aarch64.whl": {
+      "sha256": "626db8ef336e40d27852a62084027e59d15e5d0197fb1d28aaa1457ee18372a6",
+      "size": 8015682,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/6c/cc/6de5d32cbdcdc1720e5f95b6fa40b4acbfde391dcc43b504734b315d4c25/rstimes-1.1.1-cp312-cp312-musllinux_1_2_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/21/b4/ae79321a18e2dc979cda8f3ade5e510cceb0c418ec1ffd988ed77df48db7/rstimes-1.1.2-cp312-cp312-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp312-cp312-musllinux_1_2_aarch64"
       ],
       "native": "rstimes/_native.cpython-312-aarch64-linux-musl.so",
-      "native_sha256": "47562902cb76b6464349f59004b3376e342a86ba75b495202b6c5a4a37bcdae2"
+      "native_sha256": "9b6772ee37a471e050e383403a4242dabc51f196dae48c92465debab9ff43dce"
     },
-    "rstimes-1.1.1-cp312-cp312-musllinux_1_2_x86_64.whl": {
-      "sha256": "65b5d3be3984eff1ba106da1acba1ff62b19c3baf17ab673abb6cad8237bcb41",
-      "size": 8368832,
+    "rstimes-1.1.2-cp312-cp312-musllinux_1_2_x86_64.whl": {
+      "sha256": "65b1d76e47d80c1f25578b6b0600488dc37bedaf808a26b2b264a324473e3252",
+      "size": 8641156,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/3e/ee/c91c71232b0b22327d46122b1ae1d18fc755fba847c7a0e2ddc8e6d2e15b/rstimes-1.1.1-cp312-cp312-musllinux_1_2_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/75/2e/26c1ece071a4a39ae58b49e179ccf8b13a5d0b779250d89ff1110b120bb0/rstimes-1.1.2-cp312-cp312-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp312-cp312-musllinux_1_2_x86_64"
       ],
       "native": "rstimes/_native.cpython-312-x86_64-linux-musl.so",
-      "native_sha256": "3f14d6068680f39a3a9356ac498772c8303f37c303eb7debffc7bf6a2d5cd431"
+      "native_sha256": "c8a77eed95d2e4892319970f9a392ab9df15004857938d87f21dc14f4c299164"
     },
-    "rstimes-1.1.1-cp312-cp312-win_amd64.whl": {
-      "sha256": "480a7a6816335fac7f6a75667d1c794a63d51147bbb48de85da21a461c2807e6",
-      "size": 8430011,
+    "rstimes-1.1.2-cp312-cp312-win_amd64.whl": {
+      "sha256": "b3ef30249dd0dbf93e83c3bd7edea4c5ee7c565dcbaa075d2c1683e086b308a7",
+      "size": 8607326,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/d7/22/9b6e01fcd196d558ef991ceea2679335c590ccf5933e13333b033bab25e2/rstimes-1.1.1-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/91/ca/51368f65a023228b23fb8a44858fe8c03b754405b62e25ce049a5e83d06b/rstimes-1.1.2-cp312-cp312-win_amd64.whl",
       "tags": [
         "cp312-cp312-win_amd64"
       ],
       "native": "rstimes/_native.cp312-win_amd64.pyd",
-      "native_sha256": "186d11d95188edd38ae9de5613c25b7ab5ffa2e2370979bac5886243fb67b7a0"
+      "native_sha256": "ff02dc3b9f8706b8944260b3c3dee476da3c04fed1dd98d27d94aa8fcb5e8ef2"
     },
-    "rstimes-1.1.1-cp312-cp312-win_arm64.whl": {
-      "sha256": "8713d5d0b429438a56ca4119a875af3c5d51838bf361c7bfede29e470e3bfd45",
-      "size": 7576543,
+    "rstimes-1.1.2-cp312-cp312-win_arm64.whl": {
+      "sha256": "e65b659a77268ef086fea3a684a8de7a758bf2c459a3968e19ba10e759342e3d",
+      "size": 7719235,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/f7/f9/c674f0aeb1a7856c046d221f573f08ee2a8ec0f5803d0f8407578faead1e/rstimes-1.1.1-cp312-cp312-win_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/c0/43/181368cf7f081e7a421a5638f5c33d0b45071f5aa105746e01033df1e312/rstimes-1.1.2-cp312-cp312-win_arm64.whl",
       "tags": [
         "cp312-cp312-win_arm64"
       ],
       "native": "rstimes/_native.cp312-win_arm64.pyd",
-      "native_sha256": "993a86872cf8cfd2a508514b4ae85a40f81e4efce46821a36c3d19288b2dad87"
+      "native_sha256": "2c798373558605bb66a75d0be1a05046cafb2d8ae98c65dfd4d5e4c41b649015"
     },
-    "rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl": {
-      "sha256": "0da98d84cb062eed9e1556a2fd77fc40a62529bb3fdfb8b5a591bfc560af8c42",
-      "size": 7348203,
+    "rstimes-1.1.2-cp313-cp313-macosx_11_0_arm64.whl": {
+      "sha256": "0891145a813ef102ea7d67c7e0ee6592a5336441e352cf926fa9dc9629ddaa63",
+      "size": 7554012,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/c3/14/d0a869104b3af850b7689ad56ee33e9ef44a2d523b5f0caadb5c16da026b/rstimes-1.1.1-cp313-cp313-macosx_11_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/7c/d9/187cb35b9bd97e9a941415754b96bc38d09168c22bc3b927813509b95413/rstimes-1.1.2-cp313-cp313-macosx_11_0_arm64.whl",
       "tags": [
         "cp313-cp313-macosx_11_0_arm64"
       ],
       "native": "rstimes/_native.cpython-313-darwin.so",
-      "native_sha256": "630be4f08217d9bc5d2b00d7ddb28c36a82190bd8098bfe54ccd9f4f2c7d2026"
+      "native_sha256": "16873eb4416bdcd4aa503ec3d65319c6ef92495834fcbb0b47b2573e88c75de8"
     },
-    "rstimes-1.1.1-cp313-cp313-macosx_11_0_x86_64.whl": {
-      "sha256": "d78de1f495191d9188b7690b69af25455ffa7f28ef6125cd9f45223ae6e2d750",
-      "size": 8073140,
+    "rstimes-1.1.2-cp313-cp313-macosx_11_0_x86_64.whl": {
+      "sha256": "d566f85d29183b6687b3d0380ce3f3193270e03466f1568efc5b1d1db9f9c10c",
+      "size": 8303692,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/bc/6a/4b5a329323ba5ba5dbd0d1af6dea69c2bd2fc38eeae237a105d5b26e3148/rstimes-1.1.1-cp313-cp313-macosx_11_0_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/ac/cd/65dbd6b497492caee752de9fbea6e133d41b7444a0a3507906712abade55/rstimes-1.1.2-cp313-cp313-macosx_11_0_x86_64.whl",
       "tags": [
         "cp313-cp313-macosx_11_0_x86_64"
       ],
       "native": "rstimes/_native.cpython-313-darwin.so",
-      "native_sha256": "1ef8aad499b19c2500670aed91eff45474d5731b98672ba7bf3e4664477079aa"
+      "native_sha256": "c6720953c9df92ab1460e7377fbd9f12ba515b913b4d1a56ad04741f9ef4f29b"
     },
-    "rstimes-1.1.1-cp313-cp313-manylinux_2_28_aarch64.whl": {
-      "sha256": "b1cda21eca6d0c962086008de38c02641e6573ba7d382f33324b27b6932f83c9",
-      "size": 7706355,
+    "rstimes-1.1.2-cp313-cp313-manylinux_2_28_aarch64.whl": {
+      "sha256": "2ccb7c5315d2ad648abd803d1d49dd4a94750ffc38909bbdec9bba4a66d04573",
+      "size": 7948230,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/af/41/6170e871196554d0928e35bd27044b2aa6de9742a8028ac7be5ce469e2e9/rstimes-1.1.1-cp313-cp313-manylinux_2_28_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/32/38/c4bb7c25fce513021ae177eb0d69f4d6384696780846529adcdbd9ec0f5f/rstimes-1.1.2-cp313-cp313-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp313-cp313-manylinux_2_28_aarch64"
       ],
       "native": "rstimes/_native.cpython-313-aarch64-linux-gnu.so",
-      "native_sha256": "652e1d6c28be6a5ff54da61776233b4a2a313c9c1cb9f8851e380c0f5a5f48a6"
+      "native_sha256": "f5654e0486cef572a4fb260eda8b293d5e740365030fc6f3e99e8937a1e9bfd9"
     },
-    "rstimes-1.1.1-cp313-cp313-manylinux_2_28_x86_64.whl": {
-      "sha256": "cdf4311fd9104bb3202258d2d24820805eb546a7ad0b11e2263a979fc754df74",
-      "size": 8174487,
+    "rstimes-1.1.2-cp313-cp313-manylinux_2_28_x86_64.whl": {
+      "sha256": "c913b40053227766d11993f54766feb2726986f867a8a9c1746efffb718d60d1",
+      "size": 8409017,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/ed/56/40f170f69db63df0f43a3f28f1b8a42544db9fed072fbed7cdab070176a5/rstimes-1.1.1-cp313-cp313-manylinux_2_28_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/3c/71/b23581491204ad6b20eadb20a3b039dc2c57cea929e7c86d6ec2eb02a74e/rstimes-1.1.2-cp313-cp313-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp313-cp313-manylinux_2_28_x86_64"
       ],
       "native": "rstimes/_native.cpython-313-x86_64-linux-gnu.so",
-      "native_sha256": "27ebe8c4b608217f1a2bbc046c4063c585ccd42ce3da6f796dbfe15659c7da5d"
+      "native_sha256": "f33a3410462bd9beb73b7b370048318d698e625dec14b8f71ccc172e191b1361"
     },
-    "rstimes-1.1.1-cp313-cp313-musllinux_1_2_aarch64.whl": {
-      "sha256": "9ebfb805a8ac5b63d71dc0a88051d65a22c87e0f33e1aefd1f8cc908227e35a7",
-      "size": 7778734,
+    "rstimes-1.1.2-cp313-cp313-musllinux_1_2_aarch64.whl": {
+      "sha256": "4bbe72a0fc5217fb2e062f4653aa50ae53b1e5751439e0e04292ee3948c628b8",
+      "size": 8014220,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/bd/41/fce1623ed8290965296a6299d19357fad80886971008088402394d2e1790/rstimes-1.1.1-cp313-cp313-musllinux_1_2_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/a1/9d/02210a8b29933d102368969d316ad4039584a6c774e5dcc7ab1f88e0b243/rstimes-1.1.2-cp313-cp313-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp313-cp313-musllinux_1_2_aarch64"
       ],
       "native": "rstimes/_native.cpython-313-aarch64-linux-musl.so",
-      "native_sha256": "93283a3e6c9af6b06bcafd5a7ec010a90a5b5ccd681e12094055ac9af8581fef"
+      "native_sha256": "9b5d83c52b166e76f19e159cd4fd7bcb0adb28ab6eb912f467ea08a6eec3b298"
     },
-    "rstimes-1.1.1-cp313-cp313-musllinux_1_2_x86_64.whl": {
-      "sha256": "5924cef7f968951f33f76e13c9a9f44d0897bae013de90c1af2b5cdcdb040df0",
-      "size": 8369314,
+    "rstimes-1.1.2-cp313-cp313-musllinux_1_2_x86_64.whl": {
+      "sha256": "f2ed4fd6e36b5d95b505c4c7ff356ab1bbaf5761e162cd0edb2aa47900f575d9",
+      "size": 8641142,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/03/d5/755ea15d1b806ecab49a8e408b29b48006828e7c76278a3384560bd3d423/rstimes-1.1.1-cp313-cp313-musllinux_1_2_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/63/04/00168d482785e4d6458a95c0ce73efe019217908b513c5d4f0d27cb8206c/rstimes-1.1.2-cp313-cp313-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp313-cp313-musllinux_1_2_x86_64"
       ],
       "native": "rstimes/_native.cpython-313-x86_64-linux-musl.so",
-      "native_sha256": "1272020ea8d7dfeea432eb1bd81c361e1a8838511102a8193c9c66c4266e4185"
+      "native_sha256": "8f6d26c9e68e7f5b8e8fd3176277df6f97b16f490e3327a2a96112cb17ff0dbf"
     },
-    "rstimes-1.1.1-cp313-cp313-win_amd64.whl": {
-      "sha256": "72786b00ec2bba92a914a5042b54a81e0b473146a7672c70262ba76ab22caa41",
-      "size": 8429862,
+    "rstimes-1.1.2-cp313-cp313-win_amd64.whl": {
+      "sha256": "39073cbcf9da14f8bad2a2f12c0de43cb4d735f0ddd096449101f39187a6d3b5",
+      "size": 8608012,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/9b/e5/5461aab9f2b29670600c7536630da51be136b1818ba5020a03e25571f6d2/rstimes-1.1.1-cp313-cp313-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/76/cd/d4b92c77df93b114182782f2cb871dfe12b24d438212913d3d129049f680/rstimes-1.1.2-cp313-cp313-win_amd64.whl",
       "tags": [
         "cp313-cp313-win_amd64"
       ],
       "native": "rstimes/_native.cp313-win_amd64.pyd",
-      "native_sha256": "6d0acf28986951775d9dcbebf2aaa959d17006013a2189680fddd1aefcfd376c"
+      "native_sha256": "908a2d410acc4669b91d3392347b6dc0663ae40b8a9c35958d70b1254a40f5cb"
     },
-    "rstimes-1.1.1-cp313-cp313-win_arm64.whl": {
-      "sha256": "78b7824b5e7ed74f2f65a870e492ae7b960d6d4b680905346fe54ecf22c2a002",
-      "size": 7577101,
+    "rstimes-1.1.2-cp313-cp313-win_arm64.whl": {
+      "sha256": "5bfdcbf6a1a9b4d01387314b9c925aa4dc7f2c760f476e63cadde2ddfdb3c876",
+      "size": 7719237,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/06/e9/24cd2ae6e6518da745ebaa2dfbfffbfd8f226621aa6d7e1d6ba2e4864a05/rstimes-1.1.1-cp313-cp313-win_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/a3/41/2c347202c4866f16fa33d3a9d3be2ed2315a09c1267c6af00d95f27dc2b5/rstimes-1.1.2-cp313-cp313-win_arm64.whl",
       "tags": [
         "cp313-cp313-win_arm64"
       ],
       "native": "rstimes/_native.cp313-win_arm64.pyd",
-      "native_sha256": "c6e7152fbfbd70415d7b523e7038c4dbc86501c857181ee9456e50fb73a0c710"
+      "native_sha256": "60ecdfeb390ca4b368efb335c51bb6453e3fbe02eafa767c7ce7415a2bfca3ee"
     },
-    "rstimes-1.1.1-cp314-cp314-macosx_11_0_arm64.whl": {
-      "sha256": "ecced246409128e73a935d2c1c3d2360a97e487203a370d9ea9e6566c089b42a",
-      "size": 7349559,
+    "rstimes-1.1.2-cp314-cp314-macosx_11_0_arm64.whl": {
+      "sha256": "85227d484ae61d6bdc038e2173aadd9c9bfc6eca04189d4e5e52b8093ddac88b",
+      "size": 7552068,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/2b/c7/3baf3952592ceb1c92d0749e2c4572b31ce3ea594451dfa7030ff2db59b2/rstimes-1.1.1-cp314-cp314-macosx_11_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/85/fd/4904dbf738c641bca3f871332cb142beae094c9ec0039c40d37f10c47714/rstimes-1.1.2-cp314-cp314-macosx_11_0_arm64.whl",
       "tags": [
         "cp314-cp314-macosx_11_0_arm64"
       ],
       "native": "rstimes/_native.cpython-314-darwin.so",
-      "native_sha256": "90db5e10ea7077846afe0a4e353869a02ebd7e0c5276ead26195d2674c5cd553"
+      "native_sha256": "b3369bf3a5126122ac380d7830ff29b18654206c0ddd79b85c0324c40f693390"
     },
-    "rstimes-1.1.1-cp314-cp314-macosx_11_0_x86_64.whl": {
-      "sha256": "af73e10c3392e31d5a42be9ad4bdeb1bce9eff5ce25414b5ba53071fffaa21c9",
-      "size": 8072115,
+    "rstimes-1.1.2-cp314-cp314-macosx_11_0_x86_64.whl": {
+      "sha256": "3c53d0655f2ce02df5c26688aced08742e0b2e1d07886aed115aca3ef49068a8",
+      "size": 8302317,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/bd/47/254cfe7d0c10dcfd459b78e36b698f42c826b9fc5ac1f28462a53a800a3d/rstimes-1.1.1-cp314-cp314-macosx_11_0_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/4a/a7/4fb1f33c91e827fceb7d523b75de28743978eb74c265d74cc3ae4a414b34/rstimes-1.1.2-cp314-cp314-macosx_11_0_x86_64.whl",
       "tags": [
         "cp314-cp314-macosx_11_0_x86_64"
       ],
       "native": "rstimes/_native.cpython-314-darwin.so",
-      "native_sha256": "76acb3aabd0fb1c711f38d9183e86db8749b925f5b72a9f4fd8ee0c0bd9fb7d3"
+      "native_sha256": "40bd368afdcc997029507a1eaf5865f87035b969d02f9277eb651c630ef34d3d"
     },
-    "rstimes-1.1.1-cp314-cp314-manylinux_2_28_aarch64.whl": {
-      "sha256": "6e3d4bf235d8f5f2e1916739360672b4128c2262e0e93544637167566a2132e8",
-      "size": 7706339,
+    "rstimes-1.1.2-cp314-cp314-manylinux_2_28_aarch64.whl": {
+      "sha256": "5507d11faac7594ef8f55c63e919caca4e1161d197a40fb1dfa6073f2dba4c70",
+      "size": 7946211,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/ad/8c/f2af27109e707b16e85274fc30f80cc5f8dd3e03136b730801625596f69b/rstimes-1.1.1-cp314-cp314-manylinux_2_28_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/f7/bb/0c4f83064d4288c99a83fdf34a7c9e061657b0bc836dc3066bd474c28b3c/rstimes-1.1.2-cp314-cp314-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp314-cp314-manylinux_2_28_aarch64"
       ],
       "native": "rstimes/_native.cpython-314-aarch64-linux-gnu.so",
-      "native_sha256": "ea6bd1629751fb5679496d9a6b77fc0212f17accc65997acd3e9baddd99a8021"
+      "native_sha256": "3d200a97bfc4d73634c9807f8f66997484b8e5c6434edd4cce0015616a5b2ed8"
     },
-    "rstimes-1.1.1-cp314-cp314-manylinux_2_28_x86_64.whl": {
-      "sha256": "b128619223cf3a5d89d46a0c1c3f857b3d16ad5877143ca2dc6a06f3cd437d22",
-      "size": 8174133,
+    "rstimes-1.1.2-cp314-cp314-manylinux_2_28_x86_64.whl": {
+      "sha256": "ff2848648f94849234a6d3016f2e09b86f5d78185c2048ed30d38f490a4f422b",
+      "size": 8408021,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/e3/b6/fcf95ea1a2dffc2fbe6c1618d0ab97c6fe7a47e8b445d4697d15b056a20d/rstimes-1.1.1-cp314-cp314-manylinux_2_28_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/40/e4/bfe8d7f02a8e4d4a242b549649ae0d90f883b588e4da913e364575439e1b/rstimes-1.1.2-cp314-cp314-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp314-cp314-manylinux_2_28_x86_64"
       ],
       "native": "rstimes/_native.cpython-314-x86_64-linux-gnu.so",
-      "native_sha256": "bb49f9644e8d6f4699aad3807ed13af9e969aa1a15beef51f5e07cd6611d3218"
+      "native_sha256": "ad53c0504d9a4bc8fb5e53fc3545c3b3e2c0264b2206c4c6c65189e21a816c2d"
     },
-    "rstimes-1.1.1-cp314-cp314-musllinux_1_2_aarch64.whl": {
-      "sha256": "d1c70c629943ca39e4b2838915f8885ac24caf93aaef2c8370fd4c9ddec49f23",
-      "size": 7775421,
+    "rstimes-1.1.2-cp314-cp314-musllinux_1_2_aarch64.whl": {
+      "sha256": "cd263e0de1ecd98468c9e749e9627df7c30f6694a3ab072fd817d738b10e7e08",
+      "size": 8014230,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/0b/94/9da53784f9ae0d3ae77c0bfc8c759b4b9bcf75252aad382731c26634d9a1/rstimes-1.1.1-cp314-cp314-musllinux_1_2_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/d7/19/d0517d47c1c834a398c092ccfed6f6a16d39ec4711906d7b47e01232b0e3/rstimes-1.1.2-cp314-cp314-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp314-cp314-musllinux_1_2_aarch64"
       ],
       "native": "rstimes/_native.cpython-314-aarch64-linux-musl.so",
-      "native_sha256": "668f3703ee35887d151ea457cc9bdb3ae66febe8115019a3c705780b78b06e32"
+      "native_sha256": "fece36dd70305ec2a413dad7e773a12971cbac9c63d889f702bb0d02fac5f7c7"
     },
-    "rstimes-1.1.1-cp314-cp314-musllinux_1_2_x86_64.whl": {
-      "sha256": "70c1cd69b92c9d01276be6a00ac47de7ba64bcbe9d8c0fbcc3144188951dbbb2",
-      "size": 8370035,
+    "rstimes-1.1.2-cp314-cp314-musllinux_1_2_x86_64.whl": {
+      "sha256": "f6e75f263abeba416a85de47d4dea46873b1acf02dcdf648e553343037cdcc83",
+      "size": 8639899,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/87/b9/7a79ead6e91cf1f197123942a318f5e41090d49c2bdf4290047c8e1df14f/rstimes-1.1.1-cp314-cp314-musllinux_1_2_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/62/1d/ab8dcf5a6172fca7932ef2765da291acc80d699c1fd401219ae566b5f9c7/rstimes-1.1.2-cp314-cp314-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp314-cp314-musllinux_1_2_x86_64"
       ],
       "native": "rstimes/_native.cpython-314-x86_64-linux-musl.so",
-      "native_sha256": "0630a545703de422755e3139d8d773ca375ee29ee7489ef5fbd0a4475f88dc79"
+      "native_sha256": "0c8206c33a1b6a43a0baf8388f4b6dc02d843866eb59e82c642c82d5d3930e6b"
     },
-    "rstimes-1.1.1-cp314-cp314-win_amd64.whl": {
-      "sha256": "1c5e1c2cd48ef958dc35a26c397d59e6804550985d0d92b5d9777fca2416637d",
-      "size": 8427372,
+    "rstimes-1.1.2-cp314-cp314-win_amd64.whl": {
+      "sha256": "c528efacb691c64878a398e2b2b6f1cf62333c44881ae1bfaceacf044ac74383",
+      "size": 8604827,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/fc/d4/7b6ff8b200ad38e1557cb4b72b6ff76221c233fe5515dcb4fe16af42ee3c/rstimes-1.1.1-cp314-cp314-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/f2/d0/4de106d5609810789fee177ce7e276856f21c0b1b29f22694097e41b3d07/rstimes-1.1.2-cp314-cp314-win_amd64.whl",
       "tags": [
         "cp314-cp314-win_amd64"
       ],
       "native": "rstimes/_native.cp314-win_amd64.pyd",
-      "native_sha256": "40bd93ef969dbbb6d7e4afc695827d8a496625e58cc4a87d89912c6ff12ea2e0"
+      "native_sha256": "782463e689394a705532457f9ed7accee5a7c272557d29f48c9f85f475fd04f2"
     },
-    "rstimes-1.1.1-cp314-cp314-win_arm64.whl": {
-      "sha256": "6364592bbf79bbf19ba42fe04e9b4a2969c81bae37cc49aba74f9ba6dd9197bf",
-      "size": 7572662,
+    "rstimes-1.1.2-cp314-cp314-win_arm64.whl": {
+      "sha256": "78d7b965e40c8db42c6acfd60b325b21aa8c8abff46600115d24e3662fcb15a6",
+      "size": 7717078,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/b9/45/584d20ab9723f983af2b5e6ffbb388cf40529ddac1af3c28fbaf065ee8b5/rstimes-1.1.1-cp314-cp314-win_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/e8/77/b6100234dab3e371f8ef171fe12c9418ab3ec344f945adced4a426d7efe2/rstimes-1.1.2-cp314-cp314-win_arm64.whl",
       "tags": [
         "cp314-cp314-win_arm64"
       ],
       "native": "rstimes/_native.cp314-win_arm64.pyd",
-      "native_sha256": "1ce7ee58edf62a65164ecc2e70baa0e2d5fc49e7794394aa03a2792ab3a39d41"
+      "native_sha256": "c1f793e22496d28096a1636251b947169575bbb789680c0c6a68bbb1e1c71509"
     },
-    "rstimes-1.1.1-cp314-cp314t-macosx_11_0_arm64.whl": {
-      "sha256": "268080992b6c348b07e98b97475d7ade9cf2c9623a15b0df3f4e66d6f31b2285",
-      "size": 7324187,
+    "rstimes-1.1.2-cp314-cp314t-macosx_11_0_arm64.whl": {
+      "sha256": "27075c2fd2285bdb4be7004b5a5457792e8b38f75f2034faa329fcf3068538f7",
+      "size": 7531232,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/90/cd/5fa1cfa421da9bb518a0a3c28c202b03a344e7a69b62bc477434ec84d148/rstimes-1.1.1-cp314-cp314t-macosx_11_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/ff/b5/f8a9ffcb3d37bd941fc05170ffd542bb09e6e9f02ec3227181b8d6eacb4e/rstimes-1.1.2-cp314-cp314t-macosx_11_0_arm64.whl",
       "tags": [
         "cp314-cp314t-macosx_11_0_arm64"
       ],
       "native": "rstimes/_native.cpython-314t-darwin.so",
-      "native_sha256": "c613de1fda0cf712d195c1d834e4fe294ca4f6459ac9ef14e88a11a151e4b41d"
+      "native_sha256": "9be26cbc95975402665865c87d74423db7405e1694fb2acd059233d1841f14db"
     },
-    "rstimes-1.1.1-cp314-cp314t-macosx_14_0_x86_64.whl": {
-      "sha256": "d5ef8b799ffae756ab5100455cddab678bbae6d1af4d4e88384a9f6f6abc8851",
-      "size": 8041308,
+    "rstimes-1.1.2-cp314-cp314t-macosx_14_0_x86_64.whl": {
+      "sha256": "f05fbe2d37e44f976297d3de18334af1282e4c45051519cc70669c52516559bf",
+      "size": 8278485,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/a3/c9/e69441dc23e90929cf76fcf50e013c36faa456031d56702105b2d247cb1e/rstimes-1.1.1-cp314-cp314t-macosx_14_0_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/fa/7c/b45eb8cf13b6cc0beb4e9b9b56ea050421efef984331c4f38557c128fa57/rstimes-1.1.2-cp314-cp314t-macosx_14_0_x86_64.whl",
       "tags": [
         "cp314-cp314t-macosx_14_0_x86_64"
       ],
       "native": "rstimes/_native.cpython-314t-darwin.so",
-      "native_sha256": "6e9b5af8ae9effdaf35621c29400bf0dfe1ef71989a8eaef7c332a249e875aca"
+      "native_sha256": "f5e88ccd99b66bbbc1052906c5118eec38feddf88bfeac2a5327a96654955032"
     },
-    "rstimes-1.1.1-cp314-cp314t-manylinux_2_28_aarch64.whl": {
-      "sha256": "56ce1bee6ef50c6fb95911e08a73e9568059bb0547bc48aa2845d2bb9345fc61",
-      "size": 7684851,
+    "rstimes-1.1.2-cp314-cp314t-manylinux_2_28_aarch64.whl": {
+      "sha256": "0f583d6a6043cee439aabbe08e5a4a635066a928ffad143cf1f3e256d92fbaf6",
+      "size": 7925970,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/c8/ed/f7987dc3cc690a62229966c9b2ee7cf810d164ed0273a713be40c15b5277/rstimes-1.1.1-cp314-cp314t-manylinux_2_28_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/fe/5e/650568574246e7122b3b0b67c19237c4ced52a379ee566dae2f49bf48ba3/rstimes-1.1.2-cp314-cp314t-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp314-cp314t-manylinux_2_28_aarch64"
       ],
       "native": "rstimes/_native.cpython-314t-aarch64-linux-gnu.so",
-      "native_sha256": "627a959cd09c9362ff52394f2a61828ac43c58893ff678efb0b7874b3dd78e8d"
+      "native_sha256": "4e44b157077fa4e5013077885f4a3e54374c249b97b69e1b54ecaa9cba2a9727"
     },
-    "rstimes-1.1.1-cp314-cp314t-manylinux_2_28_x86_64.whl": {
-      "sha256": "46e6aeb312d304104c993bbae3632b05a1a3225d9a4e253145efb9ef5a00ec41",
-      "size": 8148311,
+    "rstimes-1.1.2-cp314-cp314t-manylinux_2_28_x86_64.whl": {
+      "sha256": "a9b0c001f05f91e17842fa2f27b8469016a6eeb82ccc5a2a6d665091e2266ef5",
+      "size": 8386485,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/00/0f/e893b4bac223e5724f74ba2edf76089fd40b72d590482ee80386112da4d2/rstimes-1.1.1-cp314-cp314t-manylinux_2_28_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/ad/9c/6d04e48e3f0342fd446d9d19a190d3ef551be2f059d4a7241cd9b2e7ed54/rstimes-1.1.2-cp314-cp314t-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp314-cp314t-manylinux_2_28_x86_64"
       ],
       "native": "rstimes/_native.cpython-314t-x86_64-linux-gnu.so",
-      "native_sha256": "873901000e4eec5b0793683be870d85a316dbd9c8df4e6c6a20b470150fd990c"
+      "native_sha256": "1d5d798f008a0ad57a8ba63b57b6445f8cfbd63334af4ead68fb6f4b9508c48b"
     },
-    "rstimes-1.1.1-cp314-cp314t-musllinux_1_2_aarch64.whl": {
-      "sha256": "a7492630e6653e0e26973698fe5f4401fca8532a9f9ebd75255d14602594ee2c",
-      "size": 7754987,
+    "rstimes-1.1.2-cp314-cp314t-musllinux_1_2_aarch64.whl": {
+      "sha256": "449444ed7cd6dbc7630f9e1969d7a14a313f0281a4fa7a9a39fadb3aa5c2136e",
+      "size": 7991391,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/2c/5f/294255cf73037cbdaced077feb0c0f62b078915ec7fc6eb888510853362d/rstimes-1.1.1-cp314-cp314t-musllinux_1_2_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/7f/bf/45cf22ee8e9de4240d7618ad083bc829db0329c68eb89c82e529c4affdab/rstimes-1.1.2-cp314-cp314t-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp314-cp314t-musllinux_1_2_aarch64"
       ],
       "native": "rstimes/_native.cpython-314t-aarch64-linux-musl.so",
-      "native_sha256": "c3d9564f1849c4104924bf3553732a6e489c18b8597ca44d830824585e24820d"
+      "native_sha256": "70bed9c491f86f4940eded51804c2643fbafec22d57db452e60aef003859b5bd"
     },
-    "rstimes-1.1.1-cp314-cp314t-musllinux_1_2_x86_64.whl": {
-      "sha256": "93fd0989a094999c7906c61158a8f29c68c98fe280e5a012331a4ffffec7f3e9",
-      "size": 8345418,
+    "rstimes-1.1.2-cp314-cp314t-musllinux_1_2_x86_64.whl": {
+      "sha256": "75a5cd9d58a15be09060cf05c107a06a3fe4f0dd9e07379693e7d987bab6cc85",
+      "size": 8622011,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/e5/d6/ba4ef41b452f0e09ae28796d43bec19ce3b17c07b8d8fca69074f3bdc7fd/rstimes-1.1.1-cp314-cp314t-musllinux_1_2_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/0e/89/dabdcd601d6b2022f7c1258acac6b1d2740f13ecad4b76882f9366e147eb/rstimes-1.1.2-cp314-cp314t-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp314-cp314t-musllinux_1_2_x86_64"
       ],
       "native": "rstimes/_native.cpython-314t-x86_64-linux-musl.so",
-      "native_sha256": "83f2814b0e23c6cb61b861de95bdb9bf9c89f7dfe73aa8e7ac89dd1641af9d6c"
+      "native_sha256": "6429e6703d28df8776e9cc043373c7e1995235e0bdd553bb9a6b51764e24e161"
     },
-    "rstimes-1.1.1-cp314-cp314t-win_amd64.whl": {
-      "sha256": "9fe0964f25dedfc4cf4307434c3654aff350e32e54a0000bd4c3dd00605d5941",
-      "size": 8407082,
+    "rstimes-1.1.2-cp314-cp314t-win_amd64.whl": {
+      "sha256": "91b11c60deef5b3bb48146aa968e146a693645b3feb9acea7287aada9f0f35b1",
+      "size": 8589643,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/6e/81/3304d35a41cbe679151834c38dbbe20887750b808b05d43f28e9e13e59c4/rstimes-1.1.1-cp314-cp314t-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/d1/f2/9be63542641097804e1105b8b557c92d745fff0b07c4080fc320136e081e/rstimes-1.1.2-cp314-cp314t-win_amd64.whl",
       "tags": [
         "cp314-cp314t-win_amd64"
       ],
       "native": "rstimes/_native.cp314t-win_amd64.pyd",
-      "native_sha256": "9fa9e23562afe84913fb3c215eba21c2c48d213ec663e7247943cbbdea275e1d"
+      "native_sha256": "1e8b75147688a79948991dca4342dc8cc775df33dedf4bb1f7e5dfd3c40fb118"
     },
-    "rstimes-1.1.1-cp314-cp314t-win_arm64.whl": {
-      "sha256": "1dca1823c926a615d69d784e8d8266ddea3cc3b33198924c1cebddc92ec96cfd",
-      "size": 7546501,
+    "rstimes-1.1.2-cp314-cp314t-win_arm64.whl": {
+      "sha256": "2e3322bad848e7f9e7665d23e2178cb5f352d7e3594492eb703ba490351525d6",
+      "size": 7699791,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/bc/bf/60b693945326d0eab5922bece4765cbee8e3c341fea2c73a0d8a76c1e557/rstimes-1.1.1-cp314-cp314t-win_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/cd/30/f9dc046cb39beacf0e060208ce4241528af05462ce497c66a67d673a4b71/rstimes-1.1.2-cp314-cp314t-win_arm64.whl",
       "tags": [
         "cp314-cp314t-win_arm64"
       ],
       "native": "rstimes/_native.cp314t-win_arm64.pyd",
-      "native_sha256": "57e46fa3e88a67858eedc2dd8d915db2cdcc5028673904bbe9aed548ef950a6b"
+      "native_sha256": "fa819fa28ae4eaed86faa0aab1de7ee7b5eb95928bd783c434fb157b3fbdd3f9"
     },
-    "rstimes-1.1.1-cp315-cp315-macosx_11_0_arm64.whl": {
-      "sha256": "f5a1a4a303e27a96ec0df09a30410f6b04b230003b5b226ee151d3fe44b4f142",
-      "size": 7350441,
+    "rstimes-1.1.2-cp315-cp315-macosx_11_0_arm64.whl": {
+      "sha256": "f983365a5e53050da30f71ae47f213b7d861636a2b42d75e05b4a00dc805fc3c",
+      "size": 7551797,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/9e/6f/2d5aa474ae383799cc6c9e72552b38665b0aaec9a7596c8d91a979f8a970/rstimes-1.1.1-cp315-cp315-macosx_11_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/c1/f5/0990fc4d80e4add605d6881d1223a4942fed9e9525391ef08dd76c104f4e/rstimes-1.1.2-cp315-cp315-macosx_11_0_arm64.whl",
       "tags": [
         "cp315-cp315-macosx_11_0_arm64"
       ],
       "native": "rstimes/_native.cpython-315-darwin.so",
-      "native_sha256": "dfa178023375664d10e49fb164913fbc8afbaa4e2a1f807fcde5f765a36310c7"
+      "native_sha256": "68ea2d16e3d1fdd95d9bdaa3ca444b4317cf09fc36a649211c45439961a635e9"
     },
-    "rstimes-1.1.1-cp315-cp315-macosx_11_0_x86_64.whl": {
-      "sha256": "0c2788f5d9b11622a50042421ef6904ea01ceccca3bbe2eb33352ee1a98bc361",
-      "size": 8072234,
+    "rstimes-1.1.2-cp315-cp315-macosx_11_0_x86_64.whl": {
+      "sha256": "d5be859d7227f0925fb601953bf21ad94808502349655efe329e6da92aaab4bd",
+      "size": 8302264,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/d0/d8/5b24990232955d21da91021214d4e8edfdc76e5e3adfcc47bc5c657e9ec4/rstimes-1.1.1-cp315-cp315-macosx_11_0_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/80/66/847ed7a01f8df439ab8aee6973ed811eaec8a9eba87916f58548d340aefc/rstimes-1.1.2-cp315-cp315-macosx_11_0_x86_64.whl",
       "tags": [
         "cp315-cp315-macosx_11_0_x86_64"
       ],
       "native": "rstimes/_native.cpython-315-darwin.so",
-      "native_sha256": "ffe04cc3ebc393357a5d39f56bbed3ea55689d38423b246bc7eca6a46d91ff18"
+      "native_sha256": "7f34495862e6ccd4b01d60656ab289d92fae1bdf5325c71d0ef3a6ddc1ea06f9"
     },
-    "rstimes-1.1.1-cp315-cp315-manylinux_2_28_aarch64.whl": {
-      "sha256": "f9f596e6bdf18170afe6ff6836c81334392c0b925879873598aed214022f4ebb",
-      "size": 7707785,
+    "rstimes-1.1.2-cp315-cp315-manylinux_2_28_aarch64.whl": {
+      "sha256": "9c8baff685aafdbded76e6b66459aba167edd5d909e2b5c1cb156dd8415829f3",
+      "size": 7945196,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/43/cd/c222a4820977454b976cea16d43a47deb76ce5c53a891c6547dfc9aeb420/rstimes-1.1.1-cp315-cp315-manylinux_2_28_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/cc/32/64f26691643bdbad38807467ff8aa1168f4efcadc457b881e5ee1dfa6138/rstimes-1.1.2-cp315-cp315-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp315-cp315-manylinux_2_28_aarch64"
       ],
       "native": "rstimes/_native.cpython-315-aarch64-linux-gnu.so",
-      "native_sha256": "9233ba8cbd7d004c7f33e859e0963c74165cfc79201907ba6ca788cb8aade24a"
+      "native_sha256": "a7a11e5ac2345c32351851efb3ff6976912288bd867a8fa86b0da9d193bd1b35"
     },
-    "rstimes-1.1.1-cp315-cp315-manylinux_2_28_x86_64.whl": {
-      "sha256": "64d6272bcf27fcb2d2b33ee3ba7e6ab0e28408fbb4f7fa28427a583ccdaf9667",
-      "size": 8173872,
+    "rstimes-1.1.2-cp315-cp315-manylinux_2_28_x86_64.whl": {
+      "sha256": "b4a40a2b38447673f2029245fe742ab6d88fa79e12745338612ce0d828646f6d",
+      "size": 8408149,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/d5/dc/12e3338288e160a7d5455f68e68f69e7095a12692f5bca41ab3d82c01102/rstimes-1.1.1-cp315-cp315-manylinux_2_28_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/26/7e/f22083b97c01592c5d36beb4b1c6ebd43f0f11a734be91ead2a0f603e799/rstimes-1.1.2-cp315-cp315-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp315-cp315-manylinux_2_28_x86_64"
       ],
       "native": "rstimes/_native.cpython-315-x86_64-linux-gnu.so",
-      "native_sha256": "8b5f42ee54eeecbdbe5a1a5312d580bf6b6e87acc108ac73fd1e613225529de0"
+      "native_sha256": "40471eb5b01b56ca1a267dfbc06fb29d5a1f55c2b10aec3bd654f65d6636a746"
     },
-    "rstimes-1.1.1-cp315-cp315-musllinux_1_2_aarch64.whl": {
-      "sha256": "fcb24853a4e50b1389746d53dfbb343061f45a76faf70007604bc920bc7e7f9b",
-      "size": 7774171,
+    "rstimes-1.1.2-cp315-cp315-musllinux_1_2_aarch64.whl": {
+      "sha256": "81aeffb7f5c1e489ac2516194d02293779288ee5ca2b4bbcc5f3a6d3ed449ad8",
+      "size": 8014451,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/b9/cf/4bc580080cde31abba5fa5d5452501beda938a3eee1faebbbb0b6155fab3/rstimes-1.1.1-cp315-cp315-musllinux_1_2_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/68/54/5a3b4e9215a43d8507bdfcdfad9837e12586690b09d20a99f786d6f3c139/rstimes-1.1.2-cp315-cp315-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp315-cp315-musllinux_1_2_aarch64"
       ],
       "native": "rstimes/_native.cpython-315-aarch64-linux-musl.so",
-      "native_sha256": "c74d8042fa7e934c96088bbaa06b0988c021e715e603c00f3422b42d2c24a181"
+      "native_sha256": "3c18e1914287e3d36f1d5aded6c7bc23623b55139c8ca9de0cc39d28326b552b"
     },
-    "rstimes-1.1.1-cp315-cp315-musllinux_1_2_x86_64.whl": {
-      "sha256": "a503ecbfcc9e1768b0bcecdfb7c50d31fe8cccde86edfc8af0c602586d168f3a",
-      "size": 8369039,
+    "rstimes-1.1.2-cp315-cp315-musllinux_1_2_x86_64.whl": {
+      "sha256": "b0f75ee47b0e04e8448ac4078aa7f8e383d6fbb581ebc1c40438d690ebda381e",
+      "size": 8639392,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/6c/f1/3ee16496f21fe342dd856dec708dc2d9b0075c99e2461d437c41c38cc960/rstimes-1.1.1-cp315-cp315-musllinux_1_2_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/36/46/4c44fee1f9ff223c9026705665c4b8361b8443475be02e157ace44992b39/rstimes-1.1.2-cp315-cp315-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp315-cp315-musllinux_1_2_x86_64"
       ],
       "native": "rstimes/_native.cpython-315-x86_64-linux-musl.so",
-      "native_sha256": "81c13271071ed3206f0ada36c79dc4e737358529cb75cd29d7636f651c313185"
+      "native_sha256": "83f9902ddf46965d6232b1525c2e46c28e073b055bfec44ed6f28ddf6ec60b05"
     },
-    "rstimes-1.1.1-cp315-cp315-win_amd64.whl": {
-      "sha256": "d5e0570ee339cd7a9fa5a8540568bf60fbfbea7dc1a8cf48389692d1756ba752",
-      "size": 8428228,
+    "rstimes-1.1.2-cp315-cp315-win_amd64.whl": {
+      "sha256": "e4bd8ee6b8b93cce38f0f8a59adbfbb9942e8676fd25ef044275b86a6246a1a3",
+      "size": 8605458,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/f4/b5/b9b58ea7b352e68ab8605ac810fc492a4a41405337d07c5338906545a735/rstimes-1.1.1-cp315-cp315-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/c8/25/69147691ce02e88286aa3ce6684750c92ff5559c3858c6854962efbec16b/rstimes-1.1.2-cp315-cp315-win_amd64.whl",
       "tags": [
         "cp315-cp315-win_amd64"
       ],
       "native": "rstimes/_native.cp315-win_amd64.pyd",
-      "native_sha256": "ebdd596c2c51db6fc6952b8f56605a2019f981ef0c517fedcf38e36cc0c59cd9"
+      "native_sha256": "d809443cedab9756d96180e3a551cc416578ffbfdd9d5a29b55aaf40c60b8d39"
     },
-    "rstimes-1.1.1-cp315-cp315-win_arm64.whl": {
-      "sha256": "18513e9fa8d8de53b2867be65e646f85d873ef9879cf3c097ad7f7a94f222ca6",
-      "size": 7572111,
+    "rstimes-1.1.2-cp315-cp315-win_arm64.whl": {
+      "sha256": "a589767b29c5b5274c11ffe55912638ac317be4c7eb92d1f73a03d48ea06e50f",
+      "size": 7717692,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/2c/13/540efa3b91cf87245df963f6c3806b3e77b9d030d87ac31a3c05c3cde522/rstimes-1.1.1-cp315-cp315-win_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/08/f5/24e8d2ea0c2e378ff31209d850ec9eecc6ad82e80a4d114178c91043563a/rstimes-1.1.2-cp315-cp315-win_arm64.whl",
       "tags": [
         "cp315-cp315-win_arm64"
       ],
       "native": "rstimes/_native.cp315-win_arm64.pyd",
-      "native_sha256": "6bcbd26bc69c01e01d3a37a779bd9724977bb745f5b4ba55d06e688b9b7428de"
+      "native_sha256": "ef1e0377849d086324c994d10fbd5be96fea8824f4caab8956aa877d66a58afd"
     },
-    "rstimes-1.1.1-cp315-cp315t-macosx_11_0_arm64.whl": {
-      "sha256": "bdae2317de73e15172da69821a8edc08c0095269e347fcaf6aadf616cf7dce1f",
-      "size": 7324371,
+    "rstimes-1.1.2-cp315-cp315t-macosx_11_0_arm64.whl": {
+      "sha256": "c0812a7fb474e0a26a8cea36f3aa0393ce0ad0bd45522cd3abf447f3ddc4dc08",
+      "size": 7531155,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/76/e5/f739a58fe1a46d4d85268547991eb5a27a50c413b0909ba5d62e1e871cc2/rstimes-1.1.1-cp315-cp315t-macosx_11_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/ae/5c/a7efe1a44b53c13a2e7aed9bad13224f73858c1807ce1a783a93ce4aada1/rstimes-1.1.2-cp315-cp315t-macosx_11_0_arm64.whl",
       "tags": [
         "cp315-cp315t-macosx_11_0_arm64"
       ],
       "native": "rstimes/_native.cpython-315t-darwin.so",
-      "native_sha256": "2f03c9ac7041f73061849f84dee2bad9e3d6f3e27eaca57b8ce990e01e0e1f1c"
+      "native_sha256": "25c86396a6353b0ee829b0e30e52447a63c2ba397203cf2ea778d1264ce0cf96"
     },
-    "rstimes-1.1.1-cp315-cp315t-macosx_14_0_x86_64.whl": {
-      "sha256": "2b6841f43fd489e458f9b6303f80b1f8c4a689fda394ca54b2d556dc74898639",
-      "size": 8041499,
+    "rstimes-1.1.2-cp315-cp315t-macosx_14_0_x86_64.whl": {
+      "sha256": "c851c3a22ca62e0ee266f5724103746e8f02d20eda1328671b3deb04f7e9d2cd",
+      "size": 8278458,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/94/bc/ff9c508276de41a2d21e5d64abcaafbfae687be4b5aedebd1c08080a2057/rstimes-1.1.1-cp315-cp315t-macosx_14_0_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/40/7b/d97c92e46a4e56c313306dd768b36240e8455bcf70b28da77491e7756d58/rstimes-1.1.2-cp315-cp315t-macosx_14_0_x86_64.whl",
       "tags": [
         "cp315-cp315t-macosx_14_0_x86_64"
       ],
       "native": "rstimes/_native.cpython-315t-darwin.so",
-      "native_sha256": "4ea4ecb89805bd74c16e76e3ee909afec8f199ec9a1727359f15276ebc2bd7b6"
+      "native_sha256": "a2212c3b6eb3a6adbacfd2bc82634170550c3dd1c02135e0adb7b81faa534e55"
     },
-    "rstimes-1.1.1-cp315-cp315t-manylinux_2_28_aarch64.whl": {
-      "sha256": "bd87e9d8e8be171b2db474db01ea8e7911ab66e3fffa04d48cd509457c355279",
-      "size": 7685645,
+    "rstimes-1.1.2-cp315-cp315t-manylinux_2_28_aarch64.whl": {
+      "sha256": "abbfff61bc57ded44e264934fa43a2e686058897ec17b3c82564e09a08dd0bc9",
+      "size": 7925219,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/5e/f4/da3ea2fe0df832e0008a2554fd489c0b75d72ff97f383f6082e2505be5c3/rstimes-1.1.1-cp315-cp315t-manylinux_2_28_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/cd/fc/da759f3cabe66dd324c05806610cc235f368d4c58d5f18bf227c398753eb/rstimes-1.1.2-cp315-cp315t-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp315-cp315t-manylinux_2_28_aarch64"
       ],
       "native": "rstimes/_native.cpython-315t-aarch64-linux-gnu.so",
-      "native_sha256": "b7964307e61618935255c62a4ecd152f1515918a353eda1540e0c10dddbe4759"
+      "native_sha256": "92131895c5c82a7f8cc34864aed1edbf021df4deef67f61b3cb38a2c46c5ef89"
     },
-    "rstimes-1.1.1-cp315-cp315t-manylinux_2_28_x86_64.whl": {
-      "sha256": "1a62c1c6fbd37acc2bc0e623c0aefb6e4fa6ce9aae8af527f0a57834591d2818",
-      "size": 8149296,
+    "rstimes-1.1.2-cp315-cp315t-manylinux_2_28_x86_64.whl": {
+      "sha256": "5a69df8982e46e773aaf840992da134bcfa6815347b1df0bdac443a21c51b565",
+      "size": 8386789,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/b5/10/4c5122a65d9ad344a581d725646bca905d1cecd3cfafbc09b3b4bd77971f/rstimes-1.1.1-cp315-cp315t-manylinux_2_28_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/eb/00/269cd1f3a450461e8532ab0efc75482559aea6aa471fc615329c4a65dc48/rstimes-1.1.2-cp315-cp315t-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp315-cp315t-manylinux_2_28_x86_64"
       ],
       "native": "rstimes/_native.cpython-315t-x86_64-linux-gnu.so",
-      "native_sha256": "3dd579bb28f00aa65bf9870cc39441cadae2ed41ec52116b42a581149513b4b8"
+      "native_sha256": "f0ace4c6da4502cb5a42835d9f592801321eecea4e978c585cc2e9ff24c97c23"
     },
-    "rstimes-1.1.1-cp315-cp315t-musllinux_1_2_aarch64.whl": {
-      "sha256": "5c49b35b0ca7c87880eb771ded5b65efaf5325294d8bef6f1535ec379115ac13",
-      "size": 7755367,
+    "rstimes-1.1.2-cp315-cp315t-musllinux_1_2_aarch64.whl": {
+      "sha256": "09a6e2ab757e49b042c8d518e0cf2a14567c60c37b1d95e8c335c8cc4decc4bd",
+      "size": 7992035,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/ff/bd/513b711911ceaa931ca1636d49fa4b09fb25968c25c032efa7e564336270/rstimes-1.1.1-cp315-cp315t-musllinux_1_2_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/53/aa/896929c08caf43af058a6a3e57f64b915b1e5549aabda7f7d84f12baa254/rstimes-1.1.2-cp315-cp315t-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp315-cp315t-musllinux_1_2_aarch64"
       ],
       "native": "rstimes/_native.cpython-315t-aarch64-linux-musl.so",
-      "native_sha256": "b56f4fe8ae8a82d1cbe1c9cb9d8dec346a74c303c540697f30c11685e117661b"
+      "native_sha256": "69489cd9d5e0e2224bce0acb33920ee0de78bf832e28246ec29259c99a10e3b9"
     },
-    "rstimes-1.1.1-cp315-cp315t-musllinux_1_2_x86_64.whl": {
-      "sha256": "278ad8cc9c17e83c2be960ce344f556abc37c5ccbc305c50f113b296dafb9fb6",
-      "size": 8345440,
+    "rstimes-1.1.2-cp315-cp315t-musllinux_1_2_x86_64.whl": {
+      "sha256": "76d2b38a4ba601036f3fdc649a6f11a9c98003accba8bba2ff2753498a4f795e",
+      "size": 8621533,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/2c/5c/b01cf36298f0ed62a344319eb12c38fec14a869a8b057457c42e94b7c2da/rstimes-1.1.1-cp315-cp315t-musllinux_1_2_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/8d/5c/d38e2de2f8d1308f688bb7837d5bc1093dade742e649cc834e7239155a82/rstimes-1.1.2-cp315-cp315t-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp315-cp315t-musllinux_1_2_x86_64"
       ],
       "native": "rstimes/_native.cpython-315t-x86_64-linux-musl.so",
-      "native_sha256": "955e1c7be979ac56b9eb0ba97be7772998046c96154e8d211d18811b2511f3de"
+      "native_sha256": "55d3a8e9a3dac9f027f8e8f6a8cb77b646386f7dffba4243b6c06c486a838d6b"
     },
-    "rstimes-1.1.1-cp315-cp315t-win_amd64.whl": {
-      "sha256": "769dda7f01df3c31aa8273b5a33c5f04f3084068e697b78663a6f691565bc43f",
-      "size": 8407130,
+    "rstimes-1.1.2-cp315-cp315t-win_amd64.whl": {
+      "sha256": "0dc6a0e308ae4411c3ea4cc16d3184f895b88438ab61f5c38247694a217521fc",
+      "size": 8589977,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/fe/b7/274a64ef9408655d91ec24b69ca8516144acfe2c571a3b29ff507df7bed0/rstimes-1.1.1-cp315-cp315t-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/54/02/6fd736acabc7dc4d55c5f9154806e4eb7bd4a876bff07982e6b3973c1e7b/rstimes-1.1.2-cp315-cp315t-win_amd64.whl",
       "tags": [
         "cp315-cp315t-win_amd64"
       ],
       "native": "rstimes/_native.cp315t-win_amd64.pyd",
-      "native_sha256": "78ba36036832fc4a9d1be775bd6add9ce9f10ce71c7ae6ddffd05ebf2336ca11"
+      "native_sha256": "591edc0acc4ef1d05865193e4bc098def1129552157a56343d339b4db73fd399"
     },
-    "rstimes-1.1.1-cp315-cp315t-win_arm64.whl": {
-      "sha256": "1339fed250a21710eab45e25dda010648fa49026379a377522a36203bbedfb89",
-      "size": 7546028,
+    "rstimes-1.1.2-cp315-cp315t-win_arm64.whl": {
+      "sha256": "926d2e7a8bfd3f7624573eb4b91f5b96ca8a900107ebdd4b45a73dc2f35fcee8",
+      "size": 7700459,
       "packagetype": "bdist_wheel",
-      "url": "https://files.pythonhosted.org/packages/c6/40/4d76af4cc2fe6c0fc8515f685ba14332dffb48d1cceb17769dd2d4788926/rstimes-1.1.1-cp315-cp315t-win_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/6b/a3/76a6994cd36b1ba9d17bf63465eaee1be95c943115a24e5a944aa70857de/rstimes-1.1.2-cp315-cp315t-win_arm64.whl",
       "tags": [
         "cp315-cp315t-win_arm64"
       ],
       "native": "rstimes/_native.cp315t-win_arm64.pyd",
-      "native_sha256": "a0bc5fe1a605be1016070003a1feec87faf5f7145ad130784e4db9f96041aea7"
+      "native_sha256": "66dc254834722c070ad0d515b814e27a7b432e464561de109a595286ea7daf87"
     },
-    "rstimes-1.1.1.tar.gz": {
-      "sha256": "e832cf416a807873abfc0a0417e2556ba24af539ba9a552631604a12b176d82d",
-      "size": 985321,
+    "rstimes-1.1.2.tar.gz": {
+      "sha256": "3ea8b3a3be73bb9b272a5cf664c7df5d9c9b25a082c6efe7c70b5ca91a103234",
+      "size": 1008276,
       "packagetype": "sdist",
-      "url": "https://files.pythonhosted.org/packages/14/4b/573cf404496ee4bd69376d509b16cecc5a1df223573859455d6d2aad3e25/rstimes-1.1.1.tar.gz"
+      "url": "https://files.pythonhosted.org/packages/28/16/7bf6495c03285f3e32c99b490ea2fcccdfad0c800c472891be8876e7e934/rstimes-1.1.2.tar.gz"
     }
   },
   "common_package_files": {
-    "__init__.py": "671f5bd706db161e64ee7542ce28478f71082edea054ef84080fe25eaa493ebc",
-    "__init__.pyi": "67f10b3e51a85f7abb5e48d0e46f658cdbb1541a961adae282cd6bc4477f3270",
+    "__init__.py": "b13e11b167980399b8e80d3ee84ee6a4d312a2ce324bc2289558fd3b00819164",
+    "__init__.pyi": "ca559de535bb56754a946149dfbbc8988ec4b43899b7065101dc1425a60232ff",
     "_backend_types.pyi": "2e6089944b380143301df49dea0b56767c73138211ebce7b643e99513c025882",
-    "_class_protocol.py": "0b02272868e7a08aae332908418457a0e941986017af79191d9831b91f74cefd",
-    "_formatting.py": "73c13565a7c57e7fa61b1ed85b14c825b840d594c780487decf1474f4b484e79",
-    "_localization.py": "a0dfbcf7e6d2c0c1d4c90aa8f27c77597604d0246f159f81dd787e7a6dfe8f3f",
+    "_core/__init__.py": "033413bbddff5e7e988469d08c27b34c7b3291ee365b7dda4833f073c80cc4f3",
+    "_core/formatting.py": "9ab3b213b6d032c1cd34857e0f741b921de9b0958a8cbcd2ccb3f697163f2e99",
+    "_core/localization.py": "511d3a3cbc33106900d503e9382f0f9796bec55dddc0f109a0c516be5e18dbaa",
+    "_core/optional.py": "0bdab215b3fa1eb399532ce8be06f3ca29c88b8af4adfde9139644414635b95e",
+    "_core/polars_interop.py": "ffc63d223c3ce3f16bf641d54e071b4d1e9c90420e00e8b7381b895f52fd4bee",
+    "_core/protocol.py": "3fe18d176f3829f8413b37c9a7fc4704cd62b39db5b339b02767aa4caa72e19c",
+    "_core/pydt_calendar.py": "eb54c6fbebd82fa9179196d88fc031a0394f98e7194ac371c6d4d26f3a3837ae",
+    "_core/types.py": "b7750cf97fe880663072e742c7eca81e982fc71fb247f4a83671bdd1647ded4c",
     "_localization_sources.json": "ee6e3b3428910ea530f385bff27fea39d0556643e5239f0d3588ba9f0ddb1738",
-    "_native.pyi": "2a6a37cd9324700c23505930d6064fad0e74f24d25f72b7d13c91cf8f5295e49",
-    "_optional.py": "d0f22cf6d1fed1d2a67ae47338144458b28e7354efd60aa3aa5fb376de15e65b",
-    "_pddt_state.py": "e158e24dca5ca012737f55b6607e5878c00334bce01a0e9d4ec7c59f811a95ee",
-    "_pldt_state.py": "21ea00fa12e88e2c77fe15dbc11d06ab6e50833f89fb1423f6d59e8674203e56",
-    "_pldt_timezone.py": "a0ae73dbb555484c2d76a173fe199bfc98591d3d7b7544390ab5f148ea7e172a",
-    "_polars.py": "e571ce771eed77aba3a3573a0020f0bf66710c33b45dda4d2843d44878f7cc82",
-    "_range.py": "d11ee6725ec83f616ca16a71b48d34328735cee12b0920825d59a968df7a3413",
-    "_state_storage.py": "7e63376c323fe2668d3fdf0de5563d2e5074389a561e6123a4d6feae187a3a6e",
-    "delta.py": "7a1cedef9bb614e638a309064b68eef53c3c449bb16411f8fa04fe90962d3566",
-    "delta.pyi": "d1ba06f3cefa235a949205d342e366844561d226cb0d0df5e5d735e366853f0c",
-    "errors.py": "d062c9c5d1c1c4e5c79e3e6785346547dc461b9d88254b99bcea51c67cbd0066",
-    "errors.pyi": "891e1bc5d8c8f656e1cfd706e0e37287b8aad59a543d24750847cba69d4cd88f",
-    "parser.py": "dadb9c61f810f4350c4043b5935324d1732b6832a079e040d674ca2e26e5f653",
-    "parser.pyi": "e06492dd9d4007f261ccb36b5ca3588204811865eec81d6e89fe880ec4b47fa4",
-    "pddt.py": "693745dc577c23de1d1613269c787945b13651cc84a8f92a6561761c65743c35",
-    "pddt.pyi": "fc8782202605a318fd7ec4b57d42495dc6321bf356491e44c406b2cb833a41d0",
-    "pldt.py": "3e84acc1942209df665a0c387e0cf99f60bd5aa66f9d8b8d4fb24eec72091b8d",
-    "pldt.pyi": "beed6277127f2e0ef25e3c014b419307ed5479efe0428a284d4c6235fcf26fef",
+    "_native.pyi": "1487fd226b21b936e46e955aca22bdcca9178fefea60774672c155460f3380f2",
+    "_pddt/__init__.py": "1cb6a06a38fec53e1b1b666698351aa8b5f506b4718ea11aee4ee3eeebc2ea3b",
+    "_pddt/buffer.py": "7af9a0c2f2bfa4dd0258ceececca13baa7e0a2bef733b94fc8736ee8b72c3881",
+    "_pddt/compat.py": "0c84f7995b2e1433d7c3d0d16a25837502fe0bd94f5693e4bd379e2d03317463",
+    "_pddt/input.py": "a59ce9fbe4d423d33361441c6ea7a2fcdd4e87908e72e2722d37bfb10cf3f880",
+    "_pddt/ops.py": "48d95b308ade747db5761a962a6f4c3a5efc3da65ef62da706718e2f0ff58fc0",
+    "_pddt/range.py": "7ef2054ee773c8aeaab33b16efcc0b343acb7d984e312ee7832ee28d951634bc",
+    "_pddt/state.py": "2763265bc39a70f8d47c0f88a5c92d9d15d1b208f8f9ffc39ac677ea0773a3c3",
+    "_pldt/__init__.py": "8d5ceb1fb45be4ea8a7882427c57dce334ce9451d1e4908febbaa2e5f6e456a6",
+    "_pldt/input.py": "9bd559283f622090b1ac696fa3848da4b78472e85d249f4bd569189945d246d0",
+    "_pldt/namespaces.py": "a26d52649c3bacdf7257bb1c5aa34f2f8bc6af4dbb05d50ba1b1a742b89e4c48",
+    "_pldt/output.py": "3aa929e03402768f9ee19fbc6cdf624ca9a53fc755faf8c6da1edb17ebeb5c18",
+    "_pldt/pandas_interop.py": "1f30163c9167824847316b502427bcd6b6d26371635a63a8b3b1d8b9b6ea55e6",
+    "_pldt/period.py": "7c24d094b29cf57a21dc80ea593f20c43e3904f318f61ac9b2b49d96718ac96a",
+    "_pldt/query.py": "ec9c36aba4b96d477608f973ef7d410d99d7609c2254f1ab72f9639b8b63a764",
+    "_pldt/state.py": "ba95b188735cf6f8c56b4f423ac1586118fad23a0eb1a34d14ca0a667eae5471",
+    "_pldt/transform.py": "394720485ff0adbe61b1252cd8458e9e8944cd1ec6b758add319db141e97c3d5",
+    "_pldt/tz.py": "f3b6cfa9d0361eb3d9365fea5f3d64385ff93dc38187150deb7a46a4943fcd8a",
+    "delta.py": "380c4bc8576bbc2b33495792546cfd2372629c0c1a53ae81dabc53320d9786c2",
+    "delta.pyi": "9acdb4ca291c7538e13892568925cba52e2769e56462a8c9329fa23f8163739e",
+    "errors.py": "578ba8ed13e8ea84ec68f378f59ad2e8592dedec60b4649c1fdd2060b6732c70",
+    "parser.py": "c773d6d533d69c8c6dfe5d222bb36c8b208476a8c1064e6077359e621ea09512",
+    "parser.pyi": "f1eada8aec5463abbcf99e9701e56375104f32856fcd7c0feb52b487417de274",
+    "pddt.py": "8589f3cd4e834e30ca2845a21ddb1311f699806c90171e5fe1162b17a01d771f",
+    "pldt.py": "4d13e584fe5000c7916cced6ae1f04d8c7cd6424db63892e382703def720e1e3",
+    "pldt.pyi": "a50166ae90babb843a6136f4544ec0e6ecc5000ed28527e06f6f7edb1011efff",
     "py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "pydt.py": "8abd43195ab848ebb37797ee8a6e3ea09fa6f794cbf8543604063fa3c9ad85cf",
-    "pydt.pyi": "06206b37a7417e1d25517189753e25308d24f59066c464806de0ea2b9adc3f74"
+    "pydt.py": "32741e8f83b4a17664a7ee219490d14f49f5208e5f2474f8acf98f092d7dba43"
   }
 }

@@ -88,13 +88,15 @@ ValueError
 ```{doctest} pydt-process-local-zone
 >>> import os, subprocess, sys
 >>> program = '\n'.join([
+...     'import sys',
+...     'assert sys.flags.isolated and sys.flags.dont_write_bytecode',
 ...     'from rstimes import Pydt',
 ...     "local = Pydt(1970, 1, 1, 8).astimezone()",
 ...     "assert local.tzinfo.key == 'Asia/Shanghai' and local.is_local() is True",
 ...     "assert local.tz_convert('UTC').isoformat() == '1970-01-01T00:00:00+00:00'",
 ...     "assert Pydt(1970, 1, 1, tzinfo='America/New_York').is_local() is False",
 ... ])
->>> result = subprocess.run([sys.executable, '-I', '-c', program], env=dict(os.environ, TZ='Asia/Shanghai'), check=True, capture_output=True, text=True, timeout=20)
+>>> result = subprocess.run([sys.executable, '-I', '-B', '-c', program], env=dict(os.environ, TZ='Asia/Shanghai'), check=True, capture_output=True, text=True, timeout=20)
 >>> (result.returncode, result.stdout, result.stderr)
 (0, '', '')
 ```

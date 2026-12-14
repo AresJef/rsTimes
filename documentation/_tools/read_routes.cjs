@@ -18,6 +18,8 @@ const build = read(path.join(site, "_meta/build.json"));
 const current = build.product_version;
 const versions = Object.keys(build.exact_versions || { [current]: true });
 const runtimes = read(runtimesFile);
+const archivedRoutes = require("./archived_routes.cjs");
+const historical = new Map(versions.filter(v => v !== current).map(v => [v, archivedRoutes(site, v)]));
 const entries = new Map(read(path.join(data, "coverage.json")).entries.map(item => [item.path, item]));
 const examples = new Map(read(path.join(data, "examples.json")).examples.map(item => [item.id, item]));
 const plan = read(path.join(data, "reader-targets.json"));
@@ -137,10 +139,12 @@ async function pageReceipt(page) {
 }
 
 async function reader(page, exact, entry, runtime, cwd) {
-  const row = entries.get(entry);
-  const id = plan[entry];
-  const example = examples.get(id);
-  assert.ok(example.covers.includes(entry));
+  const version = new URL(exact("")).pathname.split("/").at(-2);
+  const archive = version === current ? null : historical.get(version)(entry);
+  const row = archive ? archive.row : entries.get(entry);
+  const id = archive ? archive.id : plan[entry];
+  const example = archive ? archive.example : examples.get(id);
+  if (!archive) assert.ok(example.covers.includes(entry));
   const leaf = row.page + ".html";
   const api = exact(leaf + "#" + row.anchor);
   const landing = exact(example.page.replace(/\.[^.]+$/, ".html") + "#" + id);
@@ -175,22 +179,27 @@ async function reader(page, exact, entry, runtime, cwd) {
       ? el.nextElementSibling.nextElementSibling.querySelector("pre").textContent.trimEnd()
       : null,
   }));
+  assert.equal(await block.count(), 1);
+  assert.ok(await block.isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const copy = block.locator("button.copybtn");
   assert.equal(await copy.getAttribute("aria-label"), "Copy code");
   await copy.click();
   const clipboard = (await page.evaluate(() => navigator.clipboard.readText())).trimEnd();
   assert.equal(clipboard, code);
   assert.notEqual(expected, null);
-  if (entry in outputs) assert.equal(expected, outputs[entry]);
-  const controls = assertions[entry] || [];
+  if (archive) assert.equal(expected, archive.output);
+  else if (entry in outputs) assert.equal(expected, outputs[entry]);
+  const controls = archive ? [] : assertions[entry] || [];
   const stdout = run(runtime, [clipboard, ...controls].join("\n"), cwd, entry);
   assert.equal(stdout, expected);
   return { entry, case: id, viewport: page.viewportSize(), source, before, after, link,
            clipboard, clipboard_sha256: hash(clipboard), stdout, controls };
 }
 
-async function withPage(browser, base, width, use) {
+async function withPage(browser, base, width, use, javaScriptEnabled = true) {
   const context = await browser.newContext({
+    javaScriptEnabled,
     viewport: { width, height: width === 390 ? 844 : 900 },
     permissions: ["clipboard-read", "clipboard-write"],
   });
@@ -244,6 +253,37 @@ async function main() {
       const desktop = version === current ? currentDesktop : retainedDesktop;
       report.runtimes[version] = { full: runtimeIdentity(runtime, version, work, false) };
       for (const width of [1440, 390]) {
+        for (const enabled of [false, true]) {
+          await withPage(browser, base, width, async page => {
+            for (const leaf of ["api/index.html", "troubleshooting.html"]) {
+              await page.goto(exact(leaf));
+              assert.ok(await page.locator("main").isVisible());
+              assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+              if (version !== current) continue;
+              const rows = page.locator("[data-filter-row]");
+              assert.ok(await rows.count());
+              assert.equal(await page.locator("[data-filter-row]:visible").count(), await rows.count());
+              if (enabled) {
+                const field = page.locator("[data-filter-input]");
+                await field.fill("zzzz_no_match_zzzz");
+                await page.locator("[data-filter-row]:visible").first().waitFor({state: "hidden"});
+                await field.fill("");
+                assert.equal(await page.locator("[data-filter-row]:visible").count(), await rows.count());
+              }
+            }
+            if (!enabled) {
+              for (const entry of width === 1440 ? desktop : mobile) {
+                const item = version === current ? examples.get(plan[entry]) : historical.get(version)(entry).example;
+                await page.goto(exact(item.page.replace(/\.[^.]+$/, ".html") + "#" + item.id));
+                const block = page.locator('[id="' + item.id + '"]');
+                assert.equal(await block.count(), 1);
+                assert.ok(await block.isVisible());
+                await block.locator("pre").selectText();
+                assert.ok(await page.evaluate(() => getSelection().toString().trim().length > 0));
+              }
+            }
+          }, enabled);
+        }
         await withPage(browser, base, width, async page => {
           for (const entry of width === 1440 ? desktop : mobile) {
             report.readers.push({ version, ...await reader(page, exact, entry, runtime, work) });

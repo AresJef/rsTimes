@@ -1,9 +1,12 @@
-# Create a single date and time with Pydt
+# Work with scalar dates using Pydt
 
-A `Pydt` is a Python datetime subclass. It stores microseconds and uses
-years 1 through 9999.
+`Pydt` is a `datetime.datetime` subclass with microsecond precision (years `1` through `9999`), calendar-aware moves, period boundaries, rounding grids, and boundary counting. Use `Pydt` for single timestamps; use [Pddt](pddt.md) or [Pldt](pldt.md) for columns.
 
-## Create a datetime from its fields
+---
+
+## Create a `Pydt` from fields, epochs, or factories
+
+Build a naive wall-clock `Pydt` from calendar fields, or pass `tzinfo` when the fields belong to a specific zone (see [Pydt timezones and interop](pydt-timezones-interop.md)):
 
 (pydt-build-a-wall-clock)=
 ```python
@@ -19,10 +22,9 @@ print(opening.isoformat())
 2024-02-29T09:30:00
 ```
 
-The value has no timezone. Pass `tzinfo` when the fields describe a
-particular local time. See [attach or convert a timezone](pydt-timezones.md).
+### Wall-clock coordinates versus Unix instants
 
-## Choose wall-clock seconds or a Unix instant
+`fromseconds` and `frommicroseconds` measure elapsed time on a naive 1970 wall clock and attach `tz` afterward. `fromtimestamp` interprets Unix epoch seconds as a UTC instant and displays it in `tz` (or local clock without a zone if omitted; use `utcfromtimestamp` for UTC):
 
 (pydt-clock-seconds-versus-unix-seconds)=
 ```python
@@ -42,13 +44,9 @@ print(instant.isoformat())
 1970-01-01T08:00:00+08:00
 ```
 
-`fromseconds` sets the clock relative to a naive 1970 epoch and attaches
-the selected zone. `frommicroseconds` uses that same coordinate and takes
-an integer count. `fromtimestamp` takes Unix epoch seconds and expresses
-the instant in the selected zone. Without a zone it returns the local
-clock without timezone metadata. Use `utcfromtimestamp` for UTC output.
+### Combine a date and a clock
 
-## Combine a date with a clock
+`Pydt.combine(date, time)` defaults a missing date to today and a missing time to midnight, keeping `time.tzinfo` and `fold` unless you pass an explicit `tz`:
 
 (pydt-combine-calendar-and-clock)=
 ```python
@@ -68,28 +66,245 @@ print(meeting.isoformat())
 2024-05-07T09:30:00
 ```
 
-The first argument supplies the calendar date. The second supplies the
-clock, including its timezone and fold when present. A missing date
-uses today. A missing clock uses midnight. An explicit timezone gives
-the result that timezone's interpretation of the clock fields.
+### Choose a factory for other inputs
 
-## Choose a factory for the source value
+| Source | Factory | Key behavior |
+| --- | --- | --- |
+| Python `date` | `Pydt.fromdate(d)` | Reads year, month, day at `00:00:00`. |
+| Python `datetime` | `Pydt.fromdatetime(dt, tz=...)` | Preserves clock; explicit `tz` reinterprets the wall clock in `tz`. |
+| NumPy `datetime64` | `Pydt.fromdatetime64(tick)` | Reads declared NumPy unit and floors to whole microseconds. |
+| Ordinal / ISO / day-of-year | `fromordinal`, `fromisocalendar`, `fromdayofyear` | Ordinal starts at `1` (`0001-01-01`). Values below `1` (such as `doy=0`, `week=0`, or `weekday=0`) raise `ValueError`; only upper out-of-range day-of-year or ISO week/weekday values clamp to the final valid day (for example, `fromdayofyear(2024, 367)` returns `2024-12-31`). |
+| Text | `parse`, `fromisoformat`, `strptime` | See [Parse dates](parsing.md). |
+| Current clock | `now(tz)`, `today()`, `utcnow()` | `now()`/`today()` return naive local time; `utcnow()` returns aware UTC. |
 
-| Source | Factory |
+Integer factories and date fields accept integers (`int`) and reject `bool` and `float`.
+
+---
+
+## Shift calendar dates and replace fields
+
+### Clamping selectors (`to_datetime`, `to_next_month`) versus strict `replace`
+
+Calendar selectors clamp days within the valid `1..31` field domain to the target month's last valid day (for example, `month=2, day=31` becomes `Feb 29`, while `day=0` or `day=32` raises `ValueError`; `None` keeps the current field and `0` explicitly sets a clock field to zero). Standard `replace(...)` is strict and raises `ValueError` on invalid combinations such as February 31:
+
+(pydt-select-day-in-short-month)=
+```python
+from rstimes import Pydt
+
+start = Pydt(2024, 1, 31, 16, 30)
+result = start.to_datetime(month=2, day=31)
+print(result.isoformat())
+```
+
+**Output**
+
+```text
+2024-02-29T16:30:00
+```
+
+(reader-pydt-month-and-fields)=
+```python
+from rstimes import Pydt
+
+source = Pydt.parse('2024-01-31 14:30')
+moved = source.to_next_month()
+edited = source.to_datetime(month=2, day=31, hour=9)
+print(moved.strftime('%Y-%m-%d %H:%M'))
+print(edited.strftime('%Y-%m-%d %H:%M'))
+```
+
+**Output**
+
+```text
+2024-02-29 14:30
+2024-02-29 09:30
+```
+
+| Method family | Action |
 | --- | --- |
-| Python date | `fromdate` reads year, month, and day and starts at midnight. |
-| Python datetime | `fromdatetime` retains its clock. An explicit zone reinterprets the clock fields in that zone. |
-| NumPy datetime64 | `fromdatetime64` reads its declared unit and takes the earlier microsecond tick. |
-| Ordinal day | `fromordinal` uses 1 for 0001-01-01. |
-| ISO week date | `fromisocalendar` uses weekday 1 through 7. A week or weekday above the supported range fits the final valid one. |
-| Day of year | `fromdayofyear` starts at 1. A value above the year's last day selects the last day. |
-| Ordinary date text, ISO text, or a known format | `parse`, `fromisoformat`, or `strptime`. See [parse dates](parsing.md). |
+| `to_year`, `to_quarter`, `to_month` | Move by a signed offset and optionally pin month/day inside the target period (`to_quarter` month is `1..3`). |
+| `to_weekday`, `to_day` | Move by weeks or days (Monday = `0`). |
+| `to_curr_*`, `to_prev_*`, `to_next_*` | Jump to the current, previous, or next period. |
+| `to_monday` … `to_sunday`, `to_yesterday`, `to_tomorrow` | Pick a weekday in the current week or an adjacent calendar day. |
+| `add(...)`, `sub(...)` | Apply whole integer calendar and clock amounts (combines relative months first, then days/clock). |
 
-Use `now(tz)` to read the current clock in a chosen zone. With no zone,
-`now()` and `today()` return the complete local date and time, with no
-timezone attached. `utcnow()` returns an aware UTC value.
+(pydt-add-two-calendar-days)=
+```python
+from rstimes import Pydt
 
-Date fields and integer factories accept integers and the integer-index
-protocol. Booleans and floats are rejected for those roles. The seconds
-factories have their own numeric input rules. The [scalar factory reference](../api/reference/rstimes/pydt/index.rst)
-has the complete signatures.
+due = Pydt(2024, 2, 28, 9)
+moved = due.add(days=2)
+print(moved.isoformat())
+```
+
+**Output**
+
+```text
+2024-03-01T09:00:00
+```
+
+Keep three boundaries in mind:
+
+- **Year range exceptions**: Moving outside years `1` through `9999` raises `OverflowError` on `Pydt` calendar methods (`add`, `sub`, `to_*`), whereas `Pydt + Delta(...)` and `Pydt - Delta(...)` raise `ValueError` (`year 10000 is out of range` or `year 0 is out of range`).
+- **DST spring-forward gap**: When a calendar move on a regional-timezone `Pydt` lands inside a nonexistent wall-clock gap, `Pydt` adjusts in the direction of movement (for example, moving forward across `2024-03-10 02:30` in `"America/New_York"` lands at `03:30-04:00`, while moving backward lands at `01:30-05:00`).
+- **Fractional shifts**: Use [`Delta`](delta.md) for fractional or nanosecond adjustments (`Pydt` rounds the final result once to microseconds, ties to even).
+
+### Inspect calendar properties
+
+Properties such as `day_of_year`, `days_in_month`, `quarter`, `is_leap_year`, and `is_long_year` read calendar metadata directly, while `weekday()` follows Python `datetime` (`0` = Monday):
+
+(pydt-read-day-of-year)=
+```python
+from rstimes import Pydt
+
+value = Pydt(2024, 2, 29)
+print(value.day_of_year)
+```
+
+**Output**
+
+```text
+60
+```
+
+---
+
+## Find period boundaries, snap or round clocks, and count crossed boundaries
+
+### First/last calendar day versus start/end instant
+
+`to_first_of` and `to_last_of` (units `Y`, `Q`, `M`, `W`) pick the first or last calendar day while keeping the clock time. `to_start_of` and `to_end_of` (units `Y`, `Q`, `M`, `W`, `D`, `h`, `m`, `s`, `ms`, `us`) jump to the first or last valid microsecond instant of the period. `normalize()` moves to local midnight.
+
+(pydt-start-of-month)=
+```python
+from rstimes import Pydt
+
+value = Pydt(2024, 2, 15, 14, 30)
+print(value.to_first_of("M").isoformat())
+print(value.to_start_of("M").isoformat())
+print(value.to_start_of("h").isoformat())
+```
+
+**Output**
+
+```text
+2024-02-01T14:30:00
+2024-02-01T00:00:00
+2024-02-15T14:00:00
+```
+
+(reader-pydt-month-boundaries)=
+```python
+from rstimes import Pydt
+
+source = Pydt.fromisoformat('2024-03-15 14:30')
+first = source.to_first_of('M')
+start = source.to_start_of('M')
+last = source.to_last_of('M')
+end = source.to_end_of('M')
+print(first.strftime('%Y-%m-%d %H:%M:%S.%f'))
+print(start.strftime('%Y-%m-%d %H:%M:%S.%f'))
+print(last.strftime('%Y-%m-%d %H:%M:%S.%f'))
+print(end.strftime('%Y-%m-%d %H:%M:%S.%f'))
+print(first.is_first_of('M'), first.is_start_of('M'))
+```
+
+**Output**
+
+```text
+2024-03-01 14:30:00.000000
+2024-03-01 00:00:00.000000
+2024-03-31 14:30:00.000000
+2024-03-31 23:59:59.999999
+True False
+```
+
+Valid nonmatches on `is_first_of` / `is_last_of` / `is_start_of` / `is_end_of` return `False`; unknown or empty unit names raise `ValueError`.
+
+### Round, floor, ceil, snap, and truncate fractional seconds (`fsp`)
+
+- `round(freq)` rounds to the nearest fixed-frequency tick (`D`, `h`, `m`/`min`, `s`, `ms`, `us`, `ns`), breaking midpoint ties to even.
+- `floor(freq)` and `ceil(freq)` move to the tick at or before / at or after the timestamp.
+- `snap(unit=...)` jumps to the nearest named period boundary (including weekday and month names), breaking ties toward the **later** boundary.
+- `fsp(n)` truncates fractional seconds to `n` decimal places (`0` clears microseconds; `>= 6` keeps all 6 microsecond digits; negative values raise `ValueError`).
+
+(pydt-nearest-second-midpoint)=
+```python
+from rstimes import Pydt
+
+value = Pydt(2024, 1, 1, 0, 0, 10, 500000)
+print(value.round("s").isoformat())
+print(value.snap(unit="s").isoformat())
+```
+
+**Output**
+
+```text
+2024-01-01T00:00:10
+2024-01-01T00:00:11
+```
+
+(reader-pydt-second-grid)=
+```python
+from rstimes import Pydt
+
+source = Pydt.fromisoformat('2024-02-29 12:00:01.567891')
+rounded = source.round('s')
+ceiling = source.ceil('s')
+below = source.floor('s')
+shortened = source.fsp(3)
+print(rounded.strftime('%H:%M:%S.%f'))
+print(ceiling.strftime('%H:%M:%S.%f'))
+print(below.strftime('%H:%M:%S.%f'))
+print(shortened.strftime('%H:%M:%S.%f'))
+```
+
+**Output**
+
+```text
+12:00:02.000000
+12:00:02.000000
+12:00:01.000000
+12:00:01.567000
+```
+
+(pydt-truncate-fractional-value)=
+```python
+from rstimes import Pydt
+
+value = Pydt(2024, 1, 1, microsecond=123456)
+print(value.fsp(3).isoformat())
+```
+
+**Output**
+
+```text
+2024-01-01T00:00:00.123000
+```
+
+### Count crossed unit boundaries with `diff`
+
+Standard `late - early` follows Python `datetime` subtraction: when both `Pydt` values share the same `tzinfo` object, it measures wall-clock difference (`24h` between noon before and noon after a 23-hour spring-forward day), whereas converting both to UTC first (`late.tz_convert("UTC") - early.tz_convert("UTC")`) gives true elapsed time (`23h`). By contrast, `diff(dtobj, unit, absolute=False, inclusive="one")` subtracts `dtobj`'s unit bucket from `self`'s (supported units: `Y`, `Q`, `M`, `W`, `D`, `h`, `m`/`min`, `s`, `ms`, `us`) and compares aware values in UTC coordinates (`late.diff(early, "h")` returns `23`). Both operands must be naive or both aware:
+
+(pydt-count-crossed-midnights)=
+```python
+from rstimes import Pydt
+
+early = Pydt(2024, 1, 31, 23, 59, 59)
+late = Pydt(2024, 2, 1)
+print(late.diff(early, "D"))
+```
+
+**Output**
+
+```text
+1
+```
+
+Control endpoint inclusion with `inclusive` (applied after `absolute=True` if set):
+
+- `"one"` (default): exact bucket difference (`3` for Jan 1 → Jan 4; `0` on the same day).
+- `"both"`: adds 1 to the magnitude (`4` for Jan 1 → Jan 4; `1` on the same day; `-4` for Jan 4 → Jan 1).
+- `"neither"`: subtracts 1 from the magnitude (`2` for Jan 1 → Jan 4; `-1` on the same day; `-2` for Jan 4 → Jan 1—it is not clamped at `0`).
+
+Continue with [Pydt timezones, formatting, and interop](pydt-timezones-interop.md) or the [Pydt API reference](../api/reference/rstimes/pydt/index.rst).

@@ -5,6 +5,8 @@ import builtins
 from collections import defaultdict
 from contextlib import redirect_stdout
 import doctest
+from datetime import datetime
+from itertools import count
 import inspect
 import io
 import json
@@ -75,6 +77,8 @@ class Observer:
     def __init__(self, inventory):
         self.inventory = set(inventory)
         self.events = set()
+        self.phase = "visible"
+        self.expression_ids = count(1)
         self.accessors = {}
         self.flows = {}
         self.columns = {}
@@ -105,9 +109,21 @@ class Observer:
                 return member, actual
         return "", actual
 
-    def record(self, path, receiver, effect, line):
+    def record(self, path, receiver, effect, line, **details):
         if path in self.inventory:
-            self.events.add((path, receiver, effect, line))
+            self.events.add((path, receiver, effect, line, tuple(sorted(details.items()))))
+
+    def creation(self, path, actor, line, effect):
+        if not path.startswith("polars.Expr.pldt."):
+            self.record(path, actor, effect, line)
+            return set()
+        origin = (path, actor, line, next(self.expression_ids), self.phase)
+        self.record_origin(origin, effect)
+        return {origin}
+
+    def record_origin(self, origin, effect, **details):
+        entry, actor, line, number, phase = origin
+        self.record(entry, actor, effect, line, expression_id=number, origin_phase=phase, **details)
 
     def flow(self, item, seen=None):
         if seen is None:
@@ -156,8 +172,7 @@ class Observer:
         return self.flow(expr).union(*(source.get(root, set()) for root in roots))
 
     def materialized_column(self, frame, column, origin, action):
-        entry, actor, line = origin
-        self.record(entry, actor, action, line)
+        self.record_origin(origin, action)
 
     def query(self, function, receiver, name, args, kwargs):
         incoming = self.columns.get(id(receiver), (None, {}))[1]
@@ -178,12 +193,16 @@ class Observer:
                     entry = "polars.Expr.pldt." + plugin[1]
                     matching = {origin for origins in columns.values() for origin in origins if origin[0] == entry}
                     if len(matching) == 1:
-                        _, actor, line = matching.pop()
-                        self.record(entry, actor, name + "-raises", line)
+                        self.record_origin(matching.pop(), name + "-raises", exception=type(error).__name__)
             raise
 
         columns = {column: origins for column, origins in columns.items() if origins}
         materialized = type_label(result) == FRAME
+        if name == "collect_schema":
+            for column in result:
+                for origin in columns.get(column, ()):
+                    self.materialized_column(result, column, origin, name)
+            return result
         if columns and not materialized:
             self.columns[id(result)] = (result, columns)
         if materialized and result.height and name in {"select", "collect"}:
@@ -194,16 +213,15 @@ class Observer:
 
     def wrapped(self, function, receiver, name, path, actor, line):
         def observed(*args, **kwargs):
-            if actor in QUERY_OWNERS and name in PROJECTIONS | KEEP_COLUMNS | {"collect"}:
+            if actor in QUERY_OWNERS and name in PROJECTIONS | KEEP_COLUMNS | {"collect", "collect_schema"}:
                 return self.query(function, receiver, name, args, kwargs)
             flow = self.flow((receiver, args, kwargs))
-            own = {(path, actor, line)} if path.startswith("polars.Expr.pldt.") else set()
             try:
                 result = function(*args, **kwargs)
-            except Exception:
-                self.record(path, actor, "raises", line)
+            except Exception as error:
+                self.record(path, actor, "raises", line, exception=type(error).__name__)
                 raise
-            self.record(path, actor, "called", line)
+            own = self.creation(path, actor, line, "called")
             self.register_output(result, own | flow)
             return result
         return observed
@@ -232,8 +250,7 @@ class Observer:
             if path in self.inventory or actor.startswith("polars."):
                 return self.wrapped(value, receiver, name, path, actor, line)
         else:
-            self.record(path, actor, "read", line)
-            own = {(path, actor, line)} if path.startswith("polars.Expr.pldt.") else set()
+            own = self.creation(path, actor, line, "read")
             self.register_output(value, own | self.flow(receiver))
         return value
 
@@ -304,9 +321,33 @@ class Observer:
         for module_name in ("rstimes", "rstimes.parser", "rstimes.pydt"):
             module = sys.modules.get(module_name)
             if module is not None and vars(module).get(name) is value:
+                if name in {"parse", "parse_str"}:
+                    return self.parser_call(value, module_name, line)
                 self.record("rstimes." + name, module_name, "called", line)
                 break
         return value
+
+    def parser_call(self, function, module_name, line):
+        def observed(*args, **kwargs):
+            try:
+                result = function(*args, **kwargs)
+            except Exception as error:
+                self.record("rstimes." + function.__name__, module_name, "raises", line,
+                            exception=type(error).__name__)
+                raise
+            supplied = inspect.signature(function).bind(*args, **kwargs).arguments.get("dtclass")
+            details = {}
+            if isinstance(supplied, type):
+                details["dtclass"] = "type"
+                if supplied is not datetime and issubclass(supplied, datetime) and type(result) is supplied:
+                    details["result"] = "requested-subclass"
+            elif callable(supplied):
+                details["dtclass"] = "callable"
+                if result is None:
+                    details["result"] = "None"
+            self.record("rstimes." + function.__name__, module_name, "called", line, **details)
+            return result
+        return observed
 
     def named_attribute(self, receiver, name, *default):
         # A caller can use getattr for discovery without invoking the result.
@@ -351,15 +392,15 @@ class Observer:
         return {"_audit_attr": self.attribute, "_audit_callable": self.callable, "_audit_binary": self.binary}
 
     def observations(self):
-        return [dict(entry=path, receiver=actor, effect=effect, line=line)
-                for path, actor, effect, line in sorted(self.events)]
+        return [dict(entry=path, receiver=actor, effect=effect, line=line, **dict(details))
+                for path, actor, effect, line, details in sorted(self.events)]
 
 
 def rewrite(code, file, mode):
     return ast.fix_missing_locations(Instrument().visit(ast.parse(code, file, mode)))
 
 
-def visible(source, observer, filename, expected_error):
+def visible(source, observer, filename, expected_error, checks=""):
     module = ModuleType("__main__")
     sys.modules["__main__"] = module
     scope = vars(module)
@@ -370,11 +411,23 @@ def visible(source, observer, filename, expected_error):
         with redirect_stdout(stdout):
             exec(compile(rewrite(source, filename, "exec"), filename, "exec"), scope)
     except Exception as error:
+        caught = error
         exception, message = type(error).__name__, str(error)
     printed = stdout.getvalue().rstrip("\n")
     if exception is not None and exception == expected_error:
         printed = "\n".join(part for part in (printed, f"{exception}: {message}") if part)
-    return {"output": printed, "exception": exception, "uses": observer.observations()}
+    uses = [dict(event, phase="visible") for event in observer.observations()]
+    observer.events.clear()
+    if checks and expected_error == exception:
+        if exception:
+            scope["example_error"] = caught
+        observer.phase = "checks"
+        tree = rewrite(checks, filename + ":checks", "exec")
+        ast.increment_lineno(tree, len(source.splitlines()) + 1)
+        with redirect_stdout(io.StringIO()):
+            exec(compile(tree, filename, "exec"), scope)
+        uses.extend(dict(event, phase="checks") for event in observer.observations())
+    return {"output": printed, "exception": exception, "uses": uses}
 
 
 def contracts(groups, observer, filename):
@@ -399,7 +452,7 @@ if __name__ == "__main__":
     observer = Observer(config["inventory"])
     filename = config["filename"]
     if "code" in config:
-        result = visible(config["code"], observer, filename, config.get("raises"))
+        result = visible(config["code"], observer, filename, config.get("raises"), config.get("checks", ""))
     else:
         result = contracts(config["contracts"], observer, filename)
     print(json.dumps(result, ensure_ascii=False))

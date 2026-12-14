@@ -1,0 +1,6 @@
+{
+  "Pddt": "guides/pddt-operations.html#pddt-iso-week-year",
+  "Pldt": "guides/pldt-operations.html#pldt-extract-iso-week-struct",
+  "Series.pldt": "guides/pldt-interop-state.html#pldt-series-isocalendar",
+  "Expr.pldt": "guides/expressions-operations.html#expr-iso-field-structure"
+}

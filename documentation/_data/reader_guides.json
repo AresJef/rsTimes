@@ -1,0 +1,14 @@
+[
+  "guides/pldt.html",
+  "guides/pldt-operations.html",
+  "guides/expressions-operations.html",
+  "guides/pydt.html",
+  "guides/pddt.html",
+  "guides/pddt-operations.html",
+  "guides/pldt-interop-state.html",
+  "compatibility/free-threaded.html",
+  "compatibility/known-issues.html",
+  "compatibility/migration.html",
+  "getting-started/index.html",
+  "development/index.html"
+]

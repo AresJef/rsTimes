@@ -80,6 +80,8 @@
 ...         continue
 ...     raise AssertionError('unsupported static policy type succeeded')
 >>> program = '\n'.join([
+...     'import sys',
+...     'assert sys.flags.isolated and sys.flags.dont_write_bytecode',
 ...     'import polars as pl',
 ...     'from rstimes import Pldt',
 ...     "frame = pl.DataFrame({'event': pl.Series([0, None], dtype=pl.Datetime('ns', 'UTC'))})",
@@ -88,7 +90,7 @@
 ...     "    assert result.schema == {'event': pl.Datetime('ns', 'Asia/Shanghai')}",
 ...     "    assert result['event'].to_physical().to_list() == [0, None]",
 ... ])
->>> completed = subprocess.run([sys.executable, '-I', '-c', program], env=dict(os.environ, TZ='Asia/Shanghai'), capture_output=True, text=True, check=True, timeout=20)
+>>> completed = subprocess.run([sys.executable, '-I', '-B', '-c', program], env=dict(os.environ, TZ='Asia/Shanghai'), capture_output=True, text=True, check=True, timeout=20)
 >>> (completed.returncode, completed.stdout, completed.stderr)
 (0, '', '')
 ```

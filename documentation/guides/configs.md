@@ -1,8 +1,12 @@
-# Set the rules for parsing your dates
+# Configure parsing rules with Configs
 
-Use `Configs` when date order, vocabulary, or zone names depend on the source.
+Use `Configs` whenever your date strings use day-first ordering, domain-specific month or weekday names, office timezone labels, or exact IANA region names.
 
-## Choose day before month
+---
+
+## Choose date order (`yearfirst` and `dayfirst`)
+
+Set `yearfirst` and `dayfirst` when constructing `Configs`. Both flags are read-only on the instance; pass `yearfirst` or `dayfirst` directly to a parse call when you want a one-off override.
 
 (configs-use-day-first)=
 ```python
@@ -19,11 +23,13 @@ print(value.date())
 2024-02-01
 ```
 
-Choose `yearfirst` and `dayfirst` when creating a configuration. Both
-flags are read-only. Pass an explicit `yearfirst` or `dayfirst` on a
-parse call to override its configured value for that call.
+Call `rules.order_hint()` to inspect the active order (`"Y/M/D"`, `"Y/D/M"`, `"M/D/Y"`, or `"D/M/Y"`).
 
-## Recognize a month name from your data
+---
+
+## Customize parser vocabularies
+
+Add custom words with `add_*`, remove one word with `del_*` (returns `True` if removed), or replace an entire table with `set_*` (pass an empty container to clear a table, or `None` to restore its defaults):
 
 (configs-add-month-word)=
 ```python
@@ -41,29 +47,27 @@ print(value.date())
 2024-10-07
 ```
 
-An `add_*` method adds or updates one rule. A `del_*` method returns
-whether it removed the rule. Each `set_*` replaces the whole table.
-Use an empty dictionary or set to clear that table. Pass `None` to restore
-its defaults.
+Each vocabulary table maps tokens to one parser role:
 
-| Table | What its values mean |
+| Table | Meaning of entries |
 | --- | --- |
-| `jump` | Words that can be skipped. |
-| `pertain` | Linking words such as `of`. |
-| `utc` | Names for UTC. |
-| `tzoffset` | A fixed UTC offset in integer seconds. `add_tzoffset` takes hours, minutes, and seconds. |
-| `tzone` | Exact named IANA zones. |
-| `month` | January is 1 and December is 12. |
-| `weekday` | Monday is 0 and Sunday is 6. |
-| `hms` | Hour is 0, minute is 1, and second is 2. |
-| `ampm` | AM is 0 and PM is 1. |
+| `jump` | Separator or noise words that can be skipped (may overlap other tables). |
+| `pertain` | Linking words such as `"of"`. |
+| `utc` | Labels treated as UTC. |
+| `tzoffset` | Fixed UTC offsets in integer seconds (`add_tzoffset` accepts `hours`, `minutes`, `seconds`). |
+| `tzone` | Exact IANA region names (for example `"America/New_York"`). |
+| `month` | Month names mapped to `1..12` (January = `1`). |
+| `weekday` | Weekday names mapped to `0..6` (Monday = `0`). |
+| `hms` | Clock unit words mapped to `0` (hour), `1` (minute), `2` (second). |
+| `ampm` | Meridiem words mapped to `0` (AM) or `1` (PM). |
 
-Read a table property for an independent snapshot. Edit the configuration
-through its methods. Ordinary vocabulary recognizes stored lower, upper,
-and title case forms. Named zones use their exact IANA names. Mapped
-values use integer codes and exclude booleans.
+Reading a table property (such as `rules.month`) returns an independent snapshot—always mutate a `Configs` object through its `add_*`, `del_*`, and `set_*` methods. Ordinary vocabulary matches lowercase, uppercase, and title-case forms automatically, while `tzone` requires exact IANA spelling. Integer table codes reject `bool`.
 
-## Interpret an office's timezone label
+---
+
+## Register fixed-offset labels and regional timezones
+
+Use `add_tzoffset` for labels with a constant offset year-round, and `add_tzone` for IANA regions that observe daylight-saving transitions:
 
 (configs-fixed-offset-alias)=
 ```python
@@ -84,13 +88,13 @@ print(value.isoformat())
 2024-01-01T09:00:00+08:30
 ```
 
-A fixed offset applies throughout the year. For a regional rule with
-daylight-saving changes, register an exact IANA name with `add_tzone`.
-When the parser recognizes both a region and a fixed offset in one input,
-the region supplies the zone. For an explicit format, `%Z` reads names
-from the effective configuration and `%z` reads numeric offsets.
+If a string contains both a registered regional zone and a fixed offset, the regional zone supplies the timezone. In `strptime` format strings, `%Z` matches names from the effective `Configs` while `%z` reads numeric offsets.
 
-## Reset the vocabulary and keep the date order
+---
+
+## Clear, reset, and guard against conflicts
+
+`clear_settings()` empties every vocabulary table, and `reset_settings()` restores all default tables. Neither changes `yearfirst` or `dayfirst`—create a new `Configs` instance to change the date order.
 
 (configs-reset-vocabulary)=
 ```python
@@ -110,12 +114,65 @@ D/M/Y
 None
 ```
 
-`clear_settings()` empties the vocabulary and `reset_settings()` restores
-it. Both keep the order flags. Repeated `__init__` also keeps the existing
-configuration. Create another `Configs` to change the flags.
+Conflicting words across distinct semantic tables raise `ConfigError`, and any failed `set_*` or `add_*` call leaves the previous configuration unchanged (atomic failure).
 
-Conflicting vocabulary in distinct semantic tables raises `ConfigError`.
-Jump words may overlap. A rejected replacement leaves the previous
-table in place. Finish edits before sharing a configuration for
-concurrent parsing. See [copy and save settings](configs-state.md) and
-[configuration in Polars queries](expressions-execution.md).
+---
+
+## Copy, save with `pickle`, and share across threads
+
+### Copy independently for different feeds
+
+Both `copy.copy` and `copy.deepcopy` return an independent editable `Configs` instance, so editing one never affects the other:
+
+(configs-copy-month-mapping)=
+```python
+from copy import copy
+
+from rstimes import Configs, parse_str
+
+source = Configs()
+source.add_month("harvest", 10)
+trial = copy(source)
+trial.add_month("harvest", 2)
+print(parse_str("7 harvest 2024", cfg=source).date())
+print(parse_str("7 harvest 2024", cfg=trial).date())
+```
+
+**Output**
+
+```text
+2024-10-07
+2024-02-07
+```
+
+### Persist rules with `pickle`
+
+Use standard `pickle` to save and restore a `Configs` object (unpickle only trusted data):
+
+(configs-restore-rules)=
+```python
+import pickle
+
+from rstimes import Configs
+
+rules = Configs(yearfirst=False, dayfirst=True)
+rules.add_month("harvest", 10)
+saved = pickle.dumps(rules)
+restored = pickle.loads(saved)
+print(restored.order_hint())
+print(restored.month["harvest"])
+```
+
+**Output**
+
+```text
+D/M/Y
+10
+```
+
+`Configs` pickles a version 2 snapshot containing the two order flags, eight vocabulary tables, and registered `tzone` region names. Older version 1, legacy, or malformed snapshots raise `ValueError` or `TypeError` on load without modifying the target configuration.
+
+### Share safely across threads and Polars expressions
+
+- **Free-threaded & multi-threaded Python**: Finish all `add_*`/`del_*`/`set_*` edits before publishing a `Configs` instance to worker threads, synchronize external edits, or make independent copies beforehand with `copy.copy(cfg)` (`Configs` has no `.copy()` method). Concurrent read-only parsing on a shared `Configs` is thread-safe (including first-use cache initialization), whereas overlapping edits or concurrent mutation and reading on the same instance can conflict or raise `RuntimeError`—do not rely on `RuntimeError` to detect every race. See [Free-threaded Python](../compatibility/free-threaded.md).
+- **Polars `Expr.pldt`**: Expression methods capture a snapshot of `Configs` when the expression is constructed; editing `Configs` later does not alter an already-built expression. See [Polars expressions](expressions.md) and the [Parser API reference](../api/reference/rstimes/parser/index.rst).

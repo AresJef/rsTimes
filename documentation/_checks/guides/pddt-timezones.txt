@@ -142,13 +142,15 @@ ParseError True
 ([False, False], [0, <NA>])
 >>> import os, subprocess, sys
 >>> program = '\n'.join([
+...     'import sys',
+...     'assert sys.flags.isolated and sys.flags.dont_write_bytecode',
 ...     'from rstimes import Pddt',
 ...     "x = Pddt(['1970-01-01 08:00']).astimezone()",
 ...     "assert x.tz.key == 'Asia/Shanghai' and x.is_local() is True",
 ...     "assert x.tz_convert('UTC').asi8.tolist() == [0]",
 ...     "assert Pddt.fromtimestamp(0, size=1).hour.tolist() == [8]",
 ... ])
->>> result = subprocess.run([sys.executable, '-I', '-c', program], env=dict(os.environ, TZ='Asia/Shanghai'), check=True, capture_output=True, text=True, timeout=20)
+>>> result = subprocess.run([sys.executable, '-I', '-B', '-c', program], env=dict(os.environ, TZ='Asia/Shanghai'), check=True, capture_output=True, text=True, timeout=20)
 >>> (result.returncode, result.stdout, result.stderr)
 (0, '', '')
 ```

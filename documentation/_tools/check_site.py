@@ -18,7 +18,7 @@ PREFIX = '/rsTimes/'
 class Document(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.ids, self.links = set(), []
+        self.ids, self.links = [], []
         self.canonical = []
         self.destination = None
         self.noindex = False
@@ -28,7 +28,7 @@ class Document(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
         if attributes.get('id'):
-            self.ids.add(attributes['id'])
+            self.ids.append(attributes['id'])
         if tag == 'link' and attributes.get('rel') == 'canonical':
             self.canonical.append(attributes['href'])
         if tag == 'meta' and attributes.get('name') == 'robots':
@@ -53,6 +53,79 @@ class Document(HTMLParser):
 def site_path(path):
     target = unquote(path.removeprefix(PREFIX))
     return target + 'index.html' if not target or target.endswith('/') else target
+
+
+def package_binding_problems(site, release, profile_names, producers=None, manifest=None):
+    """Compare the two serialized package identities with the release and their original workers."""
+    version = release['version']
+    source = release['source_commit']
+    problems = []
+
+    def compare(location, field, expected, actual):
+        if actual != expected:
+            problems.append(f'{version} {location} {field} expected {expected!r}, actual {actual!r}')
+
+    wheels = {name: row for name, row in release['files'].items() if row['packagetype'] == 'bdist_wheel'}
+    if manifest is not None:
+        compare('release manifest', 'version', version, manifest['version'])
+        compare('release manifest', 'source_commit', source, manifest['source_commit'])
+        wheels = {row['filename']: row for row in manifest['wheels']}
+
+    def check_identity(location, actual, filename):
+        if not isinstance(actual, dict):
+            problems.append(f'{version} {location} expected a package identity, actual {actual!r}')
+            return
+        compare(location, 'product_version', version, actual.get('product_version'))
+        compare(location, 'source_commit', source, actual.get('source_commit'))
+        compare(location, 'wheel_filename', filename, actual.get('wheel_filename'))
+        if not isinstance(filename, str) or filename not in wheels:
+            problems.append(f'{version} {location} wheel_filename expected a release wheel, actual {filename!r}')
+            return
+        wheel = wheels[filename]
+        compare(location, 'wheel_sha256', wheel['sha256'], actual.get('wheel_sha256'))
+        compare(location, 'native', {Path(wheel['native']).name: wheel['native_sha256']}, actual.get('native'))
+
+    worker_wheels = {}
+    if producers is not None:
+        for profile in sorted(profile_names):
+            path = producers / f'docs-evidence-{profile}' / 'identity.json'
+            if not path.is_file():
+                problems.append(f'{version} worker {profile} expected {path.name}, actual missing')
+                continue
+            worker = json.loads(path.read_bytes())
+            filename = worker.get('wheel_filename')
+            check_identity(f'worker {profile}', worker, filename)
+            worker_wheels[profile] = filename
+
+    for relative in ('_meta/build.json', f'{version}/_meta/build.json'):
+        path = site / relative
+        if not path.is_file():
+            problems.append(f'{version} {relative} expected build metadata, actual missing')
+            continue
+        build = json.loads(path.read_bytes())
+        compare(relative, 'product_version', version, build.get('product_version'))
+        compare(relative, 'source_commit', source, build.get('source_commit'))
+        package = build.get('package')
+        if not isinstance(package, dict):
+            problems.append(f'{version} {relative} expected a package identity, actual {package!r}')
+            continue
+        profiles = package.get('profile_identities')
+        if not isinstance(profiles, dict):
+            problems.append(f'{version} {relative} expected profile_identities, actual {profiles!r}')
+            continue
+        required = profile_names if producers is not None or build.get('workflow_url') else set(profiles)
+        for missing in sorted(required - profiles.keys()):
+            problems.append(f'{version} {relative} expected profile {missing}, actual missing')
+        for extra in sorted(profiles.keys() - profile_names):
+            problems.append(f'{version} {relative} unexpected profile {extra}')
+        # prepare_pages uses the full worker for the top-level package.
+        full = profiles.get('full', package)
+        primary = worker_wheels.get('full', full.get('wheel_filename') if isinstance(full, dict) else None)
+        check_identity(f'{relative} top (full)', package, primary)
+        for profile, current in profiles.items():
+            filename = worker_wheels.get(profile, current.get('wheel_filename') if isinstance(current, dict) else None)
+            check_identity(f'{relative} {profile}', current, filename)
+    return problems
 
 
 def verify_receiver_exports(site, version, documents, hashes, problems):
@@ -91,12 +164,17 @@ def verify_receiver_exports(site, version, documents, hashes, problems):
         if link := detail['example_link']:
             page, fragment = link.split('#', 1)
             document = documents.get(version + '/' + page)
-            if document is None or fragment not in document.ids:
+            if document is None or document.ids.count(fragment) != 1:
                 problems.append(f'{case}: missing the public example anchor')
     counts = json.loads((exact / 'verification/execution-counts.json').read_bytes())
     for extra in counts['unregistered_successes']:
         if version + '/' + extra['report'] not in hashes:
             problems.append(f'{extra["case"]}: successful worker record is not accessible')
+
+
+def check_publication_stage(target, mode):
+    if "retained_versions" in target and "preserve" in (target["publication_stage"], mode):
+        raise ValueError("Retained versions require redirect mode")
 
 
 def verify_migration(site, documents, hashes, preview, problems):
@@ -106,6 +184,7 @@ def verify_migration(site, documents, hashes, preview, problems):
     version = plan['version']
     legacy = plan['old_version']
     target = json.loads((DOC / 'target.json').read_text())
+    check_publication_stage(target, mode)
     active = target['version']
     snapshots = runpy.run_path(str(DOC / '_tools/legacy_site.py'))['retained_snapshots'](target)
     exact_versions = [active, *snapshots]
@@ -193,6 +272,8 @@ def main():
     parser.add_argument('--site', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--preview', action='store_true')
+    parser.add_argument('--producers', type=Path, help='Directory containing the original docs-evidence-* artifacts')
+    parser.add_argument('--release-manifest', type=Path, help='Sealed distribution manifest from the product CI run')
     args = parser.parse_args()
     documents, hashes, problems, external = {}, {}, [], set()
     files = sorted(p for p in args.site.rglob('*') if p.is_file())
@@ -227,13 +308,39 @@ def main():
             checked += 1
             if not destination.is_file():
                 problems.append(f'{source}: missing target {link}')
-            elif parsed.fragment and target in documents and unquote(parsed.fragment) not in documents[target].ids:
+            elif parsed.fragment and target in documents and documents[target].ids.count(unquote(parsed.fragment)) != 1:
                 problems.append(f'{source}: missing anchor {link}')
     recorded = json.loads((args.site / '_meta/files.json').read_text())['files']
     if recorded != hashes:
         problems.append('Packaged site files differ from their checksums')
     migration = verify_migration(args.site, documents, hashes, args.preview, problems)
     target = json.loads((DOC / 'target.json').read_text())
+    if args.producers is not None and target.get('verified_ci') and args.release_manifest is None:
+        parser.error('The verified CI candidate requires --release-manifest with its worker evidence')
+    release = json.loads((DOC / '_data/release.json').read_bytes())
+    for field in ('version', 'source_commit'):
+        if release[field] != target[field]:
+            problems.append(f'release binding {field} expected {target[field]!r}, actual {release[field]!r}')
+    registered = set(json.loads((DOC / '_data/profiles.json').read_bytes())['profiles'])
+    manifest = json.loads(args.release_manifest.read_bytes()) if args.release_manifest else None
+    problems.extend(package_binding_problems(args.site, release, registered, args.producers, manifest))
+    if args.producers is not None:
+        full = args.producers / "docs-evidence-full"
+        validate = runpy.run_path(str(DOC / "_tools/deeplinks.py"))["validate"]
+        def load(path):
+            return json.loads(path.read_bytes())
+        try:
+            identity = load(full / "identity.json")
+            published = load(args.site / "_meta/build.json")["package"]
+            if any(identity[k] != published[k] for k in ("wheel_sha256", "native", "payload")):
+                raise ValueError("Full identity differs from the published package")
+            if load(full / "regional.json")["status"] != "pass":
+                raise ValueError("Regional checks failed")
+            validate(load(full / "deeplinks.json"), identity,
+                     load(DOC / "_data/deeplink-1.1.2-contract.json"), documents,
+                     load(args.site / target["version"] / "verification/receivers.json")["cases"])
+        except (OSError, ValueError, KeyError) as error:
+            problems.append(f"Invalid full wheel evidence: {error}")
     upgrade = args.site / target['version'] / 'compatibility/migration.html'
     check_upgrade = runpy.run_path(str(DOC / '_tools/check_upgrade.py'))['check_upgrade']
     try:

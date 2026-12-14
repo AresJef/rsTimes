@@ -77,6 +77,8 @@ def declarations(tree):
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             found[node.targets[0].id] = node.value
+        elif isinstance(node, ast.TypeAlias):
+            found[node.name.id] = node.value
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             found[node.target.id] = node.value
         elif isinstance(node, ast.ClassDef) and node.name in LABELS:
@@ -86,6 +88,16 @@ def declarations(tree):
 
 def present(tree):
     """Change only the shadow annotations and documented type fields used for HTML."""
+    # AutoAPI resolves the expanded _dt.* annotations against module imports.
+    # A same-named class binding would turn datetime.date into datetime.datetime.date.
+    imports = [item for node in tree.body if isinstance(node, ast.Import) for item in node.names]
+    if any(item.name == "datetime" and item.asname == "_dt" for item in imports):
+        for node in tree.body:
+            if isinstance(node, ast.ImportFrom) and node.module == "datetime":
+                node.names = [item for item in node.names
+                              if (item.asname or item.name) != "datetime"]
+        tree.body = [node for node in tree.body if not isinstance(node, ast.ImportFrom) or node.names]
+
     aliases = declarations(tree)
     definitions = {}
     active = set()
