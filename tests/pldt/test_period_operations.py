@@ -445,3 +445,50 @@ def test_fixed_day_start_with_wall_above_i64_max():
     assert ticks(Pldt(source).normalize()) == expected
     assert ticks(frame.select(expr)["time"]) == expected
     assert ticks(frame.lazy().select(expr).collect(engine="streaming")["time"]) == expected
+
+
+@pytest.mark.parametrize("size", [1024, 16383, 16384, 16385])
+@pytest.mark.parametrize("missing", [False, True])
+def test_eager_logical_length_and_multichunk_results(size, missing):
+    raw = [-1] + [1] * (size - 1)
+    if missing:
+        raw[size // 2] = None
+    source = pl.concat([pl.Series("time", part, dtype=pl.Datetime("us"))
+                        for part in (raw[:1], raw[1:])], rechunk=False)
+    assert source.n_chunks() == 2
+    frame = source.to_frame()
+    day = 86_400_000_000
+    cases = [
+        (lambda x: x.year, pl.Int64, lambda t: 1969 if t < 0 else 1970),
+        (lambda x: x.is_month(1), pl.Boolean, lambda t: t >= 0),
+        (lambda x: x.is_end_of("D"), pl.Boolean, lambda t: t == -1),
+        (lambda x: x.normalize(), source.dtype, lambda t: t // day * day),
+        (lambda x: x.add(days=1), source.dtype, lambda t: t + day),
+    ]
+    for operation, dtype, expected_value in cases:
+        expected = [expected_value(t) if t is not None else (False if dtype == pl.Boolean else None)
+                    for t in raw]
+        expr = operation(pl.col("time").pldt)
+        lazy = frame.lazy().select(expr)
+        assert lazy.collect_schema() == {"time": dtype}
+        for result in (operation(source.pldt), frame.select(expr)["time"],
+                       lazy.collect()["time"], lazy.collect(engine="streaming")["time"]):
+            assert result.name == "time" and result.dtype == dtype and len(result) == size
+            assert result.is_null().to_list() == [v is None for v in expected]
+            assert ticks(result) == expected
+
+
+def test_dense_replace_can_generate_missing_in_dst_gap():
+    values = Pldt(["2024-03-10T01:30", "2024-03-11T01:30"], unit="us",
+                  tz="America/New_York", name="time")
+    assert values.null_count() == 0
+    frame = pl.Series(values).to_frame()
+    expr = pl.col("time").pldt.replace(hour=2, nonexistent="NaT")
+    lazy = frame.lazy().select(expr)
+    assert lazy.collect_schema() == {"time": values.dtype}
+    for result in (values.pldt.replace(hour=2, nonexistent="NaT"),
+                   frame.select(expr)["time"], lazy.collect()["time"],
+                   lazy.collect(engine="streaming")["time"]):
+        assert result.dtype == values.dtype and result.name == "time"
+        assert result.is_null().to_list() == [True, False]
+        assert ticks(result) == [None, tick("2024-03-11T06:30", "us")]

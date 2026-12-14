@@ -3,6 +3,10 @@ use super::finish::PythonFailure;
 use pyo3::prelude::*;
 use pyo3_polars::PySeries;
 use rstimes_polars::queries::*;
+
+// Both eager adapters count logical source rows across all Arrow chunks.
+pub(super) const DETACH_ROWS: usize = 16_384;
+
 #[pyfunction]
 fn _pldt_query_clock() -> (i64, i64) {
     let value = crate::clock::system_nanos(std::time::SystemTime::now());
@@ -30,9 +34,14 @@ fn _pldt_query(
     if let Some(target) = target {
         inputs.push(target.0);
     }
-    py.detach(|| execute(&inputs, &options))
-        .map(PySeries)
-        .map_err(|e| e.python(py, &options.entry))
+    let run = || execute(&inputs, &options);
+    if inputs[0].len() >= DETACH_ROWS {
+        py.detach(run)
+    } else {
+        run()
+    }
+    .map(PySeries)
+    .map_err(|e| e.python(py, &options.entry))
 }
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pldt_query, module)?)?;

@@ -12,6 +12,53 @@ use std::borrow::Borrow;
 
 pub use date_transform::{Role, Selector};
 
+// Only callers that prove a valid input always yields a valid result may
+// select Dense. Keep a nullable builder for missing inputs and policy paths.
+pub(super) enum NumericOutput<T: PolarsNumericType> {
+    Dense(PlSmallStr, Vec<T::Native>),
+    Nullable(PrimitiveChunkedBuilder<T>),
+}
+
+impl<T: PolarsNumericType> NumericOutput<T> {
+    pub(super) fn new(name: PlSmallStr, len: usize, dense: bool) -> Self {
+        if dense {
+            Self::Dense(name, Vec::with_capacity(len))
+        } else {
+            Self::Nullable(PrimitiveChunkedBuilder::new(name, len))
+        }
+    }
+
+    #[inline]
+    pub(super) fn append_value(&mut self, value: T::Native) {
+        match self {
+            Self::Dense(_, values) => values.push(value),
+            Self::Nullable(builder) => builder.append_value(value),
+        }
+    }
+
+    pub(super) fn append_null(&mut self) {
+        match self {
+            Self::Nullable(builder) => builder.append_null(),
+            Self::Dense(name, values) => {
+                // Fail safe if a future operation introduces missing results.
+                let mut builder = PrimitiveChunkedBuilder::new(name.clone(), values.capacity());
+                for &value in values.iter() {
+                    builder.append_value(value);
+                }
+                builder.append_null();
+                *self = Self::Nullable(builder);
+            }
+        }
+    }
+
+    pub(super) fn finish(self) -> ChunkedArray<T> {
+        match self {
+            Self::Dense(name, values) => ChunkedArray::from_vec(name, values),
+            Self::Nullable(builder) => builder.finish(),
+        }
+    }
+}
+
 /// Validate one numeric value in the component role.
 pub fn validate_value(role: Role, value: Option<i64>) -> Result<Option<i64>, Failure> {
     if value.is_none() && !role.optional {
@@ -297,8 +344,10 @@ pub fn transform<C: Borrow<Column<Option<i64>>>>(
             Ok(Some((value, known)))
         };
     if policy.is_none() {
+        // Scalar arithmetic either produces a tick or fails the whole call.
+        let dense = source.null_count() == 0 && (increment.is_some() || shift.is_some());
         let mut output_ticks =
-            PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+            NumericOutput::<Int64Type>::new(source.name().clone(), source.len(), dense);
         if let Some(delta) = tick_shift {
             super::input::visit_ticks(source, |row, tick| {
                 if let Some(tick) = tick {
@@ -340,7 +389,7 @@ pub fn transform<C: Borrow<Column<Option<i64>>>>(
                         if first_output_error.is_none() {
                             first_output_error = Some((row, error));
                         }
-                        output_ticks.append_null();
+                        // The failed column is discarded after all transforms run.
                     }
                 }
                 Ok(())

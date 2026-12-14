@@ -1,5 +1,6 @@
 //! Calendar boundaries and grid/Snap/fraction operations on native columns.
 use super::finish::{Failure, Kind};
+use super::operations::NumericOutput;
 use crate::epoch::Unit;
 use crate::period::{BoundaryGrid, Driver, Operation as CoreOperation, Period, Snap};
 use crate::temporal_zone::Zone;
@@ -157,7 +158,11 @@ fn tick_grid(
     capacity: &'static str,
     field: Field,
 ) -> Result<Series, Failure> {
-    let mut dates = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+    let mut dates = NumericOutput::<Int64Type>::new(
+        source.name().clone(),
+        source.len(),
+        source.null_count() == 0,
+    );
     let push = |row, tick: Option<i64>| -> Result<(), Failure> {
         let target = tick
             .map(|tick| {
@@ -165,7 +170,10 @@ fn tick_grid(
                     .map_err(|_| Failure::new(Kind::Capacity, capacity).at(row))
             })
             .transpose()?;
-        dates.append_option(target);
+        match target {
+            Some(value) => dates.append_value(value),
+            None => dates.append_null(),
+        }
         Ok(())
     };
     super::input::visit_ticks(source, push)?;
@@ -200,8 +208,11 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         let step = (10_i128.pow((9 - precision) as u32) / unit.nanos()) as i64;
         // Finer/equal requests already returned through no_op above.
         debug_assert!(step > 0);
-        let mut dates =
-            PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+        let mut dates = NumericOutput::<Int64Type>::new(
+            source.name().clone(),
+            source.len(),
+            source.null_count() == 0,
+        );
         super::input::visit_ticks(source, |row, value| {
             let value = value
                 .map(|tick| {
@@ -213,7 +224,10 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
                     })
                 })
                 .transpose()?;
-            dates.append_option(value);
+            match value {
+                Some(value) => dates.append_value(value),
+                None => dates.append_null(),
+            }
             Ok(())
         })?;
         return finish_dates(dates.finish(), field);
@@ -255,9 +269,12 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
             field,
         );
     }
-    let mut dates = PrimitiveChunkedBuilder::<Int64Type>::new(
+    // A missing driver target is an error for transforms. Predicates write
+    // only boolean values (including false for missing source rows).
+    let mut dates = NumericOutput::<Int64Type>::new(
         source.name().clone(),
         if query { 0 } else { source.len() },
+        source.null_count() == 0,
     );
     let mut flags =
         BooleanChunkedBuilder::new(source.name().clone(), if query { source.len() } else { 0 });

@@ -80,6 +80,67 @@ pub struct DayFactCache {
     result: Option<(u8, i64)>,
 }
 
+/// Prepared conversion from native UTC ticks to local Gregorian ordinals.
+/// The fixed offset is stored exactly even for sub-tick time zones.
+#[derive(Clone, Copy)]
+pub struct LocalDay {
+    unit: crate::epoch::Unit,
+    offset_ns: i128,
+    offset_ticks: Option<i64>,
+    ticks_per_day: i64,
+}
+
+impl LocalDay {
+    /// Prepare a fixed offset in microseconds east of UTC once per column.
+    pub fn new(unit: crate::epoch::Unit, offset_us: i64) -> Self {
+        let offset_ns = i128::from(offset_us) * 1000;
+        let quantum = unit.nanos();
+        let offset_ticks = if offset_ns % quantum == 0 {
+            i64::try_from(offset_ns / quantum).ok()
+        } else {
+            None
+        };
+        Self {
+            unit,
+            offset_ns,
+            offset_ticks,
+            ticks_per_day: (DAY / quantum) as i64,
+        }
+    }
+
+    /// Apply the local offset before flooring, including before the Unix epoch.
+    /// Misaligned offsets and overflowing sums use exact wide nanoseconds.
+    /// Even signed 64-bit seconds plus an i64 microsecond offset fit in i64 days.
+    #[inline]
+    pub fn ordinal(self, tick: i64) -> i64 {
+        if let Some(offset) = self.offset_ticks
+            && let Some(local) = tick.checked_add(offset)
+        {
+            return local.div_euclid(self.ticks_per_day) + 719_163;
+        }
+        let wall = i128::from(tick) * self.unit.nanos() + self.offset_ns;
+        (wall.div_euclid(DAY) + 719_163) as i64
+    }
+
+    /// Query date fields by local ordinal and clock fields by exact wall time.
+    #[inline]
+    pub fn fact<const Q: u8>(
+        self,
+        tick: i64,
+        target: Option<i64>,
+        cached: &mut Option<DayFactCache>,
+    ) -> Result<i64, Error> {
+        if matches!(Q, 10 | 23..=27) {
+            return fact::<Q>(
+                i128::from(tick) * self.unit.nanos() + self.offset_ns,
+                target,
+                cached,
+            );
+        }
+        date_fact::<Q>(self.ordinal(tick), target, cached)
+    }
+}
+
 /// Resolve one calendar fact with a const-specialized query selector.
 pub fn fact<const Q: u8>(
     wall: i128,
@@ -99,6 +160,14 @@ pub fn fact<const Q: u8>(
     }
     let ordinal = i64::try_from(wall.div_euclid(DAY) + 719_163)
         .map_err(|_| Error::Capacity("calendar day overflow"))?;
+    date_fact::<Q>(ordinal, target, cached)
+}
+
+fn date_fact<const Q: u8>(
+    ordinal: i64,
+    target: Option<i64>,
+    cached: &mut Option<DayFactCache>,
+) -> Result<i64, Error> {
     if Q == 2 || Q == 28 {
         return Ok((ordinal - 1).rem_euclid(7) + i64::from(Q == 2));
     }
@@ -171,6 +240,24 @@ pub fn fact<const Q: u8>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_day_matches_wide_floor_at_both_limits_and_sub_tick_offsets() {
+        use crate::epoch::Unit::*;
+        for unit in [Second, Millisecond, Microsecond, Nanosecond] {
+            for offset in [-28_800_000_000_i64, -1, 0, 1, 28_800_000_000] {
+                let local = LocalDay::new(unit, offset);
+                for tick in [i64::MIN, -1, 0, 1, i64::MAX] {
+                    let wall = i128::from(tick) * unit.nanos() + i128::from(offset) * 1000;
+                    assert_eq!(
+                        i128::from(local.ordinal(tick)),
+                        wall.div_euclid(DAY) + 719_163
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn prepared_iso_start_matches_checked_and_gregorian_cycle() {
         for year in [

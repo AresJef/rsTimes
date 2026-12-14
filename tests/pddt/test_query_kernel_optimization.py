@@ -44,3 +44,17 @@ def test_queries_keep_each_valid_rows_dynamic_timezone_callback(method):
     zone.calls = 0
     getattr(values, method)()
     assert zone.calls == 4
+
+
+def test_local_year_and_iso_apply_offset_before_flooring():
+    from datetime import timezone
+
+    values = Pddt([-1], unit="ms", tz="UTC").tz_convert("Etc/GMT-8")
+    assert values.year.tolist() == [1970]
+    assert values.isocalendar().iloc[0].tolist() == [1970, 1, 4]
+
+    # One microsecond west of UTC crosses midnight on a millisecond grid.
+    west = timezone(-timedelta(microseconds=1))
+    values = Pddt([0], unit="ms", tz="UTC").tz_convert(west)
+    assert values.year.tolist() == [1969]
+    assert values.isocalendar().iloc[0].tolist() == [1970, 1, 3]

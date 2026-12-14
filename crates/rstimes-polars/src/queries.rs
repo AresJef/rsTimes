@@ -100,7 +100,22 @@ fn validate_version(options: &Options) -> Result<(), Failure> {
     }
     Ok(())
 }
-use super::input::visit_nanos as visit;
+use super::input::visit_ticks as visit;
+use super::operations::NumericOutput;
+use crate::calendar_query::LocalDay;
+
+fn calendar_source(source: &Series, zone: Option<&Zone>) -> (i128, Option<LocalDay>) {
+    // visit_ticks projects Date into milliseconds.
+    let unit = match source.dtype() {
+        DataType::Datetime(unit, _) => super::input::epoch_unit(*unit),
+        _ => crate::epoch::Unit::Millisecond,
+    };
+    let fixed = zone
+        .map_or(Some(0), Zone::fixed_seconds)
+        .map(|seconds| LocalDay::new(unit, i64::from(seconds) * 1_000_000));
+    (unit.nanos(), fixed)
+}
+
 fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, Failure> {
     let source = &inputs[0];
     let boolean = (100..200).contains(&Q);
@@ -144,10 +159,19 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
             .transpose()
             .map_err(|e| Failure::new(Kind::Value, e))?
     };
-    let mut integers = PrimitiveChunkedBuilder::<Int64Type>::new(
+    if Q == 12 && zone.is_none() {
+        return Ok(Int64Chunked::full_null(source.name().clone(), source.len()).into_series());
+    }
+    let (quantum, local) = calendar_source(source, zone.as_ref());
+    // Naive offsets returned above. All remaining integer queries on a
+    // present instant produce a value or abort the entire column.
+    let mut integers = NumericOutput::<Int64Type>::new(
         source.name().clone(),
         if boolean { 0 } else { source.len() },
+        source.null_count() == 0,
     );
+    // Predicates always append a bit, even for missing source rows. Polars
+    // writes packed values directly and never allocates validity in this case.
     let mut flags = BooleanChunkedBuilder::new(
         source.name().clone(),
         if boolean { source.len() } else { 0 },
@@ -155,7 +179,7 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
     let mut cached = None;
     visit(source, |row, value| {
         let selected = targets.as_ref().and_then(|target| target.get(row));
-        let Some(instant) = value else {
+        let Some(tick) = value else {
             if boolean {
                 flags.append_value(false)
             } else {
@@ -163,6 +187,7 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
             };
             return Ok(());
         };
+        let instant = i128::from(tick) * quantum;
         let value = (|| {
             Ok::<Option<i64>, Failure>(if clock {
                 let reference = reference
@@ -183,6 +208,8 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
                         .transpose()?
                         .unwrap_or(false),
                 ))
+            } else if let Some(local) = local {
+                Some(local.fact::<Q>(tick, selected, &mut cached)?)
             } else {
                 let wall = zone
                     .as_ref()
@@ -225,20 +252,31 @@ fn visit_table<const ISO: bool>(
 ) -> Result<(), Failure> {
     // Consecutive instants often share a local day. Clock and DST still
     // depend on each instant, including within a repeated local hour.
+    let (quantum, local) = calendar_source(source, zone);
     let mut cached_day = None;
     visit(source, |row, value| {
-        let Some(instant) = value else {
+        let Some(tick) = value else {
             append(None);
             return Ok(());
         };
         let result = (|| {
-            let (wall, daylight) = match zone {
-                Some(zone) if ISO => (zone.wall(instant)?, -1),
-                Some(zone) => zone.wall_daylight(instant)?,
-                None => (instant, if utc { 0 } else { -1 }),
+            let (ordinal, clock, daylight) = if ISO && let Some(local) = local {
+                (local.ordinal(tick), 0, -1)
+            } else {
+                let instant = i128::from(tick) * quantum;
+                let (wall, daylight) = match zone {
+                    Some(zone) if ISO => (zone.wall(instant)?, -1),
+                    Some(zone) => zone.wall_daylight(instant)?,
+                    None => (instant, if utc { 0 } else { -1 }),
+                };
+                let ordinal = i64::try_from(wall.div_euclid(DAY) + 719_163)
+                    .map_err(|_| Failure::new(Kind::Capacity, "calendar day overflow"))?;
+                (
+                    ordinal,
+                    if ISO { 0 } else { wall.rem_euclid(DAY) as i64 },
+                    daylight,
+                )
             };
-            let ordinal = i64::try_from(wall.div_euclid(DAY) + 719_163)
-                .map_err(|_| Failure::new(Kind::Capacity, "calendar day overflow"))?;
             let (day, day_of_year, weekday) = match cached_day {
                 Some((previous, facts)) if previous == ordinal => facts,
                 _ => {
@@ -264,7 +302,7 @@ fn visit_table<const ISO: bool>(
                 day,
                 day_of_year,
                 weekday,
-                clock: if ISO { 0 } else { wall.rem_euclid(DAY) as i64 },
+                clock,
                 daylight: daylight as i8,
             }));
             Ok(())
@@ -287,9 +325,10 @@ fn table(source: &Series, options: &Options) -> Result<Series, Failure> {
     };
     let len = source.len();
     if options.code == 201 {
-        let mut year = PrimitiveChunkedBuilder::<Int64Type>::new(ISO_FIELDS[0].0.into(), len);
+        let dense = source.null_count() == 0;
+        let mut year = NumericOutput::<Int64Type>::new(ISO_FIELDS[0].0.into(), len, dense);
         let [mut week, mut day] =
-            [1, 2].map(|i| PrimitiveChunkedBuilder::<UInt32Type>::new(ISO_FIELDS[i].0.into(), len));
+            [1, 2].map(|i| NumericOutput::<UInt32Type>::new(ISO_FIELDS[i].0.into(), len, dense));
         visit_table::<true>(source, zone.as_ref(), false, |row| {
             if let Some(row) = row {
                 // ISO week and weekday are bounded by 53 and 7 respectively.
