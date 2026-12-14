@@ -9,7 +9,7 @@ use crate::parser::native;
 use crate::parser::prepared::TextContext;
 use crate::parser::text::UNICODE;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::{PyBytes, PyDict, PyString};
 use pyo3_polars::PySeries;
 use rstimes_core::parser::formatted::Format;
 use rstimes_polars::text::*;
@@ -34,11 +34,10 @@ impl FormatContext {
     }
     fn plugin_kwargs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         #[derive(serde::Serialize)]
-        struct Prepared<'a> {
+        struct Prepared {
             prepared: TextData,
-            format: &'a Format,
         }
-        crate::py_serde::to_dict(
+        let kwargs = crate::py_serde::to_dict(
             py,
             &Prepared {
                 prepared: TextData {
@@ -51,9 +50,14 @@ impl FormatContext {
                     strict: false,
                     rules: self.custom.then(|| self.rules.data()),
                 },
-                format: &self.format,
             },
-        )
+        )?;
+        let bytes = self
+            .format
+            .encode()
+            .map_err(crate::error_context::core_error)?;
+        kwargs.set_item("format", PyBytes::new(py, &bytes))?;
+        Ok(kwargs)
     }
 }
 #[pyfunction]

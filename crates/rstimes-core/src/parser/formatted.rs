@@ -7,7 +7,7 @@ use super::{
 use crate::error::CoreError;
 use std::collections::HashMap;
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone)]
 enum Step {
     Literal(Vec<u32>),
     Space,
@@ -20,12 +20,187 @@ enum Step {
 }
 
 /// Cached pure format structure, independent of live Configs and locale state.
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone)]
 pub struct Format {
     steps: Vec<Step>,
     label: Vec<u32>,
     locale: bool,
     system_words: HashMap<char, Vec<(Vec<u32>, usize, i32)>>,
+}
+
+// Private format program, independent of the outer plugin version. All counts,
+// code points, widths and word values are little-endian 32-bit integers.
+const MAGIC: &[u8; 4] = b"RSTF";
+const VERSION: u8 = 1;
+const SPACE: u8 = 0;
+const LITERAL: u8 = 1;
+const FIELD: u8 = 2;
+const COMPOSITE: u8 = 3;
+
+fn put_count(out: &mut Vec<u8>, count: usize) -> Result<(), CoreError> {
+    let count = u32::try_from(count).map_err(|_| CoreError::value("strptime program too large"))?;
+    out.extend(count.to_le_bytes());
+    Ok(())
+}
+
+fn put_points(out: &mut Vec<u8>, points: &[u32]) -> Result<(), CoreError> {
+    put_count(out, points.len())?;
+    for point in points {
+        out.extend(point.to_le_bytes());
+    }
+    Ok(())
+}
+
+fn malformed() -> CoreError {
+    CoreError::value("invalid strptime program encoding")
+}
+
+struct Decoder<'a>(&'a [u8]);
+
+impl Decoder<'_> {
+    fn take<const N: usize>(&mut self) -> Result<[u8; N], CoreError> {
+        let (head, rest) = self.0.split_first_chunk().ok_or_else(malformed)?;
+        self.0 = rest;
+        Ok(*head)
+    }
+
+    fn byte(&mut self) -> Result<u8, CoreError> {
+        Ok(self.take::<1>()?[0])
+    }
+
+    fn flag(&mut self) -> Result<bool, CoreError> {
+        match self.byte()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(malformed()),
+        }
+    }
+
+    fn number(&mut self) -> Result<usize, CoreError> {
+        Ok(u32::from_le_bytes(self.take()?) as usize)
+    }
+
+    // Bound every sequence by the minimum size of its remaining records
+    // before reserving storage or entering a count-controlled loop.
+    fn count(&mut self, minimum: usize) -> Result<usize, CoreError> {
+        let count = self.number()?;
+        if count > self.0.len() / minimum {
+            return Err(malformed());
+        }
+        Ok(count)
+    }
+
+    fn points(&mut self) -> Result<Vec<u32>, CoreError> {
+        let count = self.count(4)?;
+        let mut points = Vec::with_capacity(count);
+        for _ in 0..count {
+            points.push(u32::from_le_bytes(self.take()?));
+        }
+        Ok(points)
+    }
+}
+
+impl Format {
+    /// Encode the compiled program and its locale snapshot for a native plugin.
+    ///
+    /// The label and literal steps retain Python code points including isolated
+    /// surrogates. Only namespace keys are sorted, preserving word tie order.
+    /// Returns an error if a count or numeric width exceeds the wire range.
+    pub fn encode(&self) -> Result<Vec<u8>, CoreError> {
+        let mut out = Vec::new();
+        out.extend(MAGIC);
+        out.extend([VERSION, u8::from(self.locale)]);
+        put_points(&mut out, &self.label)?;
+        put_count(&mut out, self.steps.len())?;
+        for step in &self.steps {
+            match step {
+                Step::Space => out.push(SPACE),
+                Step::Literal(points) => {
+                    out.push(LITERAL);
+                    put_points(&mut out, points)?;
+                }
+                Step::Field { code, system, tail } => {
+                    out.extend([FIELD, *code as u8, u8::from(*system)]);
+                    put_count(&mut out, *tail)?;
+                }
+                Step::Composite(code) => out.extend([COMPOSITE, *code as u8]),
+            }
+        }
+        put_count(&mut out, self.system_words.len())?;
+        let mut groups: Vec<_> = self.system_words.iter().collect();
+        groups.sort_unstable_by_key(|(code, _)| **code);
+        for (code, words) in groups {
+            out.extend(u32::from(*code).to_le_bytes());
+            put_count(&mut out, words.len())?;
+            for (points, width, value) in words {
+                put_points(&mut out, points)?;
+                put_count(&mut out, *width)?;
+                out.extend(value.to_le_bytes());
+            }
+        }
+        Ok(out)
+    }
+
+    /// Decode exactly one untrusted program and validate its directives,
+    /// metadata and numeric widths against the worker's Unicode database.
+    /// Rejects malformed or trailing bytes before the first row is read.
+    pub fn decode(bytes: &[u8], unicode: UnicodeVersion) -> Result<Self, CoreError> {
+        let mut input = Decoder(bytes);
+        if &input.take()? != MAGIC || input.byte()? != VERSION {
+            return Err(malformed());
+        }
+        let locale = input.flag()?;
+        let label = input.points()?;
+        let count = input.count(1)?;
+        let mut steps = Vec::with_capacity(count.min(64));
+        for _ in 0..count {
+            steps.push(match input.byte()? {
+                SPACE => Step::Space,
+                LITERAL => Step::Literal(input.points()?),
+                FIELD => Step::Field {
+                    code: char::from(input.byte()?),
+                    system: input.flag()?,
+                    tail: input.number()?,
+                },
+                COMPOSITE => Step::Composite(char::from(input.byte()?)),
+                _ => return Err(malformed()),
+            });
+        }
+        let mut system_words = HashMap::new();
+        let mut previous = None;
+        for _ in 0..input.count(8)? {
+            let code = char::from_u32(u32::from_le_bytes(input.take()?)).ok_or_else(malformed)?;
+            if previous.is_some_and(|key| key >= code) {
+                return Err(malformed());
+            }
+            previous = Some(code);
+            let mut words = Vec::new();
+            for _ in 0..input.count(16)? {
+                let points = input.points()?;
+                let width = input.number()?;
+                if width == 0
+                    || width > points.len()
+                    || points.iter().any(|&p| char::from_u32(p).is_none())
+                {
+                    return Err(malformed());
+                }
+                words.push((points, width, i32::from_le_bytes(input.take()?)));
+            }
+            system_words.insert(code, words);
+        }
+        if !input.0.is_empty() {
+            return Err(malformed());
+        }
+        let format = Self {
+            steps,
+            label,
+            locale,
+            system_words,
+        };
+        format.validate()?;
+        format.validate_widths(unicode)?;
+        Ok(format)
+    }
 }
 
 impl Format {
@@ -983,6 +1158,31 @@ mod native_tests {
 
     fn format(text: &str) -> Format {
         Format::compile(text.chars().map(u32::from).collect(), None, UNICODE).unwrap()
+    }
+
+    #[test]
+    fn program_preserves_surrogates_and_original_locale_widths() {
+        let label = vec![37, 89, 0xdcff, 37, 109, 37, 100];
+        let mut plan = Format::compile(label.clone(), None, UNICODE).unwrap();
+        plan.set_system_words(HashMap::from([
+            ('p', vec![]),
+            ('b', vec![("İ".into(), 1), ("İ".into(), 2)]),
+        ]));
+        let bytes = plan.encode().unwrap();
+        let copy = Format::decode(&bytes, UNICODE).unwrap();
+        assert_eq!(copy.label(), label);
+        assert!(matches!(&copy.steps[1], Step::Literal(points) if points == &[0xdcff]));
+        assert_eq!(copy.system_words, plan.system_words);
+        assert_eq!(system_word(&copy, 'b', &[0x130]), Some((2, 1)));
+        assert_eq!(copy.encode().unwrap(), bytes);
+        for end in 0..bytes.len() {
+            assert!(Format::decode(&bytes[..end], UNICODE).is_err());
+        }
+        for offset in [6, 10 + label.len() * 4, bytes.len() - 8] {
+            let mut bad = bytes.clone();
+            bad[offset..offset + 4].fill(255);
+            assert!(Format::decode(&bad, UNICODE).is_err());
+        }
     }
 
     #[test]

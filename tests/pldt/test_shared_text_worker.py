@@ -119,3 +119,56 @@ def test_strptime_schema_errors_report_the_formatted_entry(frame, ambiguous, dia
     expr = pl.col("text").pldt.strptime("%Y-%m-%d", ambiguous=ambiguous)
     with pytest.raises(pl.exceptions.PolarsError, match=rf"Pldt\.strptime: {diagnostic}"):
         pl.LazyFrame(frame).select(expr).collect_schema()
+
+
+@pytest.mark.parametrize("values", [[], [None, None], ["2024\ufffd0102"]])
+def test_strptime_surrogate_literal_survives_schema_and_never_matches_replacement(values):
+    fmt = "%Y\udcff%m%d"
+    payload = native._pldt_prepare_format(native._strptime_compile(fmt)).plugin_kwargs()["format"]
+    assert payload.count((0xdcff).to_bytes(4, "little")) == 2
+    frame = pl.DataFrame({"text": pl.Series(values, dtype=pl.String)})
+    expr = pl.col("text").pldt.strptime(fmt, unit="us")
+    query = frame.lazy().select(expr)
+    assert query.collect_schema() == pl.Schema({"text": pl.Datetime("us")})
+    for run in (lambda: frame.select(expr), query.collect, lambda: query.collect(engine="streaming")):
+        if any(values):
+            with pytest.raises(pl.exceptions.ComputeError, match="does not match"):
+                run()
+        else:
+            out = run()
+            assert out.schema == query.collect_schema()
+            assert out["text"].to_list() == values
+
+
+def test_strptime_plugin_rejects_corrupt_programs_then_recovers():
+    compiled = native._strptime_compile("%Y%m%d")
+    kwargs = {"version": 1, "unit": "us", **native._pldt_prepare_format(compiled).plugin_kwargs()}
+    frame = pl.DataFrame({"text": ["20240102", None, "20240229"]})
+
+    def plugin(**changes):
+        return register_plugin_function(
+            plugin_path=Path(native.__file__), function_name="pldt_parse",
+            args=[pl.col("text")], kwargs={**kwargs, **changes}, is_elementwise=True,
+        )
+
+    payload = kwargs["format"]
+    for changes in (
+        {"version": 2},
+        {"format": b"BAD!" + payload[4:]},
+        {"format": payload[:4] + b"\x02" + payload[5:]},
+        {"format": payload[:-8] + (1).to_bytes(4, "little") + payload[-4:]},
+        {"format": payload[:6] + b"\xff" * 4 + payload[10:]},
+    ):
+        expr = plugin(**changes)
+        query = frame.lazy().select(expr)
+        for run in (query.collect_schema, lambda: frame.select(expr), query.collect,
+                    lambda: query.collect(engine="streaming")):
+            with pytest.raises(pl.exceptions.PolarsError, match="version|invalid prepared format"):
+                run()
+
+    for expr in (plugin(), pl.col("text").pldt.strptime("%Y%m%d", unit="us")):
+        query = frame.lazy().select(expr)
+        assert query.collect_schema() == pl.Schema({"text": pl.Datetime("us")})
+        for out in (frame.select(expr), query.collect(), query.collect(engine="streaming")):
+            assert out.schema == query.collect_schema()
+            assert out["text"].to_list() == [datetime(2024, 1, 2), None, datetime(2024, 2, 29)]

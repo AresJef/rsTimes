@@ -922,25 +922,32 @@ def test_w1_03_standalone_expr_format_payload_validation(text, code):
         return frame.select(expr)
 
     payload = kwargs["format"]
-    assert isinstance(payload, dict)
+    assert isinstance(payload, bytes) and payload.startswith(b"RSTF\x01")
     valid = query(kwargs)
     assert valid.collect_schema()["text"] == pl.Datetime("us")
     assert valid.collect()["text"].to_list() == [datetime(2024, 1, 2)] * len(text)
 
-    # A trailing field tests validation even when the preceding format matches.
-    field = {"Field": {"code": code, "system": False, "tail": 0}}
-    invalid_payload = {**payload, "steps": [*payload["steps"], field]}
-    invalid_options = {**kwargs, "format": invalid_payload}
+    # Append a field before the empty vocabulary, keeping the matching prefix.
+    count_pos = 10 + 4 * len("%Y-%m-%d")
+    assert int.from_bytes(payload[count_pos:count_pos + 4], "little") == 5
+    assert payload[-4:] == bytes(4)
+    bad = bytearray(payload)
+    bad[count_pos:count_pos + 4] = (6).to_bytes(4, "little")
+    bad[-4:-4] = bytes([2, ord(code), 0]) + bytes(4)
+    invalid_options = {**kwargs, "format": bytes(bad)}
     directive = r"\0" if code == "\0" else code
     format_error = re.escape(f"invalid prepared format: unsupported strptime directive %{directive}")
     for stage in ("collect_schema", "collect"):
         with pytest.raises(pl.exceptions.PolarsError, match=format_error) as error:
             getattr(query(invalid_options), stage)()
         assert "\0" not in str(error.value)
-    legacy = query({**kwargs, "format": json.dumps(payload).encode("utf-8")})
-    for stage in ("collect_schema", "collect"):
-        with pytest.raises(pl.exceptions.PolarsError, match="could not parse kwargs"):
-            getattr(legacy, stage)()
+    old = {"steps": [], "label": [], "locale": False, "system_words": {}}
+    for malformed in (old, list(payload), json.dumps(old).encode(), b"", payload[:-1], payload + b"x"):
+        diagnostic = "could not parse kwargs" if isinstance(malformed, (dict, list)) else "invalid prepared format"
+        for stage in ("collect_schema", "collect"):
+            with pytest.raises(pl.exceptions.PolarsError, match=diagnostic):
+                getattr(query({**kwargs, "format": malformed}), stage)()
+    assert query(kwargs).collect()["text"].to_list() == [datetime(2024, 1, 2)] * len(text)
 
 
 

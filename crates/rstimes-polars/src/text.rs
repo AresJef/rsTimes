@@ -42,7 +42,31 @@ pub struct Options {
     #[serde(default)]
     mask_scalar: bool,
     #[serde(default)]
-    format: Option<Format>,
+    format: Option<FormatBytes>,
+}
+
+struct FormatBytes(Vec<u8>);
+
+impl<'de> Deserialize<'de> for FormatBytes {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        struct Bytes;
+        impl serde::de::Visitor<'_> for Bytes {
+            type Value = FormatBytes;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a strptime bytes object")
+            }
+
+            fn visit_bytes<E: serde::de::Error>(self, value: &[u8]) -> Result<Self::Value, E> {
+                Ok(FormatBytes(value.to_vec()))
+            }
+
+            fn visit_byte_buf<E: serde::de::Error>(self, value: Vec<u8>) -> Result<Self::Value, E> {
+                Ok(FormatBytes(value))
+            }
+        }
+        decoder.deserialize_byte_buf(Bytes)
+    }
 }
 
 impl Options {
@@ -54,13 +78,10 @@ impl Options {
         }
     }
 
-    fn validate_format(&self, unicode: UnicodeVersion) -> PolarsResult<()> {
-        if let Some(format) = &self.format {
-            format.validate().and_then(|()| format.validate_widths(unicode)).map_err(
-                |error| polars_err!(ComputeError:"{}: invalid prepared format: {}", self.entry(), error),
-            )?;
-        }
-        Ok(())
+    fn decode_format(&self, unicode: UnicodeVersion) -> PolarsResult<Option<Format>> {
+        self.format.as_ref().map(|bytes| Format::decode(&bytes.0, unicode)).transpose().map_err(
+            |error| polars_err!(ComputeError:"{}: invalid prepared format: {}", self.entry(), error),
+        )
     }
 }
 
@@ -76,8 +97,7 @@ pub fn output_field(
     if let Some(mask) = fields.get(1) {
         polars_ensure!(mask.dtype()==&DataType::Boolean,InvalidOperation:"{}: ambiguous Expr must return booleans",entry);
     }
-    options.validate_format(unicode)?;
-    let formatted = options.format.is_some();
+    let formatted = options.decode_format(unicode)?.is_some();
     let (unit, source_zone) = match fields[0].dtype() {
         DataType::String => {
             let unit=options.unit.map(Resolution::epoch).ok_or_else(||polars_err!(InvalidOperation:"{}: String Expr requires an explicit unit (ms/us/ns)",entry))?;
@@ -322,7 +342,7 @@ pub fn pldt_parse(
 ) -> PolarsResult<Series> {
     let entry = kwargs.entry();
     polars_ensure!(kwargs.version==crate::wire::VERSION && !inputs.is_empty()&&inputs.len()<=2,InvalidOperation:"{}: invalid prepared inputs/version",entry);
-    kwargs.validate_format(unicode)?;
+    let format = kwargs.decode_format(unicode)?;
     let rules = match kwargs.prepared.rules.take() {
         Some(data) => NativeRules::from_data(data)
             .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?,
@@ -347,7 +367,7 @@ pub fn pldt_parse(
             prepared: kwargs.prepared.options,
             rules,
             strict: kwargs.prepared.strict,
-            format: kwargs.format.as_ref(),
+            format: format.as_ref(),
             requested: kwargs.unit.map(Resolution::epoch),
             target: target.as_ref(),
             policy,
@@ -362,81 +382,93 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn options(steps: serde_json::Value) -> Options {
-        let format = json!({
-            "steps": steps, "label": [], "locale": false, "system_words": {}
-        });
-        serde_json::from_value(json!({
+    fn options(bytes: &[u8]) -> Options {
+        let mut options: Options = serde_json::from_value(json!({
             "version": 1,
             "unit": "us",
             "prepared": {
                 "options": {"default": null, "yearfirst": null, "dayfirst": null, "isoformat": false},
                 "strict": false, "rules": null
-            },
-            "format": format
-        })).unwrap()
+            }
+        })).unwrap();
+        options.format = Some(FormatBytes(bytes.to_vec()));
+        options
     }
 
-    #[test]
-    fn nul_directive_retains_format_diagnostic_in_both_plugin_stages() {
+    fn program(label: &str) -> Vec<u8> {
+        Format::compile(
+            label.chars().map(u32::from).collect(),
+            None,
+            UnicodeVersion::V17_0,
+        )
+        .unwrap()
+        .encode()
+        .unwrap()
+    }
+
+    fn check_stages(source: &Series, bytes: &[u8], version: u8, expected: Option<&str>) {
         let unicode = UnicodeVersion::V17_0;
-        let steps = json!([
-            {"Field": {"code": "Y", "system": false, "tail": 0}},
-            {"Literal": [45]},
-            {"Field": {"code": "m", "system": false, "tail": 0}},
-            {"Literal": [45]},
-            {"Field": {"code": "d", "system": false, "tail": 0}},
-            {"Field": {"code": "\0", "system": false, "tail": 0}}
-        ]);
-        for values in [&[][..], &["2024-01-02"][..]] {
-            let source = Series::new("text".into(), values);
-            let schema = output_field(
-                &[source.field().into_owned()],
-                options(steps.clone()),
-                unicode,
-            );
-            let result = pldt_parse(&[source], options(steps.clone()), unicode);
+        let make = || Options {
+            version,
+            ..options(bytes)
+        };
+        let schema = output_field(&[source.field().into_owned()], make(), unicode);
+        let result = pldt_parse(std::slice::from_ref(source), make(), unicode);
+        if let Some(expected) = expected {
             for message in [
                 schema.unwrap_err().to_string(),
                 result.unwrap_err().to_string(),
             ] {
-                assert!(message.contains("invalid prepared format"));
-                assert!(message.contains(r"unsupported strptime directive %\0"));
+                assert!(message.contains(expected), "{message}");
                 assert!(!message.contains('\0'));
             }
+        } else {
+            let output = result.unwrap();
+            assert_eq!(schema.unwrap().dtype(), output.dtype());
+            assert_eq!(output.len(), source.len());
+            assert_eq!(output.null_count(), 0);
         }
     }
 
     #[test]
     fn malformed_format_is_rejected_at_schema_and_execution_for_empty_and_matching_columns() {
-        let field = |code| json!({"Field": {"code": code, "system": false, "tail": 0}});
-        let unicode = UnicodeVersion::V17_0;
-        for steps in [
-            json!([field("?")]),
-            json!([field("h")]),
-            json!([field("Y"), field("Y")]),
-        ] {
-            let schema = output_field(
-                &[Field::new("text".into(), DataType::String)],
-                options(steps.clone()),
-                unicode,
-            );
-            assert!(
-                schema
-                    .unwrap_err()
-                    .to_string()
-                    .contains("invalid prepared format")
-            );
-            for values in [&[][..], &["2024"][..]] {
-                let series = Series::new("text".into(), values);
-                let result = pldt_parse(&[series], options(steps.clone()), unicode);
-                assert!(
-                    result
-                        .unwrap_err()
-                        .to_string()
-                        .contains("invalid prepared format")
-                );
+        let valid = program("%Y-%m-%d");
+        // Final seven-byte field precedes the empty vocabulary count.
+        let field = valid.len() - 11;
+        for values in [&[][..], &["2024-01-02"][..]] {
+            let source = Series::new("text".into(), values);
+            let reject =
+                |bytes: &[u8]| check_stages(&source, bytes, 1, Some("invalid prepared format"));
+            for end in 0..valid.len() {
+                reject(&valid[..end]);
             }
+            reject(br#"{"steps":[]}"#);
+            reject(&[valid.as_slice(), &[0]].concat());
+            for (offset, value) in [
+                (0, 0),
+                (4, 2),
+                (5, 2),
+                (field, 255),
+                (field + 1, b'?'),
+                (field + 1, b'h'),
+                (field + 1, b'Y'),
+                (field + 2, 2),
+                (field + 3, 1),
+            ] {
+                let mut bad = valid.clone();
+                bad[offset] = value;
+                reject(&bad);
+            }
+            let mut nul = valid.clone();
+            nul[field + 1] = 0;
+            check_stages(
+                &source,
+                &nul,
+                1,
+                Some(r"invalid prepared format: unsupported strptime directive %\0"),
+            );
+            check_stages(&source, &valid, 2, Some("version"));
+            check_stages(&source, &valid, 1, None);
         }
     }
 }
