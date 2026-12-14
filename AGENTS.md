@@ -26,6 +26,13 @@ rsTimes 是 Python（`src/rstimes/`）与 Rust（`crates/`、宿主入口 `rust/
 - **Python／Rust 分层与 Expr 隔离**：共同日历、解析与单位走最小共享 Rust 内核，禁 panic 跨 FFI；批量运算保持原生缓冲，不逐行调公开标量类。Polars Expr 创建时固定配置快照，**worker 只处理 Rust 字段与 typed buffers，严禁接触 Python 对象或重新 attach**。
 - **单位、真纳秒与有效位**：已有对象固定 `unit`，不静默升降、截尾或变 NaT。`Pddt` 支持 `s/ms/us/ns`（`i64::MIN` 为 NaT）；`Pldt` 支持 `ms/us/ns`（独立 validity，可保留有效 `i64::MIN`）。保留真实 ns 至各自出口；数值参数拒 `bool` 混入；失败必须原子，不修改源、不交付半结果。
 - **核心语义与错误契约**：严格区分日历移动、固定经过时长与单位边界计数；区分 naive 本地化与 aware 时刻转换，集中处理 DST 策略。新日期子类构造与浅/深复制/pickle 恢复职责分离。自有错误遵循 E01–E32（真实公开入口、阶段、可靠位置、安全预览，仅在失败冷路构造）。核心仅依赖 `NumPy`/`packaging`（Windows 加 `tzdata`），`pandas`/`Polars`/`dateutil` 按需加载并守版本警告与自由线程无 GIL 资格。
+- **工程洁净与反补丁**（[C04/C07/C23/C26](docs/decisions/core-assertions.md) · [本机验证](docs/development.md)）：同语义能力优先下沉共享，避免各端重复实现。
+  删校验前证明同入口、同阶段已覆盖，且无外部可变别名或回调重入。R13 独立插件入口与 C22 反序列化入口保留独立校验。
+  优先安全 Rust，性能复杂度须有完整公开调用实测支撑。新增 `unsafe` 写明 `// SAFETY:` 不变量并配单测。
+  可重入的 Python 准备工作放在初始化锁外，禁用 `PyOnceLock::get_or_try_init` 和锁内 `import`，静态守卫不能替代有限重入单测。
+  禁止吞掉可能涉及 Python 回调或真实运行故障的 `PyResult` 错误。
+  删失效兼容分支前核对完整依赖环境标记与低版本告警。矩阵内能安全观察时优先用能力探针，注明上游原因与退出条件。
+  禁止针对窄口径基准特判，及时撤销临时豁免。仅在超出授权或触及审批闸门时停下报告。
 
 ## 4. 契约、代码与证据索引
 

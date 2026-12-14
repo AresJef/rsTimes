@@ -58,8 +58,16 @@ cd "$run_dir"
 
 # 锁版 Pyright 静态类型检查（依赖共享的 tools/typing/node_modules 与 Node 26.7.0，详见 docs/type-checking.md）
 "$run_dir/typing-venv/bin/python" -I -B "$project/tools/check_typing.py" --evidence-dir "$run_dir/typing"
+# 全量复验（含未使用导入与重复导入，两项均按错误处理）
+for version in 3.12 3.14 3.15; do
+  "$run_dir/typing-venv/bin/python" -I -B "$project/tools/check_typing.py" --full \
+    --python-version "$version" --oracle-package "$project/.local/releases/1.1.1/demo-public/oracle/lib/python3.13/site-packages/cytimes" \
+    --evidence-dir "$run_dir/typing-$version" || exit 1
+done
 cd "$project"
 ```
+
+按改动补测真实环境。涉及 3.12 槽位或 C-API 时跑 `cp312`，涉及频率或兼容逻辑时覆盖受影响的 pandas 2.3.3、3.0.6、3.1.0，涉及并发路径时跑自由线程 `3.14t` / `3.15t`。上面的 Pyright 版本参数只指定目标语言版本。
 
 Wave 1 守卫默认从源码与锁文件验证 workspace，wheel 验证环境可以在无 Cargo 的情况下执行。需要同时执行实际 Cargo workspace 与传递依赖检查时，设置 `RSTIMES_VERIFY_CARGO_WORKSPACE=1` 再运行回归，并沿用上面配置的私有 `CARGO_HOME`。
 

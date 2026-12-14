@@ -25,5 +25,7 @@
     "**/__pycache__"
   ],
   "enableTypeIgnoreComments": false,
+  "reportUnusedImport": "error",
+  "reportDuplicateImport": "error",
   "reportUnnecessaryTypeIgnoreComment": "error"
 }

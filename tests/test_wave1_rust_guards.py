@@ -629,6 +629,45 @@ def _expr_boundaries(root_tokens):
             yield from visit_entries(module, file, imports, functions)
 
 
+def _python_cfgs(tokens):
+    groups = _rust_groups(tokens)
+    for index, token in enumerate(tokens):
+        if token not in ("cfg", "cfg_attr"):
+            continue
+        if tokens[index:index + 2] == ["cfg", "!"]:
+            opening = index + 2
+        elif index and tokens[index - 1] in ("[", ",") and index + 1 in groups:
+            opening = index + 1
+        else:
+            continue
+        condition = next(_split_rust(tokens[opening + 1:groups[opening]], ","))
+        yield from (name for name in condition if name.startswith("Py_"))
+
+
+def _adapter_violations(tokens):
+    for index, token in enumerate(tokens):
+        if token == "PyListObject" or tokens[index:index + 2] == ["get_or_try_init", "("]:
+            yield token
+
+
+def test_rust_boundary_tokens(tmp_path):
+    path = tmp_path / "sample.rs"
+    path.write_text('''// #[cfg(Py_DEBUG)] PyListObject
+        /* cfg!(Py_DEBUG) */ let s = r#"PyListObject get_or_try_init( cfg!(Py_DEBUG)"#;
+        #[cfg_attr(unix, allow(Py_name))] fn ok() { task.run(); obj.cfg(Py_value); }
+    ''', encoding="utf-8")
+    tokens = _rust_tokens(path)
+    assert not list(_python_cfgs(tokens))
+    assert not list(_adapter_violations(tokens))
+    path.write_text("""#[cfg(Py_GIL_DISABLED)] #[cfg_attr(not(Py_3_13), inline)]
+        fn f() { cfg!(Py_LIMITED_API); lock.get_or_try_init /* gap */ (f); }
+        type List = ffi::PyListObject;
+    """, encoding="utf-8")
+    tokens = _rust_tokens(path)
+    assert list(_python_cfgs(tokens)) == ["Py_GIL_DISABLED", "Py_3_13", "Py_LIMITED_API"]
+    assert list(_adapter_violations(tokens)) == ["get_or_try_init", "PyListObject"]
+
+
 def test_w1_01_workspace_zero_pyo3_isolation():
     root_manifest = ROOT / "Cargo.toml"
     manifest = tomllib.loads(root_manifest.read_text(encoding="utf-8"))
@@ -687,15 +726,16 @@ def test_w1_01_workspace_zero_pyo3_isolation():
 
     for crate in ("rstimes-core", "rstimes-polars"):
         source = Path("crates") / crate / "src"
-        files = sorted((ROOT / source).rglob("*.rs"))
-        if not files:
+        if not any((ROOT / source).rglob("*.rs")):
             violations.append(f"{source} has no Rust source files")
-        for path in files:
-            tokens = _rust_tokens(path)
-            for use in _python_boundary_uses(tokens, _rust_imports(tokens)):
-                violations.append(f"{path.relative_to(ROOT)} uses {use}")
+    for path in sorted((ROOT / "crates").rglob("*.rs")):
+        tokens = _rust_tokens(path)
+        for use in _python_boundary_uses(tokens, _rust_imports(tokens)):
+            violations.append(f"{path.relative_to(ROOT)} uses {use}")
+        violations.extend(f"{path.relative_to(ROOT)} uses cfg {name}" for name in _python_cfgs(tokens))
 
     for path, tokens in root_tokens.items():
+        violations.extend(f"{path} uses {name}" for name in _adapter_violations(tokens))
         if path == Path("rust/pldt.rs") or path.is_relative_to("rust/pldt"):
             for use in _python_boundary_uses(tokens, _rust_imports(tokens)):
                 if use != "error_context":

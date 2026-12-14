@@ -1,7 +1,9 @@
 """Explicit Wave 2 acceptance guards for Python boundaries and optional imports."""
 
+import ast
 import importlib.util
 import json
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -11,6 +13,31 @@ import polars as pl
 import pytest
 
 from rstimes import Pddt, Pldt, Pydt
+
+
+def _python_violations(source):
+    for node in ast.walk(ast.parse(source)):
+        match node:
+            case ast.Assert():
+                yield node.lineno, "assert"
+            case ast.Call(func=ast.Name(id="exec" | "eval" as name)):
+                yield node.lineno, name
+            case ast.Call(func=ast.Attribute(value=ast.Call(func=ast.Name(id="vars")), attr="update")):
+                yield node.lineno, "vars().update"
+
+
+def test_production_python_boundaries():
+    package = Path(__file__).resolve().parents[1] / "src" / "rstimes"
+    for path in sorted(package.rglob("*.py")):
+        assert not list(_python_violations(path.read_text(encoding="utf-8"))), path
+
+
+def test_python_boundary_syntax():
+    assert not list(_python_violations("obj.eval(); obj.exec(); vars(x); copy._reconstruct(x)"))
+    source = "assert ok\neval(code)\nexec(code)\nvars(x).update(fields)"
+    assert list(_python_violations(source)) == [
+        (1, "assert"), (2, "eval"), (3, "exec"), (4, "vars().update"),
+    ]
 
 
 def _assert_own_argument_error(error, entry, parameter):
@@ -488,8 +515,6 @@ with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool
     ("binary", "pandas binary ABI probe failed"),
 ])
 def test_pandas_test_lanes_propagate_broken_backends(module, selection, expected_exit, failure, marker, tmp_path):
-    from pathlib import Path
-
     target = Path(__file__).parent / "pldt" / module
     result = _run_isolated("""
 import builtins
