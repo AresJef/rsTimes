@@ -302,7 +302,7 @@ pub fn one(
 }
 /// Project an exact coordinate into a supported physical tick.
 pub fn project(value: i128, unit: Unit, row: usize) -> Result<i64, Failure> {
-    crate::precision::epoch_tick(value, unit.nanos(), false).map_err(|error| match error {
+    crate::precision::unit_tick(value, unit, false).map_err(|error| match error {
         crate::precision::TickError::Precision => Failure::new(
             Kind::Value,
             "result precision does not fit the current unit; use as_unit explicitly",

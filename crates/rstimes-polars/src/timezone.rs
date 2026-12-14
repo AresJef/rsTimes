@@ -268,7 +268,7 @@ pub fn execute(inputs: &[Series], mut options: Options) -> Result<Series, Failur
     for (row, value) in result.into_iter().enumerate() {
         let value=value.map(|value|{
             let value=if matches!(options.operation,Operation::Switch) && options.naive && !strip {target.as_ref().ok_or(ZoneError::Value("target timezone is missing"))?.wall(value)?}else{value};
-            crate::precision::epoch_tick(value,unit.nanos(),false).map_err(|error|match error {
+            crate::precision::unit_tick(value, unit, false).map_err(|error|match error {
                 crate::precision::TickError::Precision=>ZoneError::Value("timezone result cannot preserve precision at the current unit; use as_unit explicitly"),
                 crate::precision::TickError::Capacity=>ZoneError::Capacity("timezone result exceeds the current unit; use as_unit explicitly"),
             })

@@ -30,12 +30,12 @@ fn naive_floor_ticks<'py>(
     let changed = PyBytes::new_with(py, data.len(), |output| {
         let fill = || {
             output[..first * 8].copy_from_slice(&data[..first * 8]);
-            for (index, (raw, slot)) in ticks
+            for (offset, (raw, slot)) in ticks[first..]
                 .iter()
-                .zip(output.as_chunks_mut::<8>().0)
+                .zip(&mut output.as_chunks_mut::<8>().0[first..])
                 .enumerate()
-                .skip(first)
             {
+                let index = first + offset;
                 let value = i64::from_ne_bytes(*raw);
                 let lower = if value == i64::MIN {
                     i64::MIN

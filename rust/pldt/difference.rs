@@ -10,15 +10,9 @@ type Epoch = Option<(i128, bool)>;
 
 fn run_eager(
     py: Python<'_>,
-    rows: usize,
     calculate: impl FnOnce() -> Result<Series, rstimes_polars::finish::Failure> + Send,
 ) -> PyResult<PySeries> {
-    let result = if rows >= 16_384 {
-        py.detach(calculate)
-    } else {
-        calculate()
-    };
-    result
+    py.detach(calculate)
         .map(PySeries)
         .map_err(|error| error.python(py, ENTRY))
 }
@@ -131,7 +125,7 @@ fn _pldt_diff_objects_eager(
             values = epochs;
             EpochTargets::Slice(&values)
         };
-    run_eager(py, source.len(), || {
+    run_eager(py, || {
         execute_epochs(source, target, unit, absolute, inclusive)
     })
 }
@@ -156,7 +150,7 @@ fn _pldt_diff_numpy(
         ));
     }
     let ticks = values.iter().copied().map(i64::from_ne_bytes);
-    run_eager(py, source.0.len(), || {
+    run_eager(py, || {
         execute_numpy_ticks(&source.0, ticks, unit, absolute, inclusive, numpy, aware)
     })
 }
@@ -190,7 +184,7 @@ fn _pldt_diff(
         aware,
     });
     let inputs = [source.0, target.0];
-    run_eager(py, inputs[0].len(), || {
+    run_eager(py, || {
         execute(&inputs, &options, crate::parser::text::UNICODE)
     })
 }

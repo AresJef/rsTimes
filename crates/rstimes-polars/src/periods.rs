@@ -171,7 +171,7 @@ fn tick_grid(
     super::input::visit_ticks(source, push)?;
     finish_dates(dates.finish(), field)
 }
-fn output_tick(target: Option<i128>, quantum: i128, row: usize) -> Result<i64, Failure> {
+fn output_tick(target: Option<i128>, unit: Unit, row: usize) -> Result<i64, Failure> {
     let target = target.ok_or_else(|| {
         Failure::new(
             Kind::Value,
@@ -179,7 +179,7 @@ fn output_tick(target: Option<i128>, quantum: i128, row: usize) -> Result<i64, F
         )
         .at(row)
     })?;
-    crate::precision::epoch_tick(target, quantum, false).map_err(|e| match e {
+    crate::precision::unit_tick(target, unit, false).map_err(|e| match e {
         crate::precision::TickError::Precision => Failure::new(
             Kind::Value,
             "result precision does not fit the current unit; use as_unit explicitly",
@@ -291,7 +291,7 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
                 Some(((lower, upper), tick)) if (lower..upper).contains(&wall) => tick,
                 _ => {
                     let (bounds, point) = resolve(wall, row)?;
-                    let tick = output_tick(point, unit.nanos(), row)?;
+                    let tick = output_tick(point, unit, row)?;
                     cached = Some((bounds, tick));
                     tick
                 }
@@ -355,7 +355,7 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
                 flags.append_value(true)
             } else {
                 dates.append_value(
-                    crate::precision::epoch_tick(source, unit.nanos(), false)
+                    crate::precision::unit_tick(source, unit, false)
                         .map_err(|_| Failure::new(Kind::Capacity, "date capacity exceeded"))?,
                 )
             }
@@ -367,7 +367,7 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         if query {
             flags.append_value(target == Some(source));
         } else {
-            let value = output_tick(target, unit.nanos(), row)?;
+            let value = output_tick(target, unit, row)?;
             dates.append_value(value);
         }
         Ok(())
@@ -413,7 +413,7 @@ mod tests {
                 "capacity",
             ),
         ] {
-            let failure = output_tick(target, 1000, 3).unwrap_err();
+            let failure = output_tick(target, Unit::Microsecond, 3).unwrap_err();
             assert_eq!(failure.row, Some(3));
             assert_eq!(
                 std::mem::discriminant(&failure.kind),

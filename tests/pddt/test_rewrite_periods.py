@@ -481,6 +481,21 @@ def test_boundary_grid_preserves_nat_and_finer_second_source_edges():
     assert nanos.to_end_of("D").asi8.tolist() == [-1, nat, 86_400_000_000_000 - 1]
 
 
+def test_normalize_aligned_prefix_preserves_nat_and_absolute_overflow_row():
+    nat = -(2**63)
+    day = 86_400_000_000_000
+    ticks = [-day, nat, 0, -1, nat, day + 1]
+    source = Pddt(np.array(ticks, dtype="i8").view("datetime64[ns]"))
+    assert source.normalize().asi8.tolist() == [-day, nat, 0, -day, nat, day]
+    assert source.asi8.tolist() == ticks
+
+    invalid = [*ticks, nat + 1]
+    source = Pddt(np.array(invalid, dtype="i8").view("datetime64[ns]"))
+    with pytest.raises(OverflowError, match=r"result\[6\]"):
+        source.normalize()
+    assert source.asi8.tolist() == invalid
+
+
 def test_fixed_boundary_wide_wall_and_atomic_capacity_failure():
     day = 86_400_000_000_000
     offset = 8 * 3600 * 10**9

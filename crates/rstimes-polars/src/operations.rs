@@ -318,23 +318,7 @@ pub fn transform<C: Borrow<Column<Option<i64>>>>(
                     output_ticks.append_null();
                     return Ok(());
                 };
-                // Constant quanta let the exact checked encoder specialize each
-                // native unit. Nanoseconds need only the signed64 capacity check.
-                let tick = match unit {
-                    crate::epoch::Unit::Nanosecond => {
-                        i64::try_from(value).map_err(|_| crate::precision::TickError::Capacity)
-                    }
-                    crate::epoch::Unit::Microsecond => {
-                        crate::precision::epoch_tick(value, 1000, false)
-                    }
-                    crate::epoch::Unit::Millisecond => {
-                        crate::precision::epoch_tick(value, 1_000_000, false)
-                    }
-                    crate::epoch::Unit::Second => {
-                        crate::precision::epoch_tick(value, 1_000_000_000, false)
-                    }
-                };
-                match tick {
+                match crate::precision::unit_tick(value, unit, false) {
                     Ok(tick) => output_ticks.append_value(tick),
                     Err(error) => {
                         if first_output_error.is_none() {

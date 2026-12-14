@@ -100,6 +100,40 @@ pub fn epoch_tick(nanos: i128, tick_ns: i128, round_ok: bool) -> Result<i64, Tic
     i64::try_from(nanos.div_euclid(tick_ns)).map_err(|_| TickError::Capacity)
 }
 
+// Divide a wide coordinate in base 2^32. The signed high word gives the
+// floor quotient even before the two unsigned digits are brought down.
+// Each remainder is below 10^9, so the next dividend always fits i64.
+fn wide_unit_tick(nanos: i128, quantum: i64, round_ok: bool) -> Result<i64, TickError> {
+    let high = (nanos >> 64) as i64;
+    let mut ticks = i128::from(high.div_euclid(quantum));
+    let mut remainder = high.rem_euclid(quantum);
+    for digit in [(nanos >> 32) as u32, nanos as u32] {
+        let dividend = (remainder << 32) + i64::from(digit);
+        ticks = (ticks << 32) + i128::from(dividend / quantum);
+        remainder = dividend % quantum;
+    }
+    if !round_ok && remainder != 0 {
+        return Err(TickError::Precision);
+    }
+    i64::try_from(ticks).map_err(|_| TickError::Capacity)
+}
+
+/// Encode an epoch coordinate at a known storage unit with constant quanta.
+#[inline]
+pub fn unit_tick(nanos: i128, unit: crate::epoch::Unit, round_ok: bool) -> Result<i64, TickError> {
+    use crate::epoch::Unit;
+    let quantum = match unit {
+        Unit::Nanosecond => return i64::try_from(nanos).map_err(|_| TickError::Capacity),
+        Unit::Microsecond => 1_000,
+        Unit::Millisecond => 1_000_000,
+        Unit::Second => 1_000_000_000,
+    };
+    match i64::try_from(nanos) {
+        Ok(value) => TickScale(Scale::Divide(quantum)).convert(value, round_ok),
+        Err(_) => wide_unit_tick(nanos, quantum, round_ok),
+    }
+}
+
 /// Finest storage resolution needed by a duration's actual integer quantum.
 pub fn quantum_unit(nanos: i128) -> crate::epoch::Unit {
     use crate::epoch::Unit;
@@ -117,6 +151,43 @@ pub fn quantum_unit(nanos: i128) -> crate::epoch::Unit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unit_ticks_match_epoch_ticks_at_precision_and_capacity_boundaries() {
+        use crate::epoch::Unit;
+        for unit in [
+            Unit::Second,
+            Unit::Millisecond,
+            Unit::Microsecond,
+            Unit::Nanosecond,
+        ] {
+            let quantum = unit.nanos();
+            let check = |nanos| {
+                for round_ok in [false, true] {
+                    assert_eq!(
+                        unit_tick(nanos, unit, round_ok),
+                        epoch_tick(nanos, quantum, round_ok)
+                    );
+                }
+            };
+            for nanos in [i128::MIN, i128::MAX, -(1_i128 << 64), 1_i128 << 64] {
+                check(nanos);
+            }
+            for tick in [i64::MIN, -1, 0, 1, i64::MAX] {
+                let nanos = i128::from(tick) * quantum;
+                assert_eq!(unit_tick(nanos, unit, false), Ok(tick));
+                for value in [
+                    nanos - quantum,
+                    nanos - 1,
+                    nanos,
+                    nanos + 1,
+                    nanos + quantum,
+                ] {
+                    check(value);
+                }
+            }
+        }
+    }
 
     #[test]
     fn integer_factors_match_wide_ticks_or_defer() {
