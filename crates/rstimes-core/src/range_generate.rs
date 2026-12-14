@@ -81,6 +81,18 @@ pub struct PhysicalRange {
 }
 
 impl PhysicalRange {
+    /// Keep the uniform column loop independent of fractional carry state.
+    pub fn extend_ticks(&self, output: &mut Vec<i64>) {
+        if self.remainder == 0 {
+            let step = self.step as i64;
+            let first = self.first;
+            // The endpoints bound each result. Modular arithmetic also covers
+            // strides or intermediate products outside the signed domain.
+            output.extend((0..self.len).map(|i| first.wrapping_add(step.wrapping_mul(i as i64))));
+        } else {
+            output.extend(self.ticks());
+        }
+    }
     /// Accumulate the fractional part of each step on the integer lattice.
     pub fn ticks(&self) -> impl ExactSizeIterator<Item = i64> {
         let mut tick = self.first;

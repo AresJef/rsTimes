@@ -364,7 +364,7 @@ fn _pldt_range<'py>(
             Failure::new(ErrorKind::Memory, "cannot allocate the date column")
                 .python(py, "Pldt.date_range")
         })?;
-        ticks.extend(range.ticks());
+        range.extend_ticks(&mut ticks);
         let timezone =
             TimeZone::opt_try_new(inputs.zone.as_ref().map(Zone::key)).map_err(|error| {
                 Failure::new(ErrorKind::Value, error.to_string()).python(py, "Pldt.date_range")
