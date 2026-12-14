@@ -73,3 +73,44 @@ def test_empty_and_missing_sources_still_check_arguments(dates):
     assert source.add(nanoseconds=1) is source
     with pytest.raises(TypeError):
         source.add(days=True)
+
+
+def test_scalar_month_shift_reuses_only_the_source_local_day():
+    zone = timezone(timedelta(seconds=1, microseconds=17))
+    dates = np.array(["2024-01-31T00:30", "NaT", "2024-01-31T23:30",
+                      "2024-01-30T23:59:59.999999"], dtype="datetime64[us]")
+    expected = np.array(["2024-02-29T02:30", "NaT", "2024-03-01T01:30",
+                         "2024-03-01T01:59:59.999999"], dtype=dates.dtype).view("i8")
+    expected[expected != -(1 << 63)] -= 1_000_017
+    source = Pddt(dates, tz=zone, name="events")
+    result = source.add(months=1, hours=2)
+    assert result.asi8.tolist() == expected.tolist()
+    assert result.tz is source.tz and result.unit == "us" and result.name == "events"
+
+
+def test_short_shift_cancels_fractional_offset_and_preserves_nat():
+    source = Pddt(np.array(["1969-12-31T23:59:59", "NaT"], dtype="datetime64[us]"),
+                  tz=timezone(timedelta(microseconds=17)))
+    assert source.asi8.tolist() == [-1_000_017, -(1 << 63)]
+    assert source.add(microseconds=1).asi8.tolist() == [-1_000_016, -(1 << 63)]
+
+
+def test_regional_noon_move_preserves_wall_time_across_both_dst_changes():
+    source = Pddt(["2024-03-09T12:00", "2024-11-02T12:00"],
+                  unit="s", tz="America/New_York")
+    result = source.add(days=1)
+    expected = np.array(["2024-03-10T16:00", "2024-11-03T17:00"], dtype="datetime64[s]")
+    assert result.asi8.tolist() == expected.view("i8").tolist()
+    assert (result.asi8 - source.asi8).tolist() == [23 * 3600, 25 * 3600]
+
+
+def test_shift_wider_than_signed_ticks_can_still_produce_a_valid_instant():
+    source = Pddt([-1], unit="ns")
+    assert source.sub(nanoseconds=-(1 << 63)).asi8.tolist() == [(1 << 63) - 1]
+
+
+def test_regional_month_move_recomputes_each_side_of_same_day_spring_gap():
+    source = Pddt(["2024-03-10T01:30", "2024-03-10T03:30"],
+                  unit="s", tz="America/New_York")
+    expected = np.array(["2024-04-10T05:30", "2024-04-10T07:30"], dtype="datetime64[s]")
+    assert source.add(months=1).asi8.tolist() == expected.view("i8").tolist()

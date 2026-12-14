@@ -234,6 +234,50 @@ pub fn short_wall_shift(
     (-27..=27).contains(&days).then_some(days * NS_DAY + clock)
 }
 
+/// Convert a short wall displacement and fixed UTC offsets (all in nanos)
+/// to an exact signed tick displacement. Fall back to wide arithmetic if
+/// the displacement itself does not fit: the final instant may still fit.
+/// The caller supplies the positive tick size of the selected epoch unit.
+pub fn fixed_tick_shift(
+    delta_ns: i128,
+    source_ns: i128,
+    output_ns: i128,
+    tick_ns: i128,
+) -> Option<i64> {
+    let total = delta_ns.checked_add(source_ns)?.checked_sub(output_ns)?;
+    crate::precision::epoch_tick(total, tick_ns, false).ok()
+}
+
+/// Prepare a per-call calendar move for naive or fixed-offset inputs only.
+/// The getter must distinguish a column (None) from an omitted scalar
+/// (Some(None)). Reuse the translation only within the source local day,
+/// even when the clock increment carries the result into another day.
+pub fn fixed_day_move(
+    kind: &str,
+    increment: Option<&Increment>,
+    scalar: impl Fn(usize) -> Option<Option<i64>>,
+) -> Option<impl FnMut(i128) -> Result<i128, Error>> {
+    if !(increment.is_some_and(Increment::shifts_months)
+        || matches!(kind, "year" | "quarter" | "month" | "weekday"))
+        || !(0..roles(kind)?.len()).all(|i| scalar(i).is_some())
+    {
+        return None;
+    }
+    let mut previous = None;
+    Some(move |wall| {
+        if let Some((begin, end, delta)) = previous
+            && begin <= wall
+            && wall < end
+        {
+            return shift_wall(wall, delta);
+        }
+        let (target, clock) = moved_wall(wall, kind, increment, |i| scalar(i).flatten())?;
+        let begin = wall - clock;
+        previous = Some((begin, begin + NS_DAY, target - wall));
+        Ok(target)
+    })
+}
+
 /// A source in either host is at most an i64 second coordinate with a
 /// subday offset. A short shift preserves the old intermediate day capacity.
 #[inline(always)]
@@ -331,6 +375,16 @@ pub fn moved_wall(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tick_shift_checks_only_the_combined_displacement() {
+        use super::fixed_tick_shift;
+        assert_eq!(fixed_tick_shift(999_000, 2_000, 1_000, 1_000_000), Some(1));
+        assert_eq!(fixed_tick_shift(-1, 0, 0, 1_000), None);
+        let wide = i128::from(i64::MAX) + 1;
+        assert_eq!(fixed_tick_shift(wide, 0, 0, 1), None);
+        assert_eq!(fixed_tick_shift(wide, 0, 1, 1), Some(i64::MAX));
+    }
+
     #[test]
     fn local_field_math_is_native_and_keeps_exact_nanoseconds() {
         std::thread::spawn(|| {
