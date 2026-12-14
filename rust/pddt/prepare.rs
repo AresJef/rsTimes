@@ -443,26 +443,6 @@ fn _pddt_dates<'py>(
                 | NumpyUnit::Nanosecond
         ))
     .then_some(rows.unit.nanos());
-    let len = data.len() / 8;
-    if let Some(scale) = native_scale
-        && mask.is_none()
-        && requested == Some(rows.unit)
-        && let Some(zone) = target.filter(|zone| crate::date_input::standard_fixed(zone))
-    {
-        policy.check_len(len)?;
-        let target_zone = Zone::Object(zone.clone().unbind());
-        if let Some(micros) = super::common::fixed_offset(py, &target_zone)? {
-            let nanos = i128::from(micros) * 1_000;
-            if nanos != 0
-                && nanos % scale == 0
-                && let Ok(offset) = i64::try_from(nanos / scale)
-            {
-                let packed = localize_fixed(py, data, offset, entry)?;
-                return Ok((packed, rows.unit.name(), zone.clone().unbind()));
-            }
-        }
-    }
-    rows.reserve(len)?;
     for (index, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
         let ticks = i64::from_ne_bytes(*bytes);
         if validity.missing(index, ticks) {
@@ -488,42 +468,6 @@ fn _pddt_dates<'py>(
     }
     // Typed all-NaT/empty aware sources retain their declared timezone too.
     finish(py, rows, requested, target.or(source_zone), entry, &policy)
-}
-
-/// Input uses the pandas NaT sentinel and the offset is exact in source ticks.
-fn localize_fixed<'py>(
-    py: Python<'py>,
-    data: &[u8],
-    offset: i64,
-    entry: &str,
-) -> PyResult<Bound<'py, PyBytes>> {
-    PyBytes::new_with(py, data.len(), |output| {
-        for (index, (input, out)) in data
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .zip(output.as_chunks_mut::<8>().0)
-            .enumerate()
-        {
-            let tick = i64::from_ne_bytes(*input);
-            let value = if tick == i64::MIN {
-                tick
-            } else {
-                tick.checked_sub(offset)
-                    .filter(|&v| v != i64::MIN)
-                    .ok_or_else(|| {
-                        super::common::pack_error(
-                            py,
-                            crate::precision::TickError::Capacity,
-                            entry,
-                            index,
-                        )
-                    })?
-            };
-            *out = value.to_ne_bytes();
-        }
-        Ok(())
-    })
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
