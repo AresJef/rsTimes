@@ -426,7 +426,48 @@ mod tests {
             let output = result.unwrap();
             assert_eq!(schema.unwrap().dtype(), output.dtype());
             assert_eq!(output.len(), source.len());
-            assert_eq!(output.null_count(), 0);
+            assert_eq!(output.null_count(), source.null_count());
+        }
+    }
+
+    #[test]
+    fn locale_word_width_is_checked_before_rows_in_both_stages() {
+        use std::collections::HashMap;
+
+        let templates = HashMap::from([("x".to_owned(), "%b %Y".to_owned())]);
+        let mut plan = Format::compile(
+            "%x".chars().map(u32::from).collect(),
+            Some(&templates),
+            UnicodeVersion::V17_0,
+        )
+        .unwrap();
+        plan.set_system_words(HashMap::from([(
+            'b',
+            vec![
+                ("İ".to_owned(), 3),
+                ("i\u{307}".to_owned(), 4),
+                ("Feb".to_owned(), 2),
+                ("Jan".to_owned(), 1),
+            ],
+        )]));
+        let valid = plan.encode().unwrap();
+        // The last word ends with its original width and month number.
+        let offset = valid.len() - 8;
+        assert_eq!(&valid[offset..offset + 4], &3_u32.to_le_bytes());
+        for values in [
+            &[][..],
+            &[None, None],
+            &[Some("Jan 2024")],
+            &[Some("Feb 2024")],
+            &[Some("İ 2024"), Some("i\u{307} 2024")],
+        ] {
+            let source = Series::new("text".into(), values);
+            for width in [0_u32, 1, 2, 4] {
+                let mut bad = valid.clone();
+                bad[offset..offset + 4].copy_from_slice(&width.to_le_bytes());
+                check_stages(&source, &bad, 1, Some("invalid prepared format"));
+            }
+            check_stages(&source, &valid, 1, None);
         }
     }
 

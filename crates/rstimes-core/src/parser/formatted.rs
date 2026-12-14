@@ -55,6 +55,23 @@ fn malformed() -> CoreError {
     CoreError::value("invalid strptime program encoding")
 }
 
+fn possible_word_width(points: &[u32], width: usize) -> bool {
+    if width == 0 || width > points.len() {
+        return false;
+    }
+    if width == points.len() {
+        return true;
+    }
+    // Only U+0130 expands under char::to_lowercase. Its two distinct
+    // output points cannot overlap another occurrence. Each pair may
+    // also be two original characters, so any subset can account for the gap.
+    let pairs = points
+        .windows(2)
+        .filter(|pair| *pair == [0x69, 0x307])
+        .count();
+    points.len() - width <= pairs
+}
+
 struct Decoder<'a>(&'a [u8]);
 
 impl Decoder<'_> {
@@ -178,8 +195,7 @@ impl Format {
             for _ in 0..input.count(16)? {
                 let points = input.points()?;
                 let width = input.number()?;
-                if width == 0
-                    || width > points.len()
+                if !possible_word_width(&points, width)
                     || points.iter().any(|&p| char::from_u32(p).is_none())
                 {
                     return Err(malformed());
@@ -1158,6 +1174,29 @@ mod native_tests {
 
     fn format(text: &str) -> Format {
         Format::compile(text.chars().map(u32::from).collect(), None, UNICODE).unwrap()
+    }
+
+    #[test]
+    fn lowercase_expansions_match_word_width_assumption() {
+        let expansions: Vec<_> = (0..=0x10ffff)
+            .filter_map(char::from_u32)
+            .filter(|ch| ch.to_lowercase().len() > 1)
+            .map(|ch| (ch, ch.to_lowercase().collect::<String>()))
+            .collect();
+        assert_eq!(expansions, [('İ', "i\u{307}".to_owned())]);
+    }
+
+    #[test]
+    fn original_width_can_use_any_subset_of_lowercase_expansions() {
+        let points = [0x69, 0x307, 0x69, 0x307, 0x61];
+        for width in 0..=6 {
+            assert_eq!(
+                possible_word_width(&points, width),
+                (3..=5).contains(&width)
+            );
+        }
+        assert!(!possible_word_width(&[0x69, 0x61, 0x307], 2));
+        assert!(!possible_word_width(&[0x307, 0x69], 1));
     }
 
     #[test]

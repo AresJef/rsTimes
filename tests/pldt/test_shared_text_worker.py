@@ -172,3 +172,44 @@ def test_strptime_plugin_rejects_corrupt_programs_then_recovers():
         for out in (frame.select(expr), query.collect(), query.collect(engine="streaming")):
             assert out.schema == query.collect_schema()
             assert out["text"].to_list() == [datetime(2024, 1, 2), None, datetime(2024, 2, 29)]
+
+
+@pytest.mark.parametrize("values, expected", [
+    ([], []),
+    ([None, None], [None, None]),
+    (["Jan 2024"], [datetime(2024, 1, 1)]),
+    (["Feb 2024"], [datetime(2024, 2, 1)]),
+    (["İ 2024", "i\u0307 2024"], [datetime(2024, 3, 1), datetime(2024, 4, 1)]),
+])
+def test_strptime_locale_width_validated_before_reading_rows(values, expected):
+    words = {"b": [("Jan", 1), ("Feb", 2), ("İ", 3), ("i\u0307", 4)], "p": []}
+    compiled = native._strptime_compile("%x", {"x": "%b %Y"}, words)
+    kwargs = native._pldt_prepare_format(compiled).plugin_kwargs()
+    payload = kwargs["format"]
+    marker = (3).to_bytes(4, "little") + "jan".encode("utf-32-le")
+    assert payload.count(marker) == 1
+    offset = payload.index(marker) + len(marker)
+    assert payload[offset:offset + 4] == (3).to_bytes(4, "little")
+    frame = pl.DataFrame({"text": pl.Series(values, dtype=pl.String)})
+
+    def plugin(program):
+        return register_plugin_function(
+            plugin_path=Path(native.__file__), function_name="pldt_parse",
+            args=[pl.col("text")], is_elementwise=True,
+            kwargs={"version": 1, "unit": "us", **kwargs, "format": program},
+        )
+
+    for width in (0, 1, 2, 4):
+        expr = plugin(payload[:offset] + width.to_bytes(4, "little") + payload[offset + 4:])
+        query = frame.lazy().select(expr)
+        for run in (query.collect_schema, lambda: frame.select(expr), query.collect,
+                    lambda: query.collect(engine="streaming")):
+            with pytest.raises(pl.exceptions.PolarsError, match="invalid prepared format"):
+                run()
+
+    expr = plugin(payload)
+    query = frame.lazy().select(expr)
+    assert query.collect_schema() == pl.Schema({"text": pl.Datetime("us")})
+    for out in (frame.select(expr), query.collect(), query.collect(engine="streaming")):
+        assert out.schema == query.collect_schema()
+        assert out["text"].to_list() == expected
