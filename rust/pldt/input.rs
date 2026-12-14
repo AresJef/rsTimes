@@ -43,18 +43,6 @@ fn native_error(error: PolarsError) -> PyErr {
     super::eager_error(error)
 }
 
-fn run_eager(
-    py: Python<'_>,
-    rows: usize,
-    calculate: impl FnOnce() -> Result<Series, super::finish::Failure> + Send,
-) -> Result<Series, super::finish::Failure> {
-    if rows >= 16_384 {
-        py.detach(calculate)
-    } else {
-        calculate()
-    }
-}
-
 fn convert_unit<'py>(
     source: &Series,
     target: &Bound<'py, PyAny>,
@@ -63,7 +51,8 @@ fn convert_unit<'py>(
     entry: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
-    let result = run_eager(py, source.len(), || as_unit(source, unit, round_ok))
+    let result = py
+        .detach(|| as_unit(source, unit, round_ok))
         .map_err(|error| error.python_as_unit(py, entry, unit))?;
     super::export(py, &result, target)
 }
@@ -186,7 +175,7 @@ fn _pldt_native<'py>(
         let zone = tz.as_ref().map(|zone| &zone.value);
         return super::export(
             py,
-            &run_eager(py, source.len(), || {
+            &py.detach(|| {
                 column(
                     &source,
                     NativeOptions {

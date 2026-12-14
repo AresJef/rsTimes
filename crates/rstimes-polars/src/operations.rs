@@ -344,10 +344,8 @@ pub fn transform<C: Borrow<Column<Option<i64>>>>(
             Ok(Some((value, known)))
         };
     if policy.is_none() {
-        // Scalar arithmetic either produces a tick or fails the whole call.
-        let dense = source.null_count() == 0 && (increment.is_some() || shift.is_some());
         let mut output_ticks =
-            NumericOutput::<Int64Type>::new(source.name().clone(), source.len(), dense);
+            PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
         if let Some(delta) = tick_shift {
             super::input::visit_ticks(source, |row, tick| {
                 if let Some(tick) = tick {
@@ -389,7 +387,7 @@ pub fn transform<C: Borrow<Column<Option<i64>>>>(
                         if first_output_error.is_none() {
                             first_output_error = Some((row, error));
                         }
-                        // The failed column is discarded after all transforms run.
+                        output_ticks.append_null();
                     }
                 }
                 Ok(())

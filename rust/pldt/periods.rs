@@ -58,13 +58,9 @@ fn _pldt_period<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let spec = &context.spec;
-    let run = || execute(&source.0, spec);
-    let result = if source.0.len() >= super::queries::DETACH_ROWS {
-        py.detach(run)
-    } else {
-        run()
-    }
-    .map_err(|e| e.python(py, &spec.entry))?;
+    let result = py
+        .detach(|| execute(&source.0, spec))
+        .map_err(|e| e.python(py, &spec.entry))?;
     super::export(py, &result, target)
 }
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
