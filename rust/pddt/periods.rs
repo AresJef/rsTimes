@@ -1,27 +1,15 @@
 //! Native calendar bounds, shared by boundary transforms and direct predicates.
-use super::common::{NS_DAY, pack, pack_error};
+use super::common::{pack, pack_error, pack_tick};
 use crate::epoch::{Unit, Zone};
 use crate::error_context::period_error;
 use crate::host_zone::HostRegion;
-use crate::period::{Driver, Operation};
+use crate::period::{BoundaryGrid, Driver, Operation};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 pub(super) use crate::period::Period;
 use crate::period::{RoundGrid, Snap};
 type Output<'py> = (Bound<'py, PyBytes>, bool);
-
-fn naive_day_start<'py>(
-    py: Python<'py>,
-    data: &[u8],
-    unit: Unit,
-    entry: &str,
-) -> PyResult<Output<'py>> {
-    // Every supported storage unit divides a day exactly. Rounding down on
-    // this lattice also floors times before the epoch to their own midnight.
-    let day = (NS_DAY / unit.nanos()) as i64;
-    naive_floor_ticks(py, data, day, entry)
-}
 
 fn naive_floor_ticks<'py>(
     py: Python<'py>,
@@ -89,9 +77,6 @@ fn _pddt_period<'py>(
     let period = Period::parse(token, mode >= 2).map_err(period_error)?;
     let unit = crate::epoch::parse_unit(unit)?;
     let zone = zone.filter(|v| !v.is_none());
-    if mode == 2 && !query && zone.is_none() && matches!(period, Period::Day) {
-        return naive_day_start(py, data, unit, entry);
-    }
     apply(
         py,
         data,
@@ -119,6 +104,19 @@ fn apply<'py>(
         &zone.map_or(Zone::Naive, |z| Zone::Object(z.clone().unbind())),
     )?;
     let fixed_ns = fixed.map(|offset| i128::from(offset) * 1000);
+    if let Some(offset) = fixed_ns
+        && let Some(grid) = BoundaryGrid::new(operation, offset, unit.nanos())
+    {
+        if let Some(step) = grid.floor_step() {
+            return naive_floor_ticks(py, data, step, entry);
+        }
+        return fixed_grid(
+            py,
+            data,
+            |tick| grid.apply(tick),
+            |row| pack_error(py, crate::precision::TickError::Capacity, entry, row),
+        );
+    }
     if let Operation::Round { step, mode } = operation
         && let Some(offset) = fixed_ns
         && let Some(grid) = RoundGrid::new(step, mode, offset, unit.nanos())
@@ -131,12 +129,79 @@ fn apply<'py>(
             .grid(offset, unit.nanos())
             .map_err(period_error)?
     {
-        return snap_grid(py, data, grid, entry);
+        return fixed_grid(
+            py,
+            data,
+            |tick| grid.nearest(tick),
+            |row| {
+                crate::error_context::item(
+                    py,
+                    crate::error_context::overflow(
+                        "date is outside the requested unit; explicitly choose a coarser unit",
+                    ),
+                    entry,
+                    "result",
+                    row,
+                    None,
+                    false,
+                )
+            },
+        );
     }
     let region = zone.filter(|_| fixed.is_none()).map(HostRegion::column);
     let reusable = region.as_ref().is_some_and(HostRegion::is_exact_zoneinfo);
     let mut driver = Driver::new(operation, unit.nanos(), fixed_ns, region, reusable)?;
     let query = matches!(operation, Operation::Boundary { query: true, .. });
+    let mut transform = |tick: i64, row: usize| {
+        driver
+            .point(i128::from(tick) * unit.nanos())
+            .and_then(|target| {
+                if !query && target.is_none() {
+                    return Err(crate::error_context::value_error(
+                        "the requested period has no existing representable local time",
+                    ));
+                }
+                Ok(target)
+            })
+            .map_err(|error| {
+                crate::error_context::item(py, error, entry, "result", row, None, false)
+            })
+    };
+    if fixed.is_some() && !query {
+        // Keep the host driver attached. As in pack(), a later transform
+        // failure takes precedence over an earlier output capacity error.
+        let mut changed = false;
+        let mut failure = None;
+        let output = PyBytes::new_with(py, data.len(), |output| {
+            for (row, (raw, slot)) in data
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .zip(output.as_chunks_mut::<8>().0)
+                .enumerate()
+            {
+                let tick = i64::from_ne_bytes(*raw);
+                if tick == i64::MIN {
+                    *slot = *raw;
+                } else if let Some(value) = transform(tick, row)? {
+                    match pack_tick(value, unit, true) {
+                        Ok(result) => {
+                            changed |= result != tick;
+                            *slot = result.to_ne_bytes();
+                        }
+                        Err(error) => {
+                            failure.get_or_insert((error, row));
+                        }
+                    }
+                }
+            }
+            if let Some((error, row)) = failure {
+                return Err(pack_error(py, error, entry, row));
+            }
+            Ok(())
+        })?;
+        return Ok((output, changed));
+    }
     let mut values = Vec::new();
     let mut flags = Vec::new();
     if query {
@@ -156,23 +221,14 @@ fn apply<'py>(
             };
             continue;
         }
-        (|| -> PyResult<()> {
-            let instant = i128::from(tick) * unit.nanos();
-            let target = driver.point(instant)?;
-            if query {
-                flags.push(u8::from(target == Some(instant)));
-            } else {
-                let value = target.ok_or_else(|| {
-                    crate::error_context::value_error(
-                        "the requested period has no existing representable local time",
-                    )
-                })?;
-                changed |= value != instant;
-                values.push(Some(value));
-            }
-            Ok(())
-        })()
-        .map_err(|error| crate::error_context::item(py, error, entry, "result", i, None, false))?;
+        let target = transform(tick, i)?;
+        let instant = i128::from(tick) * unit.nanos();
+        if query {
+            flags.push(u8::from(target == Some(instant)));
+        } else {
+            changed |= target != Some(instant);
+            values.push(target);
+        }
     }
     if query {
         Ok((PyBytes::new(py, &flags), false))
@@ -309,11 +365,11 @@ fn _pddt_snap<'py>(
     apply(py, data, unit, zone, Operation::Snap(period), entry)
 }
 
-fn snap_grid<'py>(
+fn fixed_grid<'py>(
     py: Python<'py>,
     data: &[u8],
-    grid: crate::period::SnapGrid,
-    entry: &str,
+    transform: impl Fn(i64) -> i128 + Sync,
+    capacity_error: impl Fn(usize) -> PyErr,
 ) -> PyResult<Output<'py>> {
     let mut changed = false;
     let output = PyBytes::new_with(py, data.len(), |output| {
@@ -329,7 +385,7 @@ fn snap_grid<'py>(
                 let value = if tick == i64::MIN {
                     tick
                 } else {
-                    i64::try_from(grid.nearest(tick))
+                    i64::try_from(transform(tick))
                         .ok()
                         .filter(|value| *value != i64::MIN)
                         .ok_or(row)?
@@ -339,19 +395,7 @@ fn snap_grid<'py>(
             }
             Ok(())
         };
-        super::buffer::run_native(py, data.len(), fill).map_err(|row| {
-            crate::error_context::item(
-                py,
-                crate::error_context::overflow(
-                    "date is outside the requested unit; explicitly choose a coarser unit",
-                ),
-                entry,
-                "result",
-                row,
-                None,
-                false,
-            )
-        })
+        super::buffer::run_native(py, data.len(), fill).map_err(&capacity_error)
     })?;
     Ok((output, changed))
 }

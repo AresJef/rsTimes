@@ -383,3 +383,65 @@ def test_fixed_round_grid_capacity_and_fractional_offset_contract():
 def test_fixed_round_grid_uses_wall_origin(method, hours):
     source = Pldt([0, None], unit="ms", tz="Etc/GMT-2", name="time")
     assert ticks(getattr(source.pldt, method)("3h")) == [hours * 3_600_000, None]
+
+
+@pytest.mark.parametrize("unit", ["ms", "us", "ns"])
+@pytest.mark.parametrize("zone,hours", [(None, 0), ("Etc/GMT-8", 8)])
+def test_fixed_day_operations_preserve_schema_and_validity_in_all_engines(unit, zone, hours):
+    scale = {"ms": 1000, "us": 10**6, "ns": 10**9}[unit]
+    day = 86_400 * scale
+    offset = hours * 3600 * scale
+    raw = [-1 - offset, None, -offset, day // 2 - offset]
+    source = pl.Series("time", raw, dtype=pl.Datetime(unit, zone))
+    frame = source.to_frame()
+    start = [-day - offset, None, -offset, -offset]
+    last = day - offset - 1
+    for method, args, expected in [
+        ("normalize", (), start),
+        ("to_start_of", ("D",), start),
+        ("to_end_of", ("D",), [-1 - offset, None, last, last]),
+        ("snap", ("D",), [-offset, None, -offset, day - offset]),
+        ("is_end_of", ("D",), [True, False, False, False]),
+        ("to_end_of", ("ns",), raw),
+    ]:
+        dtype = pl.Boolean if method == "is_end_of" else source.dtype
+        eager = getattr(Pldt(source), method)(*args)
+        expr = getattr(pl.col("time").pldt, method)(*args)
+        assert isinstance(expr, pl.Expr)
+        plan = frame.lazy().select(expr)
+        assert plan.collect_schema() == pl.Schema({"time": dtype})
+        for result in (eager, frame.select(expr)["time"], plan.collect()["time"],
+                       plan.collect(engine="streaming")["time"]):
+            assert result.name == "time" and result.dtype == dtype
+            assert result.is_null().to_list() == [value is None for value in expected]
+            assert ticks(result) == expected
+    assert ticks(source) == raw
+
+
+def test_day_grid_valid_minimum_underflows_only_on_final_start():
+    minimum = -(2**63)
+    source = pl.Series("time", [None, 0, minimum], dtype=pl.Datetime("ns"))
+    day = 86_400_000_000_000
+    assert ticks(Pldt(source).to_end_of("D")) == [None, day - 1, (minimum // day + 1) * day - 1]
+    with pytest.raises(OverflowError, match="capacity"):
+        Pldt(source).normalize()
+    expr = pl.col("time").pldt.to_start_of("D")
+    plan = source.to_frame().lazy().select(expr)
+    assert plan.collect_schema() == source.to_frame().schema
+    for engine in ("auto", "streaming"):
+        with pytest.raises(pl.exceptions.ComputeError, match="capacity"):
+            plan.collect(engine=engine)
+    assert ticks(source) == [None, 0, minimum]
+
+
+def test_fixed_day_start_with_wall_above_i64_max():
+    high = 2**63 - 1
+    offset = 8 * 3600 * 10**9
+    day = 86_400_000_000_000
+    source = pl.Series("time", [None, high], dtype=pl.Datetime("ns", "Etc/GMT-8"))
+    expected = [None, (high + offset) // day * day - offset]
+    expr = pl.col("time").pldt.normalize()
+    frame = source.to_frame()
+    assert ticks(Pldt(source).normalize()) == expected
+    assert ticks(frame.select(expr)["time"]) == expected
+    assert ticks(frame.lazy().select(expr).collect(engine="streaming")["time"]) == expected

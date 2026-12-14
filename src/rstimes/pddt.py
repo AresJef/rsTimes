@@ -2935,9 +2935,7 @@ class Pddt(pd.DatetimeIndex):
             packed,changed=_pddt_snap(_snapshot_ticks(self.asi8),self.unit,self.tz,unit,"Pddt.snap")
             if not changed:
                 return self
-            array=_date_array(_date_ticks(packed, self.unit),self.tz)
-            validated_freq=_range_attach_frequency(array,self.freq)
-            return _finish(type(self),array,name=self.name,freq=validated_freq)
+            return _finish_period_values(self, packed)
         except Exception as error:
             _raise_argument_context(error,"Pddt.snap","unit",unit)
 

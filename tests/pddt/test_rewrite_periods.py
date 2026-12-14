@@ -469,3 +469,41 @@ def test_fixed_round_grid_fractional_offset_preserves_precision_error(method):
     source = Pddt([None, 1], unit="s", tz=timezone(timedelta(milliseconds=500)))
     with pytest.raises(ValueError, match=r"result\[1\].*cannot preserve"):
         getattr(source, method)("2s")
+
+
+def test_boundary_grid_preserves_nat_and_finer_second_source_edges():
+    nat = -(2**63)
+    seconds = Pddt(np.array([-1, nat, 1], dtype="i8").view("datetime64[s]"))
+    assert seconds.to_end_of("ms").asi8.tolist() == [-1, nat, 1]
+    assert seconds.is_end_of("ms").tolist() == [True, False, True]
+    nanos = Pddt(np.array([-1, nat, 1], dtype="i8").view("datetime64[ns]"))
+    assert nanos.normalize().asi8.tolist() == [-86_400_000_000_000, nat, 0]
+    assert nanos.to_end_of("D").asi8.tolist() == [-1, nat, 86_400_000_000_000 - 1]
+
+
+def test_fixed_boundary_wide_wall_and_atomic_capacity_failure():
+    day = 86_400_000_000_000
+    offset = 8 * 3600 * 10**9
+    high = 2**63 - 1
+    source = Pddt([None, -1, high], unit="ns", tz=timezone(timedelta(hours=8)))
+    before = source.asi8.tolist()
+    assert source.to_start_of("D").asi8.tolist() == [
+        -(2**63), -offset, (high + offset) // day * day - offset,
+    ]
+    with pytest.raises(OverflowError, match=r"result\[2\]"):
+        source.to_end_of("D")
+    assert source.asi8.tolist() == before
+
+
+def test_snap_wraps_subclass_and_revalidates_frequency():
+    class Events(Pddt):
+        pass
+
+    source = Events.date_range("2024-01-01 01:00", periods=3, freq="D", unit="ns", name="event")
+    result = source.snap("D")
+    assert type(result) is Events and result.name == "event"
+    assert source.freq is not None and result.freq == source.freq
+    assert result.asi8.tolist() == (source.asi8 - 3600 * 10**9).tolist()
+    assert result.snap("D") is result
+    collapsed = source.snap("M")
+    assert type(collapsed) is Events and collapsed.freq is None

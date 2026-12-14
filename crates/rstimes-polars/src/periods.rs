@@ -1,7 +1,7 @@
 //! Calendar boundaries and grid/Snap/fraction operations on native columns.
 use super::finish::{Failure, Kind};
 use crate::epoch::Unit;
-use crate::period::{Driver, Operation as CoreOperation, Period, Snap};
+use crate::period::{BoundaryGrid, Driver, Operation as CoreOperation, Period, Snap};
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -222,6 +222,16 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         .as_ref()
         .map_or(Some(0), Zone::fixed_seconds)
         .map(|s| i128::from(s) * 1_000_000_000);
+    if let Some(offset) = fixed_ns
+        && let Some(grid) = BoundaryGrid::new(spec.operation.into(), offset, unit.nanos())
+    {
+        return tick_grid(
+            source,
+            |tick| grid.apply(tick),
+            "period result exceeds the current unit capacity; use as_unit explicitly",
+            field,
+        );
+    }
     if let Operation::Round { step, mode } = spec.operation
         && matches!(source.dtype(), DataType::Datetime(_, _))
         && let Some(offset) = fixed_ns
