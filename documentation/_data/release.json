@@ -3,14 +3,14 @@
   "version": "1.1.2",
   "source_commit": "1d50ad4cb71be93616459fd1f5a6430225397e75",
   "tag": "v1.1.2",
-  "github_release_url": null,
-  "pypi_url": null,
+  "github_release_url": "https://github.com/AresJef/rsTimes/releases/tag/v1.1.2",
+  "pypi_url": "https://pypi.org/project/rsTimes/1.1.2/",
   "files": {
     "rstimes-1.1.2-cp312-cp312-macosx_11_0_arm64.whl": {
       "sha256": "b84b12eb28e6bd48e8a1223256033e727749739bee57c9ecd4611240d09ddea8",
       "size": 7554408,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/b9/df/665c0cd0234dcee5dac287a85b9e1b473409f0917024dbf3b141c7de2075/rstimes-1.1.2-cp312-cp312-macosx_11_0_arm64.whl",
       "tags": [
         "cp312-cp312-macosx_11_0_arm64"
       ],
@@ -21,7 +21,7 @@
       "sha256": "fb32189dccb7bec9897c106ddce7c5f1808f1e50ff295b2b5c5fa06ddf107b8b",
       "size": 8303660,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/0e/0f/69d544799823a3ff8d48b948eedb010cc10a0f09de1439b2c154b5173a5d/rstimes-1.1.2-cp312-cp312-macosx_11_0_x86_64.whl",
       "tags": [
         "cp312-cp312-macosx_11_0_x86_64"
       ],
@@ -32,7 +32,7 @@
       "sha256": "20ec068f216c384f9e579f00e50f79e753f9a1230a6f4f59986b80fc38beebed",
       "size": 7948187,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/fa/b3/31e7a1a2890bf353076c51724b7b9664c9022a2b55ad443856c62da82836/rstimes-1.1.2-cp312-cp312-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp312-cp312-manylinux_2_28_aarch64"
       ],
@@ -43,7 +43,7 @@
       "sha256": "afc51ac7e7304ca4a8b6ca51c34e466022b59e774064863885c613352f608580",
       "size": 8408335,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/8e/2f/32dbb2d96c8bbb1106c90238379103ae5d61371a707d2a8133f17264aae4/rstimes-1.1.2-cp312-cp312-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp312-cp312-manylinux_2_28_x86_64"
       ],
@@ -54,7 +54,7 @@
       "sha256": "626db8ef336e40d27852a62084027e59d15e5d0197fb1d28aaa1457ee18372a6",
       "size": 8015682,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/21/b4/ae79321a18e2dc979cda8f3ade5e510cceb0c418ec1ffd988ed77df48db7/rstimes-1.1.2-cp312-cp312-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp312-cp312-musllinux_1_2_aarch64"
       ],
@@ -65,7 +65,7 @@
       "sha256": "65b1d76e47d80c1f25578b6b0600488dc37bedaf808a26b2b264a324473e3252",
       "size": 8641156,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/75/2e/26c1ece071a4a39ae58b49e179ccf8b13a5d0b779250d89ff1110b120bb0/rstimes-1.1.2-cp312-cp312-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp312-cp312-musllinux_1_2_x86_64"
       ],
@@ -76,7 +76,7 @@
       "sha256": "b3ef30249dd0dbf93e83c3bd7edea4c5ee7c565dcbaa075d2c1683e086b308a7",
       "size": 8607326,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/91/ca/51368f65a023228b23fb8a44858fe8c03b754405b62e25ce049a5e83d06b/rstimes-1.1.2-cp312-cp312-win_amd64.whl",
       "tags": [
         "cp312-cp312-win_amd64"
       ],
@@ -87,7 +87,7 @@
       "sha256": "e65b659a77268ef086fea3a684a8de7a758bf2c459a3968e19ba10e759342e3d",
       "size": 7719235,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/c0/43/181368cf7f081e7a421a5638f5c33d0b45071f5aa105746e01033df1e312/rstimes-1.1.2-cp312-cp312-win_arm64.whl",
       "tags": [
         "cp312-cp312-win_arm64"
       ],
@@ -98,7 +98,7 @@
       "sha256": "0891145a813ef102ea7d67c7e0ee6592a5336441e352cf926fa9dc9629ddaa63",
       "size": 7554012,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/7c/d9/187cb35b9bd97e9a941415754b96bc38d09168c22bc3b927813509b95413/rstimes-1.1.2-cp313-cp313-macosx_11_0_arm64.whl",
       "tags": [
         "cp313-cp313-macosx_11_0_arm64"
       ],
@@ -109,7 +109,7 @@
       "sha256": "d566f85d29183b6687b3d0380ce3f3193270e03466f1568efc5b1d1db9f9c10c",
       "size": 8303692,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/ac/cd/65dbd6b497492caee752de9fbea6e133d41b7444a0a3507906712abade55/rstimes-1.1.2-cp313-cp313-macosx_11_0_x86_64.whl",
       "tags": [
         "cp313-cp313-macosx_11_0_x86_64"
       ],
@@ -120,7 +120,7 @@
       "sha256": "2ccb7c5315d2ad648abd803d1d49dd4a94750ffc38909bbdec9bba4a66d04573",
       "size": 7948230,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/32/38/c4bb7c25fce513021ae177eb0d69f4d6384696780846529adcdbd9ec0f5f/rstimes-1.1.2-cp313-cp313-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp313-cp313-manylinux_2_28_aarch64"
       ],
@@ -131,7 +131,7 @@
       "sha256": "c913b40053227766d11993f54766feb2726986f867a8a9c1746efffb718d60d1",
       "size": 8409017,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/3c/71/b23581491204ad6b20eadb20a3b039dc2c57cea929e7c86d6ec2eb02a74e/rstimes-1.1.2-cp313-cp313-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp313-cp313-manylinux_2_28_x86_64"
       ],
@@ -142,7 +142,7 @@
       "sha256": "4bbe72a0fc5217fb2e062f4653aa50ae53b1e5751439e0e04292ee3948c628b8",
       "size": 8014220,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/a1/9d/02210a8b29933d102368969d316ad4039584a6c774e5dcc7ab1f88e0b243/rstimes-1.1.2-cp313-cp313-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp313-cp313-musllinux_1_2_aarch64"
       ],
@@ -153,7 +153,7 @@
       "sha256": "f2ed4fd6e36b5d95b505c4c7ff356ab1bbaf5761e162cd0edb2aa47900f575d9",
       "size": 8641142,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/63/04/00168d482785e4d6458a95c0ce73efe019217908b513c5d4f0d27cb8206c/rstimes-1.1.2-cp313-cp313-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp313-cp313-musllinux_1_2_x86_64"
       ],
@@ -164,7 +164,7 @@
       "sha256": "39073cbcf9da14f8bad2a2f12c0de43cb4d735f0ddd096449101f39187a6d3b5",
       "size": 8608012,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/76/cd/d4b92c77df93b114182782f2cb871dfe12b24d438212913d3d129049f680/rstimes-1.1.2-cp313-cp313-win_amd64.whl",
       "tags": [
         "cp313-cp313-win_amd64"
       ],
@@ -175,7 +175,7 @@
       "sha256": "5bfdcbf6a1a9b4d01387314b9c925aa4dc7f2c760f476e63cadde2ddfdb3c876",
       "size": 7719237,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/a3/41/2c347202c4866f16fa33d3a9d3be2ed2315a09c1267c6af00d95f27dc2b5/rstimes-1.1.2-cp313-cp313-win_arm64.whl",
       "tags": [
         "cp313-cp313-win_arm64"
       ],
@@ -186,7 +186,7 @@
       "sha256": "85227d484ae61d6bdc038e2173aadd9c9bfc6eca04189d4e5e52b8093ddac88b",
       "size": 7552068,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/85/fd/4904dbf738c641bca3f871332cb142beae094c9ec0039c40d37f10c47714/rstimes-1.1.2-cp314-cp314-macosx_11_0_arm64.whl",
       "tags": [
         "cp314-cp314-macosx_11_0_arm64"
       ],
@@ -197,7 +197,7 @@
       "sha256": "3c53d0655f2ce02df5c26688aced08742e0b2e1d07886aed115aca3ef49068a8",
       "size": 8302317,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/4a/a7/4fb1f33c91e827fceb7d523b75de28743978eb74c265d74cc3ae4a414b34/rstimes-1.1.2-cp314-cp314-macosx_11_0_x86_64.whl",
       "tags": [
         "cp314-cp314-macosx_11_0_x86_64"
       ],
@@ -208,7 +208,7 @@
       "sha256": "5507d11faac7594ef8f55c63e919caca4e1161d197a40fb1dfa6073f2dba4c70",
       "size": 7946211,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/f7/bb/0c4f83064d4288c99a83fdf34a7c9e061657b0bc836dc3066bd474c28b3c/rstimes-1.1.2-cp314-cp314-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp314-cp314-manylinux_2_28_aarch64"
       ],
@@ -219,7 +219,7 @@
       "sha256": "ff2848648f94849234a6d3016f2e09b86f5d78185c2048ed30d38f490a4f422b",
       "size": 8408021,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/40/e4/bfe8d7f02a8e4d4a242b549649ae0d90f883b588e4da913e364575439e1b/rstimes-1.1.2-cp314-cp314-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp314-cp314-manylinux_2_28_x86_64"
       ],
@@ -230,7 +230,7 @@
       "sha256": "cd263e0de1ecd98468c9e749e9627df7c30f6694a3ab072fd817d738b10e7e08",
       "size": 8014230,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/d7/19/d0517d47c1c834a398c092ccfed6f6a16d39ec4711906d7b47e01232b0e3/rstimes-1.1.2-cp314-cp314-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp314-cp314-musllinux_1_2_aarch64"
       ],
@@ -241,7 +241,7 @@
       "sha256": "f6e75f263abeba416a85de47d4dea46873b1acf02dcdf648e553343037cdcc83",
       "size": 8639899,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/62/1d/ab8dcf5a6172fca7932ef2765da291acc80d699c1fd401219ae566b5f9c7/rstimes-1.1.2-cp314-cp314-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp314-cp314-musllinux_1_2_x86_64"
       ],
@@ -252,7 +252,7 @@
       "sha256": "c528efacb691c64878a398e2b2b6f1cf62333c44881ae1bfaceacf044ac74383",
       "size": 8604827,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/f2/d0/4de106d5609810789fee177ce7e276856f21c0b1b29f22694097e41b3d07/rstimes-1.1.2-cp314-cp314-win_amd64.whl",
       "tags": [
         "cp314-cp314-win_amd64"
       ],
@@ -263,7 +263,7 @@
       "sha256": "78d7b965e40c8db42c6acfd60b325b21aa8c8abff46600115d24e3662fcb15a6",
       "size": 7717078,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/e8/77/b6100234dab3e371f8ef171fe12c9418ab3ec344f945adced4a426d7efe2/rstimes-1.1.2-cp314-cp314-win_arm64.whl",
       "tags": [
         "cp314-cp314-win_arm64"
       ],
@@ -274,7 +274,7 @@
       "sha256": "27075c2fd2285bdb4be7004b5a5457792e8b38f75f2034faa329fcf3068538f7",
       "size": 7531232,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/ff/b5/f8a9ffcb3d37bd941fc05170ffd542bb09e6e9f02ec3227181b8d6eacb4e/rstimes-1.1.2-cp314-cp314t-macosx_11_0_arm64.whl",
       "tags": [
         "cp314-cp314t-macosx_11_0_arm64"
       ],
@@ -285,7 +285,7 @@
       "sha256": "f05fbe2d37e44f976297d3de18334af1282e4c45051519cc70669c52516559bf",
       "size": 8278485,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/fa/7c/b45eb8cf13b6cc0beb4e9b9b56ea050421efef984331c4f38557c128fa57/rstimes-1.1.2-cp314-cp314t-macosx_14_0_x86_64.whl",
       "tags": [
         "cp314-cp314t-macosx_14_0_x86_64"
       ],
@@ -296,7 +296,7 @@
       "sha256": "0f583d6a6043cee439aabbe08e5a4a635066a928ffad143cf1f3e256d92fbaf6",
       "size": 7925970,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/fe/5e/650568574246e7122b3b0b67c19237c4ced52a379ee566dae2f49bf48ba3/rstimes-1.1.2-cp314-cp314t-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp314-cp314t-manylinux_2_28_aarch64"
       ],
@@ -307,7 +307,7 @@
       "sha256": "a9b0c001f05f91e17842fa2f27b8469016a6eeb82ccc5a2a6d665091e2266ef5",
       "size": 8386485,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/ad/9c/6d04e48e3f0342fd446d9d19a190d3ef551be2f059d4a7241cd9b2e7ed54/rstimes-1.1.2-cp314-cp314t-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp314-cp314t-manylinux_2_28_x86_64"
       ],
@@ -318,7 +318,7 @@
       "sha256": "449444ed7cd6dbc7630f9e1969d7a14a313f0281a4fa7a9a39fadb3aa5c2136e",
       "size": 7991391,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/7f/bf/45cf22ee8e9de4240d7618ad083bc829db0329c68eb89c82e529c4affdab/rstimes-1.1.2-cp314-cp314t-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp314-cp314t-musllinux_1_2_aarch64"
       ],
@@ -329,7 +329,7 @@
       "sha256": "75a5cd9d58a15be09060cf05c107a06a3fe4f0dd9e07379693e7d987bab6cc85",
       "size": 8622011,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/0e/89/dabdcd601d6b2022f7c1258acac6b1d2740f13ecad4b76882f9366e147eb/rstimes-1.1.2-cp314-cp314t-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp314-cp314t-musllinux_1_2_x86_64"
       ],
@@ -340,7 +340,7 @@
       "sha256": "91b11c60deef5b3bb48146aa968e146a693645b3feb9acea7287aada9f0f35b1",
       "size": 8589643,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/d1/f2/9be63542641097804e1105b8b557c92d745fff0b07c4080fc320136e081e/rstimes-1.1.2-cp314-cp314t-win_amd64.whl",
       "tags": [
         "cp314-cp314t-win_amd64"
       ],
@@ -351,7 +351,7 @@
       "sha256": "2e3322bad848e7f9e7665d23e2178cb5f352d7e3594492eb703ba490351525d6",
       "size": 7699791,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/cd/30/f9dc046cb39beacf0e060208ce4241528af05462ce497c66a67d673a4b71/rstimes-1.1.2-cp314-cp314t-win_arm64.whl",
       "tags": [
         "cp314-cp314t-win_arm64"
       ],
@@ -362,7 +362,7 @@
       "sha256": "f983365a5e53050da30f71ae47f213b7d861636a2b42d75e05b4a00dc805fc3c",
       "size": 7551797,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/c1/f5/0990fc4d80e4add605d6881d1223a4942fed9e9525391ef08dd76c104f4e/rstimes-1.1.2-cp315-cp315-macosx_11_0_arm64.whl",
       "tags": [
         "cp315-cp315-macosx_11_0_arm64"
       ],
@@ -373,7 +373,7 @@
       "sha256": "d5be859d7227f0925fb601953bf21ad94808502349655efe329e6da92aaab4bd",
       "size": 8302264,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/80/66/847ed7a01f8df439ab8aee6973ed811eaec8a9eba87916f58548d340aefc/rstimes-1.1.2-cp315-cp315-macosx_11_0_x86_64.whl",
       "tags": [
         "cp315-cp315-macosx_11_0_x86_64"
       ],
@@ -384,7 +384,7 @@
       "sha256": "9c8baff685aafdbded76e6b66459aba167edd5d909e2b5c1cb156dd8415829f3",
       "size": 7945196,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/cc/32/64f26691643bdbad38807467ff8aa1168f4efcadc457b881e5ee1dfa6138/rstimes-1.1.2-cp315-cp315-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp315-cp315-manylinux_2_28_aarch64"
       ],
@@ -395,7 +395,7 @@
       "sha256": "b4a40a2b38447673f2029245fe742ab6d88fa79e12745338612ce0d828646f6d",
       "size": 8408149,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/26/7e/f22083b97c01592c5d36beb4b1c6ebd43f0f11a734be91ead2a0f603e799/rstimes-1.1.2-cp315-cp315-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp315-cp315-manylinux_2_28_x86_64"
       ],
@@ -406,7 +406,7 @@
       "sha256": "81aeffb7f5c1e489ac2516194d02293779288ee5ca2b4bbcc5f3a6d3ed449ad8",
       "size": 8014451,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/68/54/5a3b4e9215a43d8507bdfcdfad9837e12586690b09d20a99f786d6f3c139/rstimes-1.1.2-cp315-cp315-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp315-cp315-musllinux_1_2_aarch64"
       ],
@@ -417,7 +417,7 @@
       "sha256": "b0f75ee47b0e04e8448ac4078aa7f8e383d6fbb581ebc1c40438d690ebda381e",
       "size": 8639392,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/36/46/4c44fee1f9ff223c9026705665c4b8361b8443475be02e157ace44992b39/rstimes-1.1.2-cp315-cp315-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp315-cp315-musllinux_1_2_x86_64"
       ],
@@ -428,7 +428,7 @@
       "sha256": "e4bd8ee6b8b93cce38f0f8a59adbfbb9942e8676fd25ef044275b86a6246a1a3",
       "size": 8605458,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/c8/25/69147691ce02e88286aa3ce6684750c92ff5559c3858c6854962efbec16b/rstimes-1.1.2-cp315-cp315-win_amd64.whl",
       "tags": [
         "cp315-cp315-win_amd64"
       ],
@@ -439,7 +439,7 @@
       "sha256": "a589767b29c5b5274c11ffe55912638ac317be4c7eb92d1f73a03d48ea06e50f",
       "size": 7717692,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/08/f5/24e8d2ea0c2e378ff31209d850ec9eecc6ad82e80a4d114178c91043563a/rstimes-1.1.2-cp315-cp315-win_arm64.whl",
       "tags": [
         "cp315-cp315-win_arm64"
       ],
@@ -450,7 +450,7 @@
       "sha256": "c0812a7fb474e0a26a8cea36f3aa0393ce0ad0bd45522cd3abf447f3ddc4dc08",
       "size": 7531155,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/ae/5c/a7efe1a44b53c13a2e7aed9bad13224f73858c1807ce1a783a93ce4aada1/rstimes-1.1.2-cp315-cp315t-macosx_11_0_arm64.whl",
       "tags": [
         "cp315-cp315t-macosx_11_0_arm64"
       ],
@@ -461,7 +461,7 @@
       "sha256": "c851c3a22ca62e0ee266f5724103746e8f02d20eda1328671b3deb04f7e9d2cd",
       "size": 8278458,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/40/7b/d97c92e46a4e56c313306dd768b36240e8455bcf70b28da77491e7756d58/rstimes-1.1.2-cp315-cp315t-macosx_14_0_x86_64.whl",
       "tags": [
         "cp315-cp315t-macosx_14_0_x86_64"
       ],
@@ -472,7 +472,7 @@
       "sha256": "abbfff61bc57ded44e264934fa43a2e686058897ec17b3c82564e09a08dd0bc9",
       "size": 7925219,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/cd/fc/da759f3cabe66dd324c05806610cc235f368d4c58d5f18bf227c398753eb/rstimes-1.1.2-cp315-cp315t-manylinux_2_28_aarch64.whl",
       "tags": [
         "cp315-cp315t-manylinux_2_28_aarch64"
       ],
@@ -483,7 +483,7 @@
       "sha256": "5a69df8982e46e773aaf840992da134bcfa6815347b1df0bdac443a21c51b565",
       "size": 8386789,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/eb/00/269cd1f3a450461e8532ab0efc75482559aea6aa471fc615329c4a65dc48/rstimes-1.1.2-cp315-cp315t-manylinux_2_28_x86_64.whl",
       "tags": [
         "cp315-cp315t-manylinux_2_28_x86_64"
       ],
@@ -494,7 +494,7 @@
       "sha256": "09a6e2ab757e49b042c8d518e0cf2a14567c60c37b1d95e8c335c8cc4decc4bd",
       "size": 7992035,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/53/aa/896929c08caf43af058a6a3e57f64b915b1e5549aabda7f7d84f12baa254/rstimes-1.1.2-cp315-cp315t-musllinux_1_2_aarch64.whl",
       "tags": [
         "cp315-cp315t-musllinux_1_2_aarch64"
       ],
@@ -505,7 +505,7 @@
       "sha256": "76d2b38a4ba601036f3fdc649a6f11a9c98003accba8bba2ff2753498a4f795e",
       "size": 8621533,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/8d/5c/d38e2de2f8d1308f688bb7837d5bc1093dade742e649cc834e7239155a82/rstimes-1.1.2-cp315-cp315t-musllinux_1_2_x86_64.whl",
       "tags": [
         "cp315-cp315t-musllinux_1_2_x86_64"
       ],
@@ -516,7 +516,7 @@
       "sha256": "0dc6a0e308ae4411c3ea4cc16d3184f895b88438ab61f5c38247694a217521fc",
       "size": 8589977,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/54/02/6fd736acabc7dc4d55c5f9154806e4eb7bd4a876bff07982e6b3973c1e7b/rstimes-1.1.2-cp315-cp315t-win_amd64.whl",
       "tags": [
         "cp315-cp315t-win_amd64"
       ],
@@ -527,7 +527,7 @@
       "sha256": "926d2e7a8bfd3f7624573eb4b91f5b96ca8a900107ebdd4b45a73dc2f35fcee8",
       "size": 7700459,
       "packagetype": "bdist_wheel",
-      "url": null,
+      "url": "https://files.pythonhosted.org/packages/6b/a3/76a6994cd36b1ba9d17bf63465eaee1be95c943115a24e5a944aa70857de/rstimes-1.1.2-cp315-cp315t-win_arm64.whl",
       "tags": [
         "cp315-cp315t-win_arm64"
       ],
@@ -538,7 +538,7 @@
       "sha256": "3ea8b3a3be73bb9b272a5cf664c7df5d9c9b25a082c6efe7c70b5ca91a103234",
       "size": 1008276,
       "packagetype": "sdist",
-      "url": null
+      "url": "https://files.pythonhosted.org/packages/28/16/7bf6495c03285f3e32c99b490ea2fcccdfad0c800c472891be8876e7e934/rstimes-1.1.2.tar.gz"
     }
   },
   "common_package_files": {

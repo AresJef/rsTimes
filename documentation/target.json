@@ -1,22 +1,18 @@
 {
   "version": "1.1.2",
   "expected_release": "1.1.2",
-  "status": "candidate",
-  "description": "PR-only preview of rsTimes 1.1.2 from the verified CI bundle. The default documentation remains 1.1.1.",
-  "publication_allowed": false,
+  "status": "released",
+  "description": "Published rsTimes 1.1.2 distribution (Stage A: exact 1.1.2 pages published while default documentation remains 1.1.1).",
+  "publication_allowed": true,
   "source_commit": "1d50ad4cb71be93616459fd1f5a6430225397e75",
   "source_tag": "v1.1.2",
-  "github_release_url": null,
-  "pypi_url": null,
+  "github_release_url": "https://github.com/AresJef/rsTimes/releases/tag/v1.1.2",
+  "pypi_url": "https://pypi.org/project/rsTimes/1.1.2/",
   "publication_stage": "redirect",
   "retained_versions": {
     "1.1.1": "retained-1.1.1.json",
     "1.1.0": "retained-1.1.0.json",
     "1.0.0": "previous-site.json"
   },
-  "default_version": "1.1.1",
-  "verified_ci": {
-    "run_id": 49156947415,
-    "attempt": 1
-  }
+  "default_version": "1.1.1"
 }
