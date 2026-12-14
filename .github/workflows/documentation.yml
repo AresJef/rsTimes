@@ -178,6 +178,7 @@ jobs:
         run: |
           python -I -B documentation/_tools/test_check_upgrade.py -v
           python -I -B documentation/_tools/test_site_package_bindings.py -v
+          python -I -B documentation/_tools/test_check_reader_copy.py -v
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: docs-evidence-*

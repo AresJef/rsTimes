@@ -37,22 +37,45 @@ class Pipeline(unittest.TestCase):
         tree = ast.parse("import datetime as _dt\nfrom datetime import datetime, date as _date")
         tool("public_types")["present"](tree)
         self.assertEqual(ast.unparse(tree), "import datetime as _dt\nfrom datetime import date as _date")
-        reader = tool("check_reader_copy")
-        html = '<dl><dt class="sig" id="dst">datetime.datetime.<span>timedelta</span></dt></dl>'
-        page = reader["BeautifulSoup"](html, "html.parser")
-        self.assertEqual(list(reader["signature_problems"](page.select("dt.sig"))),
-                         [("dst", "Nested datetime class in signature")])
 
-    def test_tail_only_description(self):
-        reader = tool("check_reader_copy")
-        html = '''<dl><dt class="sig" id="rstimes.pydt.Pydt.__sub__">date → timedelta</dt>
-            <dt class="sig">timedelta → Self</dt><dd>
-            <p class="rubric">timedelta → Self</p>
-            <dl class="field-list"><dt>Returns</dt><dd>Self</dd></dl></dd></dl>'''
-        page = reader["BeautifulSoup"](html, "html.parser")
-        problems = list(reader["signature_problems"](page.select("dt.sig")))
-        self.assertEqual(problems, [("rstimes.pydt.Pydt.__sub__",
-                                     "Expected one operand and result description per overload")])
+    def test_extracted_overload_descriptions(self):
+        wheel = tool("_wheel_ast")
+
+        def groups(tree):
+            result = defaultdict(list)
+            owners = [tree, *(node for node in tree.body if isinstance(node, ast.ClassDef))]
+            for owner in owners:
+                for node in owner.body:
+                    if isinstance(node, ast.FunctionDef) and wheel["overloaded"](node):
+                        result[getattr(owner, "name", None), node.name].append(node)
+            return result
+
+        with TemporaryDirectory() as work, patch.object(sys, "argv", ["extract_stubs.py", "--output", work]):
+            extractor = tool("extract_stubs")
+            sizes = []
+            for path in (Path(work) / "rstimes").glob("*.pyi"):
+                original = groups(wheel["declarations"](PACKAGE / path.name))
+                shadow = groups(ast.parse(path.read_bytes()))
+                for key, branches in shadow.items():
+                    if len(branches) < 2:
+                        continue
+                    with self.subTest(module=path.stem, declaration=key):
+                        sizes.append(len(branches))
+                        self.assertEqual(len(branches), len(original[key]))
+                        # AutoAPI uses the last declaration's body for the entire group.
+                        body = ast.get_docstring(branches[-1])
+                        if path.stem == "parser":
+                            anchor = key[1].replace("_", "-")
+                            for phrase in ("dtclass=None", "instance of that subclass",
+                                           "datetime instance or None", "custom callable",
+                                           f"{anchor}-dtclass-type", f"{anchor}-dtclass-callable"):
+                                self.assertIn(phrase, body)
+                        else:
+                            self.assertEqual(body.count(".. rubric:: "), len(branches))
+                            for source in original[key]:
+                                extractor["for_website"](source, path.stem)
+                                self.assertIn(ast.get_docstring(source), body)
+            self.assertEqual((len(sizes), sum(sizes)), (12, 31))
 
     def test_declarations(self):
         read = tool("_wheel_ast")["declarations"]
