@@ -20,7 +20,7 @@
 
 ### Calendar fields (inherited pandas properties)
 
-Inherited pandas properties such as `.quarter`, `.year`, `.month`, and `.day` return pandas `Index` objects (float with `NaN` when `NaT` is present in NumPy-backed indexes):
+Inherited pandas properties such as `.quarter`, `.month`, `.day`, and `.hour` return pandas `Index` objects (float with `NaN` when `NaT` is present in NumPy-backed indexes; `.year` is overridden by `rsTimes` to support wide `int64` years without pandas `int32` overflow):
 
 (ref-pddt-native-field)=
 ```python

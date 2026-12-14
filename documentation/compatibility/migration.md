@@ -1,6 +1,6 @@
 # Upgrade to rsTimes 1.1.2
 
-> **Before you upgrade:** If you have `Pldt` pickle files saved in `1.1.1`, keep your `1.1.1` environment intact and export them first—`1.1.2` cannot unpickle `1.1.1` `Pldt` files directly. The recommended Parquet migration steps below require `pyarrow` in both your `1.1.1` and `1.1.2` environments; if you prefer not to install `pyarrow`, use the ISO text fallback described in the same section.
+> **Before you upgrade:** If you have `Pldt` pickle files saved in `1.1.1`, keep your `1.1.1` environment intact and export them first—`1.1.2` cannot unpickle `1.1.1` `Pldt` files directly. The recommended Parquet migration steps below require `pyarrow` in both your `1.1.1` and `1.1.2` environments; if you prefer not to install `pyarrow`, use the physical-tick or ISO text fallback described in the same section.
 
 Upgrade `rsTimes` while keeping the optional extras your environment uses:
 
@@ -18,7 +18,7 @@ In `1.1.2`, `Pldt` pickle restoration moved from `rstimes._pldt_state.restore` t
 ModuleNotFoundError: No module named 'rstimes._pldt_state'
 ```
 
-To migrate saved `Pldt` pickle files losslessly—preserving `unit`, IANA timezone name, column name, `null`s, and valid `-(2**63)` (`i64::MIN`) ticks—use **Arrow/Parquet** (recommended):
+To migrate saved `Pldt` pickle files losslessly—preserving the column's `unit`, IANA timezone name, `name`, `null`s, and valid `-(2**63)` (`i64::MIN`) ticks—use **Arrow/Parquet** (recommended):
 
 1. **In your `1.1.1` environment**, load each pickled `Pldt` and write it to Parquet via Arrow:
 
@@ -34,7 +34,7 @@ To migrate saved `Pldt` pickle files losslessly—preserving `unit`, IANA timezo
    PY
    ```
 
-2. **Upgrade to `1.1.2`**, read the Parquet file back through Polars/Arrow, wrap it in `Pldt`, and save a fresh `1.1.2` pickle (which now records `rstimes.pldt._restore_pldt`):
+2. **Upgrade to `1.1.2`**, read the Arrow table back through Polars while restoring the original column name from `table.column_names[0]`, wrap it in `Pldt`, and save a fresh `1.1.2` pickle (which now records `rstimes.pldt._restore_pldt`). Calling `.rename(table.column_names[0])` is required because an unnamed `Pldt(...)` has `name == ""`, and `pl.from_arrow(table).to_series()` otherwise renames an empty Arrow column name to `"column_0"`:
 
    ```bash
    # Run in rsTimes 1.1.2
@@ -44,14 +44,58 @@ To migrate saved `Pldt` pickle files losslessly—preserving `unit`, IANA timezo
    import pyarrow.parquet as pq
    from rstimes import Pldt
 
-   series = pl.from_arrow(pq.read_table("events_111.parquet")).to_series()
+   table = pq.read_table("events_111.parquet")
+   series = pl.from_arrow(table).to_series().rename(table.column_names[0])
    col = Pldt(series)
    with open("events_112.pkl", "wb") as fh:
        pickle.dump(col, fh)
    PY
    ```
 
-If you export ISO strings as a text fallback instead of Arrow/Parquet, plain strings alone do **not** preserve column metadata: for example, `ms` and `ns` columns in `"Asia/Tokyo"` both format tick `0` as `'1970-01-01T09:00:00+09:00'`, and passing that bare list to `Pldt(...)` produces an unnamed `Datetime("us", "Etc/GMT-9")` column. To restore losslessly from text, export full precision (such as `isoformat(timespec="ns")` for nanosecond columns) together with the column's `unit` (`col.dtype.time_unit`), original IANA timezone name (`col.dtype.time_zone`), and `col.name`, then reconstruct explicitly with `Pldt.fromisoformat(strings, unit=..., tz=..., name=...)`.
+Before removing your `1.1.1` environment, verify that each restored `1.1.2` column matches the original `1.1.1` `name`, `dtype`, and `to_physical()` values. Parquet transfers column data and Arrow metadata only; if you pickle a custom `Pldt` subclass with extra attributes, re-attach those attributes yourself in `1.1.2`.
+
+**Fallbacks without `pyarrow`:**
+
+- **Physical integer ticks (full 64-bit range, recommended without `pyarrow`):** Export nullable signed integer ticks (`col.to_physical().to_list()`) together with `col.dtype.time_unit`, `col.dtype.time_zone`, and `col.name`, then reconstruct in `1.1.2` with `Pldt(ticks, unit=..., tz=..., name=...)`:
+
+  ```bash
+  # Run in rsTimes 1.1.1
+  python - <<'PY'
+  import json, pickle
+
+  with open("events_111.pkl", "rb") as fh:
+      col = pickle.load(fh)
+  payload = {
+      "ticks": col.to_physical().to_list(),
+      "unit": col.dtype.time_unit,
+      "tz": col.dtype.time_zone,
+      "name": col.name,
+  }
+  with open("events_111.json", "w", encoding="utf-8") as fh:
+      json.dump(payload, fh)
+  PY
+  ```
+
+  ```bash
+  # Run in rsTimes 1.1.2
+  python - <<'PY'
+  import json, pickle
+  from rstimes import Pldt
+
+  with open("events_111.json", encoding="utf-8") as fh:
+      payload = json.load(fh)
+  col = Pldt(
+      payload["ticks"],
+      unit=payload["unit"],
+      tz=payload["tz"],
+      name=payload["name"],
+  )
+  with open("events_112.pkl", "wb") as fh:
+      pickle.dump(col, fh)
+  PY
+  ```
+
+- **ISO text fallback (ordinary parseable years only):** Plain ISO strings alone do **not** preserve column metadata—for example, `ms` and `ns` columns in `"Asia/Tokyo"` both format tick `0` as `'1970-01-01T09:00:00+09:00'`, and passing that bare list to `Pldt(...)` produces an unnamed `Datetime("us", "Etc/GMT-9")` column. Export full precision (such as `isoformat(timespec="ns")` for nanosecond columns) together with `unit` (`col.dtype.time_unit`), original IANA timezone name (`col.dtype.time_zone`), and `col.name`, then reconstruct with `Pldt.fromisoformat(strings, unit=..., tz=..., name=...)`. This text fallback only covers dates within `Pldt.fromisoformat`'s parseable year range: extreme ticks such as `-(2**63)` in `"ms"` or `"us"` format to years like `-292275055-...` or `-290308-...`, which raise `ValueError` in `fromisoformat`. Use the Arrow/Parquet path or the physical integer ticks fallback above for columns that contain out-of-range ticks.
 
 ### 2. Switch any private imports to public modules
 

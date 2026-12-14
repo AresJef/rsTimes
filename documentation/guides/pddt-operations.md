@@ -52,7 +52,7 @@ print(edited.strftime('%Y-%m-%d %H:%M').tolist()[0])
 
 ### Strict date-field replacement via `.pddt.replace(...)`
 
-Use `events.pddt.replace(...)` for strict calendar replacement (raising `ValueError` on invalid combinations); `pandas.DatetimeIndex` has no `.replace(...)` method, so calling `events.replace(...)` directly raises `AttributeError`. Setting `microsecond` clears the nanosecond tail unless `nanosecond` is also passed; setting `nanosecond` alone preserves existing microseconds:
+Use `events.pddt.replace(...)` for strict calendar-field replacement (raising `ValueError` on invalid combinations). Direct `events.replace(...)` does not replace calendar fields: on pandas 2.3 and 3.0 it raises `AttributeError` (`pandas.DatetimeIndex` has no `.replace` method), whereas on pandas 3.1+ it calls inherited `Index.replace(...)`, which replaces whole values and returns a plain `pandas.DatetimeIndex` (passing field keywords such as `day=1` raises `TypeError`; see [pandas host differences](../api/host-pandas.md)). Setting `microsecond` clears the nanosecond tail unless `nanosecond` is also passed; setting `nanosecond` alone preserves existing microseconds:
 
 (pddt-set-microsecond-and-tail)=
 ```python

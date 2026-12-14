@@ -92,11 +92,11 @@ Diagnose errors by checking three things: the **failing phase** (creation, query
 
 <div class="rstimes-trouble-item" data-filter-row>
 
-**Unexpected return type, missing `.replace`, or month-end drift**
+**Unexpected return type, direct `.replace` behavior, or month-end drift**
 
-- **Trigger**: Calling an inherited host method (returning a plain `datetime`, `DatetimeIndex`, or `polars.Series`), calling `Pddt.replace` (`AttributeError`, since `pandas.DatetimeIndex` has no `.replace`), calling `Pldt.replace` (inherited `Series.replace`) instead of `.pldt.replace`, or adding then subtracting one month from January 31.
+- **Trigger**: Calling an inherited host method (returning a plain `datetime`, `DatetimeIndex`, or `polars.Series`), calling `Pddt.replace(...)` directly (raises `AttributeError` on pandas 2.3/3.0 where `pandas.DatetimeIndex` has no `.replace` method, or calls inherited whole-value `Index.replace(...)` on pandas 3.1+, returning a plain `pandas.DatetimeIndex` and raising `TypeError` for field keywords such as `day=1`), calling `Pldt.replace` (inherited `Series.replace`) instead of `.pldt.replace`, or adding then subtracting one month from January 31.
 - **Phase**: Runtime result inspection.
-- **Recovery & trade-off**: Use `Pddt.pddt.replace(...)` or `Pldt.pldt.replace(...)` for strict date-field replacement (on `Pldt`, inherited `Series.replace(...)` replaces whole values). Month-end clamping is not reversible (`Jan 31 + 1m → Feb 29`, `Feb 29 - 1m → Jan 29`). For static typing of registered `.pldt` accessors, see [Type checking](compatibility/type-checking.md); for host return rules, see [Core concepts](getting-started/concepts.md) and [API reference](api/index.md).
+- **Recovery & trade-off**: Use `Pddt.pddt.replace(...)` or `Pldt.pldt.replace(...)` for strict date-field replacement across all supported pandas and Polars versions (on pandas 3.1+ and Polars, inherited `.replace(...)` replaces whole values). Month-end clamping is not reversible (`Jan 31 + 1m → Feb 29`, `Feb 29 - 1m → Jan 29`). For static typing of registered `.pldt` accessors, see [Type checking](compatibility/type-checking.md); for host return rules, see [Core concepts](getting-started/concepts.md) and [API reference](api/index.md).
 
 </div>
 

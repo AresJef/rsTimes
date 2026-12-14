@@ -59,6 +59,19 @@ To verify all applicable pages for a single profile in your local `.local/doc-ex
 
 For the full CI profile harness (used by `.github/workflows/documentation.yml`), the entry point is `documentation/_tools/ci_profile.py`, which requires `--profile`, a fresh `--work` directory, a fresh `--output` directory, and CI context variables (`GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`). Profiles `full` and `nogil*` also require `--release-source <independent-source-checkout>`, and when `documentation/target.json` has `"status": "candidate"`, you must also pass `--candidate-distributions <dist-dir>` (omit it for `"released"` targets). Inspect `python -I documentation/_tools/ci_profile.py --help` and [verification evidence](verification.md) for the complete 13-lane pipeline.
 
+### Promote from candidate preview to Stage A and Stage B
+
+When switching a candidate preview PR to public release sources, apply changes in two stages so `1.1.2` is verified live before changing the site default:
+
+1. **Stage A (publish `1.1.2` from public PyPI while keeping `1.1.1` as default)**:
+   - Update `documentation/target.json`: set `"status": "released"`, `"publication_allowed": true`, and fill in the published `"github_release_url"` and `"pypi_url"`; **remove `"verified_ci"`** (released workflow runs do not pass `--release-manifest`, and leaving `verified_ci` fails `check_site.py`); **keep `"publication_stage": "redirect"`** (so `0.2.0b3 → 1.0.0` redirects stay active instead of restoring archived beta pages); and keep `"default_version": "1.1.1"` for Stage A.
+   - Update `documentation/_data/release.json` with the public PyPI `"url"`, `"size"`, and `"sha256"` for every published distribution, including the `sdist` (`rstimes-1.1.2.tar.gz`) `"url"` required by released `ci_profile.py` runs.
+   - Run the released workflow (omitting `--candidate-distributions`), deploy Stage A to GitHub Pages, and archive a public read-back check of the live `/1.1.2/` site.
+2. **Stage B (switch the site default to `1.1.2`)**:
+   - After Stage A is deployed and archived, update `"default_version"` in `documentation/target.json` from `"1.1.1"` to `"1.1.2"` and redeploy.
+3. **Default rollback vs exact-version recovery**:
+   - Reverting `"default_version"` back to `"1.1.1"` changes only the root redirect and default version selector without altering the published `/1.1.2/` tree. To roll back or repair an exact version path (`/1.1.2/`), restore the previously verified site artifact or fix the source, re-run full verification, and redeploy.
+
 ```{toctree}
 :maxdepth: 1
 

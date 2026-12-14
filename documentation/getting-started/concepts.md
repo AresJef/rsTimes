@@ -100,6 +100,6 @@ print(dates.dt.weekday().to_list())
 [4, None]
 ```
 
-`rsTimes` numbers Monday as `0` (`1970-01-01`, Thursday, is `3`), whereas Polars `.dt.weekday()` numbers Monday as `1` (Thursday is `4`). For strict date-field replacement, call `Pddt.pddt.replace(...)` (`pandas.DatetimeIndex` has no `.replace` method, so `events.replace(...)` raises `AttributeError`) or `Pldt.pldt.replace(...)` (on `Pldt`, inherited `Series.replace(...)` replaces whole values).
+`rsTimes` numbers Monday as `0` (`1970-01-01`, Thursday, is `3`), whereas Polars `.dt.weekday()` numbers Monday as `1` (Thursday is `4`). For strict date-field replacement, call `Pddt.pddt.replace(...)` (on pandas 2.3 and 3.0, `pandas.DatetimeIndex` has no `.replace` method so direct calls raise `AttributeError`; on pandas 3.1+, inherited `Index.replace(...)` replaces whole values and returns a plain `pandas.DatetimeIndex`, while field keywords such as `day=1` raise `TypeError`) or `Pldt.pldt.replace(...)` (on `Pldt`, inherited `Series.replace(...)` replaces whole values).
 
 Numeric parameters always reject `bool` values, and `None` means different things depending on the parameter's role (missing data, unset field replacement, or default option). Explicit `copy.copy` and `copy.deepcopy` preserve core date metadata while respecting real subclass copy hooks—see [Pydt protocols](../guides/pydt-timezones-interop.md), [Pddt protocols](../guides/pddt-timezones-interop.md), and [Pldt](../guides/pldt.md).
