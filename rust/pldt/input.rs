@@ -316,7 +316,21 @@ fn _pldt_objects<'py>(
         plain = stable_default(default) && plain_strings(data)?;
     }
     let mut prepared = None;
-    let mut read_text = |text: &Bound<'_, PyString>| -> PyResult<_> {
+    let mut read_item = |item: &Bound<'py, PyAny>| -> PyResult<_> {
+        let text = if plain && let Ok(text) = item.cast_exact::<PyString>() {
+            text
+        } else {
+            // Once callbacks are possible, keep the original owner of the
+            // column's lazy default. Reader owns it only if we never prepared it.
+            plain = false;
+            if prepared.is_none() {
+                return reader.read(item, "Pldt");
+            }
+            let Ok(text) = item.cast::<PyString>() else {
+                return reader.read(item, "Pldt");
+            };
+            text
+        };
         if crate::date_input::missing_text(text)? {
             return Ok(None);
         }
@@ -348,6 +362,11 @@ fn _pldt_objects<'py>(
         let (options, rules, scratch) = prepared
             .as_mut()
             .ok_or_else(|| crate::error_context::runtime("date-text preparation is unavailable"))?;
+        if !plain {
+            // A callback may change how the next text is read, but it cannot
+            // reinterpret the default YMD already stored in options.
+            *rules = FormatRules::prepare(cfg)?;
+        }
         let parsed = if strict.0 {
             let fields = crate::parser::read_collection_fields::<Nano<Strict>>(
                 py, text, *options, rules, scratch,
@@ -373,15 +392,9 @@ fn _pldt_objects<'py>(
             rows.missing();
             continue;
         }
-        let parsed = if plain && let Ok(text) = item.cast_exact::<PyString>() {
-            read_text(text)
-        } else {
-            // A replacement may invoke callbacks. Stay on the live Reader for
-            // the entire suffix, without replaying the already appended rows.
-            plain = false;
-            reader.read(&item, "Pldt")
-        }
-        .map_err(|e| crate::error_context::item(py, e, "Pldt", "data", row, Some(&item), false))?;
+        let parsed = read_item(&item).map_err(|e| {
+            crate::error_context::item(py, e, "Pldt", "data", row, Some(&item), false)
+        })?;
         match parsed {
             None => rows.missing(),
             Some((parsed, instant)) => {

@@ -106,3 +106,69 @@ def test_concurrent_list_replacements_keep_current_scalar_type():
     finally:
         stop.set()
         writer.join()
+
+
+@pytest.mark.parametrize("mode", ["mixed", "iterator", "race"])
+def test_default_date_is_frozen_but_text_rules_follow_callbacks(mode):
+    import sys
+    from datetime import datetime, timedelta, timezone
+    from threading import Event, Thread
+
+    from rstimes import Configs
+
+    if mode == "race" and getattr(sys, "_is_gil_enabled", lambda: True)():
+        pytest.skip("concurrent replacement requires free-threaded Python")
+
+    class Text(str):
+        pass
+
+    class ChangeMonth(datetime):
+        def utcoffset(self):
+            calls.append(self.day)
+            cfg.add_month("jan", 2)
+            # Replaying the prefix would now fail. Read a real str subclass
+            # after the callback as well as the exact final string.
+            values[0] = "invalid"
+            values[-2] = Text("12:30")
+            return timedelta(0)
+
+    date = ChangeMonth(2024, 1, 5, tzinfo=timezone.utc)
+    january = 1_705_235_400_000_000
+    february = 1_707_913_800_000_000
+    size = 1_000_000 if mode == "race" else 5
+    for attempt in range(3):
+        cfg = Configs()
+        calls = []
+        values = ["12:30"] * size
+        values[-1] = "14 Jan 2024 12:30"
+        writer = None
+        if mode == "race":
+            ready = Event()
+
+            def replace():
+                ready.wait()
+                # Schedule the write after pre-scan and before the tail is read.
+                Event().wait(0.025 / (attempt + 1))
+                values[-3] = date
+
+            writer = Thread(target=replace)
+            writer.start()
+            ready.set()
+        else:
+            values[-3] = date
+        try:
+            data = iter(values) if mode == "iterator" else values
+            result = Pldt.parse(data, default="14 Jan 2024", cfg=cfg, tz="UTC", unit="us")
+        finally:
+            if writer is not None:
+                writer.join()
+        ticks = result.to_physical()
+        assert len(ticks) == size and ticks[0] == january
+        if mode == "race" and not calls:
+            continue
+        assert calls == [5]
+        assert ticks[-3] == 1_704_412_800_000_000
+        assert ticks[-2] == january
+        assert ticks[-1] == february
+        return
+    pytest.fail("no concurrent replacement reached the date callback")
