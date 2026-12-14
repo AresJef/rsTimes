@@ -217,3 +217,86 @@ def test_replaced_metadata_is_validated_against_the_generated_values(monkeypatch
     result = Pddt.date_range(**args)
     assert result.equals(expected)
     assert (result.freq, result.freqstr) == (expected.freq, expected.freqstr)
+
+
+@pytest.mark.parametrize("freq", ["ME", pd.offsets.MonthEnd()])
+@pytest.mark.parametrize("start,periods", [
+    ("1000-01-01", 1), ("2024-01-10", 4), ("9999-11-01", 4),
+])
+def test_month_end_factory_matches_public_validation(monkeypatch, freq, start, periods):
+    from rstimes._pddt import range as range_module
+
+    args = dict(start=start + "T12:34:56.123456", periods=periods, freq=freq, unit="us", name="stamp")
+    factory = range_module._PREPARED_RANGE_ARRAY
+    with monkeypatch.context() as fallback:
+        fallback.setattr(range_module, "_PREPARED_RANGE_ARRAY", None)
+        expected = Pddt.date_range(**args)
+    calls = []
+    if factory is not None:
+        def record(data, *, freq, dtype):
+            calls.append(freq)
+            return factory(data, freq=freq, dtype=dtype)
+
+        monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", record)
+    result = Pddt.date_range(**args)
+    assert result.equals(expected)
+    assert (result.name, result.unit, result.freq, result.freqstr) == (
+        "stamp", "us", expected.freq, expected.freqstr,
+    )
+    if factory is not None and pd.__version__ == "3.0.6":
+        assert calls == [pd.offsets.MonthEnd()]
+        if type(freq) is pd.offsets.MonthEnd:
+            assert calls[0] is freq
+    else:
+        assert not calls
+
+
+@pytest.mark.parametrize("change", [
+    {"freq": "2ME"}, {"freq": "-1ME"}, {"freq": "1ME"}, {"freq": "MS"},
+    {"freq": "QE"}, {"freq": "YE"}, {"normalize": True},
+    {"freq": pd.offsets.MonthEnd(normalize=True)}, {"unit": "ns"}, {"tz": "UTC"},
+    {"periods": 0}, {"inclusive": "right"}, {"end": "2024-04-30", "periods": None},
+])
+def test_month_end_exclusions_use_public_validator(monkeypatch, change):
+    from rstimes import pddt as pddt_module
+
+    args = dict(start="2024-01-31", periods=4, freq="ME", unit="us") | change
+    attach = pddt_module._range_attach_frequency
+    calls = []
+
+    def record(array, metadata, *, generated):
+        calls.append(metadata)
+        return attach(array, metadata, generated=generated)
+
+    monkeypatch.setattr(pddt_module, "_range_attach_frequency", record)
+    Pddt.date_range(**args)
+    assert len(calls) == 1
+
+
+def test_month_end_verifies_plan_source_version_and_all_ticks(monkeypatch):
+    from rstimes._pddt import range as range_module
+
+    plan, metadata, _ = range_module.frequency("ME")
+    values = np.array(["2024-01-31", "2024-02-29", "2024-03-31"], dtype="datetime64[us]")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unverified month-end metadata reached the factory")
+
+    monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", forbidden)
+
+    def check(data, source="ME", candidate=plan):
+        assert range_module.prepared_range_array(
+            data, metadata, source, candidate, "us", normalize=False,
+        ) is None
+
+    check(values, pd.offsets.MonthEnd())
+    check(values, candidate=range_module.frequency("MS")[0])
+    check(values, candidate=range_module.frequency("2ME")[0])
+    check(values[::-1])
+    check(values + np.timedelta64(1, "D"))
+    for index in range(3):
+        shifted = values.copy()
+        shifted[index] -= np.timedelta64(1, "us")
+        check(shifted)
+    monkeypatch.setattr(pd, "__version__", "3.1.0")
+    check(values)
