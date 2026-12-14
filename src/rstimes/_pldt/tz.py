@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from .._native import _PldtZoneContext
 
 _UTC = _pldt_zone_context("UTC", b"", 0)
+_STRICT_POLICY = _pldt_policies("raise", "raise")
 
 
 def _read_key(key: str) -> _PldtZoneContext:
@@ -157,7 +158,10 @@ def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=Fal
     entry = "Pldt." + {"localize": "tz_localize", "convert": "tz_convert", "switch": "tz_switch", "astimezone": "astimezone"}[operation]
     try:
         naive = _bool_option(naive, entry, "naive")
-        policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
+        if operation == "convert":
+            policy = _STRICT_POLICY
+        else:
+            policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
         receiver = _plain_series(source)
         dtype = receiver.dtype
         if dtype.base_type() not in (pl.Date, pl.Datetime):

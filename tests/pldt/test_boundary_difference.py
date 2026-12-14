@@ -179,3 +179,55 @@ def test_optional_pandas_targets_preserve_nanoseconds_timezone_and_nullable_numb
     assert x.pldt.diff(numeric, "ns").to_list() == [1, 2, None]
     aware = Pldt([1], unit="ns", tz="UTC")
     assert aware.pldt.diff(pd.DatetimeIndex([pd.Timestamp(1, unit="ns", tz="Asia/Shanghai")]), "ns").to_list() == [0]
+
+
+@pytest.mark.parametrize("engine", ["auto", "streaming"])
+def test_empty_diff_awareness_is_checked_at_execution(engine):
+    frame = pl.DataFrame(schema={"time": pl.Datetime("ns")})
+    expr = pl.col("time").pldt.diff(datetime(1970, 1, 1, tzinfo=timezone.utc), "ns")
+    plan = frame.lazy().select(expr)
+    assert plan.collect_schema() == {"time": pl.Int64}
+    with pytest.raises(pl.exceptions.ComputeError, match="naive and aware"):
+        plan.collect(engine=engine)
+
+
+@pytest.mark.parametrize("target,expected", [
+    (np.datetime64("NaT", "ns"), [None, None]),
+    (np.array(["NaT", 0], dtype="datetime64[ns]"), [None, 2]),
+    (np.array([np.nan, 0.0]), [None, 2]),
+    (float("nan"), [None, None]),
+])
+def test_non_null_source_does_not_prove_target_validity(target, expected):
+    source = Pldt([1, 2], unit="ns", name="time")
+    frame = pl.DataFrame({"time": pl.Series(source)})
+    expr = pl.col("time").pldt.diff(target, "ns")
+    plan = frame.lazy().select(expr)
+    assert plan.collect_schema() == {"time": pl.Int64}
+    for result in (source.pldt.diff(target, "ns"), frame.select(expr)["time"],
+                   plan.collect()["time"], plan.collect(engine="streaming")["time"]):
+        assert (result.name, result.dtype, result.to_list()) == ("time", pl.Int64, expected)
+
+
+def test_later_target_error_wins_over_earlier_overflow_with_dense_source():
+    source = Pldt([2**63 - 1, 0], unit="ns", name="time")
+    targets = [np.datetime64(-1, "ns"), datetime(1970, 1, 1, tzinfo=timezone.utc)]
+    with pytest.raises(TypeError, match="naive and aware"):
+        source.pldt.diff(targets, "ns")
+    expr = pl.col("time").pldt.diff(targets, "ns")
+    plan = pl.DataFrame({"time": pl.Series(source)}).lazy().select(expr)
+    for engine in ("auto", "streaming"):
+        with pytest.raises(pl.exceptions.ComputeError, match="batch item 1.*naive and aware"):
+            plan.collect(engine=engine)
+
+
+@pytest.mark.parametrize("rows", [16_383, 16_384])
+def test_eager_diff_preserves_logical_rows_across_detach_threshold(rows):
+    ticks = np.arange(rows, dtype=np.int64)
+    series = pl.Series("time", ticks, dtype=pl.Datetime("ns"))
+    source = pl.concat([series[:1], series[1:]], rechunk=False)
+    assert source.n_chunks() == 2
+    expected = ticks.tolist()
+    for target in (np.datetime64(0, "ns"), np.zeros(rows, dtype="datetime64[ns]"),
+                   pl.Series(np.zeros(rows, dtype=np.int64))):
+        result = source.pldt.diff(target, "ns")
+        assert (result.name, result.dtype, result.to_list()) == ("time", pl.Int64, expected)

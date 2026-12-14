@@ -1,6 +1,7 @@
 //! One native timezone operation over a complete logical column or group.
 use super::finish::PythonFailure;
 use super::zones::{Context, PolicyContext};
+use crate::temporal_zone::{Zone, ZoneData};
 use pyo3::prelude::*;
 use pyo3_polars::PySeries;
 use rstimes_polars::timezone::*;
@@ -28,18 +29,36 @@ fn _pldt_timezone<'py>(
             ));
         }
     };
+    // Convert validates awareness in the shared kernel and only reads the
+    // target key. Keep the prepared zone borrowed instead of copying TZif.
+    let convert = matches!(operation, Operation::Convert);
+    let snapshot = |zone: &Zone| {
+        if convert {
+            ZoneData {
+                key: zone.key().to_owned(),
+                data: Vec::new(),
+                fixed_seconds: zone.fixed_seconds(),
+            }
+        } else {
+            zone.snapshot()
+        }
+    };
     let options = Options {
         version: rstimes_polars::wire::VERSION,
         operation,
-        target: target.map(|c| c.value.snapshot()),
-        base: base.map(|c| c.value.snapshot()),
+        target: target.map(|c| snapshot(&c.value)),
+        base: base.map(|c| snapshot(&c.value)),
         policy: policy.value.clone(),
         naive,
         mask_scalar: false,
     };
-    let result = py
-        .detach(|| execute(&[source.0], options))
-        .map_err(|failure| failure.python(py, operation.entry()))?;
+    let calculate = || execute(&[source.0], options);
+    let result = if convert {
+        calculate()
+    } else {
+        py.detach(calculate)
+    }
+    .map_err(|failure| failure.python(py, operation.entry()))?;
     super::export(py, &result, target_type)
 }
 

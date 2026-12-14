@@ -19,10 +19,65 @@ impl From<boundary_count::Error> for Failure {
         }
     }
 }
+/// The two payload shapes have disjoint fields and input counts.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum Options {
+    /// Non-missing date record on a single source column.
+    Static(StaticOptions),
+    /// A second input supplies the target values.
+    Columns(ColumnOptions),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Static date options, with no companion column metadata.
+pub struct StaticOptions {
+    version: u8,
+    unit: String,
+    absolute: bool,
+    inclusive: String,
+    #[serde(deserialize_with = "date_record")]
+    prepared: [u8; 17],
+}
+
+fn date_record<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<[u8; 17], D::Error> {
+    struct Record;
+    impl serde::de::Visitor<'_> for Record {
+        type Value = [u8; 17];
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("17 bytes of prepared date target")
+        }
+
+        fn visit_bytes<E: serde::de::Error>(self, bytes: &[u8]) -> Result<Self::Value, E> {
+            bytes
+                .try_into()
+                .map_err(|_| E::invalid_length(bytes.len(), &self))
+        }
+    }
+    decoder.deserialize_bytes(Record)
+}
+
+impl StaticOptions {
+    fn validate(&self) -> Result<(Plan, (i128, bool)), Failure> {
+        if self.version != crate::wire::VERSION {
+            return Err(Failure::new(
+                Kind::Value,
+                "invalid boundary-diff preparation",
+            ));
+        }
+        Ok((
+            plan(&self.unit, self.absolute, &self.inclusive)?,
+            crate::wire::unpack_date(&self.prepared)?,
+        ))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Plugin options deserialized from the SDK kwargs.
-pub struct Options {
+pub struct ColumnOptions {
     /// Accepted version of this plugin payload.
     pub version: u8,
     /// Requested or inferred date resolution.
@@ -36,12 +91,17 @@ pub struct Options {
     /// Physical representation of the companion column.
     pub storage: u8,
     /// NumPy unit code and positive multiplier for physical input ticks.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub numpy: Option<(i32, i32)>,
     /// Whether the prepared date coordinates represent known instants.
     pub aware: bool,
 }
-fn roles(options: &Options) -> Result<Plan, Failure> {
-    if options.version != crate::wire::VERSION || options.storage > 2 {
+fn roles(options: &ColumnOptions) -> Result<Plan, Failure> {
+    if options.version != crate::wire::VERSION
+        || options.storage > 2
+        || (options.storage == 1) != options.numpy.is_some()
+        || (options.storage != 1 && options.aware)
+    {
         return Err(Failure::new(
             Kind::Value,
             "invalid boundary-diff preparation",
@@ -70,7 +130,7 @@ fn source_meta(source: &DataType) -> Result<(Unit, bool), Failure> {
 fn target_schema(
     dtype: &DataType,
     source_aware: bool,
-    options: &Options,
+    options: &ColumnOptions,
 ) -> Result<Option<Unit>, Failure> {
     match (options.storage, dtype) {
         (2, DataType::Binary) => Ok(()),
@@ -325,6 +385,56 @@ impl Plan {
         Ok(output.finish().into_series())
     }
 
+    // Only a validated, non-missing object scalar proves that every
+    // successful row is valid. Dynamic targets still require full validation.
+    fn object_scalar(
+        self,
+        source: &Series,
+        unit: Unit,
+        value: Option<i128>,
+    ) -> Result<Series, Failure> {
+        if let Some(nanos) = value
+            && source.null_count() == 0
+        {
+            let right = self.bucket.index(nanos)?;
+            return match self.bucket {
+                Bucket::Calendar(kind) => self.dense(source, CalendarIndex::new(kind, unit), right),
+                bucket => self.dense(
+                    source,
+                    FixedIndex {
+                        source: TickBucket::new(bucket, unit),
+                        target: bucket,
+                    },
+                    right,
+                ),
+            };
+        }
+        self.epochs(source, unit, std::iter::once(Ok(value)), true)
+    }
+
+    fn dense(
+        self,
+        source: &Series,
+        mut index: impl BoundaryIndex,
+        right: i128,
+    ) -> Result<Series, Failure> {
+        let mut output = Vec::with_capacity(source.len());
+        super::input::visit_ticks(source, |row, tick| {
+            let tick = tick.ok_or_else(|| {
+                Failure::new(Kind::Runtime, "unexpected null in validated source")
+            })?;
+            let value = index
+                .source(tick)
+                .and_then(|left| {
+                    boundary_count::finish(left, right, self.absolute, self.adjustment)
+                })
+                .map_err(|error| Failure::from(error).at(row))?;
+            output.push(value);
+            Ok(())
+        })?;
+        Ok(Int64Chunked::from_vec(source.name().clone(), output).into_series())
+    }
+
     fn epochs(
         self,
         source: &Series,
@@ -417,12 +527,9 @@ pub fn execute_epochs(
     let plan = plan(unit, absolute, inclusive)?;
     let (unit, aware) = source_meta(source.dtype())?;
     match targets {
-        EpochTargets::Scalar(value) => plan.epochs(
-            source,
-            unit,
-            std::iter::once(check_awareness(value, aware, None)),
-            true,
-        ),
+        EpochTargets::Scalar(value) => {
+            plan.object_scalar(source, unit, check_awareness(value, aware, None)?)
+        }
         EpochTargets::Slice(values) => {
             check_length(source, values.len(), false)?;
             plan.epochs(
@@ -485,11 +592,19 @@ pub fn execute(
     options: &Options,
     unicode: UnicodeVersion,
 ) -> Result<Series, Failure> {
-    let [source, target] = inputs else {
-        return Err(Failure::new(
-            Kind::Value,
-            "boundary diff requires source and target",
-        ));
+    let (source, target, options) = match (inputs, options) {
+        ([source], Options::Static(options)) => {
+            let (plan, value) = options.validate()?;
+            let (unit, aware) = source_meta(source.dtype())?;
+            return plan.object_scalar(source, unit, check_awareness(Some(value), aware, None)?);
+        }
+        ([source, target], Options::Columns(options)) => (source, target, options),
+        _ => {
+            return Err(Failure::new(
+                Kind::Value,
+                "boundary diff input count does not match target preparation",
+            ));
+        }
     };
     let plan = roles(options)?;
     let (unit, aware) = source_meta(source.dtype())?;
@@ -604,7 +719,7 @@ fn physical_i64(
     unit: Unit,
     values: &Int64Chunked,
     target_unit: Unit,
-    options: &Options,
+    options: &ColumnOptions,
 ) -> Result<Series, Failure> {
     // Only NumPy datetime ticks use MIN as an in-band missing sentinel.
     let valid = |value| options.storage != 1 || value != i64::MIN;
@@ -620,10 +735,21 @@ fn physical_i64(
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
-    polars_ensure!(fields.len()==2,InvalidOperation:"boundary diff needs source and target");
-    roles(&kwargs).map_err(|e| e.polars(ENTRY))?;
-    let (_, aware) = source_meta(fields[0].dtype()).map_err(|e| e.polars(ENTRY))?;
-    target_schema(fields[1].dtype(), aware, &kwargs).map_err(|e| e.polars(ENTRY))?;
+    match (fields, kwargs) {
+        ([source], Options::Static(options)) => {
+            options.validate().map_err(|e| e.polars(ENTRY))?;
+            // Awareness is a value constraint, including on empty columns.
+            source_meta(source.dtype()).map_err(|e| e.polars(ENTRY))?;
+        }
+        ([source, target], Options::Columns(options)) => {
+            roles(&options).map_err(|e| e.polars(ENTRY))?;
+            let (_, aware) = source_meta(source.dtype()).map_err(|e| e.polars(ENTRY))?;
+            target_schema(target.dtype(), aware, &options).map_err(|e| e.polars(ENTRY))?;
+        }
+        _ => {
+            polars_bail!(InvalidOperation:"boundary diff input count does not match target preparation")
+        }
+    }
     Ok(Field::new(fields[0].name().clone(), DataType::Int64))
 }
 /// Evaluate the diff expression on native Series.
@@ -638,6 +764,36 @@ pub fn pldt_diff(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn static_record_and_arity_are_checked_even_without_schema_inference() {
+        let source = Int64Chunked::from_slice("time".into(), &[])
+            .into_datetime(TimeUnit::Nanoseconds, None)
+            .into_series();
+        let options = |version, flag| {
+            let mut prepared = crate::wire::pack_date(-1, false);
+            prepared[16] = flag;
+            Options::Static(StaticOptions {
+                version,
+                unit: "ns".into(),
+                absolute: false,
+                inclusive: "one".into(),
+                prepared,
+            })
+        };
+        for (arity, version, flag) in [(0, 1, 0), (2, 1, 0), (1, 2, 0), (1, 1, 2)] {
+            let inputs = vec![source.clone(); arity];
+            let fields = vec![Field::new(source.name().clone(), source.dtype().clone()); arity];
+            assert!(output_field(&fields, options(version, flag)).is_err());
+            assert!(execute(&inputs, &options(version, flag), UnicodeVersion::V17_0).is_err());
+        }
+        let inputs = [source];
+        let error = execute(&inputs, &options(1, 1), UnicodeVersion::V17_0)
+            .err()
+            .unwrap();
+        assert!(matches!(error.kind, Kind::Type));
+        assert!(execute(&inputs, &options(1, 0), UnicodeVersion::V17_0).is_ok());
+    }
 
     #[test]
     fn numpy_epoch_rejects_nonpositive_multiplier_as_value_error() {
@@ -663,7 +819,7 @@ mod tests {
             ((10, -1), "invalid NumPy unit multiplier"),
             ((3, 1), "unsupported NumPy date unit"),
         ] {
-            let options = Options {
+            let options = ColumnOptions {
                 version: 1,
                 unit: "ns".into(),
                 absolute: false,
@@ -676,7 +832,7 @@ mod tests {
             let failure = target_schema(fields[1].dtype(), false, &options).unwrap_err();
             assert!(matches!(failure.kind, Kind::Value));
             assert_eq!(failure.row, None);
-            let error = output_field(&fields, options).unwrap_err();
+            let error = output_field(&fields, Options::Columns(options)).unwrap_err();
             assert!(error.to_string().contains(message));
         }
     }
@@ -697,7 +853,7 @@ mod tests {
         let target = target
             .into_datetime(TimeUnit::Nanoseconds, None)
             .into_series();
-        let options = Options {
+        let options = ColumnOptions {
             version: 1,
             unit: "ns".into(),
             absolute: false,
@@ -707,7 +863,12 @@ mod tests {
             numpy: None,
             aware: false,
         };
-        let result = pldt_diff(&[source, target], options, UnicodeVersion::V17_0).unwrap();
+        let result = pldt_diff(
+            &[source, target],
+            Options::Columns(options),
+            UnicodeVersion::V17_0,
+        )
+        .unwrap();
         assert_eq!(
             result.i64().unwrap().iter().collect::<Vec<_>>(),
             [Some(0), None, Some(1)]
@@ -733,7 +894,7 @@ mod tests {
             .into_datetime(TimeUnit::Nanoseconds, None)
             .into_series();
         let target = Series::new("target".into(), [i64::MAX]);
-        let options = Options {
+        let options = ColumnOptions {
             version: 1,
             unit: "ns".into(),
             absolute: false,
@@ -743,7 +904,12 @@ mod tests {
             numpy: Some((0, 1_000_000)),
             aware: false,
         };
-        let error = pldt_diff(&[source, target], options, UnicodeVersion::V17_0).unwrap_err();
+        let error = pldt_diff(
+            &[source, target],
+            Options::Columns(options),
+            UnicodeVersion::V17_0,
+        )
+        .unwrap_err();
         let message = error.to_string();
         assert!(message.contains("batch item 0"));
         assert!(message.contains("OverflowError: NumPy datetime epoch overflow"));

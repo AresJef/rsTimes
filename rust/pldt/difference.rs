@@ -8,6 +8,21 @@ use pyo3_polars::PySeries;
 use rstimes_polars::difference::*;
 type Epoch = Option<(i128, bool)>;
 
+fn run_eager(
+    py: Python<'_>,
+    rows: usize,
+    calculate: impl FnOnce() -> Result<Series, rstimes_polars::finish::Failure> + Send,
+) -> PyResult<PySeries> {
+    let result = if rows >= 16_384 {
+        py.detach(calculate)
+    } else {
+        calculate()
+    };
+    result
+        .map(PySeries)
+        .map_err(|error| error.python(py, ENTRY))
+}
+
 fn object_is_scalar(value: &Bound<'_, PyAny>, column: bool) -> PyResult<bool> {
     let scalar = crate::date_input::InputRole::DateTarget.scalar(value, column)?;
     if value.is_instance_of::<PyBytes>() || value.is_instance_of::<PyByteArray>() {
@@ -116,9 +131,9 @@ fn _pldt_diff_objects_eager(
             values = epochs;
             EpochTargets::Slice(&values)
         };
-    py.detach(|| execute_epochs(source, target, unit, absolute, inclusive))
-        .map(PySeries)
-        .map_err(|e| e.python(py, ENTRY))
+    run_eager(py, source.len(), || {
+        execute_epochs(source, target, unit, absolute, inclusive)
+    })
 }
 
 #[pyfunction]
@@ -141,9 +156,9 @@ fn _pldt_diff_numpy(
         ));
     }
     let ticks = values.iter().copied().map(i64::from_ne_bytes);
-    py.detach(|| execute_numpy_ticks(&source.0, ticks, unit, absolute, inclusive, numpy, aware))
-        .map(PySeries)
-        .map_err(|e| e.python(py, ENTRY))
+    run_eager(py, source.0.len(), || {
+        execute_numpy_ticks(&source.0, ticks, unit, absolute, inclusive, numpy, aware)
+    })
 }
 
 #[pyfunction]
@@ -164,7 +179,7 @@ fn _pldt_diff(
     numpy: Option<(i32, i32)>,
     aware: bool,
 ) -> PyResult<PySeries> {
-    let options = Options {
+    let options = Options::Columns(ColumnOptions {
         version: rstimes_polars::wire::VERSION,
         unit,
         absolute,
@@ -173,11 +188,11 @@ fn _pldt_diff(
         storage,
         numpy,
         aware,
-    };
+    });
     let inputs = [source.0, target.0];
-    py.detach(|| execute(&inputs, &options, crate::parser::text::UNICODE))
-        .map(PySeries)
-        .map_err(|e| e.python(py, ENTRY))
+    run_eager(py, inputs[0].len(), || {
+        execute(&inputs, &options, crate::parser::text::UNICODE)
+    })
 }
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pldt_diff, module)?)?;

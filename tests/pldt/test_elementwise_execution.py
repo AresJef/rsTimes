@@ -111,3 +111,74 @@ def test_infer_and_explicit_full_masks_keep_sequence_wide_dst_semantics():
         result = frame.lazy().select(expr).collect(engine="streaming").to_series()
         assert result.dtype == pl.Datetime("ns", "America/New_York")
         assert result.to_physical().to_list() == want
+
+
+@pytest.mark.parametrize("engine", ["auto", "streaming"])
+@pytest.mark.parametrize("operation", ["head", "slice", "filter"])
+def test_diff_projection_cannot_hide_overflow(operation, engine):
+    maximum = 2**63 - 1
+    values = [maximum, 0] if operation == "slice" else [0, maximum]
+    frame = pl.DataFrame({"time": pl.Series(values, dtype=pl.Datetime("ns")), "keep": [True, False]})
+    expr = pl.col("time").pldt.diff(np.datetime64(-1, "ns"), "ns").alias("out")
+    if operation == "filter":
+        plan = frame.lazy().with_columns(expr).filter("keep").select("out")
+    else:
+        plan = frame.lazy().select(expr).slice(1, 1) if operation == "slice" else frame.lazy().select(expr).head(1)
+    assert plan.collect_schema() == {"out": pl.Int64}
+    row = 0 if operation == "slice" else 1
+    with pytest.raises(pl.exceptions.ComputeError, match=f"batch item {row}.*exceed"):
+        plan.collect(engine=engine)
+
+
+def test_diff_only_packs_present_static_objects_on_column_sources(monkeypatch):
+    import rstimes._pldt.query as query
+
+    register = query.register_plugin_function
+    calls = []
+
+    def observe(**options):
+        calls.append(options)
+        return register(**options)
+
+    monkeypatch.setattr(query, "register_plugin_function", observe)
+    source = pl.col("time")
+    target = np.datetime64(-1, "ns")
+    source.pldt.diff(target, "ns")
+    assert calls[0]["kwargs"]["prepared"] == b"\xff" * 16 + b"\x00"
+    for other in (np.datetime64("NaT", "ns"), [target], pl.lit(target), source.min()):
+        source.pldt.diff(other, "ns")
+    source.head(1).pldt.diff(target, "ns")
+    assert [len(call["args"]) for call in calls] == [1, 2, 2, 2, 2, 2]
+    assert all(call["is_elementwise"] is False for call in calls)
+    assert all("prepared" not in call["kwargs"] for call in calls[1:])
+
+
+def test_diff_protocol_rejects_mixed_fields_invalid_records_and_wrong_arity():
+    from rstimes._pldt import _PLUGIN_PATH
+    from polars.plugins import register_plugin_function
+
+    frame = pl.DataFrame({"time": pl.Series([3], dtype=pl.Datetime("ns"))})
+    source = pl.col("time")
+    record = bytes(17)
+    common = dict(version=1, unit="ns", absolute=False, inclusive="one")
+    static = dict(common, prepared=record)
+    columns = dict(common, scalar=False, storage=0, numpy=None, aware=False)
+    invalid = [
+        ([source], common), ([source], columns), ([source, source], static),
+        ([source, source, source], columns), ([source], dict(static, version=2)),
+        ([source, source], dict(columns, version=2)),
+        ([source, source], dict(columns, prepared=record)),
+        ([source], dict(static, scalar=True)), ([source], dict(static, numpy=None)),
+    ]
+    for key in columns:
+        invalid.append(([source, source], {k: v for k, v in columns.items() if k != key}))
+    for bad in (record[:-1], record + b"x", record[:-1] + b"\x02", None, list(record)):
+        invalid.append(([source], dict(common, prepared=bad)))
+    for args, kwargs in invalid:
+        expr = register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_diff",
+                                        args=args, kwargs=kwargs, is_elementwise=False)
+        with pytest.raises(pl.exceptions.PolarsError):
+            frame.lazy().select(expr).collect_schema()
+        with pytest.raises(pl.exceptions.PolarsError):
+            frame.select(expr)
+        assert frame.select(source.pldt.diff(np.datetime64(0, "ns"), "ns")).to_dict(as_series=False) == {"time": [3]}

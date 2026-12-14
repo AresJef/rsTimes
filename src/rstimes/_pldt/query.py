@@ -88,6 +88,14 @@ def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
             if expression:
                 if storage == 2:
                     target, scalar = _pldt_diff_objects(target, column)
+                    if scalar and target is not None and owner._expr.meta.is_column():
+                        # Slicing or filtering before evaluation can hide a later overflow.
+                        return register_plugin_function(
+                            plugin_path=_PLUGIN_PATH, function_name="pldt_diff", args=[owner._expr],
+                            kwargs={"version": _WIRE_VERSION, "unit": unit, "absolute": absolute,
+                                    "inclusive": inclusive, "prepared": target},
+                            is_elementwise=False,
+                        )
                 target = pl.lit(target, dtype=pl.Binary) if scalar else pl.lit(target)
             elif storage == 2:
                 return _pldt_diff_objects_eager(cast(pl.Series, source), target, column, unit, absolute, inclusive)
