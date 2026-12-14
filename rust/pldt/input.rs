@@ -4,9 +4,12 @@ use super::finish::Rows;
 use super::zones::{Context, PolicyContext, prepare_host_zone};
 use crate::epoch::{Options as ParseOptions, Unit, Zone};
 use crate::parser::Truth;
+use crate::parser::config::FormatRules;
+use crate::parser::fields::{Lenient, Nano, Strict};
 use crate::precision::TickError as ScaleError;
 use polars::prelude::*;
 use pyo3::prelude::*;
+use pyo3::types::{PyDate, PyDateTime, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pyo3_polars::PySeries;
 use rstimes_polars::input::*;
 pub(super) use rstimes_polars::input::{
@@ -40,6 +43,18 @@ fn native_error(error: PolarsError) -> PyErr {
     super::eager_error(error)
 }
 
+fn run_eager(
+    py: Python<'_>,
+    rows: usize,
+    calculate: impl FnOnce() -> Result<Series, super::finish::Failure> + Send,
+) -> Result<Series, super::finish::Failure> {
+    if rows >= 16_384 {
+        py.detach(calculate)
+    } else {
+        calculate()
+    }
+}
+
 fn convert_unit<'py>(
     source: &Series,
     target: &Bound<'py, PyAny>,
@@ -48,8 +63,7 @@ fn convert_unit<'py>(
     entry: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
-    let result = py
-        .detach(|| as_unit(source, unit, round_ok))
+    let result = run_eager(py, source.len(), || as_unit(source, unit, round_ok))
         .map_err(|error| error.python_as_unit(py, entry, unit))?;
     super::export(py, &result, target)
 }
@@ -172,7 +186,7 @@ fn _pldt_native<'py>(
         let zone = tz.as_ref().map(|zone| &zone.value);
         return super::export(
             py,
-            &py.detach(|| {
+            &run_eager(py, source.len(), || {
                 column(
                     &source,
                     NativeOptions {
@@ -202,6 +216,39 @@ fn _pldt_native<'py>(
         result
     };
     super::export(py, &result, target)
+}
+
+pub(super) fn builtin_len(data: &Bound<'_, PyAny>) -> Option<usize> {
+    if let Ok(values) = data.cast_exact::<PyList>() {
+        Some(values.len())
+    } else {
+        data.cast_exact::<PyTuple>().ok().map(|values| values.len())
+    }
+}
+
+/// Callback-bearing defaults keep the adopted live Reader path. Real strings
+/// use immutable storage; the other admitted builtin values have no callbacks.
+fn stable_default(value: Option<&Bound<'_, PyAny>>) -> bool {
+    value.is_none_or(|value| {
+        value.is_none()
+            || value.is_instance_of::<PyString>()
+            || value.is_exact_instance_of::<PyInt>()
+            || value.is_exact_instance_of::<PyFloat>()
+            || value.is_exact_instance_of::<PyDateTime>()
+            || value.is_exact_instance_of::<PyDate>()
+    })
+}
+
+// Only inspect exact builtin sequences. The result is a hint: a concurrent
+// writer can change the next item before the live iterator reaches it.
+fn plain_strings(data: &Bound<'_, PyAny>) -> PyResult<bool> {
+    for item in data.try_iter()? {
+        let item = item?;
+        if !item.is_none() && !item.is_exact_instance_of::<PyString>() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Once-prepared object protocol path. Native String columns use W13's worker.
@@ -241,10 +288,12 @@ fn _pldt_objects<'py>(
                 )
             })?;
     }
+    let yearfirst = yearfirst.map(|v| v.0);
+    let dayfirst = dayfirst.map(|v| v.0);
     let options = ParseOptions {
         default,
-        yearfirst: yearfirst.map(|v| v.0),
-        dayfirst: dayfirst.map(|v| v.0),
+        yearfirst,
+        dayfirst,
         ignoretz: false,
         isoformat: isoformat.0,
         strict: strict.0,
@@ -260,6 +309,58 @@ fn _pldt_objects<'py>(
             .unwrap_or(Unit::Second),
     );
     let mut rows = Rows::new(Unit::Second);
+    let mut plain = false;
+    if let Some(len) = builtin_len(data) {
+        rows.reserve(len)
+            .map_err(|error| error.python(py, "Pldt"))?;
+        plain = stable_default(default) && plain_strings(data)?;
+    }
+    let mut prepared = None;
+    let mut read_text = |text: &Bound<'_, PyString>| -> PyResult<_> {
+        if crate::date_input::missing_text(text)? {
+            return Ok(None);
+        }
+        if prepared.is_none() {
+            let fallback = crate::parser::prepare_default(
+                py,
+                default,
+                yearfirst,
+                dayfirst,
+                isoformat.0,
+                cfg,
+                strict.0,
+            )
+            .map_err(|error| match default {
+                Some(value) => crate::error_context::argument(py, error, "Pldt", "default", value),
+                None => error,
+            })?;
+            prepared = Some((
+                crate::parser::native::Options {
+                    default: fallback,
+                    yearfirst,
+                    dayfirst,
+                    isoformat: isoformat.0,
+                },
+                FormatRules::prepare(cfg)?,
+                crate::parser::native::Scratch::new(crate::parser::text::UNICODE),
+            ));
+        }
+        let (options, rules, scratch) = prepared
+            .as_mut()
+            .ok_or_else(|| crate::error_context::runtime("date-text preparation is unavailable"))?;
+        let parsed = if strict.0 {
+            let fields = crate::parser::read_collection_fields::<Nano<Strict>>(
+                py, text, *options, rules, scratch,
+            )?;
+            crate::date_input::finish_text(py, fields, false)?
+        } else {
+            let fields = crate::parser::read_collection_fields::<Nano<Lenient>>(
+                py, text, *options, rules, scratch,
+            )?;
+            crate::date_input::finish_text(py, fields, false)?
+        };
+        Ok(Some((parsed, false)))
+    };
     for (row, item) in data
         .try_iter()
         .map_err(crate::error_context::external)?
@@ -272,9 +373,15 @@ fn _pldt_objects<'py>(
             rows.missing();
             continue;
         }
-        let parsed = reader.read(&item, "Pldt").map_err(|e| {
-            crate::error_context::item(py, e, "Pldt", "data", row, Some(&item), false)
-        })?;
+        let parsed = if plain && let Ok(text) = item.cast_exact::<PyString>() {
+            read_text(text)
+        } else {
+            // A replacement may invoke callbacks. Stay on the live Reader for
+            // the entire suffix, without replaying the already appended rows.
+            plain = false;
+            reader.read(&item, "Pldt")
+        }
+        .map_err(|e| crate::error_context::item(py, e, "Pldt", "data", row, Some(&item), false))?;
         match parsed {
             None => rows.missing(),
             Some((parsed, instant)) => {

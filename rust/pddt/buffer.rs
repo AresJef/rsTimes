@@ -143,9 +143,7 @@ fn _pddt_rescale<'py>(
     let scale = source
         .checked_mul(i128::from(multiplier))
         .ok_or_else(|| crate::error_context::overflow("date unit multiplier is too large"))?;
-    // The quotient of two supported tick quanta fits i64. Keep the wide
-    // path for non-divisible scales and finer output, including multipliers.
-    let divisor = (target % scale == 0).then_some((target / scale) as i64);
+    let factor = crate::precision::TickScale::new(scale, target);
     use crate::precision::TickError;
     enum RescaleError {
         Overflow,
@@ -164,12 +162,8 @@ fn _pddt_rescale<'py>(
                 let value = if tick == i64::MIN {
                     tick
                 } else {
-                    let converted = if let Some(divisor) = divisor {
-                        if !round_ok && tick % divisor != 0 {
-                            Err(TickError::Precision)
-                        } else {
-                            Ok(tick.div_euclid(divisor))
-                        }
+                    let converted = if let Some(factor) = factor {
+                        factor.convert(tick, round_ok)
                     } else {
                         let nanos = i128::from(tick)
                             .checked_mul(scale)

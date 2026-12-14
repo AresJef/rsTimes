@@ -16,6 +16,51 @@ pub enum TickError {
     Capacity,
 }
 
+/// Exact signed64 conversion between two positive tick sizes.
+///
+/// Missing sentinels and validity belong to the calling container.
+#[derive(Clone, Copy, Debug)]
+pub struct TickScale(Scale);
+
+#[derive(Clone, Copy, Debug)]
+enum Scale {
+    Same,
+    Multiply(i64),
+    Divide(i64),
+}
+
+impl TickScale {
+    /// Prepare a conversion once per column. Return `None` for non-integral
+    /// ratios or factors outside signed64, which require wide arithmetic.
+    pub fn new(source: i128, target: i128) -> Option<Self> {
+        debug_assert!(source > 0 && target > 0);
+        if source == target {
+            Some(Self(Scale::Same))
+        } else if source % target == 0 {
+            Some(Self(Scale::Multiply(i64::try_from(source / target).ok()?)))
+        } else if target % source == 0 {
+            Some(Self(Scale::Divide(i64::try_from(target / source).ok()?)))
+        } else {
+            None
+        }
+    }
+
+    /// Convert one valid tick, rounding toward the earlier tick only if allowed.
+    #[inline]
+    pub fn convert(self, tick: i64, round_ok: bool) -> Result<i64, TickError> {
+        match self.0 {
+            Scale::Same => Ok(tick),
+            Scale::Multiply(factor) => tick.checked_mul(factor).ok_or(TickError::Capacity),
+            Scale::Divide(divisor) => {
+                if !round_ok && tick.rem_euclid(divisor) != 0 {
+                    return Err(TickError::Precision);
+                }
+                Ok(tick.div_euclid(divisor))
+            }
+        }
+    }
+}
+
 /// Scalar epoch conversion has a distinct NaN rejection from date-missing input.
 #[derive(Clone, Copy, Debug)]
 pub enum FloatEpochError {
@@ -72,6 +117,23 @@ pub fn quantum_unit(nanos: i128) -> crate::epoch::Unit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integer_factors_match_wide_ticks_or_defer() {
+        assert!(TickScale::new(3, 1000).is_none());
+        assert!(TickScale::new(1_i128 << 63, 1).is_none());
+        for (source, target) in [(1, 1), (1000, 1), (1, 1000), (2, 1)] {
+            let scale = TickScale::new(source, target).unwrap();
+            for tick in [i64::MIN, i64::MIN / 2, -1500, 0, i64::MAX] {
+                for round_ok in [false, true] {
+                    assert_eq!(
+                        scale.convert(tick, round_ok),
+                        epoch_tick(i128::from(tick) * source, target, round_ok)
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn timezone_offset_bounds_are_strict_and_do_not_overflow() {

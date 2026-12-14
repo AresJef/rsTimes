@@ -141,3 +141,25 @@ def test_date_iterator_never_requests_length():
             raise AssertionError("unexpected length probe")
 
     assert Pddt.fromdatetime64(Dates()).asi8.tolist() == [7]
+
+
+def test_as_unit_integer_limits_keep_nat_and_floor_negative_ticks():
+    safe = 9_223_372_036_854_775
+    values = Pddt(np.array([NAT, safe], dtype="datetime64[us]"))
+    assert values.as_unit("ns").asi8.tolist() == [NAT, safe * 1000]
+    overflow = Pddt(np.array([NAT, safe + 1], dtype="datetime64[us]"))
+    with pytest.raises(OverflowError, match=r"data\[1\]"):
+        overflow.as_unit("ns")
+    assert overflow.asi8.tolist() == [NAT, safe + 1]
+    negative = Pddt(np.array([NAT, -1500], dtype="datetime64[ns]"))
+    assert negative.as_unit("us", round_ok=True).asi8.tolist() == [NAT, -2]
+    with pytest.raises(ValueError, match=r"data\[1\]"):
+        negative.as_unit("us", round_ok=False)
+
+
+def test_rescale_rejects_exact_nat_collision_with_dtype_multiplier():
+    import rstimes._native as native
+
+    data = np.array([NAT, NAT // 2], dtype="i8").tobytes()
+    with pytest.raises(OverflowError, match=r"data\[1\]"):
+        native._pddt_rescale(data, "ns", "ns", False, "Pddt.as_unit", 2)

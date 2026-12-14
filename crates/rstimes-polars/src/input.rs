@@ -53,9 +53,17 @@ fn rescale_datetime(
 ) -> Result<Int64Chunked, (ScaleError, usize)> {
     let source_nanos = original.nanos();
     let output_nanos = chosen.nanos();
+    let factor = crate::precision::TickScale::new(source_nanos, output_nanos);
     let convert = |value, row| {
-        crate::precision::epoch_tick(i128::from(value) * source_nanos, output_nanos, round_ok)
-            .map_err(|error| (error, row))
+        match factor {
+            Some(factor) => factor.convert(value, round_ok),
+            None => crate::precision::epoch_tick(
+                i128::from(value) * source_nanos,
+                output_nanos,
+                round_ok,
+            ),
+        }
+        .map_err(|error| (error, row))
     };
     let name = values.name().clone();
     if values.null_count() == 0 {

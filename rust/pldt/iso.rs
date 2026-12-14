@@ -54,6 +54,17 @@ fn _pldt_iso_objects<'py>(
     let entry = "Pldt.fromisoformat";
     let mut rows = Rows::new(Unit::Second);
     let zone = tz.as_ref().map(|zone| &zone.value);
+    let scalar = !column && crate::numeric_epoch::scalar(data)?;
+    if !scalar {
+        if size.is_some() {
+            return Err(crate::error_context::value_error(
+                "omit size for a collection",
+            ));
+        }
+        if let Some(len) = super::input::builtin_len(data) {
+            rows.reserve(len).map_err(|error| error.python(py, entry))?;
+        }
+    }
     let mut read_object = |value: &Bound<'py, PyAny>| -> PyResult<()> {
         if !value.is_instance_of::<PyString>() && crate::date_input::date_missing(value)? {
             rows.missing();
@@ -71,7 +82,7 @@ fn _pldt_iso_objects<'py>(
         }
         read(&mut rows, &view, false, zone).map_err(|error| error.python(py, entry))
     };
-    if !column && crate::numeric_epoch::scalar(data)? {
+    if scalar {
         let count = size
             .ok_or_else(|| crate::error_context::value_error("a scalar ISO input requires size"))?;
         read_object(data)
@@ -79,11 +90,6 @@ fn _pldt_iso_objects<'py>(
         rows.repeat(count)
             .map_err(|error| error.python(py, entry))?;
     } else {
-        if size.is_some() {
-            return Err(crate::error_context::value_error(
-                "omit size for a collection",
-            ));
-        }
         for (row, value) in data
             .try_iter()
             .map_err(crate::error_context::external)?

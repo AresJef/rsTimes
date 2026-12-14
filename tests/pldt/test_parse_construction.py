@@ -392,3 +392,59 @@ def test_own_parse_failures_include_exact_public_entry_and_known_input(operation
         operation()
     message = str(caught.value)
     assert entry in message and "invalid" in message
+
+
+def test_mixed_parse_keeps_callback_identity_and_later_error_position():
+    calls = []
+    marker = RuntimeError("date callback")
+
+    class Date(datetime):
+        def utcoffset(self):
+            calls.append(self.day)
+            if self.day == 2:
+                raise marker
+            return timedelta(0)
+
+    values = ["2024-01-01", Date(2024, 1, 1, tzinfo=timezone.utc), "invalid"]
+    with pytest.raises(ValueError, match=r"data\[2\]"):
+        Pldt.parse(values, tz="UTC")
+    assert calls == [1]
+    values[1] = Date(2024, 1, 2, tzinfo=timezone.utc)
+    with pytest.raises(RuntimeError) as caught:
+        Pldt.parse(values, tz="UTC")
+    assert caught.value is marker
+    assert calls == [1, 2]
+
+
+@pytest.mark.parametrize("source,target,bad,error,reason", [
+    ("us", "ns", 9_223_372_036_854_776, OverflowError, "capacity"),
+    ("us", "ns", -(2**63), OverflowError, "capacity"),
+    ("ns", "us", -1500, ValueError, "round_ok"),
+])
+def test_as_unit_valid_ticks_report_global_or_batch_position(source, target, bad, error, reason):
+    values = pl.Series("event", [None, 0, bad], dtype=pl.Datetime(source))
+    with pytest.raises(error, match=rf"data\[2\].*{reason}"):
+        Pldt(values).as_unit(target, round_ok=False)
+    assert ticks(values) == [None, 0, bad]
+    frame = values.slice(2).to_frame()
+    expr = pl.col("event").pldt.as_unit(target, round_ok=False)
+    lazy = frame.lazy().select(expr)
+    assert lazy.collect_schema()["event"] == pl.Datetime(target)
+    for execute in (lambda: frame.select(expr), lazy.collect, lambda: lazy.collect(engine="streaming")):
+        with pytest.raises(pl.exceptions.ComputeError, match=rf"batch item 0.*{reason}"):
+            execute()
+
+
+@pytest.mark.parametrize("source,target,value,expected", [
+    ("us", "ns", 9_223_372_036_854_775, 9_223_372_036_854_775_000),
+    ("ns", "us", -1500, -2),
+])
+def test_as_unit_preserves_validity_at_integer_boundaries(source, target, value, expected):
+    values = pl.Series("event", [None, value], dtype=pl.Datetime(source))
+    frame = values.to_frame()
+    expr = pl.col("event").pldt.as_unit(target, round_ok=True)
+    lazy = frame.lazy().select(expr)
+    assert lazy.collect_schema()["event"] == pl.Datetime(target)
+    for result in (Pldt(values).as_unit(target, round_ok=True), frame.select(expr)["event"],
+                   lazy.collect()["event"], lazy.collect(engine="streaming")["event"]):
+        assert (result.name, result.dtype, ticks(result)) == ("event", pl.Datetime(target), [None, expected])
