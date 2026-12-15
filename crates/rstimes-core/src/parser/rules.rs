@@ -3,7 +3,7 @@ use super::fields::{ParseResult, Rule, RuleLookup};
 use std::{
     collections::HashMap,
     ops::{Deref, DerefMut},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 /// A vocabulary key as exact Unicode code points.
@@ -15,7 +15,7 @@ pub struct Rules {
     pub base: HashMap<Token, i32>,
     /// Expanded recognition tokens, including case variants.
     pub ext: HashMap<Token, i32>,
-    word_lengths: Vec<usize>,
+    index: LazyIndex,
     base_order: Vec<Token>,
 }
 
@@ -35,7 +35,9 @@ impl Deref for Namespace {
 
 impl DerefMut for Namespace {
     fn deref_mut(&mut self) -> &mut Rules {
-        Arc::make_mut(&mut self.0)
+        let rules = Arc::make_mut(&mut self.0);
+        rules.index.0.take();
+        rules
     }
 }
 
@@ -47,9 +49,7 @@ impl Namespace {
 
     /// Clear the derived recognition table before rebuilding it from canonical tokens.
     pub fn clear_recognition(&mut self) {
-        let rules = Arc::make_mut(&mut self.0);
-        rules.ext.clear();
-        rules.word_lengths.clear();
+        self.ext.clear();
     }
 
     /// Remove a canonical token and its insertion-order record.
@@ -57,17 +57,12 @@ impl Namespace {
         if !self.base.contains_key(key) {
             return false;
         }
-        let rules = Arc::make_mut(&mut self.0);
+        let rules = self.deref_mut();
         rules.base.remove(key);
         rules.base_order.retain(|token| token != key);
         true
     }
 
-    fn remember_length(&mut self, length: usize) {
-        if let Err(index) = self.word_lengths.binary_search(&length) {
-            self.word_lengths.insert(index, length);
-        }
-    }
     /// Insert or replace a canonical token in insertion order.
     pub fn put_base(&mut self, key: Token, value: i32) {
         if !self.base.contains_key(&key) {
@@ -77,9 +72,6 @@ impl Namespace {
     }
     /// Insert a recognition token and update the prefix-length index.
     pub fn put_ext(&mut self, key: Token, value: i32) {
-        if !self.ext.contains_key(&key) {
-            self.remember_length(key.len());
-        }
         self.ext.insert(key, value);
     }
     /// Iterate canonical tokens in their original insertion order.
@@ -91,6 +83,258 @@ impl Namespace {
 }
 /// An independently editable vocabulary namespace owner.
 pub type Owner = Namespace;
+#[derive(Default)]
+struct LazyIndex(OnceLock<FastNamespace>);
+
+impl Clone for LazyIndex {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+// Linear probing at no more than half load. Equality always compares the
+// complete key, including surrogate code points from Python strings.
+struct Table<V> {
+    slots: Vec<Option<Entry<V>>>,
+}
+struct Entry<V> {
+    key: Box<[u32]>,
+    value: V,
+}
+
+impl<V: Copy> Table<V> {
+    fn new(count: usize) -> Self {
+        let size = (2 * count).next_power_of_two();
+        Self {
+            slots: std::iter::repeat_with(|| None).take(size).collect(),
+        }
+    }
+
+    fn position(&self, key: &[u32]) -> usize {
+        let hash = key
+            .iter()
+            .fold(0x811c9dc5u32, |h, &ch| (h ^ ch).wrapping_mul(0x01000193));
+        let mask = self.slots.len() - 1;
+        let mut i = (hash ^ (hash >> 16)) as usize & mask;
+        while let Some(entry) = &self.slots[i] {
+            if &*entry.key == key {
+                break;
+            }
+            i = (i + 1) & mask;
+        }
+        i
+    }
+
+    fn insert(&mut self, key: &[u32], value: V) -> &mut V {
+        let i = self.position(key);
+        &mut self.slots[i]
+            .get_or_insert_with(|| Entry {
+                key: key.into(),
+                value,
+            })
+            .value
+    }
+
+    fn get(&self, key: &[u32]) -> Option<V> {
+        self.slots[self.position(key)]
+            .as_ref()
+            .map(|entry| entry.value)
+    }
+}
+
+/// Descending candidate lengths grouped by leading code point.
+#[derive(Default)]
+pub struct PrefixIndex(HashMap<u32, Vec<usize>>);
+
+impl PrefixIndex {
+    /// Capture only lengths, retaining no region objects or callbacks.
+    pub fn new<T>(map: &HashMap<Token, T>) -> Self {
+        let mut index = Self::default();
+        for key in map.keys() {
+            if let Some(&first) = key.first() {
+                index.0.entry(first).or_default().push(key.len());
+            }
+        }
+        for lengths in index.0.values_mut() {
+            lengths.sort_unstable();
+            lengths.dedup();
+        }
+        index
+    }
+    fn longest<T>(&self, input: &[u32], find: impl Fn(&[u32]) -> Option<T>) -> Option<(T, usize)> {
+        let lengths = self.0.get(input.first()?)?;
+        lengths[..lengths.partition_point(|&len| len <= input.len())]
+            .iter()
+            .rev()
+            .find_map(|&len| find(&input[..len]).map(|value| (value, len)))
+    }
+
+    /// Find the longest registered prefix in the map this index was built from.
+    pub fn region<T>(
+        &self,
+        map: &HashMap<Token, Arc<T>>,
+        input: &[u32],
+    ) -> Option<(Arc<T>, usize)> {
+        self.longest(input, |key| map.get(key).cloned())
+    }
+}
+
+struct FastNamespace {
+    exact: Table<i32>,
+    prefix: PrefixIndex,
+}
+
+impl Namespace {
+    fn fast(&self) -> &FastNamespace {
+        self.index.0.get_or_init(|| {
+            let mut exact = Table::new(self.ext.len());
+            for (key, &value) in &self.ext {
+                exact.insert(key, value);
+            }
+            FastNamespace {
+                exact,
+                prefix: PrefixIndex::new(&self.ext),
+            }
+        })
+    }
+}
+
+/// One fused hit. Jump may coexist with any other rule. Ambiguous non-jump
+/// entries defer to the original ordered queries in the grammar.
+#[derive(Default, Clone, Copy)]
+pub struct Classification {
+    jump: bool,
+    namespace: Option<usize>,
+    value: i32,
+    overlapped: bool,
+}
+
+impl Classification {
+    pub(super) fn value(self, rule: Rule) -> i32 {
+        if rule == Rule::Jump {
+            return i32::from(self.jump);
+        }
+        let hit = self.namespace == Some(rule_namespace(rule));
+        if rule == Rule::HmsContains {
+            return i32::from(hit);
+        }
+        if hit { self.value } else { missing(rule) }
+    }
+}
+
+struct VocabIndex(Table<Classification>);
+impl VocabIndex {
+    fn build(owners: &[Owner; 8]) -> Self {
+        let mut table = Table::new(owners.iter().map(|owner| owner.ext.len()).sum());
+        for (i, owner) in owners.iter().enumerate() {
+            for (key, &value) in &owner.ext {
+                let hit = table.insert(key, Classification::default());
+                if i == 0 {
+                    hit.jump = value != 0;
+                } else if hit.namespace.is_some() {
+                    hit.overlapped = true;
+                } else {
+                    hit.namespace = Some(i);
+                    hit.value = value;
+                }
+            }
+        }
+        Self(table)
+    }
+
+    fn classify(&self, token: &[u32]) -> Option<Classification> {
+        let hit = self.0.get(token).unwrap_or_default();
+        (!hit.overlapped).then_some(hit)
+    }
+}
+
+/// Classify using the process-owned default vocabulary.
+pub fn default_classify(token: &[u32]) -> Option<Classification> {
+    static DEFAULT: OnceLock<VocabIndex> = OnceLock::new();
+    DEFAULT
+        .get_or_init(|| VocabIndex::build(defaults()))
+        .classify(token)
+}
+
+fn same_owners(left: &[Owner; 8], right: &[Owner; 8]) -> bool {
+    left.iter().zip(right).all(|(a, b)| a.shares_rules(b))
+}
+
+// Retain the identity of every namespace, but never copy its entries. A short
+// edit/parse/delete cycle should pay only for lookup in the edited tables.
+struct Overlay {
+    owners: [Owner; 8],
+    changed: u8,
+}
+
+impl Overlay {
+    fn new(owners: &[Owner; 8]) -> Box<Self> {
+        let mut changed = 0;
+        for (i, (owner, default)) in owners.iter().zip(defaults()).enumerate() {
+            if !owner.shares_rules(default) {
+                changed |= 1 << i;
+            }
+        }
+        Box::new(Self {
+            owners: owners.clone(),
+            changed,
+        })
+    }
+
+    fn classify(&self, token: &[u32]) -> Option<Classification> {
+        let mut hit = default_classify(token)?;
+        if hit.namespace.is_some_and(|i| self.changed & (1 << i) != 0) {
+            hit.namespace = None;
+        }
+        let mut changed = self.changed;
+        while changed != 0 {
+            let i = changed.trailing_zeros() as usize;
+            changed &= changed - 1;
+            let value = self.owners[i].ext.get(token);
+            if i == 0 {
+                hit.jump = value.is_some_and(|&v| v != 0);
+            } else if let Some(&value) = value {
+                // Conflicting plugin entries retain the original ordered queries.
+                if hit.namespace.is_some() {
+                    return None;
+                }
+                hit.namespace = Some(i);
+                hit.value = value;
+            }
+        }
+        Some(hit)
+    }
+}
+
+/// Lazy bindings for non-library vocabularies. Readers borrow the static
+/// fused table and consult only namespaces that differ from the library.
+#[derive(Default)]
+pub struct VocabCache(OnceLock<Box<Overlay>>);
+impl VocabCache {
+    /// Invalidate only if one or more of the eight bindings changed.
+    pub fn retain_matching(&mut self, owners: &[Owner; 8]) {
+        if self
+            .0
+            .get()
+            .is_some_and(|old| !same_owners(&old.owners, owners))
+        {
+            self.0.take();
+        }
+    }
+
+    /// Resolve a token against a borrowed snapshot, guarding all owner identities.
+    pub fn classify(&self, owners: &[Owner; 8], token: &[u32]) -> Option<Classification> {
+        if same_owners(owners, defaults()) {
+            return default_classify(token);
+        }
+        let overlay = self.0.get_or_init(|| Overlay::new(owners));
+        if !same_owners(&overlay.owners, owners) {
+            return None;
+        }
+        overlay.classify(token)
+    }
+}
+
 /// Region recognition metadata permitted in detached native workers.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct NativeRegion {
@@ -106,9 +350,17 @@ pub struct NativeRegion {
 /// detach the source Arc, while regional availability is captured explicitly.
 #[derive(Clone)]
 pub struct NativeRules {
-    owners: [Owner; 8],
-    regions: Arc<HashMap<Token, Arc<NativeRegion>>>,
+    snapshot: Option<Arc<Snapshot>>,
     flags: (bool, bool),
+}
+
+// One allocation and one identity for the complete immutable snapshot. Its
+// prefix index can never migrate to another region map.
+struct Snapshot {
+    owners: [Owner; 8],
+    vocab: VocabCache,
+    prefix: OnceLock<PrefixIndex>,
+    regions: HashMap<Token, Arc<NativeRegion>>,
 }
 
 /// Official plugin kwargs contain values, never interpreter addresses or Python
@@ -142,28 +394,50 @@ impl NativeRules {
         regions: HashMap<Token, Arc<NativeRegion>>,
         flags: (bool, bool),
     ) -> Self {
+        let snapshot = if regions.is_empty() && same_owners(&owners, defaults()) {
+            None
+        } else {
+            Some(Arc::new(Snapshot {
+                owners,
+                regions,
+                vocab: VocabCache::default(),
+                prefix: OnceLock::new(),
+            }))
+        };
+        Self { snapshot, flags }
+    }
+
+    /// Borrow the immutable library rules without incrementing owner counts.
+    pub fn library() -> Self {
         Self {
-            owners,
-            regions: Arc::new(regions),
-            flags,
+            snapshot: None,
+            flags: (true, false),
         }
     }
 
-    /// Capture the immutable library rules without constructing Configs.
-    pub fn library() -> Self {
-        Self {
-            owners: defaults().clone(),
-            regions: Arc::new(HashMap::new()),
-            flags: (true, false),
+    fn owners(&self) -> &[Owner; 8] {
+        self.snapshot
+            .as_ref()
+            .map_or_else(|| defaults(), |snapshot| &snapshot.owners)
+    }
+
+    fn classify_token(&self, token: &[u32]) -> Option<Classification> {
+        match &self.snapshot {
+            Some(snapshot) => snapshot.vocab.classify(&snapshot.owners, token),
+            None => default_classify(token),
         }
+    }
+
+    fn lookup(&self, rule: Rule, token: &[u32]) -> i32 {
+        namespace_value(&self.owners()[rule_namespace(rule)], rule, token)
     }
     /// Capture deterministic values for the official serde plugin boundary.
     pub fn data(&self) -> NativeRulesData {
         let tables = std::array::from_fn(|i| {
-            if Arc::ptr_eq(&self.owners[i].0, &defaults()[i].0) {
+            if Arc::ptr_eq(&self.owners()[i].0, &defaults()[i].0) {
                 return None;
             }
-            let mut table: Vec<_> = self.owners[i]
+            let mut table: Vec<_> = self.owners()[i]
                 .ext
                 .iter()
                 .map(|(key, value)| (key.clone(), *value))
@@ -172,8 +446,9 @@ impl NativeRules {
             Some(table)
         });
         let mut regions: Vec<_> = self
-            .regions
+            .snapshot
             .iter()
+            .flat_map(|snapshot| &snapshot.regions)
             .map(|(key, value)| (key.clone(), (**value).clone()))
             .collect();
         regions.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -191,6 +466,12 @@ impl NativeRules {
                 "native parser vocabulary snapshot version must be 2".into(),
             ));
         }
+        if data.tables.iter().all(Option::is_none) && data.regions.is_empty() {
+            return Ok(Self {
+                snapshot: None,
+                flags: data.flags,
+            });
+        }
         let mut owners = defaults().clone();
         for (i, table) in data.tables.into_iter().enumerate() {
             let Some(table) = table else {
@@ -206,7 +487,6 @@ impl NativeRules {
                 _ => (0, 1),
             };
             for (key, value) in table {
-                let length = key.len();
                 if key.is_empty()
                     || key.iter().any(|&c| c > 0x10ffff)
                     || !(bounds.0..=bounds.1).contains(&value)
@@ -216,7 +496,6 @@ impl NativeRules {
                         "invalid native parser vocabulary snapshot".into(),
                     ));
                 }
-                owners[i].remember_length(length);
             }
         }
         let mut regions = HashMap::with_capacity(data.regions.len());
@@ -234,21 +513,16 @@ impl NativeRules {
                 ));
             }
         }
-        Ok(Self {
-            owners,
-            regions: Arc::new(regions),
-            flags: data.flags,
-        })
+        Ok(Self::snapshot(owners, regions, data.flags))
     }
 }
 
 impl RuleLookup for NativeRules {
+    fn classify(&mut self, token: &[u32]) -> Option<Classification> {
+        self.classify_token(token)
+    }
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
-        Ok(namespace_value(
-            &self.owners[rule_namespace(rule)],
-            rule,
-            token,
-        ))
+        Ok(self.lookup(rule, token))
     }
 }
 
@@ -258,10 +532,12 @@ impl super::core::Recognition for NativeRules {
         self.flags
     }
     fn has_regions(&self) -> bool {
-        !self.regions.is_empty()
+        self.snapshot
+            .as_ref()
+            .is_some_and(|snapshot| !snapshot.regions.is_empty())
     }
     fn region(&self, token: &[u32]) -> Option<Self::Region> {
-        self.regions.get(token).cloned()
+        self.snapshot.as_ref()?.regions.get(token).cloned()
     }
     fn region_key(region: &Self::Region) -> &str {
         &region.key
@@ -284,26 +560,8 @@ pub trait FormattedRules {
 /// Find the longest matching vocabulary word for a directive.
 pub fn longest_word(owners: &[Owner; 8], rule: Rule, input: &[u32]) -> Option<(i32, usize)> {
     let owner = &owners[rule_namespace(rule)];
-    // A bounded small vocabulary avoids hashing entire long custom aliases.
-    if owner.ext.len() <= 32 {
-        return owner
-            .ext
-            .iter()
-            .filter(|(key, _)| input.starts_with(key.as_slice()))
-            .max_by_key(|(key, _)| key.len())
-            .map(|(key, value)| (*value, key.len()));
-    }
-    owner
-        .word_lengths
-        .iter()
-        .rev()
-        .filter(|&&length| length <= input.len())
-        .find_map(|&length| {
-            owner
-                .ext
-                .get(&input[..length])
-                .map(|&value| (value, length))
-        })
+    let index = owner.fast();
+    index.prefix.longest(input, |key| index.exact.get(key))
 }
 
 /// Find the longest matching region prefix in the prepared registry.
@@ -321,10 +579,14 @@ pub fn longest_region<T>(
 impl FormattedRules for NativeRules {
     type Region = Arc<NativeRegion>;
     fn word(&self, rule: Rule, input: &[u32]) -> Option<(i32, usize)> {
-        longest_word(&self.owners, rule, input)
+        longest_word(self.owners(), rule, input)
     }
     fn region(&self, input: &[u32]) -> Option<(Self::Region, usize)> {
-        longest_region(&self.regions, input)
+        let snapshot = self.snapshot.as_ref()?;
+        snapshot
+            .prefix
+            .get_or_init(|| PrefixIndex::new(&snapshot.regions))
+            .region(&snapshot.regions, input)
     }
     fn available(region: &Self::Region) -> bool {
         region.available
@@ -348,14 +610,63 @@ pub fn rule_namespace(rule: Rule) -> usize {
 #[inline]
 /// Read a token using the selected rule's missing-value convention.
 pub fn namespace_value(namespace: &Namespace, rule: Rule, token: &[u32]) -> i32 {
-    if matches!(rule, Rule::HmsContains) {
-        i32::from(namespace.ext.contains_key(token))
+    // A custom exact lookup needs no prefix index. Reuse an existing one
+    // after formatted parsing, otherwise borrow the editable map directly.
+    let value = if let Some(index) = namespace.index.0.get() {
+        index.exact.get(token)
+    } else if namespace.shares_rules(&defaults()[rule_namespace(rule)]) {
+        namespace.fast().exact.get(token)
     } else {
-        namespace.ext.get(token).copied().unwrap_or(match rule {
-            Rule::Jump | Rule::Pertain | Rule::Utc => 0,
-            Rule::Tz => -100_000,
-            _ => -1,
-        })
+        namespace.ext.get(token).copied()
+    };
+    if rule == Rule::HmsContains {
+        i32::from(value.is_some())
+    } else {
+        value.unwrap_or_else(|| missing(rule))
+    }
+}
+
+fn missing(rule: Rule) -> i32 {
+    match rule {
+        Rule::Jump | Rule::Pertain | Rule::Utc => 0,
+        Rule::Tz => -100_000,
+        _ => -1,
+    }
+}
+
+impl RuleLookup for &NativeRules {
+    fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
+        Ok(self.lookup(rule, token))
+    }
+    fn classify(&mut self, token: &[u32]) -> Option<Classification> {
+        self.classify_token(token)
+    }
+}
+impl super::core::Recognition for &NativeRules {
+    type Region = Arc<NativeRegion>;
+    fn flags(&self) -> (bool, bool) {
+        NativeRules::flags(self)
+    }
+    fn has_regions(&self) -> bool {
+        NativeRules::has_regions(self)
+    }
+    fn region(&self, token: &[u32]) -> Option<Self::Region> {
+        <NativeRules as super::core::Recognition>::region(self, token)
+    }
+    fn region_key(region: &Self::Region) -> &str {
+        NativeRules::region_key(region)
+    }
+}
+impl FormattedRules for &NativeRules {
+    type Region = Arc<NativeRegion>;
+    fn word(&self, rule: Rule, input: &[u32]) -> Option<(i32, usize)> {
+        NativeRules::word(self, rule, input)
+    }
+    fn region(&self, input: &[u32]) -> Option<(Self::Region, usize)> {
+        <NativeRules as FormattedRules>::region(self, input)
+    }
+    fn available(region: &Self::Region) -> bool {
+        NativeRules::available(region)
     }
 }
 /// Read a library-default rule directly from Rust without a Configs object.
@@ -1655,5 +1966,122 @@ mod calendar_name_tests {
             ),
             5
         );
+    }
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+    use crate::parser::{core::Recognition, fields::Lenient, native};
+
+    #[test]
+    fn unique_and_detached_edits_both_retire_derived_data() {
+        let mut owner = Namespace::default();
+        let key = vec![97];
+        owner.put_ext(key.clone(), 1);
+        let address = Arc::as_ptr(&owner.0);
+        assert_eq!(owner.fast().exact.get(&key), Some(1));
+        owner.put_ext(key.clone(), 2);
+        assert_eq!(Arc::as_ptr(&owner.0), address);
+        assert_eq!(owner.fast().exact.get(&key), Some(2));
+        owner.ext.insert(key.clone(), 3);
+        assert_eq!(owner.fast().exact.get(&key), Some(3));
+        owner.clear_recognition();
+        assert_eq!(owner.fast().exact.get(&key), None);
+        let frozen = owner.clone();
+        owner.put_ext(key.clone(), 4);
+        assert!(!owner.shares_rules(&frozen));
+        assert_eq!(frozen.fast().exact.get(&key), None);
+        assert_eq!(owner.fast().exact.get(&key), Some(4));
+    }
+
+    #[test]
+    fn every_owner_participates_in_cache_identity() {
+        let mut owners = std::array::from_fn(|_| Namespace::default());
+        let mut cache = VocabCache::default();
+        for (i, rule) in [
+            Rule::Jump,
+            Rule::Pertain,
+            Rule::Utc,
+            Rule::Tz,
+            Rule::Month,
+            Rule::Weekday,
+            Rule::Hms,
+            Rule::Ampm,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let key = vec![97 + i as u32];
+            assert_eq!(
+                cache.classify(&owners, &key).unwrap().value(rule),
+                missing(rule)
+            );
+            let old = owners[i].clone();
+            owners[i].put_ext(key.clone(), 1);
+            assert!(cache.classify(&owners, &key).is_none());
+            cache.retain_matching(&owners);
+            assert_eq!(cache.classify(&owners, &key).unwrap().value(rule), 1);
+            owners[i] = old;
+            cache.retain_matching(&owners);
+            assert_eq!(
+                cache.classify(&owners, &key).unwrap().value(rule),
+                missing(rule)
+            );
+        }
+    }
+
+    #[test]
+    fn edited_tables_mask_default_hits_without_building_prefix_indexes() {
+        let mut owners = defaults().clone();
+        let mut cache = VocabCache::default();
+        let may: Token = "May".chars().map(u32::from).collect();
+        owners[4].clear_recognition();
+        owners[5].put_ext(may.clone(), 2);
+        owners[0].put_ext(may.clone(), 0);
+        let hit = cache.classify(&owners, &may).unwrap();
+        assert_eq!(hit.value(Rule::Month), -1);
+        assert_eq!(hit.value(Rule::Weekday), 2);
+        assert_eq!(hit.value(Rule::Jump), 0);
+        assert_eq!(namespace_value(&owners[5], Rule::Weekday, &may), 2);
+        assert!(owners[5].index.0.get().is_none());
+        owners[4] = defaults()[4].clone();
+        cache.retain_matching(&owners);
+        assert!(cache.classify(&owners, &may).is_none());
+        assert_eq!(longest_word(&owners, Rule::Weekday, &may), Some((2, 3)));
+        assert!(owners[5].index.0.get().is_some());
+    }
+
+    #[test]
+    fn borrowed_rules_preserve_jump_zero_and_ambiguous_month_priority() {
+        let mut data = NativeRules::library().data();
+        let key = vec![120];
+        data.tables[0] = Some(vec![(key.clone(), 0)]);
+        data.tables[4] = Some(vec![(key.clone(), 10)]);
+        let simple = NativeRules::from_data(data.clone()).unwrap();
+        assert_eq!((&simple).classify(&key).unwrap().value(Rule::Jump), 0);
+        data.tables[5] = Some(vec![(key.clone(), 1)]);
+        let rules = NativeRules::from_data(data).unwrap();
+        let mut borrowed = &rules;
+        assert!(borrowed.classify(&key).is_none());
+        assert_eq!(borrowed.query(Rule::Jump, &key).unwrap(), 0);
+        assert_eq!(Recognition::flags(&borrowed), (true, false));
+        assert_eq!(
+            FormattedRules::word(&borrowed, Rule::Month, &key),
+            Some((10, 1))
+        );
+        let parsed = native::parse_inner::<Lenient, _>(
+            "14 x 2024",
+            &mut native::Scratch::default(),
+            &mut borrowed,
+            native::Options {
+                default: None,
+                yearfirst: None,
+                dayfirst: None,
+                isoformat: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(parsed.completed, [2024, 10, 14, 0, 0, 0, 0]);
     }
 }

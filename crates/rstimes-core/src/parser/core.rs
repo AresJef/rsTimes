@@ -130,32 +130,13 @@ pub fn read<P: Policy, T: CharacterRead, R: Recognition>(
                 "expected a complete ISO date/time string".into(),
             ));
         }
-        // Complete ISO input needs no lexical storage. Batch callers retain
-        // their own arena; scalar fallback owns it only for this branch.
-        let mut owned;
-        let tokens = match scratch {
-            Some(tokens) => tokens,
-            None => {
-                owned = text::Tokens::default();
-                &mut owned
-            }
-        };
-        let configured = rules.has_regions();
-        if !configured {
-            text::tokenize_into(input, start, tokens);
-        }
-        if configured || tokens.region_candidate {
-            let original_end = input.len();
-            region = suffix(input, rules, ignoretz, fields.strict())?;
-            if configured || input.len() != original_end {
-                text::tokenize_into(input, start, tokens);
-            }
-        }
-        scan::process_tokens(
-            tokens,
-            &mut fields,
+        region = scan_tail(
+            input,
             rules,
-            ignoretz || region.is_some(),
+            &mut fields,
+            ignoretz,
+            start,
+            scratch,
             default.map(|date| date[0]),
         )?;
     }
@@ -177,4 +158,48 @@ pub fn read<P: Policy, T: CharacterRead, R: Recognition>(
             reference,
         )?;
     Ok(resolved.then_some(Parsed { fields, region }))
+}
+
+// Keep the inline token pool out of the complete ISO path.
+#[inline(never)]
+fn scan_tail<P: Policy, T: CharacterRead, R: Recognition>(
+    input: &mut T,
+    rules: &mut R,
+    fields: &mut Fields<P>,
+    ignoretz: bool,
+    start: usize,
+    scratch: Option<&mut text::Tokens>,
+    reference_year: Option<i32>,
+) -> ParseResult<Option<R::Region>> {
+    let mut region = None;
+    // Complete ISO input needs no lexical storage. Batch callers retain
+    // their own arena; scalar fallback owns it only for this branch.
+    let mut owned;
+    let tokens = match scratch {
+        Some(tokens) => tokens,
+        None => {
+            owned = text::Tokens::default();
+            &mut owned
+        }
+    };
+    let configured = rules.has_regions();
+    if !configured {
+        text::tokenize_into(input, start, tokens);
+    }
+    if configured || tokens.region_candidate {
+        let original_end = input.len();
+        region = suffix(input, rules, ignoretz, fields.strict())?;
+        if configured || input.len() != original_end {
+            text::tokenize_into(input, start, tokens);
+        }
+    }
+    scan::process_tokens(
+        tokens,
+        fields,
+        rules,
+        ignoretz || region.is_some(),
+        reference_year,
+    )?;
+
+    Ok(region)
 }
