@@ -188,8 +188,8 @@ fn native_strings<'py, P: Policy>(
     finish(py, rows, requested, target, entry, policy)
 }
 
-/// A mixed row switches the remainder to the live reader. Keep the actual
-/// Python iterator so a callback can still grow or shrink an exact list.
+/// Read builtin storage until a mixed row or registered zone requires live
+/// configuration. Only the live Reader contributes extra unit metadata.
 fn plain_strings<P: Policy>(
     data: &Bound<'_, PyAny>,
     rows: &mut Rows,
@@ -201,26 +201,23 @@ fn plain_strings<P: Policy>(
     let mut prepared = None;
     let mut scratch = crate::parser::native::Scratch::new(crate::parser::text::UNICODE);
     let mut plain = true;
-    for (index, item) in data.try_iter()?.enumerate() {
-        let item = item
-            .map_err(crate::error_context::external)
-            .map_err(|e| crate::error_context::item(py, e, entry, "data", index, None, true))?;
-        let mut read = || -> PyResult<Option<(epoch::Parsed, bool)>> {
-            if plain && item.is_none() {
-                return Ok(None);
-            }
-            if !plain {
-                return reader.read(&item, entry);
-            }
-            let text = if exact_text {
-                item.cast_exact::<PyString>().ok()
-            } else {
-                item.cast::<PyString>().ok()
-            };
-            let Some(text) = text else {
-                plain = false;
-                return reader.read(&item, entry);
-            };
+    let mut append = |index: usize, item: &Bound<'_, PyAny>| -> PyResult<()> {
+        if plain && item.is_none() {
+            rows.missing();
+            return Ok(());
+        }
+        let text = if !plain {
+            None
+        } else if exact_text {
+            item.cast_exact::<PyString>().ok()
+        } else {
+            item.cast::<PyString>().ok()
+        };
+        let Some(text) = text else {
+            plain = false;
+            return live_row(py, item, rows, &mut reader, entry, index);
+        };
+        let mut read = || -> PyResult<Option<epoch::Parsed>> {
             if missing_text(text)? {
                 return Ok(None);
             }
@@ -251,17 +248,63 @@ fn plain_strings<P: Policy>(
             if parsed.region.is_some() && reader.opts.cfg.is_some() {
                 plain = false;
             }
-            crate::date_input::finish_text(py, parsed, false).map(|value| Some((value, false)))
+            crate::date_input::finish_text(py, parsed, false).map(Some)
         };
         let parsed = read().map_err(|error| {
-            crate::error_context::item(py, error, entry, "data", index, Some(&item), false)
+            crate::error_context::item(py, error, entry, "data", index, Some(item), false)
         })?;
-        rows.unit = rows.unit.max(reader.unit);
-        if let Some((parsed, instant)) = parsed {
-            rows.push(py, parsed, instant)?;
+        if let Some(parsed) = parsed {
+            rows.push(py, parsed, false)?;
         } else {
             rows.missing();
         }
+        Ok(())
+    };
+    if !exact_text {
+        // Immutable tuple storage pins each string without per-row refcounts.
+        for (index, item) in data.cast::<PyTuple>()?.as_slice().iter().enumerate() {
+            append(index, item)?;
+        }
+    } else if cfg!(Py_GIL_DISABLED) {
+        // The interpreter iterator fetches a strong reference without a
+        // separate list critical section for every element.
+        for (index, item) in data.try_iter()?.enumerate() {
+            let item = item
+                .map_err(crate::error_context::external)
+                .map_err(|e| crate::error_context::item(py, e, entry, "data", index, None, true))?;
+            append(index, &item)?;
+        }
+    } else {
+        let list = data.cast::<PyList>()?;
+        let mut index = 0;
+        // PyO3 bounds an iterator by its initial length. Resume at the next
+        // index if a live callback appended more elements during this pass.
+        while index < list.len() {
+            for item in list.iter().skip(index) {
+                append(index, &item)?;
+                index += 1;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn live_row(
+    py: Python<'_>,
+    item: &Bound<'_, PyAny>,
+    rows: &mut Rows,
+    reader: &mut Reader<'_, '_>,
+    entry: &str,
+    index: usize,
+) -> PyResult<()> {
+    let row = reader
+        .read(item, entry)
+        .map_err(|e| crate::error_context::item(py, e, entry, "data", index, Some(item), false))?;
+    rows.unit = rows.unit.max(reader.unit);
+    if let Some((parsed, instant)) = row {
+        rows.push(py, parsed, instant)?;
+    } else {
+        rows.missing();
     }
     Ok(())
 }
@@ -406,15 +449,7 @@ fn _pddt_prepare<'py>(
         let item = item
             .map_err(crate::error_context::external)
             .map_err(|e| crate::error_context::item(py, e, entry, "data", i, None, true))?;
-        let row = reader
-            .read(&item, entry)
-            .map_err(|e| crate::error_context::item(py, e, entry, "data", i, Some(&item), false))?;
-        rows.unit = reader.unit;
-        if let Some((parsed, instant)) = row {
-            rows.push(py, parsed, instant)?;
-        } else {
-            rows.missing();
-        }
+        live_row(py, &item, &mut rows, &mut reader, entry, i)?;
     }
     finish(py, rows, requested, target, entry, &policy)
 }
