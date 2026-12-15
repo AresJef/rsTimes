@@ -256,7 +256,7 @@ pub(super) fn pack_tick(
     unit: Unit,
     lossless: bool,
 ) -> Result<i64, crate::precision::TickError> {
-    let tick = crate::precision::epoch_tick(nanos, unit.nanos(), !lossless)?;
+    let tick = rstimes_core::precision::unit_tick(nanos, unit, !lossless)?;
     if tick == i64::MIN {
         Err(crate::precision::TickError::Capacity)
     } else {

@@ -79,26 +79,42 @@ pub fn ordinal(year: i64, month: i64, day: i64) -> i64 {
 
 /// Compute an ordinal for wide temporary years using checked arithmetic.
 /// # Preconditions
-/// Month is1..12; day uses the same clamping as the bounded fast path.
+/// Month is 1..12; day uses the same clamping as the bounded fast path.
 /// # Errors
 /// Rejects unrepresentable calendar intermediates before adding relative days.
 pub fn checked_ordinal(year: i64, month: i64, day: i64) -> Result<i64, &'static str> {
+    checked_ordinal_valid(year, month, day.clamp(1, days_in_month(year, month)))
+}
+
+/// Compute the proleptic Gregorian ordinal of a validated date without clamping.
+///
+/// # Preconditions
+/// Month must be in 1..=12 and day in 1..=days_in_month(year, month).
+/// Use [`checked_ordinal`] for dates with an inherited, potentially invalid day.
+///
+/// # Errors
+/// Rejects any signed 64-bit overflow in the calendar intermediates or result.
+pub fn checked_ordinal_valid(year: i64, month: i64, day: i64) -> Result<i64, &'static str> {
     let previous = year.checked_sub(1).ok_or(OVERFLOW)?;
-    let before = previous
-        .checked_mul(365)
-        .ok_or(OVERFLOW)?
-        .checked_add(previous.div_euclid(4))
-        .ok_or(OVERFLOW)?
-        .checked_sub(previous.div_euclid(100))
-        .ok_or(OVERFLOW)?
-        .checked_add(previous.div_euclid(400))
-        .ok_or(OVERFLOW)?;
+    let before = if let Ok(previous) = u32::try_from(previous) {
+        i64::from(previous) * 365 + i64::from(previous / 4 - previous / 100 + previous / 400)
+    } else {
+        previous
+            .checked_mul(365)
+            .ok_or(OVERFLOW)?
+            .checked_add(previous.div_euclid(4))
+            .ok_or(OVERFLOW)?
+            .checked_sub(previous.div_euclid(100))
+            .ok_or(OVERFLOW)?
+            .checked_add(previous.div_euclid(400))
+            .ok_or(OVERFLOW)?
+    };
     before
         .checked_add(MONTH_STARTS[(month - 1) as usize])
         .ok_or(OVERFLOW)?
         .checked_add(i64::from(month > 2 && leap(year)))
         .ok_or(OVERFLOW)?
-        .checked_add(day.max(1).min(days_in_month(year, month)))
+        .checked_add(day)
         .ok_or(OVERFLOW)
 }
 

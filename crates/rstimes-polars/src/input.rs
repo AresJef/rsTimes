@@ -41,7 +41,7 @@ pub fn optional_factory_unit(value: Option<&str>) -> Result<Option<Unit>, Failur
 
 /// The complete signed64 domain is valid here; null is represented separately.
 pub fn scale(ns: i128, unit: Unit, round_ok: bool) -> Result<i64, ScaleError> {
-    crate::precision::epoch_tick(ns, unit.nanos(), round_ok)
+    rstimes_core::precision::unit_tick(ns, unit, round_ok)
 }
 
 /// Rescale physical ticks after the source and output coordinates are known.

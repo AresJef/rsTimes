@@ -7,7 +7,7 @@ use crate::epoch::{Parsed, Unit, Zone};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 use rstimes_core::parser::formatted::{
-    Format as NativeFormat, FormatError, FormattedZone, read_native,
+    Format as NativeFormat, FormatError, FormatReader, FormattedZone,
 };
 use std::collections::HashMap;
 
@@ -88,14 +88,9 @@ pub(crate) struct Output {
 impl Output {
     /// Convert local fields to integer coordinates before the container's policy.
     pub(crate) fn into_epoch(self) -> PyResult<Parsed> {
-        let [y, m, d, h, mi, s, us] = self.fields;
-        let ordinal =
-            crate::calendar::checked_ordinal(y, m, d).map_err(crate::error_context::overflow)?;
         Ok(Parsed {
-            nanos: (i128::from(ordinal) - 719_163) * 86_400_000_000_000
-                + ((i128::from(h) * 60 + i128::from(mi)) * 60 + i128::from(s)) * 1_000_000_000
-                + i128::from(us) * 1000
-                + i128::from(self.tail),
+            nanos: rstimes_core::civil::fields_nanos(self.fields, self.tail)
+                .map_err(crate::error_context::overflow)?,
             unit: if self.tail == 0 {
                 Unit::Microsecond
             } else {
@@ -110,8 +105,8 @@ impl Output {
 /// and error at the existing public boundary. No worker calls this adapter.
 pub(crate) fn read(context: &Context<'_>, text: &Bound<'_, PyString>) -> PyResult<Output> {
     let view = TextView::new(text);
-    let input = view.range(0, view.len());
-    let parsed = read_native(&context.format.native, &context.rules, &input, UNICODE)
+    let parsed = FormatReader::new(&context.format.native, UNICODE)
+        .read_view(&context.rules, &view)
         .map_err(|error| python_error(error, text, context.format.native.label()))?;
     let zone = match parsed.zone {
         FormattedZone::Naive => Zone::Naive,

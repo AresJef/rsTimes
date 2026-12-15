@@ -130,14 +130,16 @@ fn clock(
 
 /// Decode one complete ISO factory value into local native fields and timezone.
 pub fn read_native(input: &impl CharacterRead) -> Result<NativeParsed, Error> {
-    let run = (0..input.len())
-        .take_while(|&index| digit(input.get(index)))
-        .count();
-    if run < 4 {
-        return Err(invalid());
+    let mut run = 0;
+    let year = digits(input, &mut run, 4)?;
+    if !digit(input.get(run)) {
+        return read_date(input, run, year);
     }
-    if run == 4 || input.get(run) != 45 {
-        return read_width(input, 4);
+    while digit(input.get(run)) {
+        run += 1;
+    }
+    if input.get(run) != 45 {
+        return read_date(input, 4, year);
     }
     // A dash can also follow a compact date or its clock after a digit
     // separator. The clock may include an arbitrarily long fraction.
@@ -145,7 +147,7 @@ pub fn read_native(input: &impl CharacterRead) -> Result<NativeParsed, Error> {
         return read_width(input, run);
     }
     match read_width(input, run) {
-        Err(Error::Invalid) => read_width(input, 4),
+        Err(Error::Invalid) => read_date(input, 4, year),
         Err(error @ Error::Overflow(_)) => wide_overflow(input, run, error),
         result => result,
     }
@@ -192,6 +194,7 @@ fn read_date(
         return read_week(input, position, year, week, dashed);
     }
     let remaining = (position..input.len())
+        .take(4)
         .take_while(|&index| digit(input.get(index)))
         .count();
     if remaining == 3 || (dashed && remaining > 3) {
@@ -288,7 +291,8 @@ fn read_calendar(
     {
         return Err(invalid());
     }
-    let ordinal = crate::calendar::checked_ordinal(year, month, day).map_err(Error::Overflow)?;
+    let ordinal =
+        crate::calendar::checked_ordinal_valid(year, month, day).map_err(Error::Overflow)?;
     read_tail(input, position, ordinal)
 }
 

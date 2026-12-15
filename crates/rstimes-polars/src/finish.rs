@@ -247,7 +247,7 @@ impl Rows {
                 Failure::new(Kind::Memory, "cannot reserve the requested date column")
             })?;
             let instant = *wall - i128::from(offset) * 1_000_000_000;
-            let tick = crate::precision::epoch_tick(instant, unit.nanos(), false)
+            let tick = rstimes_core::precision::unit_tick(instant, unit, false)
                 .map_err(|error| tick_error(error, 0))?;
             values.resize(size, tick);
             let zone = TimeZone::opt_try_new(target.map(Zone::key))
@@ -403,7 +403,7 @@ impl Rows {
         for (row, value) in self.values.into_iter().enumerate() {
             let tick = value
                 .map(|value| {
-                    crate::precision::epoch_tick(value, unit.nanos(), truncated)
+                    rstimes_core::precision::unit_tick(value, unit, truncated)
                         .map_err(|error| tick_error(error, row))
                 })
                 .transpose()?;
