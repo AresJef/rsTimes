@@ -4,6 +4,7 @@ use crate::epoch::Unit;
 use crate::precision::TickError;
 use crate::temporal_zone::{Zone, ZoneError};
 use polars::prelude::*;
+use polars_core::utils::arrow::{array::Array, bitmap::MutableBitmap};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -128,6 +129,7 @@ pub struct Rows {
     sources: Vec<Source>,
     zones: Vec<SourceZone>,
     names: HashMap<String, usize>,
+    offsets: HashMap<i64, usize>,
     unit: Unit,
     common: Option<usize>,
     conflict: Option<usize>,
@@ -140,6 +142,7 @@ impl Rows {
             sources: Vec::new(),
             zones: vec![SourceZone::Naive],
             names: HashMap::new(),
+            offsets: HashMap::new(),
             unit,
             common: None,
             conflict: None,
@@ -261,20 +264,30 @@ impl Rows {
     }
     /// Intern a fixed source offset and return its row key.
     pub fn offset(&mut self, offset_us: i64) -> Result<usize, Failure> {
-        if !crate::precision::valid_offset_us(offset_us) {
-            return Err(Failure::new(
-                Kind::Value,
-                "source timezone offset must be strictly between -24 and +24 hours",
-            ));
-        }
-        if let Some(index) = self
-            .zones
-            .iter()
-            .position(|zone| matches!(zone,SourceZone::Offset(value) if *value==offset_us))
-        {
+        valid_offset_us(offset_us)?;
+        if self.offsets.is_empty() {
+            if let Some(index) = self
+                .zones
+                .iter()
+                .position(|zone| matches!(zone, SourceZone::Offset(value) if *value == offset_us))
+            {
+                return Ok(index);
+            }
+            // Count all zone slots to bound scans even for mixed regional input.
+            if self.zones.len() > 8 {
+                for (index, zone) in self.zones.iter().enumerate() {
+                    if let SourceZone::Offset(value) = zone {
+                        self.offsets.insert(*value, index);
+                    }
+                }
+            }
+        } else if let Some(&index) = self.offsets.get(&offset_us) {
             return Ok(index);
         }
         let index = self.zones.len();
+        if index > 8 {
+            self.offsets.insert(offset_us, index);
+        }
         self.zones.push(SourceZone::Offset(offset_us));
         Ok(index)
     }
@@ -433,5 +446,240 @@ impl From<range_generate::Error> for Failure {
             range_generate::Error::Value(message) => Self::new(Kind::Value, message),
             range_generate::Error::Capacity(message) => Self::new(Kind::Capacity, message),
         }
+    }
+}
+
+fn valid_offset_us(value: i64) -> Result<(), Failure> {
+    if crate::precision::valid_offset_us(value) {
+        Ok(())
+    } else {
+        Err(Failure::new(
+            Kind::Value,
+            "source timezone offset must be strictly between -24 and +24 hours",
+        ))
+    }
+}
+
+// The sink is chosen once, before reading any input. A source key is either
+// an interned zone index or a signed offset, never a sentinel for missing data.
+pub(crate) trait TextSink {
+    type Key;
+    fn offset(&mut self, value: i64) -> Result<Self::Key, Failure>;
+    fn region(&mut self, key: &str) -> Result<Self::Key, Failure>;
+    fn missing(&mut self);
+    fn append(&mut self, nanos: i128, source: Option<Self::Key>, unit: Unit);
+}
+
+impl TextSink for Rows {
+    type Key = usize;
+    fn offset(&mut self, value: i64) -> Result<usize, Failure> {
+        self.offset(value)
+    }
+    fn region(&mut self, key: &str) -> Result<usize, Failure> {
+        self.region(key)
+    }
+    fn missing(&mut self) {
+        self.missing()
+    }
+    fn append(&mut self, nanos: i128, source: Option<usize>, unit: Unit) {
+        self.push(nanos, source.unwrap_or(0), false, unit);
+    }
+}
+
+pub(crate) struct DirectTicks {
+    values: Vec<i64>,
+    validity: Option<MutableBitmap>,
+    unit: Unit,
+    target_us: i64,
+    truncated: bool,
+    first_pack_error: Option<Failure>,
+}
+
+impl DirectTicks {
+    pub(crate) fn prepare(
+        len: usize,
+        requested: Option<Unit>,
+        target: Option<&Zone>,
+        naive_only: bool,
+        no_regions: bool,
+        truncated: bool,
+    ) -> Result<Option<Self>, Failure> {
+        let Some(unit) = requested else {
+            return Ok(None);
+        };
+        let target_us = match target {
+            None if naive_only => 0,
+            Some(zone) if no_regions => {
+                let Some(seconds) = zone.fixed_seconds() else {
+                    return Ok(None);
+                };
+                i64::from(seconds) * 1_000_000
+            }
+            _ => return Ok(None),
+        };
+        let mut values = Vec::new();
+        values
+            .try_reserve_exact(len)
+            .map_err(|_| Failure::new(Kind::Memory, "cannot allocate the date column"))?;
+        Ok(Some(Self {
+            values,
+            validity: None,
+            unit,
+            target_us,
+            truncated,
+            first_pack_error: None,
+        }))
+    }
+
+    pub(crate) fn finish(
+        self,
+        name: PlSmallStr,
+        target: Option<&Zone>,
+        policy: &Policies,
+    ) -> Result<Series, Failure> {
+        policy.check_len(self.values.len())?;
+        if let Some(error) = self.first_pack_error {
+            return Err(error);
+        }
+        let validity = self.validity.map(Into::into);
+        let zone = TimeZone::opt_try_new(target.map(Zone::key))
+            .map_err(|error| Failure::new(Kind::Value, error.to_string()))?;
+        Ok(Int64Chunked::from_vec_validity(name, self.values, validity)
+            .into_datetime(super::input::resolution(self.unit), zone)
+            .into_series())
+    }
+}
+
+impl TextSink for DirectTicks {
+    type Key = i64;
+    fn offset(&mut self, value: i64) -> Result<i64, Failure> {
+        valid_offset_us(value)?;
+        Ok(value)
+    }
+    fn region(&mut self, key: &str) -> Result<i64, Failure> {
+        // Only mode A expressions can reach this point. Validate the name
+        // before the caller rejects all aware input, just as Rows::region does.
+        Zone::named(key).map_err(|message| Failure::new(Kind::Value, message))?;
+        Ok(0)
+    }
+    fn missing(&mut self) {
+        let validity = self.validity.get_or_insert_with(|| {
+            let mut builder = MutableBitmap::with_capacity(self.values.capacity());
+            builder.extend_constant(self.values.len(), true);
+            builder
+        });
+        validity.push(false);
+        self.values.push(0);
+    }
+    fn append(&mut self, nanos: i128, source: Option<i64>, _: Unit) {
+        // Aware rows describe instants relative to their own offset. Only
+        // naive walls are localized with the fixed target.
+        let instant = nanos - i128::from(source.unwrap_or(self.target_us)) * 1000;
+        let tick = rstimes_core::precision::unit_tick(instant, self.unit, self.truncated)
+            .unwrap_or_else(|error| {
+                self.first_pack_error
+                    .get_or_insert_with(|| tick_error(error, self.values.len()));
+                0
+            });
+        self.values.push(tick);
+        if let Some(validity) = &mut self.validity {
+            validity.push(true);
+        }
+    }
+}
+
+pub(crate) fn read_strings(
+    values: &StringChunked,
+    mut read: impl FnMut(usize, Option<&str>) -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let mut start = 0;
+    for chunk in values.downcast_iter() {
+        if chunk.null_count() == 0 {
+            for (i, value) in chunk.values_iter().enumerate() {
+                read(start + i, Some(value))?;
+            }
+        } else {
+            for (i, value) in chunk.iter().enumerate() {
+                read(start + i, value)?;
+            }
+        }
+        start += chunk.len();
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offset_limits_and_index_promotion() {
+        let mut rows = Rows::new(Unit::Second);
+        for sign in [-1, 1] {
+            assert!(valid_offset_us(sign * 86_399_999_999).is_ok());
+            let error = rows.offset(sign * 86_400_000_000).err().unwrap();
+            assert!(matches!(error.kind, Kind::Value));
+        }
+        for i in 0..2048 {
+            assert_eq!(rows.offset(i).ok(), Some(i as usize + 1));
+            assert_eq!(rows.offset(i).ok(), Some(i as usize + 1));
+            assert_eq!(rows.offsets.is_empty(), i < 8);
+        }
+        for i in (0..2048).rev() {
+            assert_eq!(rows.offset(i).ok(), Some(i as usize + 1));
+        }
+        assert_eq!(rows.zones.len(), 2049);
+    }
+
+    #[test]
+    fn naive_ticks_retain_minimum_and_validity() {
+        for unit in [Unit::Nanosecond, Unit::Microsecond] {
+            let mut ticks = DirectTicks::prepare(3, Some(unit), None, true, false, false)
+                .ok()
+                .flatten()
+                .unwrap();
+            ticks.append(i128::from(i64::MIN) * unit.nanos(), None, unit);
+            assert!(ticks.validity.is_none());
+            ticks.missing();
+            ticks.append(0, None, unit);
+            let result = ticks
+                .finish("x".into(), None, &Policies::strict())
+                .ok()
+                .unwrap();
+            let values = result.datetime().unwrap().physical();
+            assert_eq!(
+                values.iter().collect::<Vec<_>>(),
+                [Some(i64::MIN), None, Some(0)]
+            );
+        }
+    }
+
+    #[test]
+    fn fixed_target_only_localizes_naive_walls_and_defers_pack_errors() {
+        let zone = Zone::named("Etc/GMT-2").unwrap();
+        let unit = Unit::Nanosecond;
+        let prepare = |unit, target, naive, no_regions| {
+            DirectTicks::prepare(4, unit, target, naive, no_regions, false)
+                .ok()
+                .unwrap()
+        };
+        assert!(prepare(None, None, true, true).is_none());
+        assert!(prepare(Some(unit), None, false, true).is_none());
+        assert!(prepare(Some(unit), Some(&zone), false, false).is_none());
+        let mut ticks = prepare(Some(unit), Some(&zone), false, true).unwrap();
+        ticks.append(0, None, unit);
+        ticks.append(0, Some(-1_000_000), unit);
+        assert_eq!(ticks.values, [-7_200_000_000_000, 1_000_000_000]);
+        ticks.append(i128::from(i64::MAX) + 1, Some(0), unit);
+        ticks.append(i128::from(i64::MAX) + 2, Some(0), unit);
+        assert!(ticks.offset(-86_400_000_000).is_err());
+        assert_eq!(
+            ticks
+                .finish("x".into(), Some(&zone), &Policies::strict())
+                .err()
+                .unwrap()
+                .row,
+            Some(2)
+        );
     }
 }

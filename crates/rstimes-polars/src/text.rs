@@ -1,5 +1,5 @@
 //! Native String parsing and format adapters share grammar and final assembly.
-use super::finish::{Failure, Kind, Rows, fields_nanos};
+use super::finish::{DirectTicks, Failure, Kind, Rows, TextSink, fields_nanos, read_strings};
 use super::zones::Policies;
 use crate::epoch::Unit;
 use crate::parser::config::{NativeRegion, NativeRules};
@@ -9,6 +9,7 @@ use crate::parser::text::UnicodeVersion;
 use crate::temporal_zone::{Zone, ZoneData};
 use crate::wire::TextData;
 use polars::prelude::*;
+use rstimes_core::parser::core::Recognition;
 use rstimes_core::parser::formatted::{Format, FormatError, FormatReader, FormattedZone};
 use serde::Deserialize;
 
@@ -155,7 +156,7 @@ pub fn output_field(
 
 pub use rstimes_core::format::temporal_output::missing_text as missing;
 
-fn region(rows: &mut Rows, value: &NativeRegion) -> Result<usize, Failure> {
+fn region<B: TextSink>(rows: &mut B, value: &NativeRegion) -> Result<B::Key, Failure> {
     if !value.available {
         return Err(Failure::new(
             Kind::Value,
@@ -169,14 +170,14 @@ fn region(rows: &mut Rows, value: &NativeRegion) -> Result<usize, Failure> {
     }
 }
 
-/// Owned parser snapshot and typed options for a single batch.
+/// Borrowed parser snapshot and typed options for a single batch.
 pub struct Run<'a> {
     /// Character database for the host interpreter.
     pub unicode: UnicodeVersion,
     /// Prepared recognition options.
     pub prepared: crate::parser::native::Options,
     /// Immutable recognition vocabulary.
-    pub rules: NativeRules,
+    pub rules: &'a NativeRules,
     /// Whether to apply strict parse rules.
     pub strict: bool,
     /// Compiled formatted parser, when requested.
@@ -216,30 +217,57 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
     let values = source
         .str()
         .map_err(|_| Failure::new(Kind::Type, "parse requires a native String source"))?;
+    let naive_format = run.format.is_some_and(|format| !format.has_timezone());
+    if let Some(mut ticks) = DirectTicks::prepare(
+        values.len(),
+        run.requested,
+        run.target,
+        run.expression || naive_format,
+        naive_format || !run.rules.has_regions(),
+        run.format.is_some(),
+    )? {
+        parse_into::<P, _>(values, &mut run, &mut ticks)?;
+        return ticks.finish(source.name().clone(), run.target, &run.policy);
+    }
     let mut rows = Rows::new(if run.format.is_some() {
         Unit::Microsecond
     } else {
         Unit::Second
     });
     rows.reserve(values.len())?;
+    parse_into::<P, _>(values, &mut run, &mut rows)?;
+    rows.finish(
+        source.name().clone(),
+        run.requested,
+        run.target,
+        &run.policy,
+        run.format.is_some(),
+    )
+}
+
+fn parse_into<P: Policy, B: TextSink>(
+    values: &StringChunked,
+    run: &mut Run<'_>,
+    rows: &mut B,
+) -> Result<(), Failure> {
     let format = run
         .format
         .map(|format| FormatReader::new(format, run.unicode));
     let mut scratch = native::Scratch::new(run.unicode);
-    for (row, value) in values.iter().enumerate() {
+    read_strings(values, |row, value| {
         let Some(value) = value.filter(|value| !missing(value)) else {
             rows.missing();
-            continue;
+            return Ok(());
         };
-        let mut read = || -> Result<(i128, usize, Unit), Failure> {
+        let mut read = || -> Result<(i128, Option<B::Key>, Unit), Failure> {
             if let Some(format) = &format {
                 let parsed = format
                     .read(&run.rules, value, scratch.codepoints())
                     .map_err(format_error)?;
                 let zone = match parsed.zone {
-                    FormattedZone::Naive => 0,
-                    FormattedZone::Offset(offset) => rows.offset(offset)?,
-                    FormattedZone::Region(value) => region(&mut rows, &value)?,
+                    FormattedZone::Naive => None,
+                    FormattedZone::Offset(offset) => Some(rows.offset(offset)?),
+                    FormattedZone::Region(value) => Some(region(rows, &value)?),
                 };
                 Ok((
                     fields_nanos(parsed.fields, parsed.tail)?,
@@ -251,14 +279,19 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
                     },
                 ))
             } else {
-                let parsed = native::parse::<P>(value, &mut scratch, &mut run.rules, run.prepared)
-                    .map_err(parse_error)?;
+                let parsed = native::parse_inner::<P, &NativeRules>(
+                    value,
+                    &mut scratch,
+                    &mut run.rules,
+                    run.prepared,
+                )
+                .map_err(parse_error)?;
                 let zone = if let Some(value) = parsed.region {
-                    region(&mut rows, &value)?
+                    Some(region(rows, &value)?)
                 } else if parsed.fields.is_tzoffset_set() {
-                    rows.offset(parsed.fields.timezone_microseconds())?
+                    Some(rows.offset(parsed.fields.timezone_microseconds())?)
                 } else {
-                    0
+                    None
                 };
                 let (nanos, unit) = rstimes_core::civil::fields_nanos(
                     parsed.completed.map(i64::from),
@@ -283,18 +316,12 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
             failure.message = format!("row {row}, input {preview}: {}", failure.message).into();
             failure.at(row)
         })?;
-        if run.expression && run.target.is_none() && zone != 0 {
+        if run.expression && run.target.is_none() && zone.is_some() {
             return Err(Failure::new(Kind::Value,"timezone-aware text requires an explicit output tz; pass tz='UTC' or another supported common target").at(row));
         }
-        rows.push(nanos, zone, false, unit);
-    }
-    rows.finish(
-        source.name().clone(),
-        run.requested,
-        run.target,
-        &run.policy,
-        run.format.is_some(),
-    )
+        rows.append(nanos, zone, unit);
+        Ok(())
+    })
 }
 /// Run the prepared operation on native Series without Python objects.
 pub fn execute(source: &Series, run: Run<'_>) -> Result<Series, Failure> {
@@ -365,7 +392,7 @@ pub fn pldt_parse(
         Run {
             unicode,
             prepared: kwargs.prepared.options,
-            rules,
+            rules: &rules,
             strict: kwargs.prepared.strict,
             format: format.as_ref(),
             requested: kwargs.unit.map(Resolution::epoch),

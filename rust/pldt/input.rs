@@ -302,7 +302,9 @@ fn _pldt_objects<'py>(
     if let Some(len) = builtin_len(data) {
         rows.reserve(len)
             .map_err(|error| error.python(py, "Pldt"))?;
-        plain = stable_default(default) && plain_strings(data)?;
+        // With explicit rules a later callback-capable item must keep
+        // the whole sequence on the live configuration path.
+        plain = stable_default(default) && (cfg.is_none() || plain_strings(data)?);
     }
     let mut prepared = None;
     let mut read_item = |item: &Bound<'py, PyAny>| -> PyResult<_> {
@@ -367,6 +369,11 @@ fn _pldt_objects<'py>(
             )?;
             crate::date_input::finish_text(py, fields, false)?
         };
+        // Resolving a registered region below may call back into Python
+        // even if every item in the sequence is an exact str.
+        if cfg.is_some() && matches!(parsed.zone, Zone::Object(_)) {
+            plain = false;
+        }
         Ok(Some((parsed, false)))
     };
     for (row, item) in data

@@ -3,15 +3,17 @@ use super::finish::PythonFailure;
 use super::finish::Rows;
 use super::zones::{Context, PolicyContext};
 use crate::epoch::Unit;
-use crate::parser::config::{Configs, NativeRules};
+use crate::parser::config::{Configs, FormatRules, NativeRules};
 use crate::parser::formatted::{self, Format as PythonFormat};
 use crate::parser::native;
 use crate::parser::prepared::TextContext;
-use crate::parser::text::UNICODE;
+use crate::parser::text::{CharacterRead, TextView, UNICODE};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString};
 use pyo3_polars::PySeries;
-use rstimes_core::parser::formatted::Format;
+use rstimes_core::parser::formatted::{
+    Format, FormatError, FormatReader, FormattedZone, read_native,
+};
 use rstimes_polars::text::*;
 use rstimes_polars::wire::TextData;
 
@@ -114,7 +116,7 @@ fn _pldt_text<'py>(
     let py = target.py();
     let requested = super::input::selected(unit)?;
     let (options, rules, strict) = if let Some(context) = prepared.as_ref() {
-        (context.options, context.rules.clone(), context.strict)
+        (context.options, &context.rules, context.strict)
     } else if let Some(context) = format.as_ref() {
         (
             native::Options {
@@ -123,7 +125,7 @@ fn _pldt_text<'py>(
                 dayfirst: None,
                 isoformat: false,
             },
-            context.rules.clone(),
+            &context.rules,
             false,
         )
     } else {
@@ -131,7 +133,7 @@ fn _pldt_text<'py>(
     };
     let zone = tz.map(|context| context.value.clone());
     let policy = policy.value.clone();
-    let format = format.map(|context| context.format.clone());
+    let format = format.as_ref().map(|context| &context.format);
     let entry = if format.is_some() {
         "Pldt.strptime"
     } else {
@@ -146,7 +148,7 @@ fn _pldt_text<'py>(
                     prepared: options,
                     rules,
                     strict,
-                    format: format.as_ref(),
+                    format,
                     requested,
                     target: zone.as_ref(),
                     policy,
@@ -161,6 +163,35 @@ fn _pldt_text<'py>(
         result.rename(name.to_str()?.into());
     }
     super::export(py, &result, target)
+}
+
+// Keep object diagnostics identical to the scalar strptime adapter, including
+// isolated surrogates which cannot be represented by a Rust str.
+#[cold]
+fn object_format_error(error: FormatError, text: &Bound<'_, PyString>, format: &Format) -> PyErr {
+    use crate::error_context::{overflow, preview, runtime, value_error};
+    match error {
+        FormatError::Value(message) => value_error(message),
+        FormatError::Overflow(message) => overflow(message),
+        FormatError::Runtime(message) => runtime(message),
+        FormatError::Mismatch => {
+            let description = || -> PyResult<String> {
+                let value = preview(text.as_any())?;
+                let points = &format.label()[..format.label().len().min(120)];
+                let label = match points
+                    .iter()
+                    .copied()
+                    .map(char::from_u32)
+                    .collect::<Option<String>>()
+                {
+                    Some(label) => format!("{label:?}"),
+                    None => preview(crate::parser::text::unicode(text.py(), points)?.as_any())?,
+                };
+                Ok(format!("time data {value} does not match format {label}"))
+            };
+            description().map_or_else(|error| error, value_error)
+        }
+    }
 }
 
 /// Mixed Python text keeps real str-subclass/iterator protocols at one boundary.
@@ -183,8 +214,21 @@ fn _pldt_format_objects<'py>(
     name: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let requested = super::input::selected(unit)?;
-    let context = formatted::Context::prepare(&format, cfg)?;
+    if format.native.needs_locale() {
+        return Err(crate::error_context::value_error(
+            "this format requires prepared LC_TIME templates",
+        ));
+    }
+    let rules = FormatRules::prepare(cfg)?;
+    let reader = FormatReader::new(&format.native, UNICODE);
+    let mut scratch = Vec::new();
     let mut rows = Rows::new(Unit::Microsecond);
+    if size.is_none()
+        && let Some(len) = super::input::builtin_len(data)
+    {
+        rows.reserve(len)
+            .map_err(|error| error.python(py, "Pldt.strptime"))?;
+    }
     let mut read = |value: &Bound<'py, PyAny>| -> PyResult<()> {
         if !value.is_instance_of::<PyString>() && crate::date_input::date_missing(value)? {
             rows.missing();
@@ -199,7 +243,38 @@ fn _pldt_format_objects<'py>(
             rows.missing();
             return Ok(());
         }
-        let parsed = formatted::read(&context, text)?.into_epoch()?;
+        let view = TextView::new(text);
+        // read_view uses stack storage for up to 64 code points. Longer
+        // vocabulary inputs share a single contiguous buffer across rows.
+        let parsed = if view.len() <= 64 {
+            reader.read_view(&rules, &view)
+        } else {
+            scratch.clear();
+            scratch.extend((0..view.len()).map(|i| CharacterRead::get(&view, i)));
+            read_native(&format.native, &rules, &scratch, UNICODE)
+        }
+        .map_err(|error| object_format_error(error, text, &format.native))?;
+        let zone = match parsed.zone {
+            FormattedZone::Naive => crate::epoch::Zone::Naive,
+            FormattedZone::Offset(value) => crate::epoch::Zone::Offset(value),
+            FormattedZone::Region(value) => crate::epoch::Zone::Object(
+                value
+                    .object
+                    .as_ref()
+                    .ok_or_else(|| {
+                        crate::error_context::value_error(
+                            "registered %Z region is unavailable; restore its timezone data",
+                        )
+                    })?
+                    .clone_ref(py),
+            ),
+        };
+        let parsed = formatted::Output {
+            fields: parsed.fields,
+            tail: parsed.tail,
+            zone,
+        }
+        .into_epoch()?;
         let source = match parsed.zone {
             crate::epoch::Zone::Naive => 0,
             crate::epoch::Zone::Offset(offset) => rows
