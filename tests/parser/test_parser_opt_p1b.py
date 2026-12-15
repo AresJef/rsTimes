@@ -1,10 +1,11 @@
 """Inline lexical boundaries, live vocabulary edits and detached plugin rules."""
 
 import copy
+import sysconfig
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event
 
 import polars as pl
 import pytest
@@ -174,3 +175,34 @@ def test_simultaneous_cold_reads_and_copy_on_write():
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(worker, range(4)))
+
+
+def test_hot_display_properties_during_same_instance_edit():
+    cfg = Configs()
+    names = ("jump", "pertain", "utc", "tzoffset", "month", "weekday", "hms", "ampm")
+    before = {name: getattr(cfg, name) for name in names}
+    entered, release = Event(), Event()
+
+    class MonthIndex:
+        def __index__(self):
+            entered.set()
+            assert release.wait(10)
+            return 10
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        writer = pool.submit(cfg.set_month, {"harvest": MonthIndex()})
+        try:
+            assert entered.wait(10)
+            for name in names:
+                if sysconfig.get_config_var("Py_GIL_DISABLED"):
+                    with pytest.raises(RuntimeError, match="concurrent business editing/reading"):
+                        getattr(cfg, name)
+                else:
+                    assert getattr(cfg, name) == before[name]
+        finally:
+            release.set()
+        assert writer.result(timeout=10) is True
+
+    assert {name: getattr(cfg, name) for name in names} == {
+        **before, "month": {"harvest": 10}
+    }
