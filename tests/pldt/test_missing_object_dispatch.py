@@ -172,3 +172,54 @@ def test_default_date_is_frozen_but_text_rules_follow_callbacks(mode):
         assert ticks[-1] == february
         return
     pytest.fail("no concurrent replacement reached the date callback")
+
+
+def test_live_list_downgrade_keeps_prepared_default_and_refreshes_rules():
+    import sys
+    from datetime import datetime, timedelta, timezone
+
+    from rstimes import Configs
+    from rstimes._pldt.tz import prepare_timezone
+
+    cfg = Configs()
+    cfg.add_tzone("Asia/Shanghai")
+    events = []
+    values = ["20:30:00.123456 Asia/Shanghai", "00:00", "00:00", "14 Jan 2024 12:30"]
+
+    class Text(str):
+        pass
+
+    class ChangeMonth(datetime):
+        def utcoffset(self):
+            events.append("utcoffset")
+            cfg.add_month("jan", 2)
+            values[0] = "invalid"
+            values[-2] = Text("12:30")
+            return timedelta(0)
+
+    def replace_next(frame, event, arg):
+        if event != "call" or frame.f_code is not prepare_timezone.__code__:
+            return
+        if frame.f_locals["parameter"] is None:
+            # The first row already used the default, but the live iterator
+            # has not read the second item of the all-str list yet.
+            events.append(frame.f_locals["value"].key)
+            if len(events) == 1:
+                values[1] = ChangeMonth(2024, 1, 5, tzinfo=timezone.utc)
+
+    previous = sys.getprofile()
+    try:
+        sys.setprofile(replace_next)
+        result = Pldt.parse(values, default="14 Jan 2024", cfg=cfg, tz="UTC", unit="us")
+    finally:
+        sys.setprofile(previous)
+
+    assert events == ["Asia/Shanghai", "utcoffset"]
+    assert result.dtype == pl.Datetime("us", "UTC")
+    assert len(result) == 4
+    assert result.to_physical().to_list() == [
+        1_705_235_400_123_456,  # Jan 14, 20:30 in Shanghai
+        1_704_412_800_000_000,  # Jan 5, midnight UTC
+        1_705_235_400_000_000,  # frozen Jan 14 default
+        1_707_913_800_000_000,  # explicit Jan now means February
+    ]
