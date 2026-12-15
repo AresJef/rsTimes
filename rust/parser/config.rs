@@ -14,11 +14,11 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::PyString;
 use rstimes_core::parser::rules::{
-    FormattedRules, Namespace, Owner, default_lookup, defaults, longest_region, longest_word,
-    namespace_value, rule_namespace,
+    Classification, FormattedRules, Namespace, Owner, PrefixIndex, VocabCache, default_classify,
+    default_lookup, defaults, longest_word, namespace_value, rule_namespace,
 };
 pub(crate) use rstimes_core::parser::rules::{NativeRegion, NativeRules, default_calendar_name};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 #[cfg(Py_GIL_DISABLED)]
 use std::sync::{
     Mutex,
@@ -30,6 +30,7 @@ static ORDER_HINT_STRINGS: [PyOnceLock<Py<PyString>>; 4] = [const { PyOnceLock::
 #[derive(Clone)]
 pub(crate) struct NativeView<'a> {
     owners: &'a [Owner; 8],
+    vocab: &'a VocabCache,
     zones: &'a ZoneMap,
     flags: (bool, bool),
 }
@@ -54,6 +55,8 @@ impl super::core::Recognition for NativeView<'_> {
 /// explicit Configs retain their own snapshot so later edits detach normally.
 pub(crate) struct FormatRules {
     owners: Option<[Owner; 8]>,
+    vocab: VocabCache,
+    prefix: Option<Arc<OnceLock<PrefixIndex>>>,
     zones: Option<Arc<ZoneMap>>,
     flags: (bool, bool),
 }
@@ -80,6 +83,7 @@ impl FormatRules {
     pub(crate) fn native_view(&self) -> NativeView<'_> {
         NativeView {
             owners: self.owners(),
+            vocab: &self.vocab,
             zones: self.zones(),
             flags: self.flags,
         }
@@ -93,12 +97,16 @@ impl FormatRules {
             })?)?;
             Ok(Self {
                 owners: Some(cfg.owners.clone()),
+                vocab: VocabCache::default(),
+                prefix: cfg.region_prefix(),
                 zones: Some(cfg.zones.clone()),
                 flags: cfg.flags(),
             })
         } else {
             Ok(Self {
                 owners: None,
+                vocab: VocabCache::default(),
+                prefix: None,
                 zones: None,
                 flags: (true, false),
             })
@@ -111,7 +119,11 @@ impl FormattedRules for FormatRules {
         longest_word(self.owners(), rule, input)
     }
     fn region(&self, input: &[u32]) -> Option<(Self::Region, usize)> {
-        longest_region(self.zones.as_ref()?.as_ref(), input)
+        let zones = self.zones.as_ref()?;
+        self.prefix
+            .as_ref()?
+            .get_or_init(|| PrefixIndex::new(zones))
+            .region(zones, input)
     }
     fn available(region: &Self::Region) -> bool {
         region.object.is_some()
@@ -129,6 +141,9 @@ impl NativeView<'_> {
 /// User-provided configurations borrow their immutable native rule data.
 pub(super) struct DefaultView;
 impl RuleLookup for DefaultView {
+    fn classify(&mut self, token: &[u32]) -> Option<Classification> {
+        default_classify(token)
+    }
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
         Ok(default_lookup(rule, token))
     }
@@ -151,6 +166,9 @@ impl super::core::Recognition for DefaultView {
 }
 
 impl RuleLookup for NativeView<'_> {
+    fn classify(&mut self, token: &[u32]) -> Option<Classification> {
+        self.vocab.classify(self.owners, token)
+    }
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
         Ok(self.get(rule, token))
     }
@@ -212,7 +230,7 @@ impl RuleLookup for NativeView<'_> {
 #[pyclass(module = "rstimes.parser", immutable_type)]
 pub(crate) struct Configs {
     owners: [Owner; 8],
-    cache: DisplayCache,
+    cache: ConfigCache,
     #[cfg(Py_GIL_DISABLED)]
     editor: Arc<AtomicPtr<ffi::PyThreadState>>,
     yearfirst: bool,
@@ -226,7 +244,34 @@ type DisplayCache = [DisplayEntry; 8];
 type DisplayCache = Arc<Mutex<[DisplayEntry; 8]>>;
 
 /// Keep the conventional layout; t readers publish independently of PyRefMut.
-fn new_display_cache() -> DisplayCache {
+struct ConfigCache {
+    display: DisplayCache,
+    vocab: VocabCache,
+    prefix: OnceLock<RegionBinding>,
+}
+
+impl std::ops::Deref for ConfigCache {
+    type Target = DisplayCache;
+    fn deref(&self) -> &DisplayCache {
+        &self.display
+    }
+}
+
+impl std::ops::DerefMut for ConfigCache {
+    fn deref_mut(&mut self) -> &mut DisplayCache {
+        &mut self.display
+    }
+}
+
+fn new_display_cache() -> ConfigCache {
+    ConfigCache {
+        display: new_display_slots(),
+        vocab: VocabCache::default(),
+        prefix: OnceLock::new(),
+    }
+}
+
+fn new_display_slots() -> DisplayCache {
     #[cfg(not(Py_GIL_DISABLED))]
     {
         std::array::from_fn(|_| None)
@@ -259,9 +304,59 @@ fn read<'py>(receiver: &Bound<'py, Configs>) -> PyResult<PyRef<'py, Configs>> {
     Ok(cfg)
 }
 
+// A weak identity forces Arc::make_mut to detach without retaining Python
+// zone objects. No retired Python value is dropped by the index cache.
+struct RegionBinding {
+    zones: Weak<ZoneMap>,
+    prefix: Arc<OnceLock<PrefixIndex>>,
+}
+
+impl Configs {
+    fn region_prefix(&self) -> Option<Arc<OnceLock<PrefixIndex>>> {
+        if self.zones.is_empty() {
+            return None;
+        }
+        let binding = self.cache.prefix.get_or_init(|| RegionBinding {
+            zones: Arc::downgrade(&self.zones),
+            prefix: Arc::default(),
+        });
+        Some(binding.prefix.clone())
+    }
+}
+
+struct EditGuard<'py>(PyRefMut<'py, Configs>);
+impl std::ops::Deref for EditGuard<'_> {
+    type Target = Configs;
+    fn deref(&self) -> &Configs {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for EditGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Configs {
+        &mut self.0
+    }
+}
+impl Drop for EditGuard<'_> {
+    fn drop(&mut self) {
+        let cfg: &mut Configs = &mut self.0;
+        cfg.cache.vocab.retain_matching(&cfg.owners);
+        if let Some(binding) = cfg.cache.prefix.get()
+            && !binding
+                .zones
+                .upgrade()
+                .is_some_and(|old| Arc::ptr_eq(&old, &cfg.zones))
+        {
+            cfg.cache.prefix.take();
+        }
+    }
+}
+
 /// Commit only a short native change; no callback or retired Python Drop inside.
-fn write<'py>(receiver: &Bound<'py, Configs>) -> PyResult<PyRefMut<'py, Configs>> {
-    receiver.try_borrow_mut().map_err(|_| editing_conflict())
+fn write<'py>(receiver: &Bound<'py, Configs>) -> PyResult<EditGuard<'py>> {
+    receiver
+        .try_borrow_mut()
+        .map(EditGuard)
+        .map_err(|_| editing_conflict())
 }
 
 /// Admission is per instance, nonblocking and reentrant on the same Python thread.
@@ -361,6 +456,7 @@ impl Configs {
     pub(super) fn native_view(&self) -> NativeView<'_> {
         NativeView {
             owners: &self.owners,
+            vocab: &self.cache.vocab,
             zones: &self.zones,
             flags: self.flags(),
         }

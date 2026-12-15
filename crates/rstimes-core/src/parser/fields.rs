@@ -75,6 +75,11 @@ pub type ParseResult<T> = Result<T, ParseError>;
 /// Set-like queries return zero or one. Missing mapped values return -1,
 /// except a missing timezone returns -100_000.
 pub trait RuleLookup {
+    /// Return one fused classification, or None to keep ordered per-rule queries.
+    fn classify(&mut self, _token: &[u32]) -> Option<super::rules::Classification> {
+        None
+    }
+
     /// Look up a token in the selected vocabulary namespace.
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32>;
 }
