@@ -33,24 +33,50 @@ fn stable_default(value: Option<&Bound<'_, PyAny>>) -> bool {
     })
 }
 
-/// Only exact Series may bypass Python iteration. Check the Python dtype
-/// before exporting so even unsupported object columns keep their old path.
+/// Only a definition-module identity can justify bypassing Python iteration.
+/// Top-level aliases are mutable and may have been cached while rebound.
 pub(super) fn string_series(data: &Bound<'_, PyAny>) -> PyResult<Option<Series>> {
     let py = data.py();
-    if !crate::interop::polars_series(py).is_some_and(|ty| data.get_type().is(ty)) {
-        return Ok(None);
-    }
-    let Some(module) = crate::interop::loaded_module(py, pyo3::intern!(py, "polars")) else {
+    let Some(series) = crate::interop::loaded_module(py, pyo3::intern!(py, "polars.series.series"))
+    else {
         return Ok(None);
     };
-    if !data
-        .getattr("dtype")?
-        .get_type()
-        .is(module.getattr("String")?)
+    if !series
+        .dict()
+        .get_item("Series")?
+        .is_some_and(|ty| data.get_type().is(&ty))
     {
         return Ok(None);
     }
-    let source = data
+    let Some(dtypes) =
+        crate::interop::loaded_module(py, pyo3::intern!(py, "polars.datatypes.classes"))
+    else {
+        return Ok(None);
+    };
+    let Some(string) = dtypes.dict().get_item("String")? else {
+        return Ok(None);
+    };
+    if !data.getattr("dtype")?.get_type().is(&string) {
+        return Ok(None);
+    }
+
+    // Arrow exports the field name as a CString. Check the native name on
+    // the same cheap, buffer-sharing snapshot we export, so concurrent
+    // renaming of the caller's column cannot invalidate this check.
+    let snapshot = data
+        .call_method0("clone")
+        .map_err(crate::error_context::external)?;
+    if !snapshot.get_type().is(data.get_type()) {
+        return Ok(None);
+    }
+    let storage = snapshot.getattr("_s")?;
+    let name = storage.call_method0("name")?;
+    if name.cast::<PyString>()?.to_str()?.contains('\0')
+        || !storage.call_method0("dtype")?.get_type().is(&string)
+    {
+        return Ok(None);
+    }
+    let source = snapshot
         .extract::<PySeries>()
         .map_err(crate::error_context::external)?
         .0;
@@ -360,18 +386,9 @@ fn _pddt_strings<'py>(
     if !stable_default(default) {
         return Ok(None);
     }
-    if !epoch::is_polars_series(data) {
-        return Err(crate::error_context::expected_type(
-            data,
-            entry,
-            "data",
-            "a Polars Series",
-        ));
-    }
-    let source = data
-        .extract::<PySeries>()
-        .map_err(crate::error_context::external)?
-        .0;
+    let Some(source) = string_series(data)? else {
+        return Ok(None);
+    };
     let opts = Options {
         default,
         yearfirst,

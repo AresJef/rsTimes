@@ -1,5 +1,8 @@
 """P2B collection boundaries, live configuration and native String factories."""
 from datetime import datetime, timezone
+import subprocess
+import sys
+from textwrap import dedent
 import zoneinfo
 
 import numpy as np
@@ -188,3 +191,76 @@ def test_fallback_keeps_live_list_iterator():
 
     values.append(AppendDate())
     assert Pddt.parse(values).asi8.tolist() == [1704198896123456789, 0, 86400000000000]
+
+
+@pytest.mark.parametrize("kind", ["iso", "format", "parse"])
+@pytest.mark.parametrize("name", [None, "override"])
+@pytest.mark.parametrize("values", [[DAY, None], [None, "bad"], []])
+def test_nul_column_name_falls_back_without_changing_source(kind, name, values):
+    original = "before\0after"
+    source = pl.Series(original, ["outside", *values, "outside"], dtype=pl.String)
+    source = source.slice(1, len(values))
+    if "bad" in values:
+        with pytest.raises(ValueError) as reference:
+            factory(kind, values, name=name)
+        with pytest.raises(type(reference.value)) as caught:
+            factory(kind, source, name=name)
+        assert str(caught.value) == str(reference.value)
+        assert ("data[1]" if kind == "parse" else "dtstr[1]") in str(caught.value)
+    else:
+        result = factory(kind, source, name=name)
+        assert result.name == (original if name is None else name)
+        assert result.unit == ("us" if values or kind == "format" else "s")
+        assert result.asi8.tolist() == ([1704153600000000, -2**63] if values else [])
+    assert source.name == original and source.to_list() == values
+
+
+def test_series_identity_survives_first_lookup_with_rebound_export():
+    # Start before any earlier factory can populate an interpreter-wide cache.
+    script = """
+        import polars as pl
+        from rstimes import Pddt
+
+        real = pl.Series
+        events = []
+        class UserError(RuntimeError):
+            pass
+
+        failure = UserError("iterator failed")
+
+        class Sub(real):
+            def __iter__(self):
+                events.append(self.name)
+                if self.name == "error":
+                    raise failure
+                yield "2024-01-02"
+
+        sub = Sub("sub", ["2001-02-03"])
+        error = Sub("error", ["2001-02-03"])
+        exact = real("exact", ["2024-01-03"])
+        pl.Series = Sub
+        try:
+            Pddt.strptime(iter(["2024-01-01"]), "%Y-%m-%d")
+        finally:
+            pl.Series = real
+
+        def reject_iteration(self):
+            raise AssertionError("exact String column must use native storage")
+
+        real.__iter__ = reject_iteration
+        assert type(sub) is Sub and issubclass(Sub, real) and type(sub) is not real
+        for read in (Pddt.fromisoformat, lambda x: Pddt.strptime(x, "%Y-%m-%d"), Pddt.parse):
+            events.clear()
+            assert read(sub).asi8.tolist() == [1704153600000000]
+            assert events == ["sub"]
+            try:
+                read(error)
+            except UserError as exc:
+                assert exc is failure
+            else:
+                raise AssertionError("subclass error was lost")
+            assert events == ["sub", "error"]
+            assert read(exact).asi8.tolist() == [1704240000000000]
+            assert events == ["sub", "error"]
+    """
+    subprocess.run([sys.executable, "-I", "-B", "-c", dedent(script)], check=True, timeout=60)
