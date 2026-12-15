@@ -251,18 +251,12 @@ pub(crate) fn missing_text(text: &Bound<'_, PyString>) -> PyResult<bool> {
     if length != 3 {
         return Ok(false);
     }
-    for token in rstimes_core::format::temporal_output::MISSING_TEXT {
-        // The public Unicode comparison reads code points, including surrogates.
-        let result =
-            unsafe { ffi::PyUnicode_CompareWithASCIIString(text.as_ptr(), token.as_ptr()) };
-        if result == -1 && PyErr::occurred(text.py()) {
-            return Err(PyErr::fetch(text.py()));
-        }
-        if result == 0 {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    use crate::parser::text::{CharacterRead, TextView};
+    Ok(TextView::new(text).byte_slice().is_some_and(|bytes| {
+        rstimes_core::format::temporal_output::MISSING_TEXT
+            .iter()
+            .any(|token| token.to_bytes() == bytes)
+    }))
 }
 
 pub(crate) fn missing(value: &Bound<'_, PyAny>) -> bool {
@@ -376,7 +370,7 @@ pub(crate) fn scalar_unit(code: i32) -> PyResult<Unit> {
 
 /// One-pass scalar decoding reused by columns, range endpoints and date targets.
 pub(crate) struct Reader<'a, 'py, const SENTINEL: bool> {
-    opts: Options<'a, 'py>,
+    pub(crate) opts: Options<'a, 'py>,
     pub unit: Unit,
     prepared_default: Option<Option<[i32; 3]>>,
     pub has_target: bool,
@@ -459,6 +453,32 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
         Ok(parsed)
     }
 
+    pub(crate) fn prepare_default(
+        &mut self,
+        py: Python<'_>,
+        entry: &str,
+    ) -> PyResult<Option<[i32; 3]>> {
+        if let Some(value) = self.prepared_default {
+            return Ok(value);
+        }
+        let opts = &self.opts;
+        let value = crate::parser::prepare_default(
+            py,
+            opts.default,
+            opts.yearfirst,
+            opts.dayfirst,
+            opts.isoformat,
+            opts.cfg,
+            opts.strict,
+        )
+        .map_err(|e| match opts.default {
+            Some(v) => crate::error_context::argument(py, e, entry, "default", v),
+            None => e,
+        })?;
+        self.prepared_default = Some(value);
+        Ok(value)
+    }
+
     fn read_value(
         &mut self,
         item: &Bound<'_, PyAny>,
@@ -470,17 +490,8 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
             return Ok(Some((parsed, instant)));
         }
         let py = item.py();
-        let opts = &self.opts;
-        let (default, yearfirst, dayfirst, isoformat, cfg, strict, numeric) = (
-            opts.default,
-            opts.yearfirst,
-            opts.dayfirst,
-            opts.isoformat,
-            opts.cfg,
-            opts.strict,
-            opts.input_unit,
-        );
-
+        let strict = self.opts.strict;
+        let numeric = self.opts.input_unit;
         if missing(item) {
             return Ok(None);
         }
@@ -493,19 +504,8 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
             if missing_text(text)? {
                 return Ok(None);
             }
-            let fallback = if let Some(value) = self.prepared_default {
-                value
-            } else {
-                let value = crate::parser::prepare_default(
-                    py, default, yearfirst, dayfirst, isoformat, cfg, strict,
-                )
-                .map_err(|e| match default {
-                    Some(v) => crate::error_context::argument(py, e, entry, "default", v),
-                    None => e,
-                })?;
-                self.prepared_default = Some(value);
-                value
-            };
+            let fallback = self.prepare_default(py, entry)?;
+            let opts = &self.opts;
             let value = if strict {
                 text_fields::<Nano<Strict>>(py, text, fallback, opts)?
             } else {
@@ -565,7 +565,7 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
         // Actual datetime/date subclasses keep the existing live-field and
         // offset protocol. Other iterable objects are not scalar dates.
         if unsafe { ffi::PyDate_Check(item.as_ptr()) != 0 } {
-            let parsed = epoch::read(item, opts)?;
+            let parsed = epoch::read(item, &self.opts)?;
             let instant = !matches!(parsed.zone, Zone::Naive);
             return Ok(Some((parsed, instant)));
         }
