@@ -242,6 +242,7 @@ pub(crate) fn finish_text<P: Policy>(
 }
 
 /// Check only the tiny ASCII missing literals without UTF8-encoding date text.
+#[inline]
 pub(crate) fn missing_text(text: &Bound<'_, PyString>) -> PyResult<bool> {
     // SAFETY: the checked live PyString proves Unicode layout and keeps its owner.
     let length = unsafe { ffi::PyUnicode_GET_LENGTH(text.as_ptr()) };

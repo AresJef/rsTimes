@@ -188,23 +188,37 @@ fn native_strings<'py, P: Policy>(
     finish(py, rows, requested, target, entry, policy)
 }
 
-/// Read builtin storage until a mixed row or registered zone requires live
-/// configuration. Only the live Reader contributes extra unit metadata.
-fn plain_strings<P: Policy>(
-    data: &Bound<'_, PyAny>,
+/// A naive wall time has no source-zone lookup or instant conversion.
+#[inline]
+fn push_wall(rows: &mut Rows, nanos: i128) {
+    rows.values.push(Some(nanos));
+    rows.sources.push(super::common::Source {
+        zone: 0,
+        instant: false,
+    });
+}
+
+/// Monomorphize the loop for each native iterator. Tuple elements remain
+/// borrowed, whereas mutable list items must be retained across callbacks.
+fn plain_strings<'py, P: Policy>(
+    py: Python<'py>,
+    values: impl Iterator<Item = PyResult<impl AsRef<Bound<'py, PyAny>>>>,
     rows: &mut Rows,
-    mut reader: Reader<'_, '_>,
+    reader: &mut Reader<'_, '_>,
     entry: &str,
     exact_text: bool,
 ) -> PyResult<()> {
-    let py = data.py();
     let mut prepared = None;
     let mut scratch = crate::parser::native::Scratch::new(crate::parser::text::UNICODE);
     let mut plain = true;
-    let mut append = |index: usize, item: &Bound<'_, PyAny>| -> PyResult<()> {
+    for (index, item) in values.enumerate() {
+        let item = item
+            .map_err(crate::error_context::external)
+            .map_err(|e| crate::error_context::item(py, e, entry, "data", index, None, true))?;
+        let item = item.as_ref();
         if plain && item.is_none() {
             rows.missing();
-            return Ok(());
+            continue;
         }
         let text = if !plain {
             None
@@ -215,7 +229,8 @@ fn plain_strings<P: Policy>(
         };
         let Some(text) = text else {
             plain = false;
-            return live_row(py, item, rows, &mut reader, entry, index);
+            live_row(py, item, rows, reader, entry, index)?;
+            continue;
         };
         let mut read = || -> PyResult<Option<epoch::Parsed>> {
             if missing_text(text)? {
@@ -253,42 +268,47 @@ fn plain_strings<P: Policy>(
         let parsed = read().map_err(|error| {
             crate::error_context::item(py, error, entry, "data", index, Some(item), false)
         })?;
-        if let Some(parsed) = parsed {
-            rows.push(py, parsed, false)?;
-        } else {
-            rows.missing();
-        }
-        Ok(())
-    };
-    if !exact_text {
-        // Immutable tuple storage pins each string without per-row refcounts.
-        for (index, item) in data.cast::<PyTuple>()?.as_slice().iter().enumerate() {
-            append(index, item)?;
-        }
-    } else if cfg!(Py_GIL_DISABLED) {
-        // The interpreter iterator fetches a strong reference without a
-        // separate list critical section for every element.
-        for (index, item) in data.try_iter()?.enumerate() {
-            let item = item
-                .map_err(crate::error_context::external)
-                .map_err(|e| crate::error_context::item(py, e, entry, "data", index, None, true))?;
-            append(index, &item)?;
-        }
-    } else {
-        let list = data.cast::<PyList>()?;
-        let mut index = 0;
-        // PyO3 bounds an iterator by its initial length. Resume at the next
-        // index if a live callback appended more elements during this pass.
-        while index < list.len() {
-            for item in list.iter().skip(index) {
-                append(index, &item)?;
-                index += 1;
+        match parsed {
+            Some(parsed) if matches!(parsed.zone, Zone::Naive) => {
+                rows.unit = rows.unit.max(parsed.unit);
+                push_wall(rows, parsed.nanos);
             }
+            Some(parsed) => rows.push(py, parsed, false)?,
+            None => rows.missing(),
         }
     }
     Ok(())
 }
 
+fn builtin_strings<P: Policy>(
+    data: &Bound<'_, PyAny>,
+    rows: &mut Rows,
+    mut reader: Reader<'_, '_>,
+    entry: &str,
+    list: bool,
+) -> PyResult<()> {
+    let py = data.py();
+    if !list {
+        let items = data.cast::<PyTuple>()?.as_slice().iter().map(Ok);
+        return plain_strings::<P>(py, items, rows, &mut reader, entry, false);
+    }
+    if cfg!(Py_GIL_DISABLED) {
+        // Fetch a strong reference without a per-item list critical section.
+        return plain_strings::<P>(py, data.try_iter()?, rows, &mut reader, entry, true);
+    }
+    let list = data.cast::<PyList>()?;
+    plain_strings::<P>(py, list.iter().map(Ok), rows, &mut reader, entry, true)?;
+    // A PyO3 list iterator stops at its initial length, but a callback
+    // in the live path can append additional rows.
+    while rows.values.len() < list.len() {
+        for item in list.iter().skip(rows.values.len()) {
+            live_row(py, &item, rows, &mut reader, entry, rows.values.len())?;
+        }
+    }
+    Ok(())
+}
+
+#[inline]
 fn live_row(
     py: Python<'_>,
     item: &Bound<'_, PyAny>,
@@ -301,10 +321,12 @@ fn live_row(
         .read(item, entry)
         .map_err(|e| crate::error_context::item(py, e, entry, "data", index, Some(item), false))?;
     rows.unit = rows.unit.max(reader.unit);
-    if let Some((parsed, instant)) = row {
-        rows.push(py, parsed, instant)?;
-    } else {
-        rows.missing();
+    match row {
+        Some((parsed, false)) if matches!(parsed.zone, Zone::Naive) => {
+            push_wall(rows, parsed.nanos)
+        }
+        Some((parsed, instant)) => rows.push(py, parsed, instant)?,
+        None => rows.missing(),
     }
     Ok(())
 }
@@ -434,9 +456,9 @@ fn _pddt_prepare<'py>(
                 })
         {
             if strict {
-                plain_strings::<Nano<Strict>>(data, &mut rows, reader, entry, list)?;
+                builtin_strings::<Nano<Strict>>(data, &mut rows, reader, entry, list)?;
             } else {
-                plain_strings::<Nano<Lenient>>(data, &mut rows, reader, entry, list)?;
+                builtin_strings::<Nano<Lenient>>(data, &mut rows, reader, entry, list)?;
             }
             return finish(py, rows, requested, target, entry, &policy);
         }
@@ -509,11 +531,7 @@ fn _pddt_dates<'py>(
             continue;
         }
         if let Some(scale) = native_scale {
-            rows.values.push(Some(i128::from(ticks) * scale));
-            rows.sources.push(super::common::Source {
-                zone: 0,
-                instant: false,
-            });
+            push_wall(&mut rows, i128::from(ticks) * scale);
             continue;
         }
         let mut parsed =
