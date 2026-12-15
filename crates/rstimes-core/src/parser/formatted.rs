@@ -637,6 +637,15 @@ impl<'a> FormatReader<'a> {
         input: &impl CharacterRead,
     ) -> Result<NativeOutput<R::Region>, FormatError> {
         if self.format.plan.needs_points {
+            // Vocabulary lookups require contiguous code points. Keep short
+            // inputs on the stack and preserve the full slice for longer names.
+            let mut local = [0_u32; 64];
+            if let Some(points) = local.get_mut(..input.len()) {
+                for (index, point) in points.iter_mut().enumerate() {
+                    *point = input.get(index);
+                }
+                return read_native(self.format, rules, points, self.unicode);
+            }
             return read_native(
                 self.format,
                 rules,
