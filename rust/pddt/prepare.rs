@@ -102,16 +102,7 @@ pub(super) fn read_dtstr(
             return Ok(());
         };
         let parsed = parse(value).map_err(|error| {
-            let item = PyString::new(py, value);
-            crate::error_context::item(
-                py,
-                error,
-                entry,
-                "dtstr",
-                rows.values.len(),
-                Some(item.as_any()),
-                false,
-            )
+            crate::error_context::text_item_in(py, error, entry, "dtstr", rows.values.len(), value)
         })?;
         rows.push(py, parsed, false)
     };
