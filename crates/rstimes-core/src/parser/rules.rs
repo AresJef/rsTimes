@@ -260,17 +260,63 @@ fn same_owners(left: &[Owner; 8], right: &[Owner; 8]) -> bool {
     left.iter().zip(right).all(|(a, b)| a.shares_rules(b))
 }
 
-/// Lazy cache owned by one configuration. Writers retire detached snapshots
-/// before releasing their exclusive borrow. Readers never acquire a write lock.
+// Retain the identity of every namespace, but never copy its entries. A short
+// edit/parse/delete cycle should pay only for lookup in the edited tables.
+struct Overlay {
+    owners: [Owner; 8],
+    changed: u8,
+}
+
+impl Overlay {
+    fn new(owners: &[Owner; 8]) -> Box<Self> {
+        let mut changed = 0;
+        for (i, (owner, default)) in owners.iter().zip(defaults()).enumerate() {
+            if !owner.shares_rules(default) {
+                changed |= 1 << i;
+            }
+        }
+        Box::new(Self {
+            owners: owners.clone(),
+            changed,
+        })
+    }
+
+    fn classify(&self, token: &[u32]) -> Option<Classification> {
+        let mut hit = default_classify(token)?;
+        if hit.namespace.is_some_and(|i| self.changed & (1 << i) != 0) {
+            hit.namespace = None;
+        }
+        let mut changed = self.changed;
+        while changed != 0 {
+            let i = changed.trailing_zeros() as usize;
+            changed &= changed - 1;
+            let value = self.owners[i].ext.get(token);
+            if i == 0 {
+                hit.jump = value.is_some_and(|&v| v != 0);
+            } else if let Some(&value) = value {
+                // Conflicting plugin entries retain the original ordered queries.
+                if hit.namespace.is_some() {
+                    return None;
+                }
+                hit.namespace = Some(i);
+                hit.value = value;
+            }
+        }
+        Some(hit)
+    }
+}
+
+/// Lazy bindings for non-library vocabularies. Readers borrow the static
+/// fused table and consult only namespaces that differ from the library.
 #[derive(Default)]
-pub struct VocabCache(OnceLock<([Owner; 8], VocabIndex)>);
+pub struct VocabCache(OnceLock<Box<Overlay>>);
 impl VocabCache {
     /// Invalidate only if one or more of the eight bindings changed.
     pub fn retain_matching(&mut self, owners: &[Owner; 8]) {
         if self
             .0
             .get()
-            .is_some_and(|(old, _)| !same_owners(old, owners))
+            .is_some_and(|old| !same_owners(&old.owners, owners))
         {
             self.0.take();
         }
@@ -281,13 +327,11 @@ impl VocabCache {
         if same_owners(owners, defaults()) {
             return default_classify(token);
         }
-        let (old, index) = self
-            .0
-            .get_or_init(|| (owners.clone(), VocabIndex::build(owners)));
-        if !same_owners(old, owners) {
+        let overlay = self.0.get_or_init(|| Overlay::new(owners));
+        if !same_owners(&overlay.owners, owners) {
             return None;
         }
-        index.classify(token)
+        overlay.classify(token)
     }
 }
 
@@ -566,7 +610,15 @@ pub fn rule_namespace(rule: Rule) -> usize {
 #[inline]
 /// Read a token using the selected rule's missing-value convention.
 pub fn namespace_value(namespace: &Namespace, rule: Rule, token: &[u32]) -> i32 {
-    let value = namespace.fast().exact.get(token);
+    // A custom exact lookup needs no prefix index. Reuse an existing one
+    // after formatted parsing, otherwise borrow the editable map directly.
+    let value = if let Some(index) = namespace.index.0.get() {
+        index.exact.get(token)
+    } else if namespace.shares_rules(&defaults()[rule_namespace(rule)]) {
+        namespace.fast().exact.get(token)
+    } else {
+        namespace.ext.get(token).copied()
+    };
     if rule == Rule::HmsContains {
         i32::from(value.is_some())
     } else {
@@ -1977,6 +2029,27 @@ mod index_tests {
                 missing(rule)
             );
         }
+    }
+
+    #[test]
+    fn edited_tables_mask_default_hits_without_building_prefix_indexes() {
+        let mut owners = defaults().clone();
+        let mut cache = VocabCache::default();
+        let may: Token = "May".chars().map(u32::from).collect();
+        owners[4].clear_recognition();
+        owners[5].put_ext(may.clone(), 2);
+        owners[0].put_ext(may.clone(), 0);
+        let hit = cache.classify(&owners, &may).unwrap();
+        assert_eq!(hit.value(Rule::Month), -1);
+        assert_eq!(hit.value(Rule::Weekday), 2);
+        assert_eq!(hit.value(Rule::Jump), 0);
+        assert_eq!(namespace_value(&owners[5], Rule::Weekday, &may), 2);
+        assert!(owners[5].index.0.get().is_none());
+        owners[4] = defaults()[4].clone();
+        cache.retain_matching(&owners);
+        assert!(cache.classify(&owners, &may).is_none());
+        assert_eq!(longest_word(&owners, Rule::Weekday, &may), Some((2, 3)));
+        assert!(owners[5].index.0.get().is_some());
     }
 
     #[test]

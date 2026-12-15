@@ -686,13 +686,13 @@ fn complete_named_calendar<P: Policy>(
         return Ok(false);
     }
     let (month, month_index, number_indices) = if let Some(month) = leading_month {
-        if kind(parts[1]) != 1 || kind(parts[2]) != 1 {
+        if ts.kind(*i + 2) != 1 || ts.kind(*i + end as usize) != 1 {
             return Ok(false);
         }
         (month, 0, [1, 2])
     } else {
-        let middle = kind(parts[1]);
-        let last = kind(parts[2]);
+        let middle = ts.kind(*i + 2);
+        let last = ts.kind(*i + end as usize);
         let month_index = if middle == 0 && last == 1 {
             1
         } else if middle == 1 && last == 0 {

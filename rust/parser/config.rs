@@ -18,7 +18,7 @@ use rstimes_core::parser::rules::{
     default_lookup, defaults, longest_word, namespace_value, rule_namespace,
 };
 pub(crate) use rstimes_core::parser::rules::{NativeRegion, NativeRules, default_calendar_name};
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, LazyLock, OnceLock, Weak};
 #[cfg(Py_GIL_DISABLED)]
 use std::sync::{
     Mutex,
@@ -239,13 +239,14 @@ pub(crate) struct Configs {
 }
 type DisplayEntry = Option<(Owner, Py<PyAny>)>;
 #[cfg(not(Py_GIL_DISABLED))]
-type DisplayCache = [DisplayEntry; 8];
+type DisplayCache = Box<[DisplayEntry; 8]>;
 #[cfg(Py_GIL_DISABLED)]
 type DisplayCache = Arc<Mutex<[DisplayEntry; 8]>>;
 
-/// Keep the conventional layout; t readers publish independently of PyRefMut.
+/// Display containers are needed only when a property is accessed or edited.
+/// Construction and reset leave them unallocated on both interpreter builds.
 struct ConfigCache {
-    display: DisplayCache,
+    display: LazyLock<DisplayCache>,
     vocab: VocabCache,
     prefix: OnceLock<RegionBinding>,
 }
@@ -259,13 +260,13 @@ impl std::ops::Deref for ConfigCache {
 
 impl std::ops::DerefMut for ConfigCache {
     fn deref_mut(&mut self) -> &mut DisplayCache {
-        &mut self.display
+        LazyLock::force_mut(&mut self.display)
     }
 }
 
 fn new_display_cache() -> ConfigCache {
     ConfigCache {
-        display: new_display_slots(),
+        display: LazyLock::new(new_display_slots),
         vocab: VocabCache::default(),
         prefix: OnceLock::new(),
     }
@@ -274,7 +275,7 @@ fn new_display_cache() -> ConfigCache {
 fn new_display_slots() -> DisplayCache {
     #[cfg(not(Py_GIL_DISABLED))]
     {
-        std::array::from_fn(|_| None)
+        Box::new(std::array::from_fn(|_| None))
     }
     #[cfg(Py_GIL_DISABLED)]
     {
@@ -418,7 +419,11 @@ impl Drop for BusinessEdit {
     }
 }
 fn empty_owners() -> [Owner; 8] {
-    std::array::from_fn(|_| Namespace::default())
+    // Empty tables have the same copy-on-write semantics as library defaults.
+    static EMPTY: OnceLock<[Owner; 8]> = OnceLock::new();
+    EMPTY
+        .get_or_init(|| std::array::from_fn(|_| Namespace::default()))
+        .clone()
 }
 impl Configs {
     fn order_hint_index(&self) -> usize {

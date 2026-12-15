@@ -317,7 +317,6 @@ impl Default for SmallTokens {
 #[derive(Default)]
 pub struct Tokens {
     small: SmallTokens,
-    used: usize,
     count: usize,
     wide: bool,
     arena: Vec<u32>,
@@ -357,62 +356,39 @@ impl Tokens {
             self.small.meta[index].kind
         })
     }
+}
 
-    #[cold]
-    fn spill(&mut self) {
-        // Include any unfinished token and any points still awaiting dot splitting.
-        self.arena
-            .extend_from_slice(&self.small.points[..self.used]);
-        self.ranges.extend(
-            self.small.meta[..self.count]
-                .iter()
-                .map(|m| (usize::from(m.start)..usize::from(m.end), m.kind)),
-        );
-        self.wide = true;
-    }
+// The source width bounds all offsets, including those produced by splitting
+// punctuation. Only the first 32 records can live in the inline metadata.
+struct Recorder<'a> {
+    small: &'a mut [TokenMeta; 32],
+    ranges: &'a mut Vec<(std::ops::Range<usize>, u8)>,
+    wide: bool,
+    count: usize,
+}
 
-    fn points(&mut self) -> &mut [u32] {
-        if self.wide {
-            &mut self.arena
-        } else {
-            &mut self.small.points[..self.used]
-        }
-    }
-
-    fn push(&mut self, ch: u32) {
-        if !self.wide && self.used == self.small.points.len() {
-            self.spill();
+impl Recorder<'_> {
+    #[inline]
+    fn record(&mut self, start: usize, end: usize, kind: u8) {
+        if !self.wide && self.count == self.small.len() {
+            self.ranges.extend(
+                self.small
+                    .iter()
+                    .map(|m| (usize::from(m.start)..usize::from(m.end), m.kind)),
+            );
+            self.wide = true;
         }
         if self.wide {
-            self.arena.push(ch);
-        } else {
-            self.small.points[self.used] = ch;
-        }
-        self.used += 1;
-    }
-
-    fn record(&mut self, range: std::ops::Range<usize>) {
-        let kind = super::scan::kind(&self.points()[range.clone()]) as u8;
-        if !self.wide && self.count == self.small.meta.len() {
-            self.spill();
-        }
-        if self.wide {
-            self.ranges.push((range, kind));
+            self.ranges.push((start..end, kind));
         } else {
             // Both offsets are bounded by the inline pool's 64 points.
-            self.small.meta[self.count] = TokenMeta {
-                start: range.start as u16,
-                end: range.end as u16,
+            self.small[self.count] = TokenMeta {
+                start: start as u16,
+                end: end as u16,
                 kind,
             };
         }
         self.count += 1;
-    }
-
-    fn push_single(&mut self, ch: u32) {
-        let start = self.used;
-        self.push(ch);
-        self.record(start..start + 1);
     }
 }
 
@@ -443,18 +419,47 @@ pub fn tokenize(input: &impl CharacterRead, pos: usize) -> Tokens {
 
 /// Reuse only native storage for this call; no source reference survives a fill.
 pub(super) fn tokenize_into(input: &impl CharacterRead, mut pos: usize, tokens: &mut Tokens) {
-    tokens.used = 0;
-    tokens.count = 0;
-    tokens.wide = false;
     tokens.arena.clear();
     tokens.ranges.clear();
     tokens.region_candidate = false;
-    let bytes = input.byte_slice();
-    let unicode = input.unicode();
-    let read = |i: usize| match bytes {
-        Some(bytes) => u32::from(bytes[i]),
-        None => input.get(i),
+    while pos < input.len() && space(input.get(pos)) {
+        pos += 1;
+    }
+    // Write each source point once. Whitespace compression and delimiter
+    // normalization only change boundaries or replace a point in place.
+    let len = input.len().saturating_sub(pos);
+    if len == 0 {
+        tokens.count = 0;
+        tokens.wide = false;
+        return;
+    }
+    let wide = len > tokens.small.points.len();
+    let points = if wide {
+        tokens
+            .arena
+            .extend((pos..input.len()).map(|i| input.get(i)));
+        &mut tokens.arena[..]
+    } else {
+        let dest = &mut tokens.small.points[..len];
+        if let Some(bytes) = input.byte_slice() {
+            for (target, &byte) in dest.iter_mut().zip(&bytes[pos..pos + len]) {
+                *target = u32::from(byte);
+            }
+        } else {
+            for (i, target) in dest.iter_mut().enumerate() {
+                *target = input.get(pos + i);
+            }
+        }
+        dest
     };
+    let mut records = Recorder {
+        small: &mut tokens.small.meta,
+        ranges: &mut tokens.ranges,
+        wide,
+        count: 0,
+    };
+    let unicode = input.unicode();
+    let mut pos = 0;
     let class = |ch: u32| {
         if ch < 0x80 {
             ASCII_STATE[ch as usize]
@@ -464,33 +469,30 @@ pub(super) fn tokenize_into(input: &impl CharacterRead, mut pos: usize, tokens: 
             0
         }
     };
-    while pos < input.len() && space(read(pos)) {
-        pos += 1;
-    }
-    while pos < input.len() {
-        let first = read(pos);
+    while pos < len {
+        let start = pos;
+        let first = points[pos];
         if space(first) {
-            while pos < input.len() && space(read(pos)) {
+            while pos < len && space(points[pos]) {
                 pos += 1;
             }
-            tokens.push_single(32);
+            points[start] = 32;
+            records.record(start, start + 1, 0);
             continue;
         }
         let mut state = class(first);
         if state == 0 {
-            if first == 93 || (first == 47 && ascii_letter(input.get(pos + 1))) {
+            if first == 93 || (first == 47 && pos + 1 < len && ascii_letter(points[pos + 1])) {
                 tokens.region_candidate = true;
             }
-            tokens.push_single(first);
+            records.record(start, start + 1, 0);
             pos += 1;
             continue;
         }
-        let start = tokens.used;
-        tokens.push(first);
         pos += 1;
         let (mut dots, mut commas, mut dot_end, mut comma_end) = (0, 0, false, false);
-        while pos < input.len() {
-            let ch = read(pos);
+        while pos < len {
+            let ch = points[pos];
             let accepted = match state {
                 1 => {
                     if digit(ch) {
@@ -543,41 +545,77 @@ pub(super) fn tokenize_into(input: &impl CharacterRead, mut pos: usize, tokens: 
             }
             dot_end = ch == 46;
             comma_end = ch == 44;
-            tokens.push(ch);
             pos += 1;
         }
-        let end = tokens.used;
+        let end = pos;
         if state == 4 || dot_end || comma_end || dots > 1 || commas > 1 {
             let mut sub_start = start;
             for index in start..end {
-                let ch = tokens.points()[index];
+                let ch = points[index];
                 if ch == 46 || ch == 44 {
                     if sub_start < index {
-                        tokens.record(sub_start..index);
+                        records.record(
+                            sub_start,
+                            index,
+                            super::scan::kind(&points[sub_start..index]) as u8,
+                        );
                     }
-                    tokens.record(index..index + 1);
+                    records.record(index, index + 1, 0);
                     sub_start = index + 1;
                 }
             }
             if sub_start < end {
-                tokens.record(sub_start..end);
+                records.record(
+                    sub_start,
+                    end,
+                    super::scan::kind(&points[sub_start..end]) as u8,
+                );
             }
         } else {
             if state == 2 && commas == 1 && dots == 0 {
-                for ch in &mut tokens.points()[start..end] {
+                for ch in &mut points[start..end] {
                     if *ch == 44 {
                         *ch = 46;
                     }
                 }
             }
-            tokens.record(start..end);
+            let kind = match state {
+                1 => 1,
+                2 if digit(first) && dots + commas == 1 => 2,
+                2 => super::scan::kind(&points[start..end]) as u8,
+                _ => 0,
+            };
+            records.record(start, end, kind);
         }
+    }
+    tokens.count = records.count;
+    tokens.wide = records.wide;
+    if records.wide && !wide {
+        tokens.arena.extend_from_slice(&tokens.small.points[..len]);
     }
 }
 
 #[cfg(test)]
 mod storage_tests {
     use super::*;
+
+    #[test]
+    fn normalized_kinds_match_the_full_reader_after_splits() {
+        let mut points = Vec::new();
+        let mut tokens = Tokens::default();
+        for input in [
+            "1,2 1.2 a.2 2.a 3,4.5",
+            "7..8 a.1.b 10. 3, 1.a.7",
+            "1  2\t3",
+        ] {
+            let view = Utf8View::new(input, &mut points, UnicodeVersion::default());
+            tokenize_into(&view, 0, &mut tokens);
+            for index in 0..tokens.len() {
+                let token = tokens.get(index).unwrap();
+                assert_eq!(tokens.kind(index), super::super::scan::kind(token));
+            }
+        }
+    }
 
     #[test]
     fn inline_boundaries_wide_offsets_and_reuse() {
