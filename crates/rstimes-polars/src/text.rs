@@ -356,6 +356,10 @@ pub fn pldt_parse(
 ) -> PolarsResult<Series> {
     let entry = kwargs.entry();
     polars_ensure!(kwargs.version==crate::wire::VERSION && !inputs.is_empty()&&inputs.len()<=2,InvalidOperation:"{}: invalid prepared inputs/version",entry);
+    if let Some([_, month, _]) = kwargs.prepared.options.default {
+        polars_ensure!((1..=12).contains(&month), ComputeError:
+            "{}: options.default month must be in 1..=12, got {}", entry, month);
+    }
     let format = kwargs.decode_format(unicode)?;
     let rules = match kwargs.prepared.rules.take() {
         Some(data) => NativeRules::from_data(data)
@@ -407,6 +411,19 @@ mod tests {
         })).unwrap();
         options.format = Some(FormatBytes(bytes.to_vec()));
         options
+    }
+
+    #[test]
+    fn plugin_rejects_invalid_default_month_before_reading_rows() {
+        let source = Series::new("stamp".into(), ["12:34"]);
+        for month in [0, 13] {
+            let mut kwargs = options(&[]);
+            kwargs.format = None;
+            kwargs.prepared.options.default = Some([2024, month, 1]);
+            let error = pldt_parse(std::slice::from_ref(&source), kwargs, UnicodeVersion::V17_0)
+                .unwrap_err();
+            assert!(error.to_string().contains("options.default month"));
+        }
     }
 
     fn program(label: &str) -> Vec<u8> {

@@ -639,7 +639,7 @@ impl<'a> FormatReader<'a> {
         if self.format.plan.needs_points {
             // Vocabulary lookups require contiguous code points. Keep short
             // inputs on the stack and preserve the full slice for longer names.
-            let mut local = [0_u32; 64];
+            let mut local = [0_u32; Self::STACK_POINTS];
             if let Some(points) = local.get_mut(..input.len()) {
                 for (index, point) in points.iter_mut().enumerate() {
                     *point = input.get(index);
@@ -664,6 +664,23 @@ impl<'a> FormatReader<'a> {
             no_word,
         )
     }
+
+    /// Reuse caller storage only for vocabulary lookups beyond the stack buffer.
+    pub fn read_view_with_scratch<R: FormattedRules, T: CharacterRead>(
+        &self,
+        rules: &R,
+        input: &T,
+        scratch: &mut Vec<u32>,
+    ) -> Result<NativeOutput<R::Region>, FormatError> {
+        if !self.format.plan.needs_points || input.len() <= Self::STACK_POINTS {
+            return self.read_view(rules, input);
+        }
+        scratch.clear();
+        scratch.extend((0..input.len()).map(|index| input.get(index)));
+        read_native(self.format, rules, scratch, self.unicode)
+    }
+
+    const STACK_POINTS: usize = 64;
 
     fn read_bytes<R>(&self, bytes: &[u8]) -> Result<NativeOutput<R>, FormatError> {
         read::<u8, _>(
@@ -1116,10 +1133,25 @@ fn read<T: Copy + Into<u32>, R>(
         }
     }
     if pos != len {
-        let rest: String = (pos..len)
-            .take(120)
-            .map(|v| char::from_u32(point(v).into()).unwrap_or('\u{fffd}'))
-            .collect();
+        let mut rest = String::new();
+        let mut remaining = 120;
+        for index in pos..len {
+            let ch = char::from_u32(point(index).into()).unwrap_or('\u{fffd}');
+            if ch.is_control() {
+                let escaped = ch.escape_default();
+                if escaped.len() > remaining {
+                    break;
+                }
+                remaining -= escaped.len();
+                rest.extend(escaped);
+            } else {
+                rest.push(ch);
+                remaining -= 1;
+            }
+            if remaining == 0 {
+                break;
+            }
+        }
         return Err(value_error(format!("unconverted data remains: {rest}")));
     }
     finished(state)
@@ -1530,5 +1562,80 @@ mod native_tests {
         let mut invalid = rules.data();
         invalid.tables[4].as_mut().unwrap().push((vec![65], 99));
         assert!(NativeRules::from_data(invalid).is_err());
+    }
+
+    #[test]
+    fn scratch_preserves_isolated_surrogate_literals() {
+        struct Points(Vec<u32>);
+        impl CharacterRead for Points {
+            fn len(&self) -> usize {
+                self.0.len()
+            }
+            fn get(&self, index: usize) -> u32 {
+                self.0.get(index).copied().unwrap_or_default()
+            }
+            fn truncate(&mut self, end: usize) {
+                self.0.truncate(end);
+            }
+        }
+        let mut label = vec![0xd800; 62];
+        label.extend("%b".chars().map(u32::from));
+        let program = Format::compile(label, None, UNICODE).unwrap();
+        let mut input = Points(vec![0xd800; 62]);
+        input.0.extend("Feb".chars().map(u32::from));
+        let mut scratch = Vec::new();
+        let output = FormatReader::new(&program, UNICODE)
+            .read_view_with_scratch(&NativeRules::library(), &input, &mut scratch)
+            .unwrap();
+        assert_eq!(output.fields[1], 2);
+        assert_eq!(scratch, input.0);
+    }
+
+    #[test]
+    fn scratch_only_for_long_vocabulary_inputs() {
+        use crate::parser::text::Utf8View;
+        let rules = NativeRules::library();
+        for (directive, suffix, length, copies) in [
+            ("%Y", "2024", 65, false),
+            ("%b", "Feb", 64, false),
+            ("%b", "Feb", 65, true),
+        ] {
+            let prefix = "界".repeat(length - suffix.len());
+            let label = format!("{prefix}{directive}");
+            let format = format(&label);
+            let reader = FormatReader::new(&format, UNICODE);
+            let input = format!("{prefix}{suffix}");
+            let mut points = Vec::new();
+            let view = Utf8View::new(&input, &mut points, UNICODE);
+            let mut scratch = vec![42];
+            let result = reader
+                .read_view_with_scratch(&rules, &view, &mut scratch)
+                .unwrap();
+            assert_eq!(
+                result.fields,
+                reader.read_view(&rules, &view).unwrap().fields
+            );
+            if copies {
+                assert_eq!(scratch, points);
+            } else {
+                assert_eq!(scratch, [42]);
+            }
+        }
+    }
+
+    #[test]
+    fn trailing_controls_are_escaped_without_partial_sequences() {
+        let rules = NativeRules::library();
+        let format = format("%Y");
+        let reader = FormatReader::new(&format, UNICODE);
+        for (tail, expected) in [
+            ("\0\n\r\t\u{85}".to_owned(), r"\u{0}\n\r\t\u{85}".to_owned()),
+            (format!("{}\n", "界".repeat(119)), "界".repeat(119)),
+        ] {
+            let result = reader.read(&rules, &format!("2024{tail}"), &mut Vec::new());
+            assert!(
+                matches!(result, Err(FormatError::Value(message)) if message == format!("unconverted data remains: {expected}"))
+            );
+        }
     }
 }

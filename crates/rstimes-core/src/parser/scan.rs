@@ -380,13 +380,11 @@ fn iso_time<P: Policy>(
     if !ignore {
         if matches!(input.get(p), 90 | 122) {
             if n - p == 1 {
-                f.tzoffset = 0;
-                f.tzoffset_finalized = true;
+                f.numeric_timezone_parts(0, 0)?;
                 return Ok(n);
             }
             if input.get(p + 1) == 32 {
-                f.tzoffset = 0;
-                f.tzoffset_finalized = true;
+                f.numeric_timezone_parts(0, 0)?;
                 p += 2;
             }
         } else if n - p > 4 && matches!(input.get(p), 43 | 45) {
@@ -1388,7 +1386,7 @@ fn tzname<P: Policy>(
     q: &mut impl RuleLookup,
     ignore: bool,
 ) -> ParseResult<bool> {
-    if ignore || (f.tzoffset != -100_000 && one(tok(ts, *i, -1), 40)) {
+    if ignore || (f.is_tzoffset_set() && one(tok(ts, *i, -1), 40)) {
         return Ok(false);
     }
     let t = tok(ts, *i, 0);
