@@ -472,6 +472,44 @@ mod tests {
     }
 
     #[test]
+    fn locale_word_domains_are_checked_before_rows_in_both_stages() {
+        use std::collections::HashMap;
+
+        let templates = HashMap::from([("r".to_owned(), "%I %p".to_owned())]);
+        let mut plan = Format::compile(
+            "%r".chars().map(u32::from).collect(),
+            Some(&templates),
+            UnicodeVersion::V17_0,
+        )
+        .unwrap();
+        plan.set_system_words(HashMap::from([('p', vec![("PM".into(), 1)])]));
+        let valid = plan.encode().unwrap();
+        // One group with one two-codepoint word ends in width and value.
+        let key = valid.len() - 28;
+        let value = valid.len() - 4;
+        assert_eq!(&valid[key..key + 4], &u32::from('p').to_le_bytes());
+        for values in [&[][..], &[None, None], &[Some("11 PM")]] {
+            let source = Series::new("text".into(), values);
+            for (code, number) in [
+                ('p', 2_i32),
+                ('p', -1),
+                ('b', 0),
+                ('B', 13),
+                ('a', -1),
+                ('A', 7),
+                ('x', 1),
+                ('Z', 1),
+            ] {
+                let mut bad = valid.clone();
+                bad[key..key + 4].copy_from_slice(&u32::from(code).to_le_bytes());
+                bad[value..].copy_from_slice(&number.to_le_bytes());
+                check_stages(&source, &bad, 1, Some("invalid prepared format"));
+            }
+            check_stages(&source, &valid, 1, None);
+        }
+    }
+
+    #[test]
     fn malformed_format_is_rejected_at_schema_and_execution_for_empty_and_matching_columns() {
         let valid = program("%Y-%m-%d");
         // Final seven-byte field precedes the empty vocabulary count.

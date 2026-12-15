@@ -191,6 +191,12 @@ impl Format {
                 return Err(malformed());
             }
             previous = Some(code);
+            let domain = match code {
+                'a' | 'A' => 0..=6,
+                'b' | 'B' => 1..=12,
+                'p' => 0..=1,
+                _ => return Err(malformed()),
+            };
             let mut words = Vec::new();
             for _ in 0..input.count(16)? {
                 let points = input.points()?;
@@ -200,7 +206,11 @@ impl Format {
                 {
                     return Err(malformed());
                 }
-                words.push((points, width, i32::from_le_bytes(input.take()?)));
+                let value = i32::from_le_bytes(input.take()?);
+                if !domain.contains(&value) {
+                    return Err(malformed());
+                }
+                words.push((points, width, value));
             }
             system_words.insert(code, words);
         }
@@ -1221,6 +1231,62 @@ mod native_tests {
             let mut bad = bytes.clone();
             bad[offset..offset + 4].fill(255);
             assert!(Format::decode(&bad, UNICODE).is_err());
+        }
+    }
+
+    #[test]
+    fn decoded_locale_meridiem_preserves_am_and_pm() {
+        let templates = HashMap::from([("r".to_owned(), "%I %p".to_owned())]);
+        let mut plan = Format::compile(
+            "%r".chars().map(u32::from).collect(),
+            Some(&templates),
+            UNICODE,
+        )
+        .unwrap();
+        plan.set_system_words(HashMap::from([(
+            'p',
+            vec![("AM".into(), 0), ("PM".into(), 1), ("PM".into(), 1)],
+        )]));
+        let copy = Format::decode(&plan.encode().unwrap(), UNICODE).unwrap();
+        assert_eq!(copy.system_words, plan.system_words);
+        for (text, hour) in [("11 AM", 11), ("11 PM", 23)] {
+            let points = text.chars().map(u32::from).collect::<Vec<_>>();
+            let parsed = read_native(&copy, &NativeRules::library(), &points, UNICODE).unwrap();
+            assert_eq!(parsed.fields[3], hour);
+        }
+    }
+
+    #[test]
+    fn decoded_locale_words_require_known_keys_and_inclusive_domains() {
+        let mut plan = format("%Y");
+        for (code, low, high) in [
+            ('p', 0_i32, 1_i32),
+            ('a', 0, 6),
+            ('A', 0, 6),
+            ('b', 1, 12),
+            ('B', 1, 12),
+        ] {
+            plan.set_system_words(HashMap::from([(
+                code,
+                vec![("first".into(), low), ("last".into(), high)],
+            )]));
+            let bytes = plan.encode().unwrap();
+            let copy = Format::decode(&bytes, UNICODE).unwrap();
+            assert_eq!(copy.system_words, plan.system_words);
+            for value in [low - 1, high + 1] {
+                let mut bad = bytes.clone();
+                bad[bytes.len() - 4..].copy_from_slice(&value.to_le_bytes());
+                assert!(Format::decode(&bad, UNICODE).is_err(), "{code}={value}");
+            }
+        }
+        // Even an empty group must have a localized directive as its key.
+        plan.set_system_words(HashMap::from([('p', vec![])]));
+        let mut bytes = plan.encode().unwrap();
+        assert!(Format::decode(&bytes, UNICODE).is_ok());
+        let key = bytes.len() - 8;
+        for code in ['x', 'Z'] {
+            bytes[key..key + 4].copy_from_slice(&u32::from(code).to_le_bytes());
+            assert!(Format::decode(&bytes, UNICODE).is_err());
         }
     }
 

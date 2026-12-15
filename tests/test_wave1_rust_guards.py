@@ -904,22 +904,27 @@ def test_w1_02_nogil_configs_concurrent_edit_strptime(entry, editing):
             assert parse() == [datetime(2024, 3, 14)]
 
 
+def _format_query(text, options):
+    frame = pl.LazyFrame({"text": pl.Series("text", text, dtype=pl.String)})
+
+    expr = register_plugin_function(
+        plugin_path=_PLUGIN_PATH,
+        function_name="pldt_parse",
+        args=[pl.col("text")],
+        kwargs=options,
+        is_elementwise=True,
+    )
+    return frame.select(expr)
+
+
 @pytest.mark.parametrize("text", [[], ["2024-01-02"]], ids=["empty-string-column", "matching-row"])
 @pytest.mark.parametrize("code", ["K", "\0"], ids=["unknown-directive", "nul-directive"])
 def test_w1_03_standalone_expr_format_payload_validation(text, code):
     compiled = _native._strptime_compile("%Y-%m-%d")
     kwargs = {"version": 1, "unit": "us", **_native._pldt_prepare_format(compiled).plugin_kwargs()}
-    frame = pl.LazyFrame({"text": pl.Series("text", text, dtype=pl.String)})
 
     def query(options):
-        expr = register_plugin_function(
-            plugin_path=_PLUGIN_PATH,
-            function_name="pldt_parse",
-            args=[pl.col("text")],
-            kwargs=options,
-            is_elementwise=True,
-        )
-        return frame.select(expr)
+        return _format_query(text, options)
 
     payload = kwargs["format"]
     assert isinstance(payload, bytes) and payload.startswith(b"RSTF\x01")
@@ -949,6 +954,29 @@ def test_w1_03_standalone_expr_format_payload_validation(text, code):
                 getattr(query({**kwargs, "format": malformed}), stage)()
     assert query(kwargs).collect()["text"].to_list() == [datetime(2024, 1, 2)] * len(text)
 
+
+@pytest.mark.parametrize("text", [[], [None, None], ["11 PM"]], ids=["empty", "null", "pm"])
+def test_w1_03_standalone_expr_locale_word_domains(text):
+    compiled = _native._strptime_compile("%r", {"r": "%I %p"}, {"p": [("AM", 0), ("PM", 1)]})
+    kwargs = {"version": 1, "unit": "us", **_native._pldt_prepare_format(compiled).plugin_kwargs()}
+    payload = kwargs["format"]
+    # The final group contains two words with two lowercase code points each.
+    key = len(payload) - 8 - 2 * 20
+    assert payload[key:key + 4] == "p".encode("utf-32-le")
+    assert payload[-4:] == (1).to_bytes(4, "little")
+    for code, value in [("p", 2), ("p", -1), ("x", 1), ("Z", 1), ("a", 7), ("B", 0)]:
+        bad = bytearray(payload)
+        bad[key:key + 4] = code.encode("utf-32-le")
+        bad[-4:] = value.to_bytes(4, "little", signed=True)
+        for stage in ("collect_schema", "collect"):
+            query = _format_query(text, {**kwargs, "format": bytes(bad)})
+            with pytest.raises(pl.exceptions.PolarsError, match="invalid prepared format"):
+                getattr(query, stage)()
+
+    valid = _format_query(text, kwargs)
+    assert valid.collect_schema()["text"] == pl.Datetime("us")
+    expected = [None if item is None else datetime(1900, 1, 1, 23) for item in text]
+    assert valid.collect()["text"].to_list() == expected
 
 
 @pytest.mark.parametrize(
