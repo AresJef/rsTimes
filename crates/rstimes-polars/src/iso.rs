@@ -1,5 +1,5 @@
 //! Strict ISO text shares the scalar grammar and native final assembly.
-use super::finish::{DirectTicks, Failure, Kind, Rows, TextSink, read_strings};
+use super::finish::{Failure, Kind, Rows, read_strings};
 use super::input::optional_factory_unit as selected;
 use super::zones::Policies;
 use crate::epoch::Unit;
@@ -26,15 +26,6 @@ pub fn read(
     expression: bool,
     target: Option<&Zone>,
 ) -> Result<(), Failure> {
-    read_into(rows, text, expression, target)
-}
-
-fn read_into(
-    rows: &mut impl TextSink,
-    text: &impl CharacterRead,
-    expression: bool,
-    target: Option<&Zone>,
-) -> Result<(), Failure> {
     let parsed = iso_factory::read_native(text).map_err(|error| {
         Failure::new(
             if matches!(error, iso_factory::Error::Overflow(_)) {
@@ -55,7 +46,7 @@ fn read_into(
             "ISO text Expr containing a source timezone requires an explicit tz",
         ));
     }
-    rows.append(parsed.nanos, zone, parsed.unit);
+    rows.push(parsed.nanos, zone.unwrap_or(0), false, parsed.unit);
     Ok(())
 }
 /// Produce the typed date result from a native source column.
@@ -67,12 +58,6 @@ pub fn column(
     expression: bool,
     unicode: UnicodeVersion,
 ) -> Result<Series, Failure> {
-    if let Some(mut ticks) =
-        DirectTicks::prepare(source.len(), unit, target, expression, true, false)?
-    {
-        fill(&mut ticks, source, expression, target, unicode)?;
-        return ticks.finish(source.name().clone(), target, policy);
-    }
     let mut rows = Rows::new(Unit::Second);
     rows.reserve(source.len())?;
     fill(&mut rows, source, expression, target, unicode)?;
@@ -80,7 +65,7 @@ pub fn column(
 }
 
 fn fill(
-    rows: &mut impl TextSink,
+    rows: &mut Rows,
     source: &Series,
     expression: bool,
     target: Option<&Zone>,
@@ -101,7 +86,7 @@ fn fill(
             read_strings(values, |row, value| {
                 if let Some(value) = value.filter(|value| !super::text::missing(value)) {
                     let view = Utf8View::new(value, &mut scratch, unicode);
-                    read_into(rows, &view, expression, target).map_err(|error| error.at(row))?;
+                    read(rows, &view, expression, target).map_err(|error| error.at(row))?;
                 } else {
                     rows.missing();
                 }
