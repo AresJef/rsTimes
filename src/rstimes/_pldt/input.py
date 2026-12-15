@@ -77,6 +77,10 @@ def _name(value):
         raise _own_error(TypeError("must be a string or None"), "name", value)
     return str.__str__(value)
 
+def _arrow_input(source: pl.Series) -> pl.Series:
+    """Keep NUL out of Arrow C field names without changing the caller's shell."""
+    return source.rename("") if "\0" in source.name else source
+
 def _base_array(value, *, own=False):
     """Normalize only layout/byte order; keep date unit and numeric roles."""
     value = np.asarray(value)
@@ -177,8 +181,9 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
             source_zone = ("UTC" if tz is not None else _zone_key(data.tz)) if data.tz is not None else None
             array = _base_array(data.asi8)
             code = _NUMPY_DATE_CODES[data.unit]
-            carrier = pl.Series(selected_name, array)
-            return _pldt_native(carrier, pl.Series, unit, copy, False, (code, 1), source_zone, tz, policy)
+            carrier = _arrow_input(pl.Series(selected_name, array))
+            result = _pldt_native(carrier, pl.Series, unit, copy, False, (code, 1), source_zone, tz, policy)
+            return result if selected_name == carrier.name else result.rename(selected_name)
         arrow = _pandas_timestamp_column(data)
         if arrow is not None:
             data = arrow.rename(selected_name)
@@ -212,8 +217,10 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
         source_name = data.name
         kind = data.dtype.base_type()
         if kind in (pl.Date, pl.Datetime, pl.Null) or data.dtype.is_numeric():
-            result = _pldt_native(data, pl.Series, unit, copy, tz=tz, policy=policy)
-            return result if name is None or name == source_name else result.rename(name)
+            source = _arrow_input(data)
+            result = _pldt_native(source, pl.Series, unit, copy, tz=tz, policy=policy)
+            selected_name = source_name if name is None else name
+            return result if selected_name == source.name else result.rename(selected_name)
         if kind is pl.String:
             return _text_eager(data, unit, tz, policy, default, yearfirst, dayfirst, isoformat, strict, cfg).rename(name if name is not None else source_name)
         if kind is not pl.Object:
@@ -224,6 +231,7 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
 def _text_eager(source, unit, tz, policy, default=None, yearfirst: _Boolean | None=None,
                 dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg=None, formatted=None):
     """Prepare live host data once, then parse typed String chunks in Rust."""
+    source = _arrow_input(source)
     prepared = None
     if formatted is None:
         effective_default = default
@@ -295,12 +303,18 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
             if source.dtype == pl.Null:
                 source = source.cast(pl.String)
             context = _pldt_prepare_format(compiled, cfg)
-            result = _pldt_text(source, output, None, context, unit, target, policy, name)
+            carrier = _arrow_input(source)
+            if carrier is not source and name is None:
+                name = source.name
+            result = _pldt_text(carrier, output, None, context, unit, target, policy, name)
             return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
         if issubclass(source_type, pandas.rejected_collection):
             raise _own_error(TypeError("strptime requires text or a one-dimensional text collection"), "dtstr", data)
-        if issubclass(source_type, pl.Series) and cast(pl.Series, data).dtype.base_type() is not pl.Object:
-            raise _own_error(TypeError("strptime requires a String or text Object column"), "dtstr", data)
+        if issubclass(source_type, pl.Series):
+            if cast(pl.Series, data).dtype.base_type() is not pl.Object:
+                raise _own_error(TypeError("strptime requires a String or text Object column"), "dtstr", data)
+            if name is None:
+                name = _plain_series(data).name
         if issubclass(source_type, pandas.column) and getattr(getattr(data, "dtype"), "kind", None) not in ("O", "U"):
             raise _own_error(TypeError("strptime requires text values, not a numeric/date dtype"), "dtstr", data)
         if issubclass(source_type, np.ndarray):
@@ -501,7 +515,11 @@ def _iso_factory(cls: type[_SeriesT], data, *, size=None, tz=None, unit=None, na
             source_name = data.name
             column = True
             if data.dtype.base_type() is not pl.Object:
-                result = _pldt_iso_column(data.rename(name) if name is not None else data, output, unit, target, policy)
+                source = _arrow_input(data)
+                result = _pldt_iso_column(source, output, unit, target, policy)
+                selected_name = source_name if name is None else name
+                if selected_name != source.name:
+                    result = result.rename(selected_name)
                 return cast(_SeriesT, result) if cls is _bindings.public else cls(result)
         result = _pldt_iso_objects(data, output, unit, target, policy, size,
                                    name if name is not None else source_name or "", column)

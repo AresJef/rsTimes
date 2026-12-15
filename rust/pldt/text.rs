@@ -7,13 +7,11 @@ use crate::parser::config::{Configs, FormatRules, NativeRules};
 use crate::parser::formatted::{self, Format as PythonFormat};
 use crate::parser::native;
 use crate::parser::prepared::TextContext;
-use crate::parser::text::{CharacterRead, TextView, UNICODE};
+use crate::parser::text::{TextView, UNICODE};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString};
 use pyo3_polars::PySeries;
-use rstimes_core::parser::formatted::{
-    Format, FormatError, FormatReader, FormattedZone, read_native,
-};
+use rstimes_core::parser::formatted::{Format, FormatError, FormatReader, FormattedZone};
 use rstimes_polars::text::*;
 use rstimes_polars::wire::TextData;
 
@@ -244,16 +242,9 @@ fn _pldt_format_objects<'py>(
             return Ok(());
         }
         let view = TextView::new(text);
-        // read_view uses stack storage for up to 64 code points. Longer
-        // vocabulary inputs share a single contiguous buffer across rows.
-        let parsed = if view.len() <= 64 {
-            reader.read_view(&rules, &view)
-        } else {
-            scratch.clear();
-            scratch.extend((0..view.len()).map(|i| CharacterRead::get(&view, i)));
-            read_native(&format.native, &rules, &scratch, UNICODE)
-        }
-        .map_err(|error| object_format_error(error, text, &format.native))?;
+        let parsed = reader
+            .read_view_with_scratch(&rules, &view, &mut scratch)
+            .map_err(|error| object_format_error(error, text, &format.native))?;
         let zone = match parsed.zone {
             FormattedZone::Naive => crate::epoch::Zone::Naive,
             FormattedZone::Offset(value) => crate::epoch::Zone::Offset(value),
