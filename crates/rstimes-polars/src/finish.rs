@@ -123,13 +123,57 @@ struct Source {
     instant: bool,
 }
 
+// Most text batches have just one offset. Keep the bounded search on
+// contiguous integers, independent of the size and layout of regional rules.
+enum OffsetIndex {
+    Inline {
+        offsets: [i64; 8],
+        keys: [usize; 8],
+        len: usize,
+    },
+    Many(HashMap<i64, usize>),
+}
+
+impl OffsetIndex {
+    fn new() -> Self {
+        Self::Inline {
+            // Offset validation excludes this value before lookup.
+            offsets: [i64::MAX; 8],
+            keys: [0; 8],
+            len: 0,
+        }
+    }
+
+    fn intern(&mut self, value: i64, next: usize) -> usize {
+        match self {
+            Self::Many(index) => *index.entry(value).or_insert(next),
+            Self::Inline { offsets, keys, len } => {
+                if let Some(slot) = offsets.iter().position(|&offset| offset == value) {
+                    return keys[slot];
+                }
+                if *len < offsets.len() {
+                    offsets[*len] = value;
+                    keys[*len] = next;
+                    *len += 1;
+                } else {
+                    let mut index = HashMap::with_capacity(*len + 1);
+                    index.extend(offsets.iter().copied().zip(keys.iter().copied()));
+                    index.insert(value, next);
+                    *self = Self::Many(index);
+                }
+                next
+            }
+        }
+    }
+}
+
 /// Compact row coordinates, one distinct zone value and an independent validity.
 pub struct Rows {
     values: Vec<Option<i128>>,
     sources: Vec<Source>,
     zones: Vec<SourceZone>,
     names: HashMap<String, usize>,
-    offsets: HashMap<i64, usize>,
+    offsets: OffsetIndex,
     unit: Unit,
     common: Option<usize>,
     conflict: Option<usize>,
@@ -142,7 +186,7 @@ impl Rows {
             sources: Vec::new(),
             zones: vec![SourceZone::Naive],
             names: HashMap::new(),
-            offsets: HashMap::new(),
+            offsets: OffsetIndex::new(),
             unit,
             common: None,
             conflict: None,
@@ -265,30 +309,11 @@ impl Rows {
     /// Intern a fixed source offset and return its row key.
     pub fn offset(&mut self, offset_us: i64) -> Result<usize, Failure> {
         valid_offset_us(offset_us)?;
-        if self.offsets.is_empty() {
-            if let Some(index) = self
-                .zones
-                .iter()
-                .position(|zone| matches!(zone, SourceZone::Offset(value) if *value == offset_us))
-            {
-                return Ok(index);
-            }
-            // Count all zone slots to bound scans even for mixed regional input.
-            if self.zones.len() > 8 {
-                for (index, zone) in self.zones.iter().enumerate() {
-                    if let SourceZone::Offset(value) = zone {
-                        self.offsets.insert(*value, index);
-                    }
-                }
-            }
-        } else if let Some(&index) = self.offsets.get(&offset_us) {
-            return Ok(index);
+        let next = self.zones.len();
+        let index = self.offsets.intern(offset_us, next);
+        if index == next {
+            self.zones.push(SourceZone::Offset(offset_us));
         }
-        let index = self.zones.len();
-        if index > 8 {
-            self.offsets.insert(offset_us, index);
-        }
-        self.zones.push(SourceZone::Offset(offset_us));
         Ok(index)
     }
     /// Intern a named source zone and return its row key.
@@ -495,12 +520,29 @@ mod tests {
         for i in 0..2048 {
             assert_eq!(rows.offset(i).ok(), Some(i as usize + 1));
             assert_eq!(rows.offset(i).ok(), Some(i as usize + 1));
-            assert_eq!(rows.offsets.is_empty(), i < 8);
+            assert_eq!(matches!(rows.offsets, OffsetIndex::Inline { .. }), i < 8);
         }
         for i in (0..2048).rev() {
             assert_eq!(rows.offset(i).ok(), Some(i as usize + 1));
         }
         assert_eq!(rows.zones.len(), 2049);
+    }
+
+    #[test]
+    fn promotion_keeps_interleaved_region_keys() {
+        let mut rows = Rows::new(Unit::Second);
+        let first = rows.offset(0).ok().unwrap();
+        let region = rows.region("America/New_York").ok().unwrap();
+        for i in 1..8 {
+            assert_eq!(rows.offset(i).ok(), Some(i as usize + 2));
+        }
+        assert!(matches!(rows.offsets, OffsetIndex::Inline { .. }));
+        assert_eq!(rows.offset(8).ok(), Some(10));
+        assert!(matches!(rows.offsets, OffsetIndex::Many(_)));
+        assert_eq!(rows.offset(0).ok(), Some(first));
+        assert_eq!(rows.region("America/New_York").ok(), Some(region));
+        assert_eq!(rows.offset(7).ok(), Some(9));
+        assert!(rows.offset(i64::MAX).is_err());
     }
 
     #[test]
