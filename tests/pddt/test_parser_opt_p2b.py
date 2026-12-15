@@ -1,11 +1,13 @@
 """P2B collection boundaries, live configuration and native String factories."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 import subprocess
 import sys
 from textwrap import dedent
+import tracemalloc
 import zoneinfo
 
 import numpy as np
+import pandas as pd
 import polars as pl
 import pytest
 
@@ -113,6 +115,43 @@ def test_registered_region_callback_updates_next_exact_string(monkeypatch, conta
     values = container(["7 harvest 2024 12:00 Asia/Shanghai", "7 harvest 2024 12:00 Asia/Shanghai"])
     result = Pddt.parse(values, cfg=cfg, tz="UTC")
     assert calls and result.month.tolist() == [5, 6]
+
+
+@pytest.mark.parametrize("container", [tuple, list])
+def test_stdlib_region_callback_updates_next_exact_string(monkeypatch, container):
+    cfg = Configs()
+    cfg.set_month({"harvest": 5})
+    calls = []
+
+    class Region(zoneinfo.ZoneInfo):
+        def update_month(self):
+            calls.append(self.key)
+            cfg.set_month({"harvest": 6})
+
+    region = Region("Asia/Shanghai")
+    assert isinstance(region, tzinfo)
+
+    # Comparing a registered ZoneInfo subclass with the first fixed offset
+    # checks its instance dictionary for overrides. A colliding key runs
+    # Python during row insertion, before the next exact string is read.
+    class Probe:
+        def __hash__(self):
+            return hash("key")
+
+        def __eq__(self, other):
+            if other == "key":
+                region.update_month()
+            return False
+
+    vars(region)[Probe()] = None
+    with monkeypatch.context() as patch:
+        patch.setattr(zoneinfo, "ZoneInfo", lambda key: region)
+        cfg.add_tzone("Asia/Shanghai")
+    assert calls == []
+    text = "7 harvest 2024 12:00 Asia/Shanghai"
+    values = container(["1970-01-01T00:00:00+00:00", text, text])
+    result = Pddt.parse(values, cfg=cfg, tz="UTC")
+    assert calls and result.month.tolist() == [1, 5, 6]
 
 
 @pytest.mark.parametrize("container", [tuple, list])
@@ -264,3 +303,61 @@ def test_series_identity_survives_first_lookup_with_rebound_export():
             assert events == ["sub", "error"]
     """
     subprocess.run([sys.executable, "-I", "-B", "-c", dedent(script)], check=True, timeout=60)
+
+
+@pytest.mark.parametrize("kind", ["iso", "format", "parse"])
+@pytest.mark.parametrize("text", ["bad", "é🎉" * 48, "é🎉" * 48 + "X", "bad\0\n\té🎉"])
+def test_text_preview_code_points_and_group(kind, text):
+    values = [DAY, text]
+    with pytest.raises(ValueError) as reference:
+        factory(kind, values)
+    message = str(reference.value)
+    assert ("data[1]" if kind == "parse" else "dtstr[1]") in message
+    assert repr(text[:96]) in message
+    assert ("... (length 97)" in message) == (len(text) > 96)
+    for source in (pd.Series(values), pl.Series(values)):
+        with pytest.raises(ValueError) as caught:
+            factory(kind, source)
+        assert type(caught.value) is type(reference.value)
+        assert str(caught.value) == message
+
+
+@pytest.mark.parametrize("kind", ["iso", "format", "parse"])
+def test_native_bad_text_peak_is_bounded(kind):
+    peaks = []
+    for size in (1024, 1024 * 1024):
+        values = [DAY, "x" * size]
+        source = pl.Series(values)
+        with pytest.raises(ValueError) as reference:
+            factory(kind, values)
+        with pytest.raises(ValueError) as pandas_error:
+            factory(kind, pd.Series(values))
+        assert type(pandas_error.value) is type(reference.value)
+        assert str(pandas_error.value) == str(reference.value)
+        assert f"... (length {size})" in str(reference.value)
+        for _ in range(3):
+            with pytest.raises(ValueError):
+                factory(kind, source)
+        tracemalloc.start()
+        try:
+            with pytest.raises(ValueError) as caught:
+                factory(kind, source)
+            peaks.append(tracemalloc.get_traced_memory()[1])
+        finally:
+            tracemalloc.stop()
+        assert type(caught.value) is type(reference.value)
+        assert str(caught.value) == str(reference.value)
+    assert max(peaks) < 64 * 1024, peaks
+    assert peaks[1] < peaks[0] + 32 * 1024, peaks
+
+
+@pytest.mark.parametrize("container", [tuple, list, pd.Series, pl.Series])
+@pytest.mark.parametrize("prefix", ["0" * 70, "年" * 70])
+@pytest.mark.parametrize("words", [False, True])
+def test_long_formatted_rows(container, prefix, words):
+    cfg = Configs()
+    cfg.set_month({"march": 3, "février": 2})
+    fmt = "%Y %B %d" if words else "%Y%m%d"
+    rows = ["2024 march 01", "2024 février 29"] if words else ["20240301", "20240229"]
+    result = Pddt.strptime(container([prefix + row for row in rows]), prefix + fmt, cfg=cfg)
+    assert result.tolist() == [datetime(2024, 3, 1), datetime(2024, 2, 29)]

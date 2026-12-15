@@ -3,13 +3,11 @@ use super::common::{Rows, finish_truncated};
 use crate::epoch::{Parsed, Unit, Zone};
 use crate::parser::config::FormatRules;
 use crate::parser::formatted::{Format, Output};
-use crate::parser::text::{CharacterRead, TextView, UNICODE};
+use crate::parser::text::{TextView, UNICODE};
 use crate::parser::zones::RegisteredZone;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
-use rstimes_core::parser::formatted::{
-    FormatError, FormatReader, FormattedZone, NativeOutput, read_native,
-};
+use rstimes_core::parser::formatted::{FormatError, FormatReader, FormattedZone, NativeOutput};
 use std::sync::Arc;
 
 // The scalar adapter accepts only Python strings. Keep its diagnostics and
@@ -102,17 +100,7 @@ fn _pddt_strptime<'py>(
                 return Ok(());
             }
             let view = TextView::new(text);
-            // read_view uses a stack buffer for short vocabulary lookups.
-            // Longer names can reuse the same code-point storage across rows.
-            let parsed = if view.len() <= 64 {
-                reader.read_view(&rules, &view)
-            } else if let Some(ascii) = view.as_ascii_str() {
-                reader.read(&rules, ascii, &mut scratch)
-            } else {
-                scratch.clear();
-                scratch.extend((0..view.len()).map(|i| view.get(i)));
-                read_native(&format.native, &rules, &scratch, UNICODE)
-            };
+            let parsed = reader.read_view_with_scratch(&rules, &view, &mut scratch);
             let parsed = finish_text(py, parsed, &format, || {
                 crate::error_context::preview(text.as_any())
             })?;

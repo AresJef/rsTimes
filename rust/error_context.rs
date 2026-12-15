@@ -216,12 +216,25 @@ pub(crate) fn text_item(
     index: usize,
     value: &str,
 ) -> PyErr {
+    text_item_in(py, error, entry, "data", index, value)
+}
+
+#[cold]
+#[inline(never)]
+pub(crate) fn text_item_in(
+    py: Python<'_>,
+    error: PyErr,
+    entry: &str,
+    group: &str,
+    index: usize,
+    value: &str,
+) -> PyErr {
     match critical(py, &error) {
         Ok(true) => return error,
         Err(secondary) => return secondary,
         Ok(false) => {}
     }
-    let parameter = format!("data[{index}]");
+    let parameter = format!("{group}[{index}]");
     match text_preview(py, value).and_then(|preview| {
         helper(py, 2)?.call1((
             error.value(py),
@@ -230,7 +243,7 @@ pub(crate) fn text_item(
             py.None(),
             true,
             preview,
-            ("data", index),
+            (group, index),
         ))
     }) {
         Ok(value) => PyErr::from_value(value),
