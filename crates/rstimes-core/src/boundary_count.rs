@@ -1,5 +1,6 @@
 //! Pure boundary-count plans and exact final integer result, shared by columns.
 use crate::epoch::Unit;
+use crate::opcodes as op;
 const NS_DAY: i128 = 86_400_000_000_000;
 #[derive(Debug)]
 /// Failure during boundary count preparation or arithmetic.
@@ -55,9 +56,9 @@ impl Bucket {
     /// Decode the boundary-count unit name.
     pub fn parse(unit: &str) -> Result<Self, Error> {
         Ok(match unit {
-            "Y" => Self::Calendar(0),
-            "Q" => Self::Calendar(1),
-            "M" => Self::Calendar(2),
+            "Y" => Self::Calendar(op::BUCKET_YEAR),
+            "Q" => Self::Calendar(op::BUCKET_QUARTER),
+            "M" => Self::Calendar(op::BUCKET_MONTH),
             "W" => Self::Week,
             "D" => Self::Fixed(NS_DAY),
             "h" => Self::Fixed(3_600_000_000_000),
@@ -97,8 +98,8 @@ fn calendar_index(kind: u8, ordinal: i128) -> Result<i128, Error> {
 pub fn month_index(kind: u8, year: i128, month: u8) -> i128 {
     let year = year - 1970;
     match kind {
-        0 => year,
-        1 => year * 4 + i128::from((month - 1) / 3),
+        op::BUCKET_YEAR => year,
+        op::BUCKET_QUARTER => year * 4 + i128::from((month - 1) / 3),
         _ => year * 12 + i128::from(month - 1),
     }
 }

@@ -110,7 +110,11 @@ fn _pddt_diff<'py>(
         )?;
         if multiplier == 1
             && target_mask.is_none()
-            && matches!(code, Some(7..=10))
+            && code.is_some_and(|unit| {
+                (rstimes_core::epoch::NumpyUnit::Second as i32
+                    ..=rstimes_core::epoch::NumpyUnit::Nanosecond as i32)
+                    .contains(&unit)
+            })
             && matches!(plan, Bucket::Fixed(_))
         {
             // Both columns are length-checked immutable snapshots. Every

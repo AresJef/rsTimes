@@ -1,5 +1,6 @@
 //! Native numeric/date/time/name/ISO outputs, independent of Python row objects.
 use super::finish::PythonFailure;
+use crate::opcodes as op;
 use rstimes_polars::output::*;
 const DAY: i128 = 86_400_000_000_000;
 use super::finish::{Failure, Kind};
@@ -30,7 +31,7 @@ fn _pldt_output_prepare(
     entry: String,
 ) -> PyResult<Context> {
     let py = sep.py();
-    let (sep, precision) = if code == 10 {
+    let (sep, precision) = if code == op::OUTPUT_ISOFORMAT {
         let (sep, precision) = crate::date_input::iso_output_options(
             Some(sep),
             Some(timespec),
@@ -40,7 +41,7 @@ fn _pldt_output_prepare(
     } else {
         ("T".into(), 0)
     };
-    let group = if code == 12 || code == 13 {
+    let group = if code == op::OUTPUT_MONTH_NAME || code == op::OUTPUT_WEEKDAY_NAME {
         {
             let group = crate::localization::name_group(py, locale)?;
             crate::localization::native_name(group, 0)
@@ -266,7 +267,9 @@ fn check_numpy_date_values(
             }
         });
     }
-    let scale = if multiplier > 0 && matches!(code, 2 | 4..=10) {
+    let scale = if multiplier > 0
+        && matches!(rstimes_core::epoch::NumpyUnit::from_code(code), Some(unit) if unit != rstimes_core::epoch::NumpyUnit::Year && unit != rstimes_core::epoch::NumpyUnit::Month)
+    {
         Some(
             rstimes_core::epoch::decode_numpy_ticks(1, code, multiplier)
                 .map_err(|e| Failure::new(Kind::Capacity, super::input::numpy_epoch_error(e)))?

@@ -1,5 +1,6 @@
 //! Direct calendar/condition results and typed tables, without date objects.
 use super::finish::{Failure, Kind};
+use crate::opcodes as op;
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
 use rstimes_core::zone::local::local_zone_rules;
@@ -31,16 +32,16 @@ pub struct Options {
 }
 fn target_names(code: u8) -> u8 {
     match code {
-        102 => 1,
-        103 => 2,
+        op::QUERY_IS_MONTH => 1,
+        op::QUERY_IS_WEEKDAY => 2,
         _ => 0,
     }
 }
 fn targeted(code: u8) -> bool {
-    code == 11 || (100..=104).contains(&code)
+    code == op::QUERY_LEAP_BETWEEN || (op::QUERY_IS_YEAR..=op::QUERY_IS_DAY).contains(&code)
 }
-fn temporal(source: &Field) -> Result<Option<&TimeZone>, Failure> {
-    match source.dtype() {
+fn temporal(dtype: &DataType) -> Result<Option<&TimeZone>, Failure> {
+    match dtype {
         DataType::Date => Ok(None),
         DataType::Datetime(_, zone) => Ok(zone.as_ref()),
         _ => Err(Failure::new(
@@ -59,17 +60,23 @@ const ISO_FIELDS: [(&str, DataType); 3] = [
 ];
 
 fn meta(source: &Field, options: &Options) -> Result<Field, Failure> {
-    temporal(source)?;
+    temporal(source.dtype())?;
+    Ok(Field::new(source.name().clone(), query_dtype(options)?))
+}
+
+fn query_dtype(options: &Options) -> Result<DataType, Failure> {
     let dtype = match options.code {
-        0..=12 | 20..=31 => DataType::Int64,
-        100..=109 => DataType::Boolean,
-        201 => DataType::Struct(
+        op::QUERY_ISO_YEAR..=op::QUERY_UTC_OFFSET | op::QUERY_YEAR..=op::QUERY_QUARTER => {
+            DataType::Int64
+        }
+        op::QUERY_IS_YEAR..=op::QUERY_IS_LEAP_YEAR => DataType::Boolean,
+        op::QUERY_ISO_CALENDAR => DataType::Struct(
             ISO_FIELDS
                 .into_iter()
                 .map(|(name, dtype)| Field::new(name.into(), dtype))
                 .collect(),
         ),
-        202 | 203 => DataType::Struct(
+        op::QUERY_TIMEDF | op::QUERY_UTC_TIMEDF => DataType::Struct(
             TIME_NAMES
                 .into_iter()
                 .enumerate()
@@ -88,7 +95,7 @@ fn meta(source: &Field, options: &Options) -> Result<Field, Failure> {
         _ => return Err(Failure::new(Kind::Value, "unknown calendar query")),
     };
     validate_version(options)?;
-    Ok(Field::new(source.name().clone(), dtype))
+    Ok(dtype)
 }
 
 fn validate_version(options: &Options) -> Result<(), Failure> {
@@ -162,9 +169,13 @@ fn calendar_source(source: &Series, zone: Option<&Zone>) -> (i128, Option<LocalD
     (unit.nanos(), fixed)
 }
 
-fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, Failure> {
+fn single<const Q: u8>(
+    zone_name: Option<&TimeZone>,
+    inputs: &[Series],
+    options: &Options,
+) -> Result<Series, Failure> {
     let source = &inputs[0];
-    let boolean = (100..200).contains(&Q);
+    let boolean = (op::QUERY_IS_YEAR..op::QUERY_INDEX_YEAR).contains(&Q);
     let targets = if targeted(Q) {
         let values = super::operations::query_values(&inputs[1], options.scalar, target_names(Q))?;
         if values.len().is_some_and(|len| len != source.len()) {
@@ -177,8 +188,8 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
     } else {
         None
     };
-    let zone_name = temporal(&Field::new(source.name().clone(), source.dtype().clone()))?.cloned();
-    let clock = Q == 107 || Q == 108;
+
+    let clock = Q == op::QUERY_IS_PAST || Q == op::QUERY_IS_FUTURE;
     let reference = if clock && source.null_count() != source.len() {
         let (high, low) = options
             .reference
@@ -196,7 +207,11 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
     };
     // Every supported native zone offset is an integral number of seconds.
     // Fraction fields therefore need no regional calendar/offset lookup.
-    let zone = if clock || matches!(Q, 10 | 26 | 27) {
+    let zone = if clock
+        || matches!(
+            Q,
+            op::QUERY_MILLISECOND | op::QUERY_MICROSECOND | op::QUERY_NANOSECOND
+        ) {
         None
     } else {
         zone_name
@@ -205,7 +220,7 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
             .transpose()
             .map_err(|e| Failure::new(Kind::Value, e))?
     };
-    if Q == 12 && zone.is_none() {
+    if Q == op::QUERY_UTC_OFFSET && zone.is_none() {
         return Ok(Int64Chunked::full_null(source.name().clone(), source.len()).into_series());
     }
     let (quantum, local) = calendar_source(source, zone.as_ref());
@@ -238,16 +253,16 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
             Ok::<Option<i64>, Failure>(if clock {
                 let reference = reference
                     .ok_or_else(|| Failure::new(Kind::Runtime, "missing query reference"))?;
-                Some(i64::from(if Q == 107 {
+                Some(i64::from(if Q == op::QUERY_IS_PAST {
                     instant < reference
                 } else {
                     instant > reference
                 }))
-            } else if Q == 12 {
+            } else if Q == op::QUERY_UTC_OFFSET {
                 zone.as_ref()
                     .map(|zone| zone.offset_seconds(instant).map(i64::from))
                     .transpose()?
-            } else if Q == 106 {
+            } else if Q == op::QUERY_IS_DST {
                 Some(i64::from(
                     zone.as_ref()
                         .map(|zone| zone.is_dst(instant))
@@ -358,9 +373,9 @@ fn visit_table<const ISO: bool>(
 }
 
 fn table(source: &Series, options: &Options) -> Result<Series, Failure> {
-    let name = temporal(&Field::new(source.name().clone(), source.dtype().clone()))?.cloned();
+    let name = temporal(source.dtype())?;
     validate_version(options)?;
-    let utc = options.code == 203;
+    let utc = options.code == op::QUERY_UTC_TIMEDF;
     let zone = if utc {
         None
     } else {
@@ -370,7 +385,7 @@ fn table(source: &Series, options: &Options) -> Result<Series, Failure> {
             .map_err(|e| Failure::new(Kind::Value, e))?
     };
     let len = source.len();
-    if options.code == 201 {
+    if options.code == op::QUERY_ISO_CALENDAR {
         let dense = source.null_count() == 0;
         let mut year = NumericOutput::<Int64Type>::new(ISO_FIELDS[0].0.into(), len, dense);
         let [mut week, mut day] =
@@ -460,17 +475,55 @@ pub fn execute(inputs: &[Series], options: &Options) -> Result<Series, Failure> 
     if inputs.len() != 1 + usize::from(targeted(options.code)) {
         return Err(Failure::new(Kind::Value, "invalid query input count"));
     }
-    if matches!(options.code, 201..=203) {
+    if matches!(options.code, op::QUERY_ISO_CALENDAR..=op::QUERY_UTC_TIMEDF) {
         return table(&inputs[0], options);
     }
-    meta(
-        &Field::new(inputs[0].name().clone(), inputs[0].dtype().clone()),
-        options,
-    )?;
-    macro_rules! dispatch{($($id:literal),*)=>{match options.code{$($id=>single::<$id>(inputs,options),)*_=>Err(Failure::new(Kind::Value,"unknown query code"))}};}
+    let zone_name = temporal(inputs[0].dtype())?;
+    query_dtype(options)?;
+    macro_rules! dispatch {
+        ($($id:path),*) => {
+            match options.code {
+                $($id => single::<{ $id }>(zone_name, inputs, options),)*
+                _ => Err(Failure::new(Kind::Value, "unknown query code")),
+            }
+        };
+    }
     dispatch!(
-        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
-        100, 101, 102, 103, 104, 105, 106, 107, 108, 109
+        op::QUERY_ISO_YEAR,
+        op::QUERY_ISO_WEEK,
+        op::QUERY_ISO_WEEKDAY,
+        op::QUERY_DAYS_IN_YEAR,
+        op::QUERY_DAYS_BEFORE_YEAR,
+        op::QUERY_DAYS_IN_QUARTER,
+        op::QUERY_DAYS_BEFORE_QUARTER,
+        op::QUERY_DAY_OF_QUARTER,
+        op::QUERY_DAYS_BEFORE_MONTH,
+        op::QUERY_DAY_OF_MONTH,
+        op::QUERY_MILLISECOND,
+        op::QUERY_LEAP_BETWEEN,
+        op::QUERY_UTC_OFFSET,
+        op::QUERY_YEAR,
+        op::QUERY_MONTH,
+        op::QUERY_DAY,
+        op::QUERY_HOUR,
+        op::QUERY_MINUTE,
+        op::QUERY_SECOND,
+        op::QUERY_MICROSECOND,
+        op::QUERY_NANOSECOND,
+        op::QUERY_WEEKDAY,
+        op::QUERY_DAY_OF_YEAR,
+        op::QUERY_DAYS_IN_MONTH,
+        op::QUERY_QUARTER,
+        op::QUERY_IS_YEAR,
+        op::QUERY_IS_QUARTER,
+        op::QUERY_IS_MONTH,
+        op::QUERY_IS_WEEKDAY,
+        op::QUERY_IS_DAY,
+        op::QUERY_IS_LONG_YEAR,
+        op::QUERY_IS_DST,
+        op::QUERY_IS_PAST,
+        op::QUERY_IS_FUTURE,
+        op::QUERY_IS_LEAP_YEAR
     )
 }
 /// Infer the output field from input fields and validated plugin arguments.

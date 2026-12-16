@@ -25,6 +25,7 @@ use rstimes_core::civil;
 use rstimes_core::date_transform;
 use rstimes_core::format::strftime_plan;
 use rstimes_core::format::temporal_output;
+use rstimes_core::opcodes;
 use rstimes_core::period;
 use rstimes_core::precision;
 use rstimes_core::range_generate;

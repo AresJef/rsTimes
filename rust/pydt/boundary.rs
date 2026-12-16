@@ -9,6 +9,7 @@ use super::movement::{calendar_target, result, shifted_days};
 use super::timezone::{builtin_with_fold, ordinary_zone, utc_offset, wall_us};
 use crate::epoch::offset_us;
 use crate::host_zone::HostRegion;
+use crate::opcodes as op;
 use pyo3::exceptions::PyOverflowError;
 use pyo3::ffi;
 use pyo3::prelude::*;
@@ -121,7 +122,7 @@ fn boundary_fields<'py>(
                 1
             }
         }
-        "W" => days = if end { 6 } else { 0 } - _pydt_calendar(value, 12)?,
+        "W" => days = if end { 6 } else { 0 } - _pydt_calendar(value, op::QUERY_WEEKDAY)?,
         "D" | "h" | "m" | "min" | "s" | "ms" | "us" | "ns" if clock => {}
         _ => {
             let (month, weekday_name) = boundary_names(unit);
@@ -139,7 +140,7 @@ fn boundary_fields<'py>(
                         "unknown period, month or weekday name",
                     ));
                 }
-                days = i64::from(weekday) - _pydt_calendar(value, 12)?;
+                days = i64::from(weekday) - _pydt_calendar(value, op::QUERY_WEEKDAY)?;
             } else {
                 return Err(crate::error_context::value_error(
                     "unknown period or month name",
@@ -226,6 +227,22 @@ pub(super) fn _pydt_boundary<'py>(
     build_selected(&value.get_type(), fields, &zone, fold)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BoundaryKind {
+    Year,
+    Quarter,
+    Month,
+    Week,
+    Day,
+    Hour,
+    Minute,
+    Second,
+    Millisecond,
+    Exact,
+    NamedMonth,
+    NamedWeekday,
+}
+
 /// Inspect native fields directly; regional boundaries additionally confirm validity.
 #[pyfunction]
 pub(super) fn _pydt_is_boundary(
@@ -237,22 +254,22 @@ pub(super) fn _pydt_is_boundary(
     // Classify once. The same compact kind drives validation, clock precision
     // and the final calendar predicate; names are looked up only on this miss.
     let (kind, named_month, named_weekday) = match unit {
-        "Y" => (0, 0, -1),
-        "Q" => (1, 0, -1),
-        "M" => (2, 0, -1),
-        "W" => (3, 0, -1),
-        "D" => (4, 0, -1),
-        "h" => (5, 0, -1),
-        "m" | "min" => (6, 0, -1),
-        "s" => (7, 0, -1),
-        "ms" => (8, 0, -1),
-        "us" | "ns" => (9, 0, -1),
+        "Y" => (BoundaryKind::Year, 0, -1),
+        "Q" => (BoundaryKind::Quarter, 0, -1),
+        "M" => (BoundaryKind::Month, 0, -1),
+        "W" => (BoundaryKind::Week, 0, -1),
+        "D" => (BoundaryKind::Day, 0, -1),
+        "h" => (BoundaryKind::Hour, 0, -1),
+        "m" | "min" => (BoundaryKind::Minute, 0, -1),
+        "s" => (BoundaryKind::Second, 0, -1),
+        "ms" => (BoundaryKind::Millisecond, 0, -1),
+        "us" | "ns" => (BoundaryKind::Exact, 0, -1),
         _ => {
             let (month, weekday) = boundary_names(unit);
             if month >= 1 {
-                (10, month, weekday)
+                (BoundaryKind::NamedMonth, month, weekday)
             } else if clock && weekday >= 0 {
-                (11, month, weekday)
+                (BoundaryKind::NamedWeekday, month, weekday)
             } else {
                 return Err(crate::error_context::value_error(
                     "unknown or empty period, month or weekday name",
@@ -260,12 +277,22 @@ pub(super) fn _pydt_is_boundary(
             }
         }
     };
-    if !clock && (4..=9).contains(&kind) {
+    if !clock
+        && matches!(
+            kind,
+            BoundaryKind::Day
+                | BoundaryKind::Hour
+                | BoundaryKind::Minute
+                | BoundaryKind::Second
+                | BoundaryKind::Millisecond
+                | BoundaryKind::Exact
+        )
+    {
         return Err(crate::error_context::value_error(
             "first/last queries require a calendar period or month name",
         ));
     }
-    if clock && kind == 9 {
+    if clock && kind == BoundaryKind::Exact {
         return Ok(true);
     }
     if clock {
@@ -279,13 +306,13 @@ pub(super) fn _pydt_is_boundary(
         }
         let us = value.get_microsecond();
         let matches = match kind {
-            8 => return Ok(us % 1000 == if end { 999 } else { 0 }),
-            7 => us == if end { 999_999 } else { 0 },
-            6 => {
+            BoundaryKind::Millisecond => return Ok(us % 1000 == if end { 999 } else { 0 }),
+            BoundaryKind::Second => us == if end { 999_999 } else { 0 },
+            BoundaryKind::Minute => {
                 us == if end { 999_999 } else { 0 }
                     && value.get_second() == if end { 59 } else { 0 }
             }
-            5 => {
+            BoundaryKind::Hour => {
                 us == if end { 999_999 } else { 0 }
                     && value.get_second() == if end { 59 } else { 0 }
                     && value.get_minute() == if end { 59 } else { 0 }
@@ -300,7 +327,10 @@ pub(super) fn _pydt_is_boundary(
         if !matches {
             return Ok(false);
         }
-        if (4..=7).contains(&kind) {
+        if matches!(
+            kind,
+            BoundaryKind::Day | BoundaryKind::Hour | BoundaryKind::Minute | BoundaryKind::Second
+        ) {
             return Ok(true);
         }
     }
@@ -317,7 +347,7 @@ pub(super) fn _pydt_is_boundary(
 #[inline(always)]
 fn calendar_boundary_matches(
     value: &Bound<'_, PyDateTime>,
-    kind: i32,
+    kind: BoundaryKind,
     named_month: i32,
     named_weekday: i32,
     end: bool,
@@ -342,15 +372,17 @@ fn calendar_boundary_matches(
             .rem_euclid(7)
     };
     match kind {
-        0 => {
+        BoundaryKind::Year => {
             value.get_month() == if end { 12 } else { 1 }
                 && value.get_day() == if end { 31 } else { 1 }
         }
-        1 => (value.get_month() - 1) % 3 == if end { 2 } else { 0 } && month_edge(),
-        2 => month_edge(),
-        3 => weekday() == if end { 6 } else { 0 },
-        10 => i32::from(value.get_month()) == named_month && month_edge(),
-        11 => weekday() == i64::from(named_weekday),
+        BoundaryKind::Quarter => {
+            (value.get_month() - 1) % 3 == if end { 2 } else { 0 } && month_edge()
+        }
+        BoundaryKind::Month => month_edge(),
+        BoundaryKind::Week => weekday() == if end { 6 } else { 0 },
+        BoundaryKind::NamedMonth => i32::from(value.get_month()) == named_month && month_edge(),
+        BoundaryKind::NamedWeekday => weekday() == i64::from(named_weekday),
         _ => false,
     }
 }
@@ -361,12 +393,13 @@ fn regional_is_boundary(
     value: &Bound<'_, PyDateTime>,
     unit: &str,
     end: bool,
-    kind: i32,
+    kind: BoundaryKind,
     named_month: i32,
     named_weekday: i32,
 ) -> PyResult<bool> {
-    if kind == 11 && _pydt_calendar(value, 12)? != i64::from(named_weekday)
-        || kind == 10 && i32::from(value.get_month()) != named_month
+    if kind == BoundaryKind::NamedWeekday
+        && _pydt_calendar(value, op::QUERY_WEEKDAY)? != i64::from(named_weekday)
+        || kind == BoundaryKind::NamedMonth && i32::from(value.get_month()) != named_month
     {
         return Ok(false);
     }
@@ -387,7 +420,13 @@ fn regional_is_boundary(
         wall_us(first),
         wall_us(last),
         end,
-        (5..=8).contains(&kind),
+        matches!(
+            kind,
+            BoundaryKind::Hour
+                | BoundaryKind::Minute
+                | BoundaryKind::Second
+                | BoundaryKind::Millisecond
+        ),
     )?
     else {
         return Ok(false);
@@ -480,7 +519,7 @@ pub(super) fn _pydt_round<'py>(
     let mut q = clock / factor;
     let r = clock % factor;
     match mode {
-        0 => {
+        op::ROUNDING_NEAREST => {
             // Every sub-day factor occurs an even number of times per day.
             // Only a noon tie needs the epoch day's parity, including pre-1970.
             let odd = r * 2 == factor
@@ -499,12 +538,12 @@ pub(super) fn _pydt_round<'py>(
                 q += 1;
             }
         }
-        1 => {
+        op::ROUNDING_CEIL => {
             if r != 0 {
                 q += 1;
             }
         }
-        2 => {}
+        op::ROUNDING_FLOOR => {}
         _ => return Err(crate::error_context::value_error("invalid rounding mode")),
     }
     if r == 0 {

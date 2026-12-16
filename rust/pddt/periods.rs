@@ -3,6 +3,7 @@ use super::common::{pack, pack_error, pack_tick};
 use crate::epoch::{Unit, Zone};
 use crate::error_context::period_error;
 use crate::host_zone::HostRegion;
+use crate::opcodes as op;
 use crate::period::{BoundaryGrid, Driver, Operation};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -74,7 +75,7 @@ fn _pddt_period<'py>(
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date source buffer"));
     }
-    let period = Period::parse(token, mode >= 2).map_err(period_error)?;
+    let period = Period::parse(token, mode >= op::BOUNDARY_START).map_err(period_error)?;
     let unit = crate::epoch::parse_unit(unit)?;
     let zone = zone.filter(|v| !v.is_none());
     apply(
@@ -330,7 +331,7 @@ fn _pddt_round<'py>(
     entry: &str,
 ) -> PyResult<Output<'py>> {
     let data = data.as_slice()?;
-    if !data.len().is_multiple_of(8) || step <= 0 || mode > 2 {
+    if !data.len().is_multiple_of(8) || step <= 0 || mode > op::ROUNDING_FLOOR {
         return Err(crate::error_context::value_error(
             "invalid rounding grid or mode",
         ));

@@ -2,6 +2,7 @@
 
 use super::fields::parts;
 use super::inputs::Integer;
+use crate::opcodes as op;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyDateTime;
@@ -39,7 +40,17 @@ pub(super) fn _pydt_name_matches(
     // displayed __class__. A non-string keeps the original integer protocol.
     let token = match token.cast::<pyo3::types::PyString>() {
         Ok(text) => text.to_str()?,
-        Err(_) => return _pydt_matches(value, if weekday { 4 } else { 3 }, token.extract()?),
+        Err(_) => {
+            return _pydt_matches(
+                value,
+                if weekday {
+                    op::QUERY_IS_WEEKDAY
+                } else {
+                    op::QUERY_IS_MONTH
+                },
+                token.extract()?,
+            );
+        }
     };
     let actual = if weekday {
         (crate::calendar::ordinal(
@@ -134,36 +145,18 @@ pub(super) fn _pydt_is_leap_year(value: &Bound<'_, PyAny>) -> PyResult<bool> {
 /// Read calendar facts from the same Gregorian helpers used by Delta and Parser.
 #[pyfunction]
 pub(super) fn _pydt_calendar(value: &Bound<'_, PyDateTime>, query: u8) -> PyResult<i64> {
-    let f = parts(value);
-    let [y, m, d, _, _, _, _] = f;
-    // Simple facts need no ordinal lookup. Compute date positions only in the
-    // branches that use them, rather than before selecting the requested fact.
-    let start = || crate::calendar::ordinal(y, 1, 1);
-    let qmonth = (m - 1) / 3 * 3 + 1;
-    let qstart = || crate::calendar::ordinal(y, qmonth, 1);
-    let ordinal = || crate::calendar::ordinal(y, m, d);
-    Ok(match query {
-        0 => (m - 1) / 3 + 1,
-        1 => 365 + i64::from(crate::calendar::leap(y)),
-        2 => start() - 1,
-        3 => ordinal() - start() + 1,
-        4 => (qmonth..qmonth + 3)
-            .map(|month| crate::calendar::days_in_month(y, month))
-            .sum(),
-        5 => qstart() - start(),
-        6 => ordinal() - qstart() + 1,
-        7 => crate::calendar::days_in_month(y, m),
-        8 => crate::calendar::ordinal(y, m, 1) - start(),
-        9 => d,
-        10 => i64::from(crate::calendar::leap(y)),
-        11 => i64::from(
-            crate::calendar_query::long_year(y)
-                .map_err(crate::error_context::calendar_query_error)?,
-        ),
-        12 => (ordinal() - 1) % 7,
-        _ => {
-            return Err(crate::error_context::runtime("unknown Pydt calendar query"));
+    let [year, month, day, ..] = parts(value);
+    crate::calendar_query::field_fact(
+        query,
+        [year, month, day],
+        || Ok(crate::calendar::ordinal(year, month, day)),
+        None,
+    )
+    .map_err(|error| match error {
+        crate::calendar_query::Error::Internal(_) => {
+            crate::error_context::runtime("unknown Pydt calendar query")
         }
+        other => crate::error_context::calendar_query_error(other),
     })
 }
 
@@ -183,8 +176,8 @@ pub(super) fn _pydt_leaps(value: &Bound<'_, PyDateTime>, year: Integer) -> PyRes
 pub(super) fn _pydt_flag(value: &Bound<'_, PyDateTime>, query: u8) -> PyResult<bool> {
     let year = i64::from(value.get_year());
     match query {
-        2 => Ok(crate::calendar::leap(year)),
-        3 => crate::calendar_query::long_year(year)
+        op::QUERY_IS_LEAP_YEAR => Ok(crate::calendar::leap(year)),
+        op::QUERY_IS_LONG_YEAR => crate::calendar_query::long_year(year)
             .map_err(crate::error_context::calendar_query_error),
         _ => Err(crate::error_context::runtime("unknown Pydt boolean query")),
     }
@@ -198,11 +191,11 @@ pub(super) fn _pydt_matches(
     expected: Integer,
 ) -> PyResult<bool> {
     let actual = match query {
-        0 => i64::from(value.get_year()),
-        1 => _pydt_calendar(value, 0)?,
-        2 => i64::from(value.get_day()),
-        3 => i64::from(value.get_month()),
-        4 => _pydt_calendar(value, 12)?,
+        op::QUERY_IS_YEAR => i64::from(value.get_year()),
+        op::QUERY_IS_QUARTER => _pydt_calendar(value, op::QUERY_QUARTER)?,
+        op::QUERY_IS_DAY => i64::from(value.get_day()),
+        op::QUERY_IS_MONTH => i64::from(value.get_month()),
+        op::QUERY_IS_WEEKDAY => _pydt_calendar(value, op::QUERY_WEEKDAY)?,
         _ => return Err(crate::error_context::runtime("unknown calendar field")),
     };
     Ok(actual == expected.0)

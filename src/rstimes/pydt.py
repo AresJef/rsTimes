@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+from ._core import opcodes as _op
 from datetime import datetime, date as _date, time as _time, timezone
 from time import struct_time as _struct_time
 from types import NotImplementedType
@@ -2469,7 +2470,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-second-grid
         """
         try:
-            return _pydt_round(self, freq, 0)
+            return _pydt_round(self, freq, _op.ROUNDING_NEAREST)
         except Exception as error:
             _raise_argument_context(error, "Pydt.round", "arguments", None)
 
@@ -2504,7 +2505,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-second-grid
         """
         try:
-            return _pydt_round(self, freq, 1)
+            return _pydt_round(self, freq, _op.ROUNDING_CEIL)
         except Exception as error:
             _raise_argument_context(error, "Pydt.ceil", "arguments", None)
 
@@ -2539,7 +2540,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-second-grid
         """
         try:
-            return _pydt_round(self, freq, 2)
+            return _pydt_round(self, freq, _op.ROUNDING_FLOOR)
         except Exception as error:
             _raise_argument_context(error, "Pydt.floor", "arguments", None)
 

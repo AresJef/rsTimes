@@ -2,6 +2,7 @@
 use super::finish::{Failure, Kind};
 use crate::boundary_count::{self, BoundaryIndex, Bucket, CalendarIndex, FixedIndex, TickBucket};
 use crate::epoch::Unit;
+use crate::opcodes as op;
 use crate::parser::config::NativeRules;
 use crate::parser::fields::{Lenient, Nano, Precision};
 use crate::parser::text::UnicodeVersion;
@@ -98,9 +99,9 @@ pub struct ColumnOptions {
 }
 fn roles(options: &ColumnOptions) -> Result<Plan, Failure> {
     if options.version != crate::wire::VERSION
-        || options.storage > 2
-        || (options.storage == 1) != options.numpy.is_some()
-        || (options.storage != 1 && options.aware)
+        || options.storage > op::STORAGE_BINARY
+        || (options.storage == op::STORAGE_NUMPY) != options.numpy.is_some()
+        || (options.storage != op::STORAGE_NUMPY && options.aware)
     {
         return Err(Failure::new(
             Kind::Value,
@@ -133,11 +134,11 @@ fn target_schema(
     options: &ColumnOptions,
 ) -> Result<Option<Unit>, Failure> {
     match (options.storage, dtype) {
-        (2, DataType::Binary) => Ok(()),
-        (1, DataType::Int64) if options.numpy.is_some() => {
+        (op::STORAGE_BINARY, DataType::Binary) => Ok(()),
+        (op::STORAGE_NUMPY, DataType::Int64) if options.numpy.is_some() => {
             check_column_domain(source_aware, options.aware)
         }
-        (0, DataType::Datetime(_, zone)) => {
+        (op::STORAGE_NATIVE, DataType::Datetime(_, zone)) => {
             if zone.is_some() == source_aware {
                 Ok(())
             } else {
@@ -147,7 +148,7 @@ fn target_schema(
                 ))
             }
         }
-        (0, DataType::Date) => {
+        (op::STORAGE_NATIVE, DataType::Date) => {
             if source_aware {
                 Err(Failure::new(
                     Kind::Type,
@@ -157,8 +158,11 @@ fn target_schema(
                 Ok(())
             }
         }
-        (0, DataType::String | DataType::Null | DataType::Float32 | DataType::Float64) => Ok(()),
-        (0, dtype) if dtype.is_integer() => Ok(()),
+        (
+            op::STORAGE_NATIVE,
+            DataType::String | DataType::Null | DataType::Float32 | DataType::Float64,
+        ) => Ok(()),
+        (op::STORAGE_NATIVE, dtype) if dtype.is_integer() => Ok(()),
         _ => Err(Failure::new(
             Kind::Type,
             "targets require dates, text or numeric seconds; Boolean/duration/binary values are not dates",
@@ -577,7 +581,11 @@ pub fn execute_numpy_ticks(
     check_column_domain(source_aware, target_aware)?;
     let target_unit = numpy_unit(numpy)?;
     let (code, multiplier) = numpy;
-    if matches!(code, 7..=10) && multiplier == 1 {
+    if (rstimes_core::epoch::NumpyUnit::Second as i32
+        ..=rstimes_core::epoch::NumpyUnit::Nanosecond as i32)
+        .contains(&code)
+        && multiplier == 1
+    {
         let values = ticks.map(|value| (value != i64::MIN).then_some(value));
         plan.physical(source, source_unit, values, target_unit, false)
     } else {
@@ -613,7 +621,7 @@ pub fn execute(
     let numpy_unit = target_schema(target.dtype(), aware, options)?;
     let type_error = |e: PolarsError| Failure::new(Kind::Type, e.to_string());
     match (options.storage, target.dtype()) {
-        (2, DataType::Binary) => {
+        (op::STORAGE_BINARY, DataType::Binary) => {
             let values =
                 target
                     .binary()
@@ -629,21 +637,25 @@ pub fn execute(
                     });
             plan.epochs(source, unit, values, scalar)
         }
-        (1, DataType::Int64) => {
+        (op::STORAGE_NUMPY, DataType::Int64) => {
             let (code, multiplier) = options
                 .numpy
                 .ok_or_else(|| Failure::new(Kind::Value, "missing NumPy target unit"))?;
             let target_unit =
                 numpy_unit.ok_or_else(|| Failure::new(Kind::Value, "missing NumPy target unit"))?;
             let values = target.i64().map_err(type_error)?;
-            if matches!(code, 7..=10) && multiplier == 1 {
+            if (rstimes_core::epoch::NumpyUnit::Second as i32
+                ..=rstimes_core::epoch::NumpyUnit::Nanosecond as i32)
+                .contains(&code)
+                && multiplier == 1
+            {
                 physical_i64(plan, source, unit, values, target_unit, options)
             } else {
                 let values = numpy_epochs(values.iter(), code, multiplier);
                 plan.epochs(source, unit, values, scalar)
             }
         }
-        (0, DataType::Datetime(target_unit, _)) => {
+        (op::STORAGE_NATIVE, DataType::Datetime(target_unit, _)) => {
             let values = target.datetime().map_err(type_error)?.physical();
             physical_i64(
                 plan,
@@ -654,7 +666,7 @@ pub fn execute(
                 options,
             )
         }
-        (0, DataType::Date) => {
+        (op::STORAGE_NATIVE, DataType::Date) => {
             // Every signed32 day fits exactly in signed64 seconds.
             let values = target
                 .date()
@@ -664,7 +676,7 @@ pub fn execute(
                 .map(|value| value.map(|days| i64::from(days) * 86_400));
             plan.physical(source, unit, values, Unit::Second, scalar)
         }
-        (0, DataType::Int64) if !aware => physical_i64(
+        (op::STORAGE_NATIVE, DataType::Int64) if !aware => physical_i64(
             plan,
             source,
             unit,
@@ -672,7 +684,7 @@ pub fn execute(
             Unit::Second,
             options,
         ),
-        (0, DataType::Int64) => {
+        (op::STORAGE_NATIVE, DataType::Int64) => {
             let values =
                 target
                     .i64()
@@ -688,7 +700,7 @@ pub fn execute(
                     });
             plan.epochs(source, unit, values, scalar)
         }
-        (0, DataType::Null) => plan.epochs(
+        (op::STORAGE_NATIVE, DataType::Null) => plan.epochs(
             source,
             unit,
             std::iter::repeat_with(|| Ok(None)).take(target.len()),
@@ -722,7 +734,7 @@ fn physical_i64(
     options: &ColumnOptions,
 ) -> Result<Series, Failure> {
     // Only NumPy datetime ticks use MIN as an in-band missing sentinel.
-    let valid = |value| options.storage != 1 || value != i64::MIN;
+    let valid = |value| options.storage != op::STORAGE_NUMPY || value != i64::MIN;
     if values.null_count() == 0 {
         let values = values
             .into_no_null_iter()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+from .._core import opcodes as _op
 from collections.abc import Mapping
 from polars.plugins import register_plugin_function
 from typing import TYPE_CHECKING, cast, overload
@@ -228,7 +229,7 @@ def _binary_eager(owner, other, subtract=False, reflected=False, named=False):
             if named:
                 raise _own_error(TypeError("requires actual Delta values or a strict equal-length Delta collection"), "delta", other)
             return NotImplemented
-        if named and operand.kind != 1:
+        if named and operand.kind != _op.OPERAND_DELTA:
             raise _own_error(TypeError("requires actual Delta values"), "delta", other)
         result_only = False
         if operand.scalar_dynamic:
@@ -238,15 +239,15 @@ def _binary_eager(owner, other, subtract=False, reflected=False, named=False):
             if result is NotImplemented:
                 raise TypeError("the actual arithmetic callback returned NotImplemented")
             operand = _prepare_arithmetic(result, entry, True)
-            if operand is None or operand.kind != 3 or operand.dynamic:
+            if operand is None or operand.kind != _op.OPERAND_DATE or operand.dynamic:
                 raise TypeError("a named arithmetic callback must return an equal-length date collection")
             result_only = True
-        if operand.kind == 3 and not subtract and not result_only:
+        if operand.kind == _op.OPERAND_DATE and not subtract and not result_only:
             return NotImplemented
         cls = type(actual) if isinstance(actual, _bindings.public) else _bindings.public
-        output = pl.Series if operand.kind == 3 and not result_only else _bindings.public if cls is _bindings.public else pl.Series
+        output = pl.Series if operand.kind == _op.OPERAND_DATE and not result_only else _bindings.public if cls is _bindings.public else pl.Series
         result = _pldt_binary(source, operand, output, subtract, entry, result_only, pl.Series, _callback_arithmetic_result)
-        return result if output is _bindings.public or operand.kind == 3 and not result_only else cls(result)
+        return result if output is _bindings.public or operand.kind == _op.OPERAND_DATE and not result_only else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "other", other)
 
@@ -255,7 +256,7 @@ def _delta_expression(source, delta, subtract):
     entry = "Pldt.sub_delta" if subtract else "Pldt.add_delta"
     try:
         operand = _prepare_arithmetic(delta, entry, subtract, named=True)
-        if operand is None or operand.kind != 1:
+        if operand is None or operand.kind != _op.OPERAND_DELTA:
             raise _own_error(TypeError("requires actual Delta values"), "delta", delta)
         if operand.dynamic:
             raise _own_error(TypeError("dynamic Python arithmetic is not supported by native Expr"), "delta", delta)

@@ -12,6 +12,7 @@ use super::timezone::{
 };
 use crate::epoch::offset_us;
 use crate::host_zone::{HostRegion, custom_candidates_from_validity};
+use crate::opcodes as op;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
@@ -294,7 +295,7 @@ pub(super) fn _pydt_move<'py>(
             let target = selector(selection, true)?;
             if target >= 0 {
                 days = days
-                    .checked_add(target - _pydt_calendar(value, 12)?)
+                    .checked_add(target - _pydt_calendar(value, op::QUERY_WEEKDAY)?)
                     .ok_or_else(overflow)?;
             }
         }

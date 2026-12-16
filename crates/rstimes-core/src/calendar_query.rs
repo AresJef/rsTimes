@@ -1,4 +1,5 @@
 //! Shared pure calendar facts; container, validity and timezone are adapters.
+use crate::opcodes as op;
 const DAY: i128 = 86_400_000_000_000;
 #[derive(Debug)]
 /// Failure while deriving a calendar fact.
@@ -130,7 +131,10 @@ impl LocalDay {
         target: Option<i64>,
         cached: &mut Option<DayFactCache>,
     ) -> Result<i64, Error> {
-        if matches!(Q, 10 | 23..=27) {
+        if matches!(
+            Q,
+            op::QUERY_MILLISECOND | op::QUERY_HOUR..=op::QUERY_NANOSECOND
+        ) {
             return fact::<Q>(
                 i128::from(tick) * self.unit.nanos() + self.offset_ns,
                 target,
@@ -150,12 +154,12 @@ pub fn fact<const Q: u8>(
     // Scalar clock and weekday requests need no full calendar decomposition.
     let clock = wall.rem_euclid(DAY);
     match Q {
-        10 => return Ok((clock / 1_000_000 % 1000) as i64),
-        23 => return Ok((clock / 3_600_000_000_000) as i64),
-        24 => return Ok((clock / 60_000_000_000 % 60) as i64),
-        25 => return Ok((clock / 1_000_000_000 % 60) as i64),
-        26 => return Ok((clock / 1000 % 1_000_000) as i64),
-        27 => return Ok((clock % 1000) as i64),
+        op::QUERY_MILLISECOND => return Ok((clock / 1_000_000 % 1000) as i64),
+        op::QUERY_HOUR => return Ok((clock / 3_600_000_000_000) as i64),
+        op::QUERY_MINUTE => return Ok((clock / 60_000_000_000 % 60) as i64),
+        op::QUERY_SECOND => return Ok((clock / 1_000_000_000 % 60) as i64),
+        op::QUERY_MICROSECOND => return Ok((clock / 1000 % 1_000_000) as i64),
+        op::QUERY_NANOSECOND => return Ok((clock % 1000) as i64),
         _ => {}
     }
     let ordinal = i64::try_from(wall.div_euclid(DAY) + 719_163)
@@ -168,15 +172,15 @@ fn date_fact<const Q: u8>(
     target: Option<i64>,
     cached: &mut Option<DayFactCache>,
 ) -> Result<i64, Error> {
-    if Q == 2 || Q == 28 {
-        return Ok((ordinal - 1).rem_euclid(7) + i64::from(Q == 2));
+    if Q == op::QUERY_ISO_WEEKDAY || Q == op::QUERY_WEEKDAY {
+        return Ok((ordinal - 1).rem_euclid(7) + i64::from(Q == op::QUERY_ISO_WEEKDAY));
     }
-    if Q == 103 {
+    if Q == op::QUERY_IS_WEEKDAY {
         return Ok(i64::from(Some((ordinal - 1).rem_euclid(7)) == target));
     }
     // The query is fixed in ordinary column loops, while formatted output may
     // reuse the day across different queries. Keep that identity explicit.
-    let cache_result = matches!(Q, 0 | 1 | 3..=8 | 29..=31 | 105 | 109);
+    let cache_result = matches!(Q, op::QUERY_ISO_YEAR | op::QUERY_ISO_WEEK | op::QUERY_DAYS_IN_YEAR..=op::QUERY_DAYS_BEFORE_MONTH | op::QUERY_DAY_OF_YEAR..=op::QUERY_QUARTER | op::QUERY_IS_LONG_YEAR | op::QUERY_IS_LEAP_YEAR);
     let [year, month, day] = match cached.as_ref() {
         Some(previous) if previous.ordinal == ordinal => {
             if cache_result
@@ -197,44 +201,57 @@ fn date_fact<const Q: u8>(
             fields
         }
     };
+    let result = field_fact(Q, [year, month, day], || Ok(ordinal), target)?;
+    if cache_result && let Some(previous) = cached.as_mut() {
+        previous.result = Some((Q, result));
+    }
+    Ok(result)
+}
+
+/// Resolve a date query from validated Gregorian fields. Only queries needing
+/// a day number invoke the ordinal provider.
+#[inline]
+pub fn field_fact(
+    query: u8,
+    [year, month, day]: [i64; 3],
+    ordinal: impl FnOnce() -> Result<i64, Error>,
+    target: Option<i64>,
+) -> Result<i64, Error> {
     let start = || crate::calendar::checked_ordinal(year, 1, 1).map_err(Error::Capacity);
     let quarter = (month - 1) / 3 * 3 + 1;
     let month_start = || crate::calendar::checked_ordinal(year, month, 1).map_err(Error::Capacity);
     let quarter_start =
         || crate::calendar::checked_ordinal(year, quarter, 1).map_err(Error::Capacity);
-    let result = match Q {
-        0..=2 => iso_at(year, ordinal)?[usize::from(Q)],
-        3 => 365 + i64::from(crate::calendar::leap(year)),
-        4 => start()? - 1,
-        5 => (quarter..quarter + 3)
+    Ok(match query {
+        op::QUERY_WEEKDAY => (ordinal()? - 1).rem_euclid(7),
+        op::QUERY_ISO_YEAR..=op::QUERY_ISO_WEEKDAY => iso_at(year, ordinal()?)?[usize::from(query)],
+        op::QUERY_DAYS_IN_YEAR => 365 + i64::from(crate::calendar::leap(year)),
+        op::QUERY_DAYS_BEFORE_YEAR => start()? - 1,
+        op::QUERY_DAYS_IN_QUARTER => (quarter..quarter + 3)
             .map(|m| crate::calendar::days_in_month(year, m))
             .sum(),
-        6 => quarter_start()? - start()?,
-        7 => ordinal - quarter_start()? + 1,
-        8 => month_start()? - start()?,
-        9 | 22 => day,
-        11 => i64::try_from(
+        op::QUERY_DAYS_BEFORE_QUARTER => quarter_start()? - start()?,
+        op::QUERY_DAY_OF_QUARTER => ordinal()? - quarter_start()? + 1,
+        op::QUERY_DAYS_BEFORE_MONTH => month_start()? - start()?,
+        op::QUERY_DAY_OF_MONTH | op::QUERY_DAY => day,
+        op::QUERY_LEAP_BETWEEN => i64::try_from(
             (leap_count(year) - leap_count(target.ok_or(Error::Internal("missing year target"))?))
                 .abs(),
         )
         .map_err(|_| Error::Capacity("leap count overflow"))?,
-        20 | 200 => year,
-        21 => month,
-        29 => crate::calendar::day_of_year(year, month, day),
-        30 => crate::calendar::days_in_month(year, month),
-        31 => (month - 1) / 3 + 1,
-        100 => i64::from(Some(year) == target),
-        101 => i64::from(Some((month - 1) / 3 + 1) == target),
-        102 => i64::from(Some(month) == target),
-        104 => i64::from(Some(day) == target),
-        105 => i64::from(long_year(year)?),
-        109 => i64::from(crate::calendar::leap(year)),
+        op::QUERY_YEAR | op::QUERY_INDEX_YEAR => year,
+        op::QUERY_MONTH => month,
+        op::QUERY_DAY_OF_YEAR => crate::calendar::day_of_year(year, month, day),
+        op::QUERY_DAYS_IN_MONTH => crate::calendar::days_in_month(year, month),
+        op::QUERY_QUARTER => (month - 1) / 3 + 1,
+        op::QUERY_IS_YEAR => i64::from(Some(year) == target),
+        op::QUERY_IS_QUARTER => i64::from(Some((month - 1) / 3 + 1) == target),
+        op::QUERY_IS_MONTH => i64::from(Some(month) == target),
+        op::QUERY_IS_DAY => i64::from(Some(day) == target),
+        op::QUERY_IS_LONG_YEAR => i64::from(long_year(year)?),
+        op::QUERY_IS_LEAP_YEAR => i64::from(crate::calendar::leap(year)),
         _ => return Err(Error::Internal("unknown calendar fact")),
-    };
-    if cache_result && let Some(previous) = cached.as_mut() {
-        previous.result = Some((Q, result));
-    }
-    Ok(result)
+    })
 }
 
 #[cfg(test)]
@@ -296,9 +313,15 @@ mod tests {
             let zero = crate::calendar::ordinal(0, 1, 4);
             assert_eq!(iso_at(0, zero).unwrap(), [0, 1, 2]);
             let mut memo = None;
-            assert_eq!(fact::<28>(-1, None, &mut memo).unwrap(), 2);
+            assert_eq!(
+                fact::<{ op::QUERY_WEEKDAY }>(-1, None, &mut memo).unwrap(),
+                2
+            );
             assert!(memo.is_none());
-            assert_eq!(fact::<27>(-1, None, &mut memo).unwrap(), 999);
+            assert_eq!(
+                fact::<{ op::QUERY_NANOSECOND }>(-1, None, &mut memo).unwrap(),
+                999
+            );
             assert!(memo.is_none());
         })
         .join()

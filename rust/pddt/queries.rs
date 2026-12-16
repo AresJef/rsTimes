@@ -4,6 +4,7 @@ use super::buffer::{InputBytes, run_native};
 use super::common::{NS_DAY, try_missing_mask};
 use crate::epoch::{Unit, Zone};
 use crate::error_context::calendar_query_error;
+use crate::opcodes as op;
 use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyBytes};
 
@@ -18,9 +19,9 @@ fn loop_query<'py, const Q: u8>(
     target: Option<&Integers>,
     entry: &str,
 ) -> PyResult<Output<'py>> {
-    let boolean = (100..200).contains(&Q);
+    let boolean = (op::QUERY_IS_YEAR..op::QUERY_INDEX_YEAR).contains(&Q);
     let count = data.len() / 8;
-    let fixed = if Q == 107 || Q == 108 {
+    let fixed = if Q == op::QUERY_IS_PAST || Q == op::QUERY_IS_FUTURE {
         Some(0)
     } else {
         super::common::fixed_offset(
@@ -33,7 +34,10 @@ fn loop_query<'py, const Q: u8>(
         .checked_mul(width)
         .ok_or_else(|| crate::error_context::overflow("query result is too large"))?;
     if let Some(offset) = fixed
-        && !matches!(Q, 12 | 106..=108)
+        && !matches!(
+            Q,
+            op::QUERY_UTC_OFFSET | op::QUERY_IS_DST..=op::QUERY_IS_FUTURE
+        )
     {
         let local = LocalDay::new(unit, offset);
         let target = target.map(|target| &target.0);
@@ -96,7 +100,7 @@ fn loop_query<'py, const Q: u8>(
                     return Ok(());
                 }
                 let source = i128::from(ticks) * unit.nanos();
-                if Q == 107 || Q == 108 {
+                if Q == op::QUERY_IS_PAST || Q == op::QUERY_IS_FUTURE {
                     let current = if let Some(current) = now {
                         current
                     } else {
@@ -114,17 +118,17 @@ fn loop_query<'py, const Q: u8>(
                         now = Some(current);
                         current
                     };
-                    cell[0] = u8::from(if Q == 107 {
+                    cell[0] = u8::from(if Q == op::QUERY_IS_PAST {
                         source < current
                     } else {
                         source > current
                     });
                     return Ok(());
                 }
-                if Q == 12 || Q == 106 {
+                if Q == op::QUERY_UTC_OFFSET || Q == op::QUERY_IS_DST {
                     let value = if let Some(zone) = zone {
                         if let Some(offset) = fixed {
-                            if Q == 12 {
+                            if Q == op::QUERY_UTC_OFFSET {
                                 Some(offset)
                             } else {
                                 if fixed_dst.is_none() {
@@ -138,7 +142,7 @@ fn loop_query<'py, const Q: u8>(
                             }
                         } else {
                             let (local, offset, _) = super::zones::utc_local(source, zone)?;
-                            if Q == 12 {
+                            if Q == op::QUERY_UTC_OFFSET {
                                 Some(offset)
                             } else {
                                 Some(crate::host_zone::daylight_marker(
@@ -151,7 +155,7 @@ fn loop_query<'py, const Q: u8>(
                     } else {
                         None
                     };
-                    if Q == 106 {
+                    if Q == op::QUERY_IS_DST {
                         cell[0] = u8::from(value.is_some_and(|v| v > 0));
                     } else {
                         cell.copy_from_slice(
@@ -354,7 +358,7 @@ fn dense_years<'py>(
                     break;
                 }
                 let year = local
-                    .fact::<200>(tick, None, &mut cached)
+                    .fact::<{ op::QUERY_INDEX_YEAR }>(tick, None, &mut cached)
                     .map_err(|error| QueryError::Calendar(i, error))?;
                 // At most i64 milliseconds from the epoch. An i32 year fits.
                 *out = (year as i32).to_ne_bytes();
@@ -384,7 +388,7 @@ fn _pddt_query<'py>(
     }
     let unit = crate::epoch::parse_unit(unit)?;
     let zone = zone.filter(|v| !v.is_none());
-    if query == 201 {
+    if query == op::QUERY_ISO_CALENDAR {
         let (data, mask) = iso_table(py, data, unit, zone, entry)?;
         return Ok((data.into_any(), mask));
     }
@@ -397,7 +401,7 @@ fn _pddt_query<'py>(
     }
     let target = target.as_deref();
     let ticks = data.as_chunks::<8>().0;
-    if query == 200
+    if query == op::QUERY_INDEX_YEAR
         && target.is_none()
         && !matches!(unit, Unit::Second)
         && super::common::fixed_offset(
@@ -408,9 +412,38 @@ fn _pddt_query<'py>(
     {
         return Ok((years.into_any(), None));
     }
-    macro_rules! dispatch {($($id:literal),*)=>{match query {$($id=>loop_query::<$id>(py,data,unit,zone,target,entry),)*_=>Err(crate::error_context::runtime("unknown native query"))}};}
+    macro_rules! dispatch {
+        ($($id:path),*) => {
+            match query {
+                $($id => loop_query::<{ $id }>(py, data, unit, zone, target, entry),)*
+                _ => Err(crate::error_context::runtime("unknown native query")),
+            }
+        };
+    }
     let (bytes, mask) = dispatch!(
-        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 100, 101, 102, 103, 104, 105, 106, 107, 108, 200
+        op::QUERY_ISO_YEAR,
+        op::QUERY_ISO_WEEK,
+        op::QUERY_ISO_WEEKDAY,
+        op::QUERY_DAYS_IN_YEAR,
+        op::QUERY_DAYS_BEFORE_YEAR,
+        op::QUERY_DAYS_IN_QUARTER,
+        op::QUERY_DAYS_BEFORE_QUARTER,
+        op::QUERY_DAY_OF_QUARTER,
+        op::QUERY_DAYS_BEFORE_MONTH,
+        op::QUERY_DAY_OF_MONTH,
+        op::QUERY_MILLISECOND,
+        op::QUERY_LEAP_BETWEEN,
+        op::QUERY_UTC_OFFSET,
+        op::QUERY_IS_YEAR,
+        op::QUERY_IS_QUARTER,
+        op::QUERY_IS_MONTH,
+        op::QUERY_IS_WEEKDAY,
+        op::QUERY_IS_DAY,
+        op::QUERY_IS_LONG_YEAR,
+        op::QUERY_IS_DST,
+        op::QUERY_IS_PAST,
+        op::QUERY_IS_FUTURE,
+        op::QUERY_INDEX_YEAR
     )?;
     Ok((bytes.into_any(), mask))
 }

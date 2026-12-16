@@ -1,4 +1,5 @@
 //! Common pure calendar periods, output-lattice alignment and Snap geometry.
+use crate::opcodes as op;
 use crate::zone::regional::{self, Candidates, RegionalZone, SnapCache};
 
 const NS_DAY: i128 = 86_400_000_000_000;
@@ -280,7 +281,7 @@ impl RoundGrid {
     pub fn new(step_ns: i128, mode: u8, offset_ns: i128, quantum: i128) -> Option<Self> {
         if quantum <= 0
             || step_ns <= 0
-            || mode > 2
+            || mode > op::ROUNDING_FLOOR
             || step_ns % quantum != 0
             || offset_ns % quantum != 0
         {
@@ -296,7 +297,7 @@ impl RoundGrid {
     /// Zero-offset floor can share the checked subtraction loop used by
     /// day boundaries and fractional truncation without per-row mode tests.
     pub fn floor_step(self) -> Option<i64> {
-        (self.mode == 2 && self.offset == 0).then_some(self.step)
+        (self.mode == op::ROUNDING_FLOOR && self.offset == 0).then_some(self.step)
     }
 
     /// Check alignment without materializing a result column.
@@ -325,11 +326,11 @@ impl RoundGrid {
         let remainder = wall.rem_euclid(self.step);
         let distance = self.step - remainder;
         let up = match self.mode {
-            0 => {
+            op::ROUNDING_NEAREST => {
                 remainder > distance
                     || (remainder == distance && wall.div_euclid(self.step) & 1 != 0)
             }
-            1 => remainder != 0,
+            op::ROUNDING_CEIL => remainder != 0,
             _ => false,
         };
         i128::from(tick) + i128::from(if up { distance } else { -remainder })
@@ -353,7 +354,7 @@ impl BoundaryGrid {
     pub fn new(operation: Operation, offset_ns: i128, quantum: i128) -> Option<Self> {
         let Operation::Boundary {
             period,
-            mode: mode @ (2 | 3),
+            mode: mode @ (op::BOUNDARY_START | op::BOUNDARY_END),
             query: false,
         } = operation
         else {
@@ -366,10 +367,14 @@ impl BoundaryGrid {
             Period::Tick(step) => (step, offset_ns),
             _ => return None,
         };
-        let floor = RoundGrid::new(step, 2, offset, quantum)?;
+        let floor = RoundGrid::new(step, op::ROUNDING_FLOOR, offset, quantum)?;
         Some(Self {
             floor,
-            adjustment: if mode == 3 { floor.step - 1 } else { 0 },
+            adjustment: if mode == op::BOUNDARY_END {
+                floor.step - 1
+            } else {
+                0
+            },
         })
     }
 
@@ -394,8 +399,8 @@ pub fn rounded(wall: i128, step: i128, mode: u8) -> Result<i128, Error> {
         return Ok(wall);
     }
     let up = match mode {
-        0 => r > step - r || (r == step - r && q.rem_euclid(2) != 0),
-        1 => true,
+        op::ROUNDING_NEAREST => r > step - r || (r == step - r && q.rem_euclid(2) != 0),
+        op::ROUNDING_CEIL => true,
         _ => false,
     };
     q.checked_add(i128::from(up))
@@ -404,7 +409,8 @@ pub fn rounded(wall: i128, step: i128, mode: u8) -> Result<i128, Error> {
 }
 /// Preserve true-instant direction after the caller has resolved a local grid.
 pub fn direction(value: i128, source: i128, mode: u8) -> bool {
-    (mode != 1 || value >= source) && (mode != 2 || value <= source)
+    (mode != op::ROUNDING_CEIL || value >= source)
+        && (mode != op::ROUNDING_FLOOR || value <= source)
 }
 
 #[derive(Clone, Copy)]
@@ -568,9 +574,9 @@ impl<Z: RegionalZone> Driver<Z> {
                 // A fixed month has one aligned instant for the whole interval.
                 // Both predicate adapters compare that cached instant to the source.
                 let fixed_month = self.month.is_some() && matches!(self.zone, Projection::Fixed(_));
-                if mode < 2 || (query && !fixed_month) {
+                if mode < op::BOUNDARY_START || (query && !fixed_month) {
                     let day = edge.div_euclid(NS_DAY);
-                    if mode < 2 {
+                    if mode < op::BOUNDARY_START {
                         if query {
                             return Ok((day == wall.div_euclid(NS_DAY)).then_some(source));
                         }

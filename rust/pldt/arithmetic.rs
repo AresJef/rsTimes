@@ -2,6 +2,7 @@
 use super::finish::PythonFailure;
 use crate::delta::Delta;
 use crate::epoch::Unit;
+use crate::opcodes as op;
 use crate::temporal_operand;
 use rstimes_core::delta::CanonicalRecord;
 use rstimes_polars::arithmetic::*;
@@ -82,7 +83,7 @@ fn prepare(
     let mut unit = Unit::Second;
     let mut values = Vec::new();
     let mut callbacks = Vec::new();
-    let mut selected = 0;
+    let mut selected = op::OPERAND_UNKNOWN;
     let bases = (
         py.get_type::<Delta>(),
         py.get_type::<PyDelta>(),
@@ -100,8 +101,8 @@ fn prepare(
                     scalar: bool|
      -> PyResult<()> {
         let current = kind(&value.into());
-        if current != 0 {
-            if selected != 0 && selected != current {
+        if current != op::OPERAND_UNKNOWN {
+            if selected != op::OPERAND_UNKNOWN && selected != current {
                 return Err(crate::error_context::type_error(
                     "do not mix Delta, fixed-duration and date values in one arithmetic collection",
                 ));
@@ -151,20 +152,25 @@ fn prepare(
         ));
     }
     if named {
-        selected = 1
+        selected = op::OPERAND_DELTA
     }
-    if selected == 0 {
+    if selected == op::OPERAND_UNKNOWN {
         if scalar {
-            selected = if subtract { 3 } else { 2 }
+            selected = if subtract {
+                op::OPERAND_DATE
+            } else {
+                op::OPERAND_SPAN
+            }
         } else if subtract {
-            selected = 3
+            selected = op::OPERAND_DATE
         } else {
             return Err(crate::error_context::type_error(
                 "an increment collection cannot consist only of missing values; use Delta() for no adjustment",
             ));
         }
     }
-    if selected == 1 && values.iter().any(|value| matches!(value, Wire::Missing(_))) {
+    if selected == op::OPERAND_DELTA && values.iter().any(|value| matches!(value, Wire::Missing(_)))
+    {
         return Err(crate::error_context::type_error(
             "Delta increments cannot be missing; use Delta()",
         ));
@@ -214,12 +220,16 @@ fn _pldt_operand_ticks(
 ) -> PyResult<Operand> {
     let unit = crate::date_input::scalar_unit(code)?;
     let mut values = Vec::with_capacity(source.0.len());
-    let kind = if storage == "M" { 3 } else { 2 };
+    let kind = if storage == "M" {
+        op::OPERAND_DATE
+    } else {
+        op::OPERAND_SPAN
+    };
     for value in source.0.i64().map_err(super::eager_error)?.iter() {
         values.push(match value {
             None => Wire::Missing(kind),
             Some(i64::MIN) if sentinel => Wire::Missing(kind),
-            Some(value) if kind == 3 => Wire::Date(
+            Some(value) if kind == op::OPERAND_DATE => Wire::Date(
                 super::decode_numpy_ticks(value, code, multiplier)?.nanos,
                 aware,
             ),
@@ -234,7 +244,11 @@ fn _pldt_operand_ticks(
             kind,
             unit: unit.name().into(),
             scalar: false,
-            domain: if kind == 3 { Some(aware) } else { None },
+            domain: if kind == op::OPERAND_DATE {
+                Some(aware)
+            } else {
+                None
+            },
             values,
         },
         callbacks: Vec::new(),
@@ -334,7 +348,7 @@ fn dynamic<'py>(
                         )
                     })?
                     .borrow();
-                if prepared.data.kind != 3
+                if prepared.data.kind != op::OPERAND_DATE
                     || prepared.data.values.len() != 1
                     || !prepared.callbacks.is_empty()
                 {
@@ -392,7 +406,7 @@ fn _pldt_binary<'py>(
     reader: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
-    if return_only && (operand.data.kind != 3 || operand.data.scalar) {
+    if return_only && (operand.data.kind != op::OPERAND_DATE || operand.data.scalar) {
         return Err(crate::error_context::type_error(
             "a whole-column callback must return an equal-length date collection",
         ));

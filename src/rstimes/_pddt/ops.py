@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+from .._core import opcodes as _op
 from datetime import timedelta, timezone
 from typing import Literal, TYPE_CHECKING, TypeVar, TypedDict, cast, overload
 from .. import pddt as _public
@@ -359,15 +360,15 @@ def _rounded(self: _PddtT, freq, mode, entry) -> _PddtT:
     return _finish_period_values(self, packed) if changed else self
 
 @overload
-def _calendar_query(self: object, code: Literal[200], entry: str, target: object = _UNSET, parameter: str | None = None, names: int = 0, *, error_parameter: str = "arguments") -> pd.Index: ...
+def _calendar_query(self: object, code: Literal[200], entry: str, target: object = _UNSET, parameter: str | None = None, *, error_parameter: str = "arguments") -> pd.Index: ...
 
 @overload
-def _calendar_query(self: object, code: Literal[201], entry: str, target: object = _UNSET, parameter: str | None = None, names: int = 0, *, error_parameter: str = "arguments") -> pd.DataFrame: ...
+def _calendar_query(self: object, code: Literal[201], entry: str, target: object = _UNSET, parameter: str | None = None, *, error_parameter: str = "arguments") -> pd.DataFrame: ...
 
 @overload
-def _calendar_query(self: object, code: Literal[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 100, 101, 102, 103, 104, 105, 106, 107, 108], entry: str, target: object = _UNSET, parameter: str | None = None, names: int = 0, *, error_parameter: str = "arguments") -> pd.Index: ...
+def _calendar_query(self: object, code: Literal[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 100, 101, 102, 103, 104, 105, 106, 107, 108], entry: str, target: object = _UNSET, parameter: str | None = None, *, error_parameter: str = "arguments") -> pd.Index: ...
 
-def _calendar_query(self, code, entry, target=_UNSET, parameter=None, names=0, *, error_parameter="arguments"):
+def _calendar_query(self, code, entry, target=_UNSET, parameter=None, *, error_parameter="arguments"):
     try:
         prepared=None if target is _UNSET else _component(target,len(self),entry,f"is_{parameter}",0,parameter)
         source=_snapshot_ticks(self.asi8, native_fallback=True)
@@ -375,10 +376,10 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, names=0, *
         packed,mask=_pddt_query(source,unit,self.tz,code,entry,prepared)
         if type(packed) is bytearray:
             return pd.Index(_read_ticks(packed, "int32"),name=self.name)
-        if 100<=code<200:
+        if _op.QUERY_IS_YEAR <= code < _op.QUERY_INDEX_YEAR:
             return pd.Index(_boolean_ticks(packed),name=entry.rsplit(".",1)[-1])
         missing=None if mask is None else _boolean_ticks(mask)
-        if code==201:
+        if code == _op.QUERY_ISO_CALENDAR:
             count = len(packed) // 16
             columns = {}
             for name, dtype, offset in (("year", "int64", 0), ("week", "uint32", count * 8),
@@ -387,7 +388,7 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, names=0, *
                 columns[name] = _native_integer_array(values, dtype, missing)
             return pd.DataFrame(columns, index=self, copy=False)
         values=_int_ticks(packed)
-        if code==200:
+        if code == _op.QUERY_INDEX_YEAR:
             if missing is not None:
                 values=values.astype("float64");values[missing]=np.nan
             elif (unit!="s" if type(unit) is str else str.__eq__(unit,"s") is False) or len(values)==0 or (values.min()>=-2**31 and values.max()<2**31):
@@ -454,6 +455,22 @@ def _native_integer_array(values, dtype, missing):
     validity = np.zeros(data.size, dtype="bool") if missing is None else missing.copy()
     return pd.arrays.IntegerArray(data, validity, copy=False)
 
+_NUMERIC_SECONDS = 0
+_NUMERIC_MICROSECONDS = 1
+_NUMERIC_ORDINAL = 2
+_NUMERIC_TIMESTAMP = 3
+_NUMERIC_TIMEDF = 4
+_NUMERIC_UTC_TIMEDF = 5
+_OBJECT_DATETIME = 0
+_OBJECT_DATE = 1
+_OBJECT_TIME = 2
+_OBJECT_TIMETZ = 3
+_OBJECT_TZNAME = 4
+_OBJECT_ISOFORMAT = 5
+_OBJECT_CTIME = 6
+_OBJECT_MONTH_NAME = 7
+_OBJECT_WEEKDAY_NAME = 8
+
 @overload
 def _numeric_export(self: object, kind: Literal[0, 1, 2, 3], entry: str, utc: object = False) -> pd.Index: ...
 
@@ -462,24 +479,24 @@ def _numeric_export(self: object, kind: Literal[4, 5], entry: str, utc: object =
 
 def _numeric_export(self, kind, entry, utc: object = False):
     try:
-        use_utc = _boolean(utc, entry, "utc") if kind in (0, 1) else False
+        use_utc = _boolean(utc, entry, "utc") if kind in (_NUMERIC_SECONDS, _NUMERIC_MICROSECONDS) else False
         packed,mask=_pddt_export(_snapshot_ticks(self.asi8),self.unit,self.tz,kind,entry, use_utc)
-        values=_read_ticks(packed, "float64" if kind in (0,3) else "int64")
+        values=_read_ticks(packed, "float64" if kind in (_NUMERIC_SECONDS,_NUMERIC_TIMESTAMP) else "int64")
         missing=None if mask is None else _boolean_ticks(mask)
-        if kind>=4:
+        if kind>=_NUMERIC_TIMEDF:
             values=values.reshape((-1,9))
             columns={}
             for i,(name,dtype) in enumerate(zip(_TM_KEYS,_TM_DTYPES)):
                 columns[name] = _native_integer_array(values[:, i], dtype, missing)
             return pd.DataFrame(columns, index=pd.RangeIndex(len(self)), copy=False)
         name=("seconds","microseconds","ordinal","timestamp")[kind]
-        if kind not in (0,3):
+        if kind not in (_NUMERIC_SECONDS,_NUMERIC_TIMESTAMP):
             values = _native_integer_array(values, "int64", missing)
         return cast("pd.Index", pd.Index(values, name=name))
     except Exception as error:
         _raise_argument_context(
-            error, entry, "utc" if kind in (0, 1) else "data",
-            utc if kind in (0, 1) else self,
+            error, entry, "utc" if kind in (_NUMERIC_SECONDS, _NUMERIC_MICROSECONDS) else "data",
+            utc if kind in (_NUMERIC_SECONDS, _NUMERIC_MICROSECONDS) else self,
         )
 
 @overload
@@ -490,12 +507,12 @@ def _object_export(self: object, kind: Literal[4, 5, 6, 7, 8], entry: str, optio
 
 def _object_export(self,kind,entry,option=None,timespec=None):
     try:
-        values=_pddt_objects(_snapshot_ticks(self.asi8),self.unit,self.tz,kind,entry,Pydt if kind==0 else None,option,timespec)
-        if kind<=3:
+        values=_pddt_objects(_snapshot_ticks(self.asi8),self.unit,self.tz,kind,entry,Pydt if kind==_OBJECT_DATETIME else None,option,timespec)
+        if kind<=_OBJECT_TIMETZ:
             return np.asarray(values,dtype=object)
-        return pd.Index(values,dtype=object if kind==4 else None,name="tzname" if kind==4 else self.name)
+        return pd.Index(values,dtype=object if kind==_OBJECT_TZNAME else None,name="tzname" if kind==_OBJECT_TZNAME else self.name)
     except Exception as error:
         _raise_argument_context(
-            error, entry, "locale" if kind in (7, 8) else "data",
-            option if kind in (7, 8) else self,
+            error, entry, "locale" if kind in (_OBJECT_MONTH_NAME, _OBJECT_WEEKDAY_NAME) else "data",
+            option if kind in (_OBJECT_MONTH_NAME, _OBJECT_WEEKDAY_NAME) else self,
         )

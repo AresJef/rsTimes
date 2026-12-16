@@ -3,6 +3,7 @@ use super::arguments::Column;
 use super::common::{NS_DAY, pack};
 use crate::delta::Delta;
 use crate::epoch::{Unit, Zone};
+use crate::opcodes as op;
 pub(super) use crate::temporal_operand::numpy_code;
 use crate::temporal_operand::{Value, column_callback, native_span, overridden, read, span_scale};
 use pyo3::prelude::*;
@@ -20,7 +21,7 @@ pub(super) struct Operand {
 impl Operand {
     #[getter]
     fn date(&self) -> bool {
-        self.kind == 3
+        self.kind == op::OPERAND_DATE
     }
 }
 impl Operand {
@@ -33,9 +34,9 @@ impl Operand {
 }
 fn kind(v: &Value) -> u8 {
     match v {
-        Value::Delta(_) => 1,
-        Value::Span(_) => 2,
-        Value::Date(_, _) => 3,
+        Value::Delta(_) => op::OPERAND_DELTA,
+        Value::Span(_) => op::OPERAND_SPAN,
+        Value::Date(_, _) => op::OPERAND_DATE,
         Value::Missing(kind) => *kind,
     }
 }
@@ -86,7 +87,7 @@ fn _pddt_operand<'py>(
             let ticks = i64::from_ne_bytes(raw);
             let value = if storage == Some("M") {
                 if validity.missing(i, ticks) {
-                    Value::Missing(3)
+                    Value::Missing(op::OPERAND_DATE)
                 } else {
                     Value::Date(
                         crate::epoch::native_datetime_ticks(ticks, code, multiplier)?.nanos,
@@ -94,7 +95,7 @@ fn _pddt_operand<'py>(
                     )
                 }
             } else if validity.missing(i, ticks) {
-                Value::Missing(2)
+                Value::Missing(op::OPERAND_SPAN)
             } else {
                 native_span(ticks, duration_scale).map_err(|e| {
                     crate::error_context::location(py, e, entry, &format!("other[{i}]"))
@@ -104,7 +105,11 @@ fn _pddt_operand<'py>(
         }
         return Ok(Some(Operand {
             values: Column::Values(values),
-            kind: if storage == Some("M") { 3 } else { 2 },
+            kind: if storage == Some("M") {
+                op::OPERAND_DATE
+            } else {
+                op::OPERAND_SPAN
+            },
             unit,
             date_domain: if storage == Some("M") {
                 Some(source_zone.is_some_and(|v| !v.is_none()))
@@ -139,8 +144,12 @@ fn _pddt_operand<'py>(
                     return Ok(None);
                 }
             }
-            let kind = if matches!(value, Value::Missing(0)) {
-                if subtract { 3 } else { 2 }
+            let kind = if matches!(value, Value::Missing(op::OPERAND_UNKNOWN)) {
+                if subtract {
+                    op::OPERAND_DATE
+                } else {
+                    op::OPERAND_SPAN
+                }
             } else {
                 kind(&value)
             };
@@ -170,7 +179,7 @@ fn _pddt_operand<'py>(
     }
     let iterator = data.try_iter().map_err(crate::error_context::external)?;
     let mut values = Vec::with_capacity(length);
-    let mut selected = 0;
+    let mut selected = op::OPERAND_UNKNOWN;
     let mut callbacks = Vec::new();
     let bases = (
         py.get_type::<Delta>(),
@@ -204,8 +213,8 @@ fn _pddt_operand<'py>(
         if let Some(name) = callback {
             callbacks.push((i, value.clone().unbind(), name));
         }
-        if kind != 0 {
-            if selected != 0 && selected != kind {
+        if kind != op::OPERAND_UNKNOWN {
+            if selected != op::OPERAND_UNKNOWN && selected != kind {
                 return Err(crate::error_context::type_error(
                     "do not mix date, duration and Delta values in one arithmetic operand column",
                 ));
@@ -219,15 +228,15 @@ fn _pddt_operand<'py>(
             "operand collection length must equal source dates",
         ));
     }
-    if selected == 0 {
+    if selected == op::OPERAND_UNKNOWN {
         if !subtract {
             return Err(crate::error_context::type_error(
                 "an arithmetic increment column cannot consist only of missing values; use Delta() for no calendar adjustment",
             ));
         }
-        selected = 3;
+        selected = op::OPERAND_DATE;
     }
-    if selected == 1 && values.iter().any(|v| matches!(v, Value::Missing(_))) {
+    if selected == op::OPERAND_DELTA && values.iter().any(|v| matches!(v, Value::Missing(_))) {
         return Err(crate::error_context::type_error(
             "Delta increments cannot be missing; use Delta() for no adjustment",
         ));
@@ -393,19 +402,19 @@ fn binary<'py, const DYNAMIC: bool>(
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date source buffer"));
     }
-    if operand.kind == 3 && !subtract {
+    if operand.kind == op::OPERAND_DATE && !subtract {
         return Err(crate::error_context::type_error(
             "adding two dates has no date meaning",
         ));
     }
     let unit = crate::epoch::parse_unit(unit)?;
-    let selected = if operand.kind == 3 {
+    let selected = if operand.kind == op::OPERAND_DATE {
         unit.max(operand.unit)
     } else {
         unit
     };
     let zone = zone.filter(|v| !v.is_none());
-    if operand.kind == 3
+    if operand.kind == op::OPERAND_DATE
         && operand
             .date_domain
             .is_some_and(|aware| aware != zone.is_some())
@@ -414,7 +423,7 @@ fn binary<'py, const DYNAMIC: bool>(
             "cannot subtract timezone-aware and timezone-naive date domains",
         ));
     }
-    let fixed = if operand.kind == 1 {
+    let fixed = if operand.kind == op::OPERAND_DELTA {
         super::common::fixed_offset(
             py,
             &zone.map_or(Zone::Naive, |v| Zone::Object(v.clone().unbind())),
@@ -572,7 +581,12 @@ fn binary<'py, const DYNAMIC: bool>(
         out.push(Some(value));
     }
     let packed = pack(py, &out, selected, true, entry)?;
-    Ok((packed, selected.name(), operand.kind == 3, changed))
+    Ok((
+        packed,
+        selected.name(),
+        operand.kind == op::OPERAND_DATE,
+        changed,
+    ))
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {

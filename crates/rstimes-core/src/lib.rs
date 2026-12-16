@@ -22,6 +22,8 @@ pub mod epoch;
 pub mod error;
 /// Locale lookup, strftime planning and temporal rendering.
 pub mod format;
+/// Stable selectors for temporal operations.
+pub mod opcodes;
 /// Parsing grammar, vocabulary and native input readers.
 pub mod parser;
 /// Calendar periods, grid alignment and Snap calculations.

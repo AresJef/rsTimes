@@ -1,6 +1,7 @@
 //! Calendar boundaries and grid/Snap/fraction operations on native columns.
 use super::finish::{Failure, Kind};
 use crate::epoch::Unit;
+use crate::opcodes as op;
 use crate::period::{BoundaryGrid, Driver, Operation as CoreOperation, Period, Snap};
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
@@ -97,9 +98,11 @@ fn meta(source: &Field, spec: &Spec) -> Result<Field, Failure> {
         _ => true,
     };
     let valid = match spec.operation {
-        Operation::Boundary { period, mode, .. } => mode <= 3 && valid_period(period, mode >= 2),
+        Operation::Boundary { period, mode, .. } => {
+            mode <= op::BOUNDARY_END && valid_period(period, mode >= op::BOUNDARY_START)
+        }
         Operation::Snap(period) => valid_period(period, true),
-        Operation::Round { step, mode } => step > 0 && mode <= 2,
+        Operation::Round { step, mode } => step > 0 && mode <= op::ROUNDING_FLOOR,
         Operation::Fsp(precision) => (0..=9).contains(&precision),
     };
     if !valid {
@@ -136,7 +139,7 @@ fn no_op(operation: Operation, unit: Unit) -> bool {
             period: Period::Tick(step),
             mode,
             ..
-        } if mode >= 2 => fine(step),
+        } if mode >= op::BOUNDARY_START => fine(step),
         Operation::Snap(Period::Tick(step)) => fine(step),
         Operation::Round { step, .. } => fine(step),
         Operation::Fsp(precision) => fine(10i128.pow((9 - precision) as u32)),
@@ -248,13 +251,19 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         && let Some(offset) = fixed_ns
         && let Operation::Boundary {
             period: period @ (Period::Year | Period::Quarter | Period::Month | Period::Week),
-            mode: mode @ (2 | 3),
+            mode: mode @ (op::BOUNDARY_START | op::BOUNDARY_END),
             query,
         } = spec.operation
     {
         let resolve = |wall, row| {
-            crate::period::fixed_boundary(period, mode == 3, offset, unit.nanos(), wall)
-                .map_err(|error| Failure::from(error).at(row))
+            crate::period::fixed_boundary(
+                period,
+                mode == op::BOUNDARY_END,
+                offset,
+                unit.nanos(),
+                wall,
+            )
+            .map_err(|error| Failure::from(error).at(row))
         };
         if query {
             let mut flags = BooleanChunkedBuilder::new(source.name().clone(), source.len());

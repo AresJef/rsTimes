@@ -1,5 +1,6 @@
 //! Exact Delta, elapsed-duration and date arithmetic with host-only callbacks.
 use super::finish::{Failure, Kind};
+use crate::opcodes as op;
 
 use crate::epoch::Unit;
 use rstimes_core::delta::{CanonicalRecord, RecordError, value::DeltaValue};
@@ -75,9 +76,9 @@ pub struct Data {
 /// Identify the native temporal operand role.
 pub fn kind(value: &Value) -> u8 {
     match value {
-        Value::Delta(_) => 1,
-        Value::Span(_) => 2,
-        Value::Date(_, _) => 3,
+        Value::Delta(_) => op::OPERAND_DELTA,
+        Value::Span(_) => op::OPERAND_SPAN,
+        Value::Date(_, _) => op::OPERAND_DATE,
         Value::Missing(kind) => *kind,
     }
 }
@@ -96,11 +97,13 @@ fn selected(unit: &str) -> Result<Unit, Failure> {
 /// Read native temporal operands and their metadata.
 pub fn column_values(source: &Series) -> Result<Data, Failure> {
     let (unit, kind, domain) = match source.dtype() {
-        DataType::Datetime(unit, zone) => {
-            (super::input::epoch_unit(*unit), 3, Some(zone.is_some()))
-        }
-        DataType::Date => (Unit::Millisecond, 3, Some(false)),
-        DataType::Duration(unit) => (super::input::epoch_unit(*unit), 2, None),
+        DataType::Datetime(unit, zone) => (
+            super::input::epoch_unit(*unit),
+            op::OPERAND_DATE,
+            Some(zone.is_some()),
+        ),
+        DataType::Date => (Unit::Millisecond, op::OPERAND_DATE, Some(false)),
+        DataType::Duration(unit) => (super::input::epoch_unit(*unit), op::OPERAND_SPAN, None),
         _ => {
             return Err(Failure::new(
                 Kind::Type,
@@ -117,9 +120,9 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
                 .physical()
                 .iter()
             {
-                values.push(
-                    value.map_or(Wire::Missing(3), |v| Wire::Date(i128::from(v) * DAY, false)),
-                )
+                values.push(value.map_or(Wire::Missing(op::OPERAND_DATE), |v| {
+                    Wire::Date(i128::from(v) * DAY, false)
+                }))
             }
         }
         DataType::Datetime(_, _) => {
@@ -129,7 +132,7 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
                 .physical()
                 .iter()
             {
-                values.push(value.map_or(Wire::Missing(3), |v| {
+                values.push(value.map_or(Wire::Missing(op::OPERAND_DATE), |v| {
                     Wire::Date(i128::from(v) * unit.nanos(), domain == Some(true))
                 }))
             }
@@ -141,7 +144,7 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
                 .physical()
                 .iter()
             {
-                values.push(value.map_or(Wire::Missing(2), |v| {
+                values.push(value.map_or(Wire::Missing(op::OPERAND_SPAN), |v| {
                     Wire::Span(i128::from(v) * unit.nanos())
                 }))
             }
@@ -178,7 +181,7 @@ pub fn result_meta(
     return_only: bool,
 ) -> Result<(Unit, DataType), Failure> {
     if data.version != crate::wire::VERSION
-        || !matches!(data.kind, 1..=3)
+        || !matches!(data.kind, op::OPERAND_DELTA..=op::OPERAND_DATE)
         || (data.scalar && data.values.len() != 1)
     {
         return Err(Failure::new(
@@ -187,7 +190,7 @@ pub fn result_meta(
         ));
     }
     let (unit, zone) = date_meta(source)?;
-    if data.kind == 3 {
+    if data.kind == op::OPERAND_DATE {
         if !subtract && !return_only {
             return Err(Failure::new(
                 Kind::Type,

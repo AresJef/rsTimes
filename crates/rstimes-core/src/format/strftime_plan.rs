@@ -1,4 +1,5 @@
 //! A small shared output plan: exact fraction nodes and preserved system syntax.
+use crate::opcodes as op;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 #[derive(Clone, Serialize, Deserialize)]
@@ -266,32 +267,44 @@ impl Plan {
                 Node::Field(code) => match code {
                     b'Y' | b'G' => {
                         let value = if *code == b'Y' {
-                            fact::<20>(wall, None, &mut cache)?
+                            fact::<{ op::QUERY_YEAR }>(wall, None, &mut cache)?
                         } else {
-                            fact::<0>(wall, None, &mut cache)?
+                            fact::<{ op::QUERY_ISO_YEAR }>(wall, None, &mut cache)?
                         };
                         if value < 0 {
                             out.push('-');
                         }
                         number!(value.unsigned_abs(), 4);
                     }
-                    b'y' => number!(fact::<20>(wall, None, &mut cache)?.rem_euclid(100), 2),
-                    b'm' => number!(fact::<21>(wall, None, &mut cache)?, 2),
-                    b'd' => number!(fact::<22>(wall, None, &mut cache)?, 2),
-                    b'H' => number!(fact::<23>(wall, None, &mut cache)?, 2),
+                    b'y' => number!(
+                        fact::<{ op::QUERY_YEAR }>(wall, None, &mut cache)?.rem_euclid(100),
+                        2
+                    ),
+                    b'm' => number!(fact::<{ op::QUERY_MONTH }>(wall, None, &mut cache)?, 2),
+                    b'd' => number!(fact::<{ op::QUERY_DAY }>(wall, None, &mut cache)?, 2),
+                    b'H' => number!(fact::<{ op::QUERY_HOUR }>(wall, None, &mut cache)?, 2),
                     b'I' => {
-                        let hour = fact::<23>(wall, None, &mut cache)? % 12;
+                        let hour = fact::<{ op::QUERY_HOUR }>(wall, None, &mut cache)? % 12;
                         number!(if hour == 0 { 12 } else { hour }, 2);
                     }
-                    b'M' => number!(fact::<24>(wall, None, &mut cache)?, 2),
-                    b'S' => number!(fact::<25>(wall, None, &mut cache)?, 2),
-                    b'j' => number!(fact::<29>(wall, None, &mut cache)?, 3),
-                    b'w' => number!((fact::<28>(wall, None, &mut cache)? + 1) % 7, 1),
-                    b'u' => number!(fact::<28>(wall, None, &mut cache)? + 1, 1),
-                    b'V' => number!(fact::<1>(wall, None, &mut cache)?, 2),
+                    b'M' => number!(fact::<{ op::QUERY_MINUTE }>(wall, None, &mut cache)?, 2),
+                    b'S' => number!(fact::<{ op::QUERY_SECOND }>(wall, None, &mut cache)?, 2),
+                    b'j' => number!(
+                        fact::<{ op::QUERY_DAY_OF_YEAR }>(wall, None, &mut cache)?,
+                        3
+                    ),
+                    b'w' => number!(
+                        (fact::<{ op::QUERY_WEEKDAY }>(wall, None, &mut cache)? + 1) % 7,
+                        1
+                    ),
+                    b'u' => number!(
+                        fact::<{ op::QUERY_WEEKDAY }>(wall, None, &mut cache)? + 1,
+                        1
+                    ),
+                    b'V' => number!(fact::<{ op::QUERY_ISO_WEEK }>(wall, None, &mut cache)?, 2),
                     b'U' | b'W' => {
-                        let yday = fact::<29>(wall, None, &mut cache)?;
-                        let wd = fact::<28>(wall, None, &mut cache)?;
+                        let yday = fact::<{ op::QUERY_DAY_OF_YEAR }>(wall, None, &mut cache)?;
+                        let wd = fact::<{ op::QUERY_WEEKDAY }>(wall, None, &mut cache)?;
                         let wd = if *code == b'U' { (wd + 1) % 7 } else { wd };
                         number!((yday + 6 - wd) / 7, 2);
                     }
