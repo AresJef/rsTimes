@@ -219,11 +219,10 @@ def markdown_paragraphs(text):
             if not match:
                 if prefix is not QUOTE and not line.strip():
                     continue
+                # Fences end with their container. Prose can continue without
+                # the prefix until a block boundary below closes the paragraph.
                 del containers[level:]
                 fence = None
-                if paragraph:
-                    yield "\n".join(paragraph)
-                    paragraph.clear()
                 break
             line = line[match.end():]
         if fence:
@@ -380,6 +379,50 @@ def test_markdown_prose_targets(docs_repo, markdown, target):
     assert list(markdown_targets(valid)) == ["../README.md"]
     page.write_text(valid)
     check_links(docs_repo)
+
+
+@pytest.mark.parametrize("prefix,continuation", [
+    ("> ", ""), ("> ", "> "), ("- ", ""), ("- ", "  "),
+    ("- > ", "  "), ("> - ", "> "),
+])
+@pytest.mark.parametrize("template,images", [
+    ("[maintainer\nnotes]: {}\n\n[read][maintainer notes]", []),
+    ("See the [Series[Datetime]\nreference]({}).", []),
+    ("[![CI](https://example.org/ci.svg)\n]({})", ["https://example.org/ci.svg"]),
+])
+@pytest.mark.parametrize("target", ["../tasks/", "missing.md"])
+def test_container_paragraph_links(docs_repo, prefix, continuation, template, images, target):
+    (docs_repo / "tasks").mkdir()
+    page = docs_repo / "demo/README.md"
+    markdown = prefix + template.replace("\n", "\n" + continuation, 1)
+    page.write_text(markdown.format(target))
+    assert list(markdown_targets(page.read_text())) == [*images, target]
+    with pytest.raises(AssertionError, match=re.escape(f"{page}: {target}")):
+        check_links(docs_repo)
+
+    page.write_text(markdown.format("../README.md"))
+    assert list(markdown_targets(page.read_text())) == [*images, "../README.md"]
+    check_links(docs_repo)
+
+
+@pytest.mark.parametrize("markdown", [
+    "> [start\n\nend](fake.md)",
+    "- [start\n- end](fake.md)",
+    "- [start\n> end](fake.md)",
+    "> [start\n# end](fake.md)\n    [fake](fake.md)",
+    "> [start\n~~~\n~~~\nend](fake.md)",
+    "> text\n\n    [fake](fake.md)",
+    "- > ~~~\n  > [fake](fake.md)",
+    "- > ~~~\n  > ~~~\n      [fake](fake.md)",
+    "~~~\n~~~\n    [fake](fake.md)",
+    "> `open\n[fake](fake.md)`",
+])
+def test_container_block_boundaries(markdown):
+    assert list(markdown_targets(markdown + "\n[real](missing.md)")) == ["missing.md"]
+
+
+def test_indented_quote_continuation():
+    assert list(markdown_paragraphs("> para\n    indented")) == ["para\n    indented"]
 
 
 @pytest.mark.parametrize("prefix", ["", "> ", "- ", "* ", "+ ", "1. ", "1) ", "> 1. ", "- > ", "> - > ", "- > 1. > "])
