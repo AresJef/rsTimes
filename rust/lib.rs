@@ -16,7 +16,7 @@ compile_error!(
 
 use pyo3::prelude::*;
 
-// Shared kernel re-exports
+// Shared kernel imports
 use rstimes_core::batch_shape;
 use rstimes_core::boundary_count;
 use rstimes_core::calendar;

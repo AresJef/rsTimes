@@ -30,7 +30,7 @@ pub mod period;
 pub mod precision;
 /// Calendar frequency arithmetic for date ranges.
 pub mod range_calendar;
-/// Date-range sequences before container localization and capacity checks.
+/// Date-range generation with container-specific localization and limits supplied by callers.
 pub mod range_generate;
 /// Compact native values for Polars plugin arguments.
 pub mod serde_values;
