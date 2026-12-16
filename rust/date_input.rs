@@ -249,21 +249,21 @@ pub(crate) fn finish_text<P: Policy>(
 
 /// Check only the tiny ASCII missing literals without UTF8-encoding date text.
 #[inline]
-pub(crate) fn missing_text(text: &Bound<'_, PyString>) -> PyResult<bool> {
+pub(crate) fn missing_text(text: &Bound<'_, PyString>) -> bool {
     // SAFETY: the checked live PyString proves Unicode layout and keeps its owner.
     let length = unsafe { ffi::PyUnicode_GET_LENGTH(text.as_ptr()) };
     if length == 0 {
-        return Ok(true);
+        return true;
     }
     if length != 3 {
-        return Ok(false);
+        return false;
     }
     use crate::parser::text::{CharacterRead, TextView};
-    Ok(TextView::new(text).byte_slice().is_some_and(|bytes| {
+    TextView::new(text).byte_slice().is_some_and(|bytes| {
         rstimes_core::format::temporal_output::MISSING_TEXT
             .iter()
             .any(|token| token.to_bytes() == bytes)
-    }))
+    })
 }
 
 pub(crate) fn missing(value: &Bound<'_, PyAny>) -> bool {
@@ -280,7 +280,7 @@ pub(crate) fn non_numpy_date_missing(value: &Bound<'_, PyAny>) -> PyResult<Optio
         return Ok(Some(true));
     }
     if let Ok(text) = value.cast::<PyString>() {
-        return missing_text(text).map(Some);
+        return Ok(Some(missing_text(text)));
     }
     if let Some(number) = crate::numeric::try_float_value(value)? {
         return Ok(Some(number.is_nan()));
@@ -505,7 +505,7 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
             ));
         }
         if let Ok(text) = item.cast::<PyString>() {
-            if missing_text(text)? {
+            if missing_text(text) {
                 return Ok(None);
             }
             let fallback = self.prepare_default(py, entry)?;

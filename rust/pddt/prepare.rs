@@ -237,7 +237,7 @@ fn plain_strings<'py, P: Policy>(
             continue;
         };
         let mut read = || -> PyResult<Option<epoch::Parsed>> {
-            if missing_text(text)? {
+            if missing_text(text) {
                 return Ok(None);
             }
             if prepared.is_none() {

@@ -51,7 +51,7 @@ fn role(
             crate::error_context::type_error("fromisoformat requires ISO text values")
         })?;
         let view = crate::parser::text::TextView::new(text);
-        if view.len() <= 3 && crate::date_input::missing_text(text)? {
+        if view.len() <= 3 && crate::date_input::missing_text(text) {
             return Ok(None);
         }
         return crate::parser::iso_factory::read(&view).map(|p| Some((p, false)));

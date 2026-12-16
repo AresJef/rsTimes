@@ -208,7 +208,7 @@ fn _pldt_format_objects<'py>(
                 "strptime requires text values, not dates or numeric input",
             ));
         };
-        if crate::date_input::missing_text(text)? {
+        if crate::date_input::missing_text(text) {
             rows.missing();
             return Ok(());
         }

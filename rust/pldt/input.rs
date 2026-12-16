@@ -309,7 +309,7 @@ fn _pldt_objects<'py>(
             };
             text
         };
-        if crate::date_input::missing_text(text)? {
+        if crate::date_input::missing_text(text) {
             return Ok(None);
         }
         if prepared.is_none() {

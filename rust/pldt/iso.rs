@@ -76,7 +76,7 @@ fn _pldt_iso_objects<'py>(
             )
         })?;
         let view = TextView::new(text);
-        if view.len() <= 3 && crate::date_input::missing_text(text)? {
+        if view.len() <= 3 && crate::date_input::missing_text(text) {
             rows.missing();
             return Ok(());
         }

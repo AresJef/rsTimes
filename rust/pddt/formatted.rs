@@ -40,7 +40,7 @@ fn _pddt_strptime<'py>(
     let mut scratch = Vec::new();
     let mut read = |rows: &mut Rows, value: &Bound<'py, PyAny>| -> PyResult<()> {
         if let Ok(text) = value.cast::<PyString>() {
-            if super::prepare::missing_text(text)? {
+            if super::prepare::missing_text(text) {
                 rows.missing();
                 return Ok(());
             }

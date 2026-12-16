@@ -43,7 +43,7 @@ pub(crate) fn missing(value: &Bound<'_, PyAny>) -> PyResult<bool> {
         return Ok(true);
     }
     if let Ok(text) = value.cast::<PyString>() {
-        return crate::date_input::missing_text(text);
+        return Ok(crate::date_input::missing_text(text));
     }
     if let Some((ticks, code, _)) = crate::numpy_scalar::datetime_ticks(value)? {
         crate::date_input::scalar_unit(code)?;
