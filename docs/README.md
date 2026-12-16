@@ -4,7 +4,8 @@
 
 | 要做的事 | 入口 |
 | --- | --- |
-| 启动 demo、构建或跑测试 | [本机开发](development.md) |
+| 启动 demo | [演示指南](../demo/README.md) |
+| 构建或跑测试 | [本机开发](development.md) |
 | 找 Python 类、Rust 实现和插件 | [代码结构](architecture.md) |
 | 查行为、例外和批准出处 | [开发指引](../AGENTS.md) · [核心断言](decisions/core-assertions.md) · [产品决定](decisions/README.md) |
 | 查类型或自由线程支持 | [类型检查](type-checking.md) · [自由线程](free-threaded-python.md) |

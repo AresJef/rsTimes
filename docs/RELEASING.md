@@ -50,7 +50,7 @@ from the wheel and source distribution.
 
 `ci.yml` separates verification from publication:
 
-- PRs to main run the approved eight-position `pilot` and Rust quality checks.
+- PRs to main run the approved `pilot` and Rust quality checks.
 - Main product/build changes run `full`.
 - Manual `pilot` or `full` verification never publishes.
 - A tag push is the only publication trigger; there is no `release published`
@@ -72,23 +72,21 @@ merge the expected exact head. Do not force-push main or use an admin bypass.
 
 Record the merge source commit and tree. The complete matrix is defined by
 `.github/native-matrix.json` and `release_matrix()`, not by a hand-copied table.
-The current approved matrix is eight 64-bit platforms × six ordinary/t ABI
-roles: 32 ordinary plus 16 t wheels, and one canonical sdist.
+Derive ordinary and free-threaded wheel counts from the approved platform
+and ABI combinations. Include one canonical sdist.
 
 Full CI installs the actual produced wheel in isolated environments. It checks
 the selected NumPy/pandas/Polars profiles, core-only and Polars-only roles,
-typing, stubs, examples, runtime behavior, three independent representative
-sdist rebuilds and two isolated frozen-oracle environments. Source-tree test
+typing, stubs, examples, runtime behavior, independent representative
+sdist rebuilds and isolated frozen-oracle environments. Source-tree test
 success is not an installation test. The exact final run/attempt must satisfy
 `release_candidate.validate_ci`; pilot or branch-only CI cannot qualify.
 
 Record bootstrap and target interpreters separately. Desktop jobs use their
 explicit setup-python patch version; Linux wheel building/testing uses the
-interpreter inside the frozen container digest. For example, this run's first
-Linux ARM64 pilot used host bootstrap 3.13.17 and actual container target
-3.13.18. The ABI role is cp313 in both cases. Use `verification.json` for the
-actual tested target; do not copy the host patch into the target evidence or
-claim tests on every patch release.
+interpreter inside the frozen container digest. Read the tested target from
+`verification.json`. A matching ABI does not establish the target patch
+version or prove coverage of other patches.
 
 On t interpreters, verify the real ABI and GIL state before and after real work.
 Do not force the GIL off to conceal a dependency import that re-enables it.
@@ -113,39 +111,33 @@ commits or CI attempts.
 ## 5. Seal the actual CI bundle
 
 Download the full run's `release-distributions-<run>-<attempt>` bundle. Keep
-the original archive, manifest, SHA256SUMS and all 49 distribution files in a
+the original archive, manifest, SHA256SUMS and all distribution files in a
 sealed directory. Independently verify every file and native hash, source
 identity, supported tag, package resource, stub, `py.typed` and license.
-Install the six actual macOS ARM64 wheels in fresh local views and read back
-their native paths and loaded identities from outside the source checkout.
+Install each approved macOS ARM64 wheel in fresh local views and read back
+its native path and loaded identity from outside the source checkout.
 
 An explicitly approved execution-order adjustment may overlap local work on
 individually qualified, immutable CI files with the tail of the same full run.
 Keep that partial qualification separate. Final certification still requires
 all full-CI jobs and the original complete bundle, then byte equality of every
-early-used file, native and Python payload. A partial six-wheel manifest must
+early-used file, native and Python payload. A partial manifest must
 remain incapable of passing the full release gate. If any relevant input or
 artifact changes, invalidate its local qualification and measurements. Do not
-run heavy archive capture/extraction alongside timed batches. This run's DE03
-used that bounded overlap; it is not authorization for an unrelated future run.
+run heavy archive capture/extraction alongside timed batches.
 
-Count actual installation roles from receipts rather than multiplying platform
-counts by an assumed fixed number of profiles. Full CI has three to five
-profiles depending on ABI/platform, whereas the pilot is deliberately smaller.
-This run has 181 native-job install receipts plus three sdist receipts, 184 in
-total, and 13 separate local installation roles. Preserve any previous counting
-error and its correction rather than rewriting original evidence.
+Reconcile receipts by job, platform, target ABI and profile against the
+frozen workflow and verifier branches. Count actual wheel installations,
+typing environments, sdist rebuilds and local roles separately. Flag missing
+or duplicate receipts. Preserve original counts alongside any corrections.
 
-If local validation reuses relocated official macOS Python frameworks, first
-check the real framework, OpenSSL library and trusted-CA paths. This run's
-controlled t verifier needed the unmodified installer's OpenSSL libraries via
-a task-local `DYLD_LIBRARY_PATH`, plus the working host's existing trusted
-`SSL_CERT_FILE`; merely locating PythonT.framework did not make SSL available.
-Do not guess a pip module exists in a pip-less analysis environment. Retain the
-diagnostic and environment receipt. Do not patch interpreter binaries, disable
-TLS verification or force GIL state; normal hosted setup-python installations
-are a separate environment. These are developer-validation settings, not new
-rsTimes runtime requirements.
+For relocated macOS Python frameworks, verify the loaded framework,
+OpenSSL libraries and trusted CA paths for the target interpreter. Check
+that pip is available before using it. If needed, scope `DYLD_LIBRARY_PATH`
+to the matching unmodified installer libraries and `SSL_CERT_FILE` to a
+verified trust store for the local process. Retain diagnostics and environment
+receipts. Keep hosted setup-python evidence separate. Never patch interpreter
+binaries, disable TLS verification or force GIL state.
 
 ### Optional performance qualification
 
@@ -191,8 +183,8 @@ index under `r16_pages_preview`.
 Only after all current necessary gates pass, create the annotated tag at the
 frozen main source. Set `schema` to `rstimes-verified-release-v1` and include
 `source_commit`, `version`, `ci_run_id`, `ci_attempt` and `manifest_sha256`.
-Use the exact successful `ci.yml` full run on `AresJef/rsTimes` main (56/56
-jobs) and the SHA-256 of its original manifest.
+Use the exact successful `ci.yml` full run on `AresJef/rsTimes` main,
+verify every required job and record the SHA-256 of its original manifest.
 
 For v1.1.2 onward, omit both `performance` and `performance_sha256` by default.
 To certify performance, include the complete `rstimes-performance-completion-v2`
@@ -215,11 +207,11 @@ release. Preserve its published assets and the evidence bound to them.
 compilation. It validates source, full CI, matrix, artifacts and any declared
 performance receipt, then uploads the unchanged bundle to workflow storage. The next job
 creates/verifies GitHub Release with `docs/releases/<tag>.md` as its body and
-uploads 48 wheels, one sdist, `release-manifest.json` and `SHA256SUMS` (51 assets).
-A tag with a certified receipt also requires `performance-receipt.json` (52 assets).
+uploads all matrix wheels, the canonical sdist, `release-manifest.json` and `SHA256SUMS`.
+A tag with a certified receipt also requires `performance-receipt.json`.
 The public installation jobs always consume only the two required metadata files.
 After GitHub succeeds, the `pypi` environment job obtains GitHub OIDC identity
-and publishes the same 49 distributions to PyPI. No long-lived PyPI token is used.
+and publishes the same distributions to PyPI. No long-lived PyPI token is used.
 
 The PyPI identity is configured for this repository/workflow/environment.
 Account login and environment configuration do not prove OIDC upload success;
@@ -228,7 +220,7 @@ release there is no second artificial approval inserted after the tag.
 
 ## 8. Public installation is a distinct completion gate
 
-All 48 approved matrix positions download the exact public PyPI version and
+All approved matrix positions download the exact public PyPI version and
 verify its filename/SHA/native against the original manifest. Ordinary and t
 roles have distinct job labels, artifacts, interpreter ABI paths and flags.
 Linux runs in its matching libc container, with metadata dependencies installed
@@ -258,7 +250,7 @@ not prove a failed remote write. Save the original error before recovery.
   metadata/files and does not upload or rebuild rsTimes. It checks the tag
   and source, validates the manifest digest, complete matrix and checksums,
   then downloads and validates the performance receipt only if declared.
-  A missing declared asset blocks all 48 public installation jobs.
+  A missing declared asset blocks all public installation jobs.
 - If a real published product defect is found, withhold a completion claim and
   report its affected scope. Yank/delete/new-version actions require their
   appropriate explicit decision; a validation repair cannot mask a product bug.
@@ -349,13 +341,19 @@ from GitHub CLI authentication. The exact version must also be absent from
 PyPI and the proposed tag absent remotely before any new tag is created.
 Do not save output containing credential material.
 
-Useful existing local gates, with the task's qualified Python/Node environment:
+Set `project` to the absolute checkout root and run the gates from a
+separate evidence directory. Use the installed wheel's test interpreter
+(`test_python`) and the qualified Pyright interpreter (`typing_python`)
+with pinned Node. Set `ORACLE_PACKAGE` to the verified frozen `cytimes`
+package directory in the oracle environment, as in the [development guide](development.md).
+Use fresh absolute paths for `typing_evidence` and `docs_evidence`.
 
 ```bash
-python -I -B -m pytest tests/test_release_candidate.py tests/test_release_b3_gate.py
-python -I -B tools/check_typing.py --full --python-version 3.12 \
-  --evidence-dir "$typing_evidence"
-python -I -B tools/check_public_docs.py --evidence-dir "$docs_evidence"
+oracle_package="${ORACLE_PACKAGE:?Set ORACLE_PACKAGE to the verified frozen cytimes package directory}"
+"$test_python" -I -B -m pytest "$project/tests/test_release_candidate.py" "$project/tests/test_release_b3_gate.py"
+"$typing_python" -I -B "$project/tools/check_typing.py" --full --python-version 3.12 \
+  --oracle-package "$oracle_package" --evidence-dir "$typing_evidence"
+"$test_python" -I -B "$project/tools/check_public_docs.py" --evidence-dir "$docs_evidence"
 ```
 
 The b3-specific test remains a historical regression. A future contract needs
@@ -363,9 +361,10 @@ its own current positive/negative inputs rather than editing it to accept an
 old receipt. The existing CI also checks the approved 3.14 and 3.15 language
 views. Use the pinned Actionlint binary for all changed workflow files.
 
-After applicable PR checks and review, use normal merge with an exact expected
-head. For example, `gh pr ready` and `gh pr merge --merge --match-head-commit`
-provide the CLI equivalents of the connector actions. Do not use `--admin`.
+Return to the integration checkout. After review and the required checks,
+mark the approved PR ready with `gh pr ready "$release_pr"`. For an authorized
+normal merge use `gh pr merge "$release_pr" --merge --match-head-commit "$expected_head"`
+with the reviewed full commit SHA. Do not use `--admin`.
 Read back main and follow its automatically triggered CI instead of dispatching
 a duplicate full build:
 
@@ -381,14 +380,18 @@ gh run download "$release_ci" --repo AresJef/rsTimes \
 
 Retain the original artifact ZIPs and complete paginated run/job metadata too;
 the extracted files alone omit their original container provenance. Keep
-different attempts and partial captures separate. The task's existing capture
-helper uses the artifact API to retain original ZIP bytes and original logs.
+different attempts and partial captures separate. Save original ZIP bytes
+and logs through the artifact and logs APIs.
 
-Use `distribution_manifest.py` to recheck the actual downloaded bundle against
-the frozen source. Pass the approved matrix count from `release_matrix()` to
-`--wheels`, plus `--sdists 1 --complete`. Do not place checksum/receipt files in
-the `dist/` directory: that directory must contain distributions only. Keep the
-CI's original manifest and checksums; write the independent recheck elsewhere.
+Recheck the downloaded bundle against the frozen source. Set `wheel_count`
+to the length of `release_matrix("full")["include"]`. Put only
+distributions in `dist_dir` and write the independent results to a new
+`recheck_dir`. Keep the CI manifest and checksums intact.
+
+```bash
+python -I -B tools/distribution_manifest.py --directory "$dist_dir" \
+  --wheels "$wheel_count" --sdists 1 --complete --output "$recheck_dir/release-manifest.json"
+```
 
 `verify_wheel.py` accepts `--directory`, `--platform-id`, `--python-minor`,
 `--mode` and `--evidence`. Its t role additionally needs `--free-threaded` and

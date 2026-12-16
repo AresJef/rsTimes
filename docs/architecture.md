@@ -44,7 +44,7 @@
 | 文本、数值解析与格式化 | [parser](../crates/rstimes-core/src/parser/)、[宿主解析](../rust/parser/)、[数值规则](NumericParsing.md) | [formatting.py](../src/rstimes/_core/formatting.py) 仅准备 strptime 输入。strftime 输出查 [format](../crates/rstimes-core/src/format/) 和 [strftime_output](../rust/strftime_output.rs)。降级保留首次 default 准备结果与失败阶段。 |
 | 真实协议、缓存、懒加载 | `_core/optional.py`、`_core/localization.py`、`rust/{interop,python_cache,host_zone,localization}.rs` | 区分主动请求与被动识别。锁外准备可重入对象，按 C05.2 保留告警升错后的重试。 |
 | 批量缓冲、Expr、错误 | [error](../crates/rstimes-core/src/error.rs)、[Polars 内核](../crates/rstimes-polars/src/)、[error_context](../rust/error_context.rs) | 同步核对下方 ISO 缓冲和插件版本。区分创建、推 schema 与物化错误，保留可靠位置。 |
-| Delta 纳秒值与三种载体 | [CanonicalRecord](../crates/rstimes-core/src/delta/value.rs)、[宿主 Delta](../rust/delta/)、[SDK 序列化](../rust/py_serde.rs) | 共用 17 字段顺序与范围，各入口独立校验载体，见下方 C22.2 对照。 |
+| Delta 纳秒值与三种载体 | [CanonicalRecord](../crates/rstimes-core/src/delta/value.rs)、[宿主 Delta](../rust/delta/)、[Polars 打包](../rust/pldt/arithmetic.rs) | 共用 17 字段顺序与范围，各入口独立校验载体，见下方 C22.2 对照。 |
 | 状态、复制、子类协议 | [Python 协议](../src/rstimes/_core/protocol.py)、`rust/{protocol,state}.rs`、`_pddt/state.py` 与 `_pldt/state.py` | 区分新日期构造和恢复。深复制保留 memo 图关系，核心载荷与业务状态分开。 |
 | 时间字段变换与比较 | [date_transform::roles](../crates/rstimes-core/src/date_transform.rs)、`rust/{date_input,date_parts,temporal_operand,temporal_target,pydt_compare}.rs`、`_core/pydt_calendar.py` | 共享分量角色与顺序，保留各端目标资格、精度和反向比较协议。 |
 
@@ -53,12 +53,17 @@
 - **ISO 表**　[queries.rs](../rust/pddt/queries.rs) 按列写入本机字节序的年、周、星期。
   [ops.py](../src/rstimes/_pddt/ops.py) 按每元素 8/4/4 字节解包，长度为 n 时三列偏移为 0、8n、12n。
   同时核对[字段类型与缺失](decisions/isocalendar-year-int64-20261123.md)。
-- **插件**　[宿主运算](../rust/pldt/operations.rs) 取 [wire::VERSION](../crates/rstimes-polars/src/wire.rs)，
-  [py_serde](../rust/py_serde.rs) 将参数序列化为 SDK kwargs。worker 独立校验版本和字段，SDK 错误出口处理内嵌 NUL。
+- **Transform 插件**　[Python 版本常量](../src/rstimes/_pldt/__init__.py) `_WIRE_VERSION` 必须与 [Rust 常量](../crates/rstimes-polars/src/wire.rs) `wire::VERSION` 同步。
+  [transform.py](../src/rstimes/_pldt/transform.py) 在 Expr 分支把前者写入 kwargs 的 `version`，注册 `pldt_transform`。
+  [原生 operations.rs](../crates/rstimes-polars/src/operations.rs) 在推断 schema 的 `output_field` 和执行的 `pldt_transform` 分别核对后者。
+  [eager 宿主](../rust/pldt/operations.rs) 直接用 Rust 版本构造 Options 并 detach 执行。修改后跑[版本配对测试](../tests/pldt/test_wire_version.py)。
+- **Output 插件**　[宿主 output.rs](../rust/pldt/output.rs) 构造带版本的选项，`plugin_data()` 调用 [py_serde::to_dict](../rust/py_serde.rs) 转为 Python 字典。
+  [output.py](../src/rstimes/_pldt/output.py) 将字典作为 `prepared` 注册给 `pldt_output`，[原生 output.rs](../crates/rstimes-polars/src/output.rs) 校验版本。
+  SDK 错误出口由 `wire::sdk_error` 转义内嵌 NUL，保护 C 字符串边界。
 - **解析**　[准备入口](../rust/parser/prepared.rs) 在 eager 路径先执行真实 default 回调，再读取活配置。
   Expr 先冻结配置，再用该快照解析 default，见 [D02](PLDT与Delta纳秒升级最终讨论决定-20261030.md#pldt-d02)。
 - **Delta**　按[核心断言 C22.2](decisions/core-assertions.md)，Python v2 状态四元组第三项要求 17 个精确 Python 整数组成的元组，拒绝 144 字节串。
-  Polars Binary 伴随列和标量 Delta Expr 用 136 字节小端记录。
+  Polars 的 `plugin_column`（Binary 伴随列）和 `plugin_data`（标量 Delta Expr）直接调用 `CanonicalRecord::pack_fields`，每条记录为 136 字节小端数据。
   pickle 私有重建实参另加 8 字节标记，共 144 字节，业务状态另传。
 
 ## 按公开入口找实现
