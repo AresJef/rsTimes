@@ -166,13 +166,164 @@ def test_localization_output_matches_the_tracked_table():
     assert hashlib.sha256((ROOT / output).read_bytes()).hexdigest() == metadata["generated_sha256"]
 
 
-@pytest.mark.parametrize("filename", ["architecture.md", "development.md"])
-def test_contributor_documentation_links_exist(filename):
-    page = ROOT / "docs" / filename
-    for target in re.findall(r"\[[^\]\n]+\]\(([^)\s]+)\)", page.read_text(encoding="utf-8")):
-        url = urlsplit(target)
-        if not url.scheme and not url.netloc and url.path:
-            assert (page.parent / unquote(url.path)).exists(), target
+def active_documents(root):
+    yield root / "AGENTS.md"
+    yield root / "README.md"
+    yield root / "demo/README.md"
+    docs = root / "docs"
+    for page in docs.rglob("*.md"):
+        if page.is_relative_to(docs / "releases") or page.is_relative_to(docs / "decisions/origins"):
+            continue
+        if page.parent == docs and page.match("rsTimes-*.md"):
+            continue
+        yield page
+
+
+def pages_pattern():
+    # Read the literal without executing the tool's package imports.
+    source = (ROOT / "tools/check_public_docs.py").read_text(encoding="utf-8")
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "DOCS_LINK":
+            return re.compile(ast.literal_eval(node.value.args[0]))
+    raise AssertionError("Missing DOCS_LINK")
+
+
+DOCS_LINK = pages_pattern()
+PRIVATE = {".local", "tasks", "reference", "evidence", "origins", "sources"}
+LINK = re.compile(
+    r"(?:\[[^\]\n]*\]\(\s*|^[ \t]*\[[^\]\n]+\]:\s*)"
+    r"(?:<([^>\n]+)>|((?:[^\s()]|\([^()\n]*\))+))",
+    re.MULTILINE,
+)
+
+
+def markdown_targets(text):
+    fence = None
+    prose = []
+    for line in text.splitlines():
+        if fence:
+            marker = line.strip()
+            if marker.startswith(fence) and not marker.strip(fence[0]):
+                fence = None
+        elif opening := re.match(r"\s*(```+|~~~+)", line):
+            fence = opening[1]
+        else:
+            prose.append(line)
+    # Keep the brackets around code-formatted labels, masking just the span.
+    visible = re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "code", "\n".join(prose), flags=re.S)
+    for match in LINK.finditer(visible):
+        yield match[1] or match[2]
+
+
+def check_target(root, page, target):
+    if target.startswith("#") or DOCS_LINK.match(target):
+        return
+    context = f"{page}: {target}"
+    assert not re.match(r"(?i)(?:[a-z]:[\\/]|\\\\|file:)", target), context
+    url = urlsplit(target)
+    if url.scheme in {"http", "https", "mailto"}:
+        return
+    path = unquote(url.path).replace("\\", "/")
+    assert not url.scheme and not url.netloc and not path.startswith("/"), context
+    assert not re.match(r"^[A-Za-z]:/", path), context
+    assert PRIVATE.isdisjoint(Path(path.casefold()).parts), context
+    resolved = (page.parent / path).resolve()
+    assert resolved.is_relative_to(root), context
+    relative = resolved.relative_to(root)
+    assert PRIVATE.isdisjoint(part.casefold() for part in relative.parts), context
+    assert not (relative.parent == Path("docs") and relative.match("rsTimes-*.md")), context
+    assert resolved.exists(), context
+
+
+def check_links(root):
+    for page in active_documents(root):
+        for target in markdown_targets(page.read_text(encoding="utf-8")):
+            check_target(root, page, target)
+
+
+def check_pages(root):
+    version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    for page in active_documents(root):
+        for found in DOCS_LINK.findall(page.read_text(encoding="utf-8")):
+            assert found == version, f"{page}: {found} != {version}"
+
+
+def test_active_documentation_links():
+    check_links(ROOT)
+
+
+def test_active_documentation_pages_version():
+    check_pages(ROOT)
+
+
+@pytest.fixture
+def docs_repo(tmp_path):
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.1.2"\n')
+    (tmp_path / "src/rstimes/_core").mkdir(parents=True)
+    for name in ("AGENTS.md", "README.md", "demo/README.md", "docs/sub/guide.md"):
+        page = tmp_path / name
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.touch()
+    return tmp_path
+
+
+def test_markdown_links_and_code(docs_repo):
+    page = docs_repo / "demo/README.md"
+    page.write_text(
+        '[`_core/`](../src/rstimes/_core/) [`AGENTS.md`](<../AGENTS.md> "title")\n'
+        '[ref]: <../README.md?x=1#top> "title"\n'
+        '[here](#top) [site](/rsTimes/1.1.2/guide) [mail](mailto:a@example.org)\n'
+        '`[fake](missing.md)`\n  ```py\n[fake](missing.md)\n  ````\n'
+        '~~~\n```\n[ref]: missing.md\n~~~~\n'
+    )
+    check_links(docs_repo)
+    check_pages(docs_repo)
+
+
+@pytest.mark.parametrize("link", [
+    "[bad](missing.md)", "[`_core/`](missing.md)", "[ref]: missing.md",
+    '[ref]: <missing.md> "title"', '[bad](<missing.md> "title")',
+    "[bad](../../../)", "[bad](/Users/name)", "[bad](/tmp/)",
+    r"[bad](C:\name)", "[bad](C:/name)", r"[bad](\\server\share)",
+    "[bad](file:///tmp/)", "[bad](%2Ftmp/)",
+])
+def test_invalid_documentation_target(docs_repo, link):
+    page = docs_repo / "docs/sub/guide.md"
+    page.write_text(link)
+    with pytest.raises(AssertionError, match="guide.md"):
+        check_links(docs_repo)
+
+
+@pytest.mark.parametrize("directory", [".local", "tasks", "reference", "evidence", "origins", "sources"])
+def test_existing_private_directory(docs_repo, directory):
+    (docs_repo / directory).mkdir()
+    (docs_repo / "README.md").write_text(f"[bad]({directory}/)")
+    with pytest.raises(AssertionError, match=re.escape(directory)):
+        check_links(docs_repo)
+
+
+@pytest.mark.parametrize("url", [
+    "https://aresjef.github.io/rsTimes/1.1.1/guide", "/rsTimes/1.0.0/guide",
+])
+def test_stale_pages_version(docs_repo, url):
+    (docs_repo / "AGENTS.md").write_text(f"[guide]({url})")
+    check_links(docs_repo)
+    with pytest.raises(AssertionError, match="AGENTS.md"):
+        check_pages(docs_repo)
+
+
+def test_private_archives_are_excluded_only_as_sources(docs_repo):
+    archives = ("docs/rsTimes-1.1.1-private.md", "docs/decisions/origins/old.md")
+    for name in (*archives, "docs/releases/v1.0.0.md"):
+        page = docs_repo / name
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("[local](/Users/a) [bad](missing.md) [old](/rsTimes/1.0.0/guide)")
+    check_links(docs_repo)
+    check_pages(docs_repo)
+    for name in archives:
+        (docs_repo / "README.md").write_text(f"[private]({name})")
+        with pytest.raises(AssertionError, match=re.escape(name)):
+            check_links(docs_repo)
 
 
 def test_rust_ci_checks_the_workspace_and_dependency_boundaries():
