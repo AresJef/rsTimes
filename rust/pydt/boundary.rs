@@ -305,32 +305,32 @@ pub(super) fn _pydt_is_boundary(
             }
         }
         let us = value.get_microsecond();
-        if kind == BoundaryKind::Millisecond {
-            return Ok(us % 1000 == if end { 999 } else { 0 });
-        }
-        if us != if end { 999_999 } else { 0 } {
+        let matches = match kind {
+            BoundaryKind::Millisecond => return Ok(us % 1000 == if end { 999 } else { 0 }),
+            BoundaryKind::Second => us == if end { 999_999 } else { 0 },
+            BoundaryKind::Minute => {
+                us == if end { 999_999 } else { 0 }
+                    && value.get_second() == if end { 59 } else { 0 }
+            }
+            BoundaryKind::Hour => {
+                us == if end { 999_999 } else { 0 }
+                    && value.get_second() == if end { 59 } else { 0 }
+                    && value.get_minute() == if end { 59 } else { 0 }
+            }
+            _ => {
+                us == if end { 999_999 } else { 0 }
+                    && value.get_second() == if end { 59 } else { 0 }
+                    && value.get_minute() == if end { 59 } else { 0 }
+                    && value.get_hour() == if end { 23 } else { 0 }
+            }
+        };
+        if !matches {
             return Ok(false);
         }
-        if kind == BoundaryKind::Second {
-            return Ok(true);
-        }
-        let edge = if end { 59 } else { 0 };
-        if value.get_second() != edge {
-            return Ok(false);
-        }
-        if kind == BoundaryKind::Minute {
-            return Ok(true);
-        }
-        if value.get_minute() != edge {
-            return Ok(false);
-        }
-        if kind == BoundaryKind::Hour {
-            return Ok(true);
-        }
-        if value.get_hour() != if end { 23 } else { 0 } {
-            return Ok(false);
-        }
-        if kind == BoundaryKind::Day {
+        if matches!(
+            kind,
+            BoundaryKind::Day | BoundaryKind::Hour | BoundaryKind::Minute | BoundaryKind::Second
+        ) {
             return Ok(true);
         }
     }
