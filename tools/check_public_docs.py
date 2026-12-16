@@ -19,10 +19,15 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS_VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-# Consume the entire URL before inspecting its path, including external queries.
-LINK_TARGET = re.compile(
-    r"""(?:[A-Za-z][A-Za-z0-9+.-]*://|(?<![^\s"'(`<\[=])(?://|/rsTimes/))[^\s"'<>\[\]()`、，。；！？]*"""
+# A bare path can start at a prose boundary or in an unquoted href. Do not
+# treat arbitrary query assignments as fresh links after a non-URI character.
+LINK_START = re.compile(
+    r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://"
+    r"|(?:(?<![A-Za-z0-9._~%+/#?&=-])|(?i:(?<=href=)))(?://|/rsTimes/)"
 )
+# ASCII URI characters, with quotes reserved for surrounding markup.
+URI_CHAR = re.compile(r"[A-Za-z0-9._~:/?#@!$&*+,;=%()\[\]-]")
+CLOSING = {"(": ")", "[": "]"}
 PUBLIC_MODULES = ("__init__", "delta", "errors", "parser", "pddt", "pldt", "pydt")
 # Polars and pandas register these class bodies as public accessors.
 NAMESPACES = {"pddt": {"_PddtNamespace"}, "pldt": {"_SeriesNamespace", "_ExprNamespace"}}
@@ -144,8 +149,28 @@ def docs_version(target: str) -> str | None:
 
 
 def docs_versions(text: str) -> Iterator[str]:
-    for match in LINK_TARGET.finditer(text):
-        if version := docs_version(match[0]):
+    """Consume each target once, keeping nested delimiters inside the URI."""
+    cursor = 0
+    while match := LINK_START.search(text, cursor):
+        cursor = match.end()
+        closing = []
+        in_query_or_fragment = False
+        while URI_CHAR.match(text, cursor):
+            char = text[cursor]
+            if char in "?#":
+                in_query_or_fragment = True
+            elif char in ",;:" and not closing and not in_query_or_fragment:
+                if LINK_START.match(text, cursor + 1):
+                    break
+            elif char in CLOSING:
+                closing.append(CLOSING[char])
+            elif char in ")]":
+                if not closing or closing[-1] != char:
+                    break  # End of the enclosing Markdown link or prose.
+                closing.pop()
+            cursor += 1
+        target = text[match.start():cursor].rstrip(".,;:!")
+        if version := docs_version(target):
             yield version
 
 

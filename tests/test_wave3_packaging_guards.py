@@ -501,6 +501,43 @@ def test_existing_private_directory(docs_repo, directory):
         check_links(docs_repo)
 
 
+@pytest.mark.parametrize("text", [
+    "https://aresjef.github.io/rsTimes/（详见 ../README.md）",
+    "“https://aresjef.github.io/rsTimes/”和 ../README.md",
+    "https://aresjef.github.io/rsTimes/中文正文",
+    "[外站](https://example.org/a(b)?next=/rsTimes/1.0.0/a)",
+    "[外站](https://example.org/?filters[]=x&next=/rsTimes/1.0.0/a)",
+    "[外站](https://[::1]/?next=/rsTimes/1.0.0/a)",
+    "[外站](https://example.org/中文?next=/rsTimes/1.0.0/a)",
+    "[外站](https://example.org/O'Reilly?next=/rsTimes/1.0.0/a)",
+])
+def test_pages_consume_whole_targets(docs_repo, text):
+    page = docs_repo / "README.md"
+    page.write_text(text)
+    check_links(docs_repo)
+    check_pages(docs_repo)
+
+    page.write_text(text + "：/rsTimes/old#sec")
+    check_links(docs_repo)
+    with pytest.raises(AssertionError, match="old !="):
+        check_pages(docs_repo)
+
+
+@pytest.mark.parametrize("text", [
+    "/rsTimes/1.1.2/、/rsTimes/1.0.0#sec",
+    "/rsTimes/1.1.2/,/rsTimes/1.0.0",
+    'href="/rsTimes/1.0.0"',
+    "href=/rsTimes/1.0.0?lang=en",
+    "（/rsTimes/1.0.0）",
+    "“/rsTimes/1.0.0”",
+])
+def test_pages_stale_version_in_prose(docs_repo, text):
+    (docs_repo / "README.md").write_text(text)
+    check_links(docs_repo)
+    with pytest.raises(AssertionError, match=r"1\.0\.0 !="):
+        check_pages(docs_repo)
+
+
 @pytest.mark.parametrize("url", [
     "https://aresjef.github.io/rsTimes/1.1.1/guide", "/rsTimes/1.0.0/guide",
 ])

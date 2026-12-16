@@ -562,6 +562,30 @@ def test_docs_link_boundaries(tmp_path):
     ]
 
 
+def test_docs_link_prose_and_nested_targets(tmp_path):
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    current = tool["DOCS_VERSION"]
+    lines = [
+        "https://aresjef.github.io/rsTimes/（详见 ../README.md）",
+        "“https://aresjef.github.io/rsTimes/”和 ../README.md",
+        f"/rsTimes/{current}/、/rsTimes/1.0.0#sec",
+        "[外站](https://example.org/a(b)?next=/rsTimes/1.0.0/a)",
+        "[外站](https://example.org/?filters[]=x&next=/rsTimes/1.0.0/a)",
+        "[外站](https://[::1]/?next=/rsTimes/1.0.0/a)",
+        "[外站](https://example.org/a(b(c))?next=/rsTimes/fake/)（/rsTimes/old）",
+        '“/rsTimes/rc1”，说明：/rsTimes/older、href="/rsTimes/1.0.0"',
+        "https://aresjef.github.io/rsTimes/中文正文。/rsTimes/old；/rsTimes/rc1！",
+    ]
+    (tmp_path / "links.py").write_text("\n".join(lines), encoding="utf-8")
+    assert tool["version_link_mismatches"](tmp_path) == [
+        {"file": "links.py", "line": line, "expected": current, "actual": version}
+        for line, version in [
+            (3, "1.0.0"), (7, "old"), (8, "rc1"), (8, "older"), (8, "1.0.0"),
+            (9, "old"), (9, "rc1"),
+        ]
+    ]
+
+
 def test_expr_guide_filenames_and_ambiguous_headings():
     tool = runpy.run_path(str(TOOLS / "generate_pldt_stubs.py"))
     root = tool["LINK_ROOT"]
