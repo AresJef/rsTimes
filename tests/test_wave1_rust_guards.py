@@ -716,6 +716,29 @@ def test_rust_boundary_tokens(tmp_path):
         assert list(_adapter_violations(_rust_tokens(path))) == ["get_or_try_init"], call
 
 
+def _production_json_violations(root, members):
+    for path, member in members.items():
+        if member["name"] in _ISOLATED_CRATES:
+            for dep in member["dependencies"]:
+                if dep["kind"] is None and dep["name"] == "serde_json":
+                    yield f"{path.relative_to(root)} depends on serde_json in production"
+
+
+@pytest.mark.parametrize("crate", _ISOLATED_CRATES)
+def test_isolated_crates_reject_production_serde_json(tmp_path, crate):
+    (tmp_path / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*"]\n')
+    manifest = tmp_path / "crates" / crate / "Cargo.toml"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(f'[package]\nname = "{crate}"\n[dev-dependencies]\nserde_json = "=1.0.154"\n')
+    assert not list(_production_json_violations(tmp_path, _workspace_packages_from_manifests(tmp_path)))
+    with manifest.open("a") as stream:
+        stream.write('[dependencies]\nserde_json = "=1.0.154"\n')
+    members = _workspace_packages_from_manifests(tmp_path)
+    assert list(_production_json_violations(tmp_path, members)) == [
+        f"crates/{crate}/Cargo.toml depends on serde_json in production"
+    ]
+
+
 def test_w1_01_workspace_zero_pyo3_isolation():
     root_manifest = ROOT / "Cargo.toml"
     manifest = tomllib.loads(root_manifest.read_text(encoding="utf-8"))
@@ -754,6 +777,7 @@ def test_w1_01_workspace_zero_pyo3_isolation():
             for key, features in member["features"].items():
                 for feature in sorted(_python_features(features)):
                     violations.append(f"{relative} enables Python feature {feature} in [features].{key}")
+    violations.extend(_production_json_violations(ROOT, members))
     violations.extend(_workspace_lock_violations(ROOT, members))
     violations.extend(_verify_cargo_workspace(ROOT, members))
 

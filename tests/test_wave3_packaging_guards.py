@@ -187,16 +187,7 @@ def active_documents(root):
         yield page
 
 
-def pages_pattern():
-    # Read the literal without executing the tool's package imports.
-    source = (ROOT / "tools/check_public_docs.py").read_text(encoding="utf-8")
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "DOCS_LINK":
-            return re.compile(ast.literal_eval(node.value.args[0]))
-    raise AssertionError("Missing DOCS_LINK")
-
-
-DOCS_LINK = pages_pattern()
+public_docs = load_tool("check_public_docs")
 PRIVATE = {".local", "tasks", "reference", "evidence", "origins", "sources"}
 TOKEN = re.compile(r"\\[\\\[\]]|<((?i:file:)[^\s<>]*)>|^([ \t]*\[)|[\[\]]", re.MULTILINE)
 DESTINATION = re.compile(r"\s*(?:<([^>\n]+)>|((?:[^\s()]|\([^()\n]*\))+))")
@@ -277,7 +268,7 @@ def markdown_targets(text):
 
 
 def check_target(root, page, target):
-    if target.startswith("#") or DOCS_LINK.match(target):
+    if target.startswith("#") or public_docs.docs_version(target) is not None:
         return
     context = f"{page}: {target}"
     assert not re.match(r"(?i)(?:[a-z]:[\\/]|\\\\|file:)", target), context
@@ -307,7 +298,7 @@ def check_links(root):
 def check_pages(root):
     version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     for page in active_documents(root):
-        for found in DOCS_LINK.findall(page.read_text(encoding="utf-8")):
+        for found in public_docs.docs_versions(page.read_text(encoding="utf-8")):
             assert found == version, f"{page}: {found} != {version}"
 
 

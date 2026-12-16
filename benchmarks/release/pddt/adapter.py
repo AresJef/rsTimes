@@ -43,6 +43,25 @@ def canonical(value):
 def sha_bytes(value):return hashlib.sha256(value).hexdigest()
 
 
+def installed_payload(package):
+    root = Path(package.__file__).parent
+    files = {}
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root)
+        if path.is_file() and "__pycache__" not in relative.parts and path.suffix not in (".so", ".pyd", ".pyc"):
+            files[relative.as_posix()] = sha(path)
+    return files, sha_bytes(json.dumps(files, sort_keys=True, separators=(",", ":")).encode())
+
+
+def worker_runtime():
+    flags = sys.flags
+    seed = os.environ.get("PYTHONHASHSEED")
+    return dict(hash_seed=None if flags.ignore_environment else seed, PYTHONHASHSEED=seed,
+                hash_randomization=flags.hash_randomization, isolated=flags.isolated,
+                dont_write_bytecode=flags.dont_write_bytecode, safe_path=flags.safe_path,
+                no_user_site=flags.no_user_site, ignore_environment=flags.ignore_environment)
+
+
 def worker():
     role=sys.argv[sys.argv.index('--worker')+1]
     qos=m.transport.measurement_qos(sys.argv[sys.argv.index('--measurement-qos')+1])
@@ -84,8 +103,14 @@ def worker():
         try:observed[row['id']]=canonical(eval(expression,scope));runnable.append(row['id'])
         except Exception as error:observed[row['id']]=dict(error=type(error).__name__,message=str(error))
     dependencies={n:metadata.version(n) for n in ('numpy','pandas','polars','polars-runtime-32','python-dateutil','six','tzdata','pytz')}
-    support={n:sha(__import__(n,fromlist=['*']).__file__) for n in ('rstimes.pydt','rstimes.parser','rstimes.errors','rstimes._temporal') if importlib.util.find_spec(n) is not None}
-    identity=dict(pid=os.getpid(),python=sys.version,executable=sys.executable,version=metadata.version('rsTimes'),native=rstimes._native.__file__,native_sha256=sha(rstimes._native.__file__),dependencies=dependencies,source=sources,observed=observed,runnable=runnable,qos=qos,support=support,entrypoint='48h:'+GROUP,python_implementation=sha(__import__('rstimes.'+('pddt' if GROUP=='pddt' else 'pydt'),fromlist=['*']).__file__),preparation={r['id']:('same_n_then_cpu20ms' if r['id'] in PREWARM else 'same_n') for r in ROWS},runtime=dict(hash_seed=os.environ.get('PYTHONHASHSEED'),safe_path=sys.flags.safe_path,no_user_site=sys.flags.no_user_site,ignore_environment=sys.flags.ignore_environment))
+    support, implementation = installed_payload(rstimes)
+    identity = dict(pid=os.getpid(), python=sys.version, executable=sys.executable,
+                    version=metadata.version('rsTimes'), native=rstimes._native.__file__,
+                    native_sha256=sha(rstimes._native.__file__), dependencies=dependencies,
+                    source=sources, observed=observed, runnable=runnable, qos=qos,
+                    support=support, entrypoint='48h:'+GROUP, python_implementation=implementation,
+                    preparation={r['id']: ('same_n_then_cpu20ms' if r['id'] in PREWARM else 'same_n') for r in ROWS},
+                    argv=sys.orig_argv, runtime=worker_runtime())
     assert rstimes._native.release_build();print(json.dumps(identity),flush=True)
     for line in sys.stdin:
         request=json.loads(line)
@@ -100,12 +125,23 @@ def worker():
 
 
 class Pool:
+    expected = None
+
     def __init__(self,candidate,matrix='pydt'):
         self.processes={};m.transport.SELF=Path(sys.argv[0]).resolve()
         try:
             for role,env in (('A',REFERENCE),('B',candidate)):
                 self.processes[role]=m.transport.Process(env,role,'all',variant=GROUP,qos_policy='interactive',hash_seed=0)
             self.identity={r:p.metadata for r,p in self.processes.items()}
+            if self.expected is not None:
+                for role, actual in self.identity.items():
+                    expected = self.expected[role]
+                    if actual["support"] != expected["support"]:
+                        changed = sorted(set(actual["support"].items()) ^ set(expected["support"].items()))
+                        raise ValueError(f"{role} payload mismatch: {changed}")
+                    for key in (actual.keys() | expected.keys()) - {"pid"}:
+                        if actual[key] != expected[key]:
+                            raise ValueError(f"{role} identity mismatch: {key}")
             for field in ('python','dependencies','qos','runtime','entrypoint','preparation'):
                 assert self.identity['A'][field]==self.identity['B'][field],field
             if not ALLOW_DIFFERENCES:
@@ -120,10 +156,43 @@ class Pool:
         for p in reversed(list(self.processes.values())):p.close()
 
 
+def config_digest(cfg):
+    return sha_bytes(json.dumps(cfg, sort_keys=True, separators=(",", ":")).encode())
+
+
+def checked_controls(args):
+    cfg = json.loads(args.config.read_bytes())
+    if cfg["programs"] != {str(p.relative_to(ROOT)): sha(p) for p in m.shared.PROGRAMS}:
+        raise ValueError("benchmark programs changed")
+    if not cfg["rows"] or any(row["ready"] is not True for row in cfg["rows"].values()):
+        raise ValueError("controls not ready")
+    if args.ids and not set(args.ids) <= cfg["rows"].keys():
+        raise ValueError("missing controls for selected ids")
+    if args.mode == "collect":
+        seal = cfg.pop("frozen_sha256", None)
+        if cfg["status"] != "FROZEN_READY" or seal != config_digest(cfg):
+            raise ValueError("missing or changed frozen configuration")
+    Pool.expected = cfg["identity"]
+    return cfg
+
+
+def freeze(args):
+    cfg = checked_controls(args)
+    if cfg["status"] != "CONTROLS_RECORDED":
+        raise ValueError("expected recorded controls")
+    # Re-open both environments before sealing the measured configuration.
+    pool = Pool(args.candidate)
+    pool.close()
+    cfg.update(status="FROZEN_READY", controls_sha256=sha(args.config))
+    cfg["frozen_sha256"] = config_digest(cfg)
+    args.output.mkdir(parents=True, exist_ok=True)
+    m.b.save(args.output / "frozen.json", cfg)
+
+
 def main():
     global REFERENCE,ALLOW_DIFFERENCES
     if '--worker' in sys.argv:worker();return
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=['identity','prepare','pilot','collect','report'])
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=['identity','prepare','freeze','pilot','collect','report'])
     parser.add_argument('--reference',type=Path,required=True);parser.add_argument('--candidate',type=Path,required=True);parser.add_argument('--config',type=Path);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--ids',nargs='*');parser.add_argument('--minutes',type=float,default=15);parser.add_argument('--target-ms',type=float,default=10)
     args=parser.parse_args();REFERENCE=args.reference;ALLOW_DIFFERENCES=args.mode=='identity'
     m.ROWS=ROWS;m.CPU_PREWARM_IDS=PREWARM;m.INPUTS=INPUTS;m.__file__=str(Path(sys.argv[0]).resolve())
@@ -134,5 +203,12 @@ def main():
         try:args.output.mkdir(parents=True,exist_ok=True);m.b.save(args.output/'identity.json',pool.identity);print('saved',len(ROWS),'public calls')
         finally:pool.close()
     elif args.mode=='prepare':m.shared.prepare(args)
-    elif args.mode in ('pilot','collect'):m.shared.collect(args,args.mode=='pilot')
+    elif args.mode == 'freeze':
+        freeze(args)
+    elif args.mode == 'collect':
+        cfg = checked_controls(args)
+        args.ids = args.ids or list(cfg["rows"])
+        m.shared.collect(args)
+    elif args.mode == 'pilot':
+        m.shared.collect(args, True)
     else:m.report(args)

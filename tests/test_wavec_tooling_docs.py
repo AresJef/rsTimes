@@ -550,10 +550,15 @@ def test_docs_link_boundaries(tmp_path):
         f"/rsTimes/{current}rc1/ [guide](/rsTimes/old/)\n"
         'href="/rsTimes/older/" https://AresJef.github.io/rstimes/old/\n'
         "https://example.com/path/rsTimes/old/ //example.com/rsTimes/old/\n"
+        "[英文文档站](https://aresjef.github.io/rsTimes/)、[项目说明](../README.md)\n"
+        "https://evil.example/?next=/rsTimes/1.0.0/a\n"
+        '/rsTimes/1.0.0?foo=1 href="https://AresJef.github.io/rsTimes/1.0.1#sec"\n'
+        "'/rsTimes/1.0.0#sec' /rsTimes/、../README.md\n"
     )
     assert tool["version_link_mismatches"](tmp_path) == [
         {"file": "links.py", "line": line, "expected": current, "actual": version}
-        for line, version in [(1, f"{current}rc1"), (1, "old"), (2, "older")]
+        for line, version in [(1, f"{current}rc1"), (1, "old"), (2, "older"),
+                              (6, "1.0.0"), (6, "1.0.1"), (7, "1.0.0")]
     ]
 
 
