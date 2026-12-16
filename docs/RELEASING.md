@@ -1,6 +1,6 @@
 # rsTimes release procedure
 
-The current publication baseline is rsTimes v1.1.1. Its [manifest](releases/1.1.1/records/release-manifest.json) and [performance receipt](releases/1.1.1/records/performance-receipt.json) identify the verified release. The [development guide](development.md) identifies the approved local build.
+Use the approved source and [development guide](development.md) to identify the local build. Check the release records below before citing historical results.
 
 ## Authority and immutable inputs
 
@@ -8,7 +8,7 @@ Begin with the current `AGENTS.md`, the approved release plan and its single
 ledger. Establish the version, support matrix, scope, optional performance baseline,
 budget and authorization for commit, push, merge, tag and publication. A
 previous release's authorization, exceptions or remaining budget do not carry
-forward. The current release is an example, not a permanent version policy.
+forward.
 
 Keep the root checkout's existing branch, index and dirty work intact. Integrate
 in an isolated checkout starting from the actual remote PR branch. Use explicit
@@ -151,15 +151,10 @@ rsTimes runtime requirements.
 
 Starting with v1.1.2, release qualification does not require a benchmark run.
 Follow this subsection only when attaching performance evidence. Use the
-contract frozen for the measured version. The retained 1.1.1 contract cannot
-certify 1.1.2 measurements.
-
-The versioned `.github/release-performance-contract.json` fixes the necessary
-case/ABI set and baseline identities. The signed 1.0.0 release used 105
-comparisons across six macOS ARM64 ABIs. Each comparison used 216 pairs and
-36 workers, with limits of 3% measurement uncertainty, 5% stability spread
-and 5% worst-case cost increase. Future release planning starts with the
-actual 1.0.0 artifacts and freezes its own scope and baseline identities.
+contract frozen for the measured version. Record the exact baseline artifacts,
+case/ABI set, sampling plan and acceptance limits in the versioned
+`.github/release-performance-contract.json`. Historical contracts apply only
+to their own measurements.
 
 Reuse existing collectors and the same complete public expressions. Prepare
 controls and a fixed readiness pilot on the new actual artifacts, forecast
@@ -280,8 +275,8 @@ dependencies. Run all four demos from the repository and another directory.
 Synchronize approved source/docs locally without overwriting unrelated dirty
 work, changing the root branch or staging its existing index.
 
-Finalize this document only after replacing pending facts with actual records.
-Summarize the verified public release in AGENTS. Keep the tagged README fixed.
+Store verified facts under `docs/releases/<version>/records/`.
+Keep the tagged README fixed.
 Post-publication procedure, runtime selection and adoption records use a
 separately identified normal follow-up PR and merge. A necessary test-control
 repair is identified as verification maintenance and receives its own checks;
@@ -308,49 +303,25 @@ the settled clock using
 Choose a new output file. List ordinary passes and passed subtests separately.
 A step rechecked during another step's time interval keeps its new receipt.
 
-## Verified publication record for 1.1.1
+For the default G2 path, omit both performance fields from the tag
+certificate and omit `performance_sha256` from the release index's `r17_tag`.
+With performance evidence, verify the certificate's receipt and digest
+together and match the digest against `r17_tag`. Reject partial pairs and
+mismatches. If a report tool requires the absent digest, mark the report
+pending until the tool supports that path. Never fabricate a receipt.
 
-The annotated `v1.1.1` tag points to `5039f6cdba69baae96f284c0d55538517e86de16` (tree `d34fe1617d5f301b88d3f486758caf1dba2bf00f`).
-[The full product CI](https://github.com/AresJef/rsTimes/actions/runs/45274210873) passed all 56 required jobs on attempt 1.
-[GitHub Release](https://github.com/AresJef/rsTimes/releases/tag/v1.1.1) and
-[PyPI](https://pypi.org/project/rsTimes/1.1.1/) carry the same 48 wheels and one
-canonical sdist. All 48 native installation positions passed, including 16
-free-threaded positions. The 143 necessary performance comparisons with the
-matching 1.1.0 wheels passed on six macOS ARM64 ABIs.
-[Release manifest](releases/1.1.1/records/release-manifest.json) ·
-[SHA-256 checksums](releases/1.1.1/records/SHA256SUMS) ·
-[Performance receipt](releases/1.1.1/records/performance-receipt.json).
+## Release records
 
-[Pages stage A](https://github.com/AresJef/rsTimes/actions/runs/45310770710) published the 1.1.1
-exact-version pages while 1.1.0 was the default. [Pages stage B](https://github.com/AresJef/rsTimes/actions/runs/45314240252)
-made 1.1.1 the default. The exact 1.0.0 and 1.1.0 sites and the stage A archive
-remain available for verification and recovery.
+[Release archive](releases/) separates prepared notes from artifact evidence.
+[Prepared v1.1.2 notes](releases/v1.1.2.md) describe the intended release.
+Check the tag, public files, installation results and Pages independently
+before reporting remote status.
 
-The [pre-tag Pages preview](https://github.com/AresJef/rsTimes/actions/runs/45292399642)
-records the documentation approval separately. The local post-release correction
-replays the final metadata checks, distinguishes pytest cases from subtests,
-and records the closed state of the handoff. [Local evidence and recovery](releases/1.1.1/records/README.md).
-
-## Verified publication record for 1.1.0
-
-The annotated `v1.1.0` tag points to `f356fa83f1afcb1ea518cd4d655b7c3e67f3ce1c`
-(tree `9596d4ce8e32e3123434884a85b69493099a9003`). [The full product CI](https://github.com/AresJef/rsTimes/actions/runs/44906617934)
-passed all 56 required jobs on its first attempt. The [GitHub Release](https://github.com/AresJef/rsTimes/releases/tag/v1.1.0)
-and [PyPI](https://pypi.org/project/rsTimes/1.1.0/) carry the same 48 wheels and
-one canonical sdist. All 48 public installation positions passed. The six
-macOS ARM64 ABI comparisons cover 105 required cases against the corresponding
-1.0.0 wheels. All 105 met the precision, stability, and protection limits.
-[Release manifest](releases/1.1.0/records/release-manifest.json) · [SHA-256 checksums](releases/1.1.0/records/SHA256SUMS) · [Performance receipt](releases/1.1.0/records/performance-receipt.json).
-
-The [first Pages deployment](https://github.com/AresJef/rsTimes/actions/runs/44928578308) made both exact versions
-public while keeping 1.0.0 as the default. The [second deployment](https://github.com/AresJef/rsTimes/actions/runs/44931121605)
-made 1.1.0 the default. Verify the two exact versions before changing the
-default in a later release. Keep the exact prior site and the prior product
-artifacts available for recovery. [Default documentation](https://aresjef.github.io/rsTimes/) · [1.0.0 documentation](https://aresjef.github.io/rsTimes/1.0.0/).
-
-## Verified publication record for 1.0.0
-
-The first stable release is available by its Git tag, on PyPI, and at its exact documentation URL. The local development baseline is 1.1.1. The Pages worktree keeps the source archives needed to serve historical URLs. [Release](https://github.com/AresJef/rsTimes/releases/tag/v1.0.0) · [Publication record](https://pypi.org/project/rsTimes/1.0.0/) · [Exact documentation](https://aresjef.github.io/rsTimes/1.0.0/).
+Verified historical releases have artifact manifests for
+[1.1.1](releases/1.1.1/records/release-manifest.json),
+[1.1.0](releases/1.1.0/records/release-manifest.json) and
+[1.0.0](releases/1.0.0/records/release-manifest.json).
+Use each version's own records for checksums, scope and recovery.
 
 ## Command reference for the next approved release
 
@@ -457,5 +428,5 @@ Starting prompt for a future release:
 > verifier and benchmark tools; validate the actual release artifacts and do
 > not transfer older binary timings. State the version, baseline, full required
 > scope, budget, account handoffs, and whether commit/push/merge/tag/publication
-> are authorized. Keep 30-minute self-questioning corrections and reports.
+> are authorized.
 > Do not begin publishing until the agreed authorization and current gates hold.
