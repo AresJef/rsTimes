@@ -89,6 +89,7 @@ pub(crate) struct Output {
 }
 impl Output {
     /// Convert local fields to integer coordinates before the container's policy.
+    #[inline(always)]
     pub(crate) fn into_epoch(self) -> PyResult<Parsed> {
         Ok(Parsed {
             nanos: rstimes_core::civil::fields_nanos(self.fields, self.tail)
@@ -115,34 +116,14 @@ pub(crate) fn read(context: &Context<'_>, text: &Bound<'_, PyString>) -> PyResul
 }
 
 /// Resolve host zones and construct diagnostics only after the native read.
+#[inline(always)]
 pub(crate) fn finish_text(
     py: Python<'_>,
     parsed: Result<NativeOutput<Arc<RegisteredZone>>, FormatError>,
     format: &Format,
     preview: impl FnOnce() -> PyResult<String>,
 ) -> PyResult<Output> {
-    let parsed = match parsed {
-        Ok(parsed) => parsed,
-        Err(FormatError::Mismatch) => {
-            let value = preview()?;
-            let label = format.native.label();
-            let points = &label[..label.len().min(120)];
-            let ordinary: Option<String> =
-                points.iter().map(|&point| char::from_u32(point)).collect();
-            let label = match ordinary {
-                Some(label) => format!("{label:?}"),
-                None => crate::error_context::preview(
-                    crate::parser::text::unicode(py, points)?.as_any(),
-                )?,
-            };
-            return Err(crate::error_context::value_error(format!(
-                "time data {value} does not match format {label}"
-            )));
-        }
-        Err(FormatError::Value(message)) => return Err(crate::error_context::value_error(message)),
-        Err(FormatError::Overflow(message)) => return Err(crate::error_context::overflow(message)),
-        Err(FormatError::Runtime(message)) => return Err(crate::error_context::runtime(message)),
-    };
+    let parsed = parsed.map_err(|error| format_error(py, error, format, preview))?;
     let zone = match parsed.zone {
         FormattedZone::Naive => Zone::Naive,
         FormattedZone::Offset(value) => Zone::Offset(value),
@@ -163,6 +144,37 @@ pub(crate) fn finish_text(
         tail: parsed.tail,
         zone,
     })
+}
+
+#[cold]
+fn format_error(
+    py: Python<'_>,
+    error: FormatError,
+    format: &Format,
+    preview: impl FnOnce() -> PyResult<String>,
+) -> PyErr {
+    match error {
+        FormatError::Mismatch => {
+            let description = || -> PyResult<String> {
+                let value = preview()?;
+                let label = format.native.label();
+                let points = &label[..label.len().min(120)];
+                let ordinary: Option<String> =
+                    points.iter().map(|&point| char::from_u32(point)).collect();
+                let label = match ordinary {
+                    Some(label) => format!("{label:?}"),
+                    None => crate::error_context::preview(
+                        crate::parser::text::unicode(py, points)?.as_any(),
+                    )?,
+                };
+                Ok(format!("time data {value} does not match format {label}"))
+            };
+            description().map_or_else(|error| error, crate::error_context::value_error)
+        }
+        FormatError::Value(message) => crate::error_context::value_error(message),
+        FormatError::Overflow(message) => crate::error_context::overflow(message),
+        FormatError::Runtime(message) => crate::error_context::runtime(message),
+    }
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {

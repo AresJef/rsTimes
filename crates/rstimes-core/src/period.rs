@@ -126,19 +126,28 @@ impl Period {
                 _ => (lower * NS_DAY, (lower + 7) * NS_DAY),
             });
         }
-        let f = crate::date_transform::fields(wall).map_err(Error::from)?;
+        // Calendar bounds depend only on the ordinal. No clock components
+        // or inherited day need to be split, clamped or shifted.
+        let ordinal = i64::try_from(day + 719_163)
+            .map_err(|_| Error::Capacity("calendar day exceeds native range"))?;
+        let [year, month, _] = crate::calendar::from_ordinal(ordinal).map_err(Error::Capacity)?;
         let (month, width) = match self {
             Self::Year => (1, 12),
-            Self::Quarter => ((f[1] - 1) / 3 * 3 + 1, 3),
-            Self::Month => (f[1], 1),
+            Self::Quarter => ((month - 1) / 3 * 3 + 1, 3),
+            Self::Month => (month, 1),
             Self::NamedMonth(month) => (month, 1),
             _ => return Err(Error::Internal("invalid calendar period")),
         };
-        let first = crate::calendar::checked_ordinal(f[0], month, 1).map_err(Error::Capacity)?;
-        let next = crate::calendar::move_date([f[0], month, 1], width, 0, None, None)
+        let first =
+            crate::calendar::checked_ordinal_valid(year, month, 1).map_err(Error::Capacity)?;
+        // A year decoded from an i64 ordinal has ample space for this carry.
+        let (next_year, next_month) = if month + width > 12 {
+            (year + 1, 1)
+        } else {
+            (year, month + width)
+        };
+        let last = crate::calendar::checked_ordinal_valid(next_year, next_month, 1)
             .map_err(Error::Capacity)?;
-        let last =
-            crate::calendar::checked_ordinal(next[0], next[1], next[2]).map_err(Error::Capacity)?;
         Ok((
             (i128::from(first) - 719_163) * NS_DAY,
             (i128::from(last) - 719_163) * NS_DAY,
@@ -484,18 +493,22 @@ fn fixed_point(
     Ok((lower..upper).contains(&(value + offset)).then_some(value))
 }
 
-/// One fixed-offset operation's last half-open wall interval and projected result.
+/// Last half-open wall interval in UTC coordinates and its projected result.
 pub struct FixedBoundaryCache<T> {
     period: Period,
     offset: i128,
     quantum: i128,
     end: bool,
-    last: Option<((i128, i128), T)>,
+    aligned: bool,
+    last: Option<((i128, u128), T)>,
 }
 
 impl<T: Copy> FixedBoundaryCache<T> {
-    /// Only full calendar boundaries have a constant result throughout the interval.
+    /// Cache only full calendar boundaries on a positive storage quantum.
     pub fn new(operation: Operation, offset: i128, quantum: i128) -> Option<Self> {
+        if quantum <= 0 {
+            return None;
+        }
         let Operation::Boundary {
             period: period @ (Period::Year | Period::Quarter | Period::Month | Period::Week),
             mode: mode @ (op::BOUNDARY_START | op::BOUNDARY_END),
@@ -509,30 +522,42 @@ impl<T: Copy> FixedBoundaryCache<T> {
             offset,
             quantum,
             end: mode == op::BOUNDARY_END,
+            // Every calendar edge is a wall midnight. Prove the entire
+            // operation is on the UTC storage grid once, including misses.
+            aligned: NS_DAY % quantum == 0 && offset % quantum == 0,
             last: None,
         })
     }
 
     /// Reuse the same projection for every row. Predicates retain the wide instant.
-    #[inline]
+    #[inline(always)]
     pub fn resolve<E>(
         &mut self,
         instant: i128,
         project: impl FnOnce(Result<Option<i128>, Error>) -> Result<T, E>,
     ) -> Result<T, E> {
-        let wall = instant + self.offset;
-        if let Some(((lower, upper), value)) = self.last
-            && (lower..upper).contains(&wall)
+        // A negative displacement wraps above every possible interval width.
+        // One unsigned comparison covers both edges, including pre-epoch dates.
+        if let Some(((lower, width), value)) = self.last
+            && (instant.wrapping_sub(lower) as u128) < width
         {
             return Ok(value);
         }
-        let (bounds, point) =
-            match fixed_boundary(self.period, self.end, self.offset, self.quantum, wall) {
-                Ok(boundary) => boundary,
-                Err(error) => return project(Err(error)),
-            };
-        let value = project(Ok(point))?;
-        self.last = Some((bounds, value));
+        let (lower, upper) = match self.period.bounds(instant + self.offset) {
+            Ok((start, stop)) => (start - self.offset, stop - self.offset),
+            Err(error) => return project(Err(error)),
+        };
+        let point = if self.aligned {
+            Ok(Some(if self.end {
+                upper - self.quantum
+            } else {
+                lower
+            }))
+        } else {
+            fixed_point((lower, upper), self.end, 0, self.quantum)
+        };
+        let value = project(point)?;
+        self.last = Some(((lower, upper.abs_diff(lower)), value));
         Ok(value)
     }
 }

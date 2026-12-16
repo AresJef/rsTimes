@@ -199,15 +199,15 @@ fn _pldt_format_objects<'py>(
             .map_err(|error| error.python(py, "Pldt.strptime"))?;
     }
     let mut read = |value: &Bound<'py, PyAny>| -> PyResult<()> {
-        if !value.is_instance_of::<PyString>() && crate::date_input::date_missing(value)? {
-            rows.missing();
-            return Ok(());
-        }
-        let text = value.cast::<PyString>().map_err(|_| {
-            crate::error_context::type_error(
+        let Ok(text) = value.cast::<PyString>() else {
+            if crate::date_input::date_missing(value)? {
+                rows.missing();
+                return Ok(());
+            }
+            return Err(crate::error_context::type_error(
                 "strptime requires text values, not dates or numeric input",
-            )
-        })?;
+            ));
+        };
         if crate::date_input::missing_text(text)? {
             rows.missing();
             return Ok(());

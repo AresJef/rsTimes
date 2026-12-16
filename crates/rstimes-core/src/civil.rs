@@ -25,7 +25,9 @@ pub struct CivilNs {
 #[inline]
 pub fn fields_nanos(fields: [i64; 7], tail: i64) -> Result<i128, &'static str> {
     let [year, month, day, hour, minute, second, microsecond] = fields;
-    let ordinal = crate::calendar::checked_ordinal(year, month, day)?;
+    // Parser completion, strptime and apply_hours already fit the day to
+    // its month. Keep the checked year arithmetic without clamping twice.
+    let ordinal = crate::calendar::checked_ordinal_valid(year, month, day)?;
     Ok((i128::from(ordinal) - 719_163) * NS_PER_DAY
         + ((i128::from(hour) * 60 + i128::from(minute)) * 60 + i128::from(second)) * 1_000_000_000
         + i128::from(microsecond) * 1000
@@ -318,18 +320,41 @@ pub fn project_microseconds(mut value: CivilNs) -> Result<[i64; 7], &'static str
 
 /// Apply a canonical calendar delta to a local coordinate.
 pub fn apply_wall_delta(value: &DeltaValue, wall: i128, sign: i64) -> Result<i128, &'static str> {
-    let (year, month, day) = from_ordinal(wall.div_euclid(NS_PER_DAY) + 719_163)?;
+    // Split the native nanosecond domain without wide division. Coarser
+    // containers and large offsets still use the full signed coordinate.
+    let (days, clock_ns) = if let Ok(ns) = i64::try_from(wall) {
+        (
+            i128::from(ns.div_euclid(NS_PER_DAY as i64)),
+            ns.rem_euclid(NS_PER_DAY as i64) as u64,
+        )
+    } else {
+        (
+            wall.div_euclid(NS_PER_DAY),
+            wall.rem_euclid(NS_PER_DAY) as u64,
+        )
+    };
+    let (year, month, day) = from_ordinal(days + 719_163)?;
     let result = apply(
         value,
         CivilNs {
             year,
             month,
             day,
-            clock_ns: wall.rem_euclid(NS_PER_DAY) as u64,
+            clock_ns,
         },
         sign,
     )?;
-    let ordinal = ordinal(result.year, result.month, result.day)?;
+    // apply already resolved inherited month ends and weekday adjustment.
+    let ordinal = if let Ok(year) = i64::try_from(result.year)
+        && let Ok(day) = crate::calendar::checked_ordinal_valid(
+            year,
+            i64::from(result.month),
+            i64::from(result.day),
+        ) {
+        i128::from(day)
+    } else {
+        ordinal(result.year, result.month, result.day)?
+    };
     ordinal
         .checked_sub(719_163)
         .and_then(|value| value.checked_mul(NS_PER_DAY))
