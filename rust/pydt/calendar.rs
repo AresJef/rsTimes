@@ -35,31 +35,25 @@ pub(super) fn _pydt_name_matches(
     token: &Bound<'_, PyAny>,
     weekday: bool,
 ) -> PyResult<bool> {
-    // One real Unicode check accepts genuine subclasses without consulting a
-    // displayed __class__. A non-string keeps the original integer protocol.
+    let actual = || {
+        if weekday {
+            (crate::calendar::ordinal(
+                i64::from(value.get_year()),
+                i64::from(value.get_month()),
+                i64::from(value.get_day()),
+            ) - 1)
+                % 7
+        } else {
+            i64::from(value.get_month())
+        }
+    };
+    // Extract the integer before reading the stored field, preserving __index__.
     let token = match token.cast::<pyo3::types::PyString>() {
         Ok(text) => text.to_str()?,
         Err(_) => {
-            return _pydt_matches(
-                value,
-                if weekday {
-                    op::QUERY_IS_WEEKDAY
-                } else {
-                    op::QUERY_IS_MONTH
-                },
-                token.extract()?,
-            );
+            let expected = token.extract::<Integer>()?;
+            return Ok(actual() == expected.0);
         }
-    };
-    let actual = if weekday {
-        (crate::calendar::ordinal(
-            i64::from(value.get_year()),
-            i64::from(value.get_month()),
-            i64::from(value.get_day()),
-        ) - 1)
-            % 7
-    } else {
-        i64::from(value.get_month())
     };
     let selected = lookup_selector(value.py(), token, weekday).map_err(|error| {
         crate::error_context::location(
@@ -69,7 +63,7 @@ pub(super) fn _pydt_name_matches(
             if weekday { "weekday" } else { "month" },
         )
     })?;
-    Ok(actual == i64::from(selected))
+    Ok(actual() == i64::from(selected))
 }
 
 /// Read one ISO calendar field without allocating the complete Python result.
@@ -171,22 +165,20 @@ pub(super) fn _pydt_flag(value: &Bound<'_, PyDateTime>, query: u8) -> PyResult<b
     }
 }
 
-/// Test integer calendar fields with the frozen convenience conversion.
+/// Compare a checked integer with the stored Gregorian year.
 #[pyfunction]
-#[inline]
-pub(super) fn _pydt_matches(
-    value: &Bound<'_, PyDateTime>,
-    query: u8,
-    expected: Integer,
-) -> PyResult<bool> {
-    // Compare stored fields directly. Derived predicates reuse the same
-    // field kernel as their corresponding integer properties.
-    match query {
-        op::QUERY_IS_YEAR => Ok(i64::from(value.get_year()) == expected.0),
-        op::QUERY_IS_MONTH => Ok(i64::from(value.get_month()) == expected.0),
-        op::QUERY_IS_DAY => Ok(i64::from(value.get_day()) == expected.0),
-        op::QUERY_IS_QUARTER => Ok(_pydt_calendar(value, op::QUERY_QUARTER)? == expected.0),
-        op::QUERY_IS_WEEKDAY => Ok(_pydt_calendar(value, op::QUERY_WEEKDAY)? == expected.0),
-        _ => Err(crate::error_context::runtime("unknown calendar field")),
-    }
+pub(super) fn _pydt_is_year(value: &Bound<'_, PyDateTime>, expected: Integer) -> bool {
+    i64::from(value.get_year()) == expected.0
+}
+
+/// Compare a checked integer with the shared Gregorian quarter.
+#[pyfunction]
+pub(super) fn _pydt_is_quarter(value: &Bound<'_, PyDateTime>, expected: Integer) -> PyResult<bool> {
+    Ok(_pydt_calendar(value, op::QUERY_QUARTER)? == expected.0)
+}
+
+/// Compare a checked integer with the stored day of the month.
+#[pyfunction]
+pub(super) fn _pydt_is_day(value: &Bound<'_, PyDateTime>, expected: Integer) -> bool {
+    i64::from(value.get_day()) == expected.0
 }

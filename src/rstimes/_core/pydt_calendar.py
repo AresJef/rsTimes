@@ -10,16 +10,14 @@ from .opcodes import (
     QUERY_DAYS_IN_YEAR as _QUERY_DAYS_IN_YEAR,
     QUERY_DAY_OF_MONTH as _QUERY_DAY_OF_MONTH,
     QUERY_DAY_OF_QUARTER as _QUERY_DAY_OF_QUARTER,
-    QUERY_IS_DAY as _QUERY_IS_DAY,
     QUERY_IS_LONG_YEAR as _QUERY_IS_LONG_YEAR,
-    QUERY_IS_QUARTER as _QUERY_IS_QUARTER,
-    QUERY_IS_YEAR as _QUERY_IS_YEAR,
     QUERY_QUARTER as _QUERY_QUARTER,
 )
 from typing import TYPE_CHECKING, SupportsIndex
 
 from .._native import (
-    _pydt_calendar, _pydt_flag, _pydt_iso, _pydt_leaps, _pydt_matches,
+    _pydt_calendar, _pydt_flag, _pydt_iso, _pydt_leaps,
+    _pydt_is_year, _pydt_is_quarter, _pydt_is_day,
     _pydt_millisecond, _pydt_name_matches,
 )
 from ..errors import _raise_argument_context
@@ -94,7 +92,7 @@ class _CalendarMethods(_CalendarBase):
             year exceeds the supported integer range.
         """
         try:
-            return _pydt_matches(self, _QUERY_IS_YEAR, year)
+            return _pydt_is_year(self, year)
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_year", "arguments", None)
 
@@ -165,7 +163,7 @@ class _CalendarMethods(_CalendarBase):
             quarter exceeds the supported integer range.
         """
         try:
-            return _pydt_matches(self, _QUERY_IS_QUARTER, quarter)
+            return _pydt_is_quarter(self, quarter)
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_quarter", "arguments", None)
 
@@ -250,7 +248,7 @@ class _CalendarMethods(_CalendarBase):
             day exceeds the supported integer range.
         """
         try:
-            return _pydt_matches(self, _QUERY_IS_DAY, day)
+            return _pydt_is_day(self, day)
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_day", "arguments", None)
 

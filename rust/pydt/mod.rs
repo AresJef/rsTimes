@@ -102,7 +102,9 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(timezone::_pydt_offset_seconds, module)?)?;
     module.add_function(wrap_pyfunction!(epoch::_pydt_compare_now, module)?)?;
     module.add_function(wrap_pyfunction!(timezone::_pydt_convert, module)?)?;
-    module.add_function(wrap_pyfunction!(calendar::_pydt_matches, module)?)?;
+    module.add_function(wrap_pyfunction!(calendar::_pydt_is_year, module)?)?;
+    module.add_function(wrap_pyfunction!(calendar::_pydt_is_quarter, module)?)?;
+    module.add_function(wrap_pyfunction!(calendar::_pydt_is_day, module)?)?;
     module.add_function(wrap_pyfunction!(arithmetic::_pydt_add, module)?)?;
     module.add_function(wrap_pyfunction!(arithmetic::_pydt_binary, module)?)?;
     module.add_function(wrap_pyfunction!(arithmetic::_pydt_diff, module)?)?;
