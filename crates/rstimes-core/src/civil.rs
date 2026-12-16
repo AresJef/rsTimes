@@ -25,9 +25,13 @@ pub struct CivilNs {
 #[inline]
 pub fn fields_nanos(fields: [i64; 7], tail: i64) -> Result<i128, &'static str> {
     let [year, month, day, hour, minute, second, microsecond] = fields;
-    // Parser completion, strptime and apply_hours already fit the day to
-    // its month. Keep the checked year arithmetic without clamping twice.
-    let ordinal = crate::calendar::checked_ordinal_valid(year, month, day)?;
+    // Days 1..=28 fit every month. Other values still need the calendar
+    // clamp, including a zero day in an independently supplied plugin default.
+    let ordinal = if (1..=28).contains(&day) {
+        crate::calendar::checked_ordinal_valid(year, month, day)?
+    } else {
+        crate::calendar::checked_ordinal(year, month, day)?
+    };
     Ok((i128::from(ordinal) - 719_163) * NS_PER_DAY
         + ((i128::from(hour) * 60 + i128::from(minute)) * 60 + i128::from(second)) * 1_000_000_000
         + i128::from(microsecond) * 1000
