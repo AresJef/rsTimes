@@ -191,28 +191,68 @@ def pages_pattern():
 DOCS_LINK = pages_pattern()
 PRIVATE = {".local", "tasks", "reference", "evidence", "origins", "sources"}
 LINK = re.compile(
-    r"(?:\[[^\]\n]*\]\(\s*|^[ \t]*\[[^\]\n]+\]:\s*)"
+    r"<((?i:file:)[^\s<>]*)>|"
+    r"(?:\[[^\]]*\]\(\s*|^[ \t]*\[[^\]\n]+\]:\s*)"
     r"(?:<([^>\n]+)>|((?:[^\s()]|\([^()\n]*\))+))",
     re.MULTILINE,
 )
+QUOTE = re.compile(r" {0,3}> ?")
+LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|\d+[.)]) {1,4}")
+FENCE = re.compile(r" {0,3}(`{3,})(?!`)[^`]*$| {0,3}(~{3,})")
+CODE_SPAN = re.compile(r"\\[\\`]|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
+
+
+def markdown_paragraphs(text):
+    paragraph = []
+    fence = None
+    depth = indent = 0
+    for line in text.expandtabs(4).splitlines():
+        # Extra quote markers inside a fence are literal code.
+        level = 0
+        while not fence or level < depth:
+            quote = QUOTE.match(line)
+            if not quote:
+                break
+            level += 1
+            line = line[quote.end():]
+        # A fence ends with its container even if the closing marker is absent.
+        if level != depth or (line.strip() and not line.startswith(" " * indent)):
+            if paragraph:
+                yield "\n".join(paragraph)
+                paragraph.clear()
+            depth = level
+            indent = 0
+            fence = None
+        line = line[indent:]
+        if fence:
+            if fence.fullmatch(line):
+                fence = None
+            continue
+
+        item = LIST_ITEM.match(line)
+        if item:
+            indent += item.end()
+            line = line[item.end():]
+        opening = FENCE.match(line)
+        code = line.startswith("    ")
+        if paragraph and (item or opening or code or not line.strip()):
+            yield "\n".join(paragraph)
+            paragraph.clear()
+        if opening:
+            marker = opening[1] or opening[2]
+            fence = re.compile(r" {0,3}" + marker + marker[0] + r"* *")
+        elif not code and line.strip():
+            paragraph.append(line)
+    if paragraph:
+        yield "\n".join(paragraph)
 
 
 def markdown_targets(text):
-    fence = None
-    prose = []
-    for line in text.splitlines():
-        if fence:
-            marker = line.strip()
-            if marker.startswith(fence) and not marker.strip(fence[0]):
-                fence = None
-        elif opening := re.match(r"\s*(```+|~~~+)", line):
-            fence = opening[1]
-        else:
-            prose.append(line)
-    # Keep the brackets around code-formatted labels, masking just the span.
-    visible = re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "code", "\n".join(prose), flags=re.S)
-    for match in LINK.finditer(visible):
-        yield match[1] or match[2]
+    for paragraph in markdown_paragraphs(text):
+        # Keep the brackets around code-formatted labels, masking just the span.
+        visible = CODE_SPAN.sub(lambda m: "code" if m[1] else m[0], paragraph)
+        for match in LINK.finditer(visible):
+            yield match[1] or match[2] or match[3]
 
 
 def check_target(root, page, target):
@@ -233,6 +273,8 @@ def check_target(root, page, target):
     assert PRIVATE.isdisjoint(part.casefold() for part in relative.parts), context
     assert not (relative.parent == Path("docs") and relative.match("rsTimes-*.md")), context
     assert resolved.exists(), context
+    if path.endswith("/"):
+        assert resolved.is_dir(), context
 
 
 def check_links(root):
@@ -265,6 +307,58 @@ def docs_repo(tmp_path):
         page.parent.mkdir(parents=True, exist_ok=True)
         page.touch()
     return tmp_path
+
+
+@pytest.mark.parametrize("markdown,target", [
+    ("- ```py\n  pass\n  ```\n\n[read](/Users/jef/a)", "/Users/jef/a"),
+    ("- ```md\n  [fake](missing.md)\n  ```\n\n[read](missing2.md)", "missing2.md"),
+    ("Use \\` to open.\n\n[read](missing.md)\n\nClose with \\`.", "missing.md"),
+    ("\\` [read](missing.md) \\`", "missing.md"),
+    ("Open `\n\n[read](missing.md)\n\nClose `", "missing.md"),
+    ("```[fake](missing.md)```\n\n[real](missing2.md)", "missing2.md"),
+    ("    ```md\n    [fake](bad)\n\n[read](missing.md)", "missing.md"),
+    ("[read the parsing\nguide](missing.md)", "missing.md"),
+    ("[review the latest\nreport](../tasks/)", "../tasks/"),
+    ("[local development\nnotes](/Users/jef/notes.md)", "/Users/jef/notes.md"),
+    ("> [read][id]\n>\n> [id]: missing.md", "missing.md"),
+    ("- [id]: missing.md\n\n[read][id]", "missing.md"),
+    ("<file:///Users/jef/local.md>", "file:///Users/jef/local.md"),
+    ("[file](../README.md/)", "../README.md/"),
+])
+def test_markdown_prose_targets(docs_repo, markdown, target):
+    (docs_repo / "tasks").mkdir()
+    page = docs_repo / "demo/README.md"
+    assert list(markdown_targets(markdown)) == [target]
+    page.write_text(markdown)
+    with pytest.raises(AssertionError, match=re.escape(target)):
+        check_links(docs_repo)
+
+    valid = markdown.replace(target, "../README.md")
+    if target.startswith("file:"):
+        valid = f"`{markdown}` [read](../README.md)"
+    assert list(markdown_targets(valid)) == ["../README.md"]
+    page.write_text(valid)
+    check_links(docs_repo)
+
+
+@pytest.mark.parametrize("prefix", ["", "> ", "- ", "* ", "+ ", "1. ", "1) ", "> 1. "])
+def test_markdown_fence_containers(prefix):
+    continuation = re.sub(r"[-*+1.)]", " ", prefix)
+    block = [
+        prefix + "~~~~md",
+        continuation + "~~~",
+        continuation + "> [fake](missing.md)",
+        continuation + "[fake](missing.md)",
+        continuation + "~~~~~",
+        "[read](real.md)",
+    ]
+    assert list(markdown_targets("\n".join(block))) == ["real.md"]
+
+
+def test_markdown_paragraph_boundaries():
+    assert not list(markdown_targets("[not a\n\nlink](missing.md)"))
+    assert not list(markdown_targets("`multi\n[fake](missing.md)`"))
+    assert list(markdown_targets("open `\n~~~\n~~~\n[read](real.md) `")) == ["real.md"]
 
 
 def test_markdown_links_and_code(docs_repo):
