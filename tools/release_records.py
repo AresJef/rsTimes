@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 from string import Template
-import sys
 from xml.etree import ElementTree
 
 
@@ -124,13 +123,9 @@ def _validate_performance_pair(certificate: dict, tagged: dict) -> bool:
     if cert_digest != tag_digest:
         raise ValueError("Tag and index performance digests disagree")
 
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
-        from release_candidate import digest_json
-    finally:
-        sys.path.pop(0)
-    try:
-        actual = digest_json(receipt)
+        canonical = json.dumps(receipt, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        actual = sha256(canonical.encode()).hexdigest()
     except (TypeError, ValueError) as exc:
         raise ValueError("Invalid performance receipt JSON") from exc
     if actual != cert_digest:

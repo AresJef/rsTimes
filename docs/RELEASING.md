@@ -165,12 +165,13 @@ raw-audit output, then generate the complete v2 performance receipt.
 Before tagging a release with Pages, run the reviewed Pages checkout's packaged-site
 check on the downloaded PR preview. Use the original worker artifacts for that
 documentation run and the distribution manifest from the successful product CI
-run. Save the check output with the preview receipt.
+run. Save the site check output separately from the R16 preview qualification
+receipt. Only the latter records the R16 `PASS` decision.
 
 ```sh
 python3 -I -B "$pages_checkout/documentation/_tools/check_site.py" --preview \
   --site "$preview_site" --producers "$preview_workers" \
-  --release-manifest "$sealed_bundle/release-manifest.json" --output "$preview_receipt"
+  --release-manifest "$sealed_bundle/release-manifest.json" --output "$site_check_result"
 ```
 
 The check verifies the top-level package and each example environment in both
@@ -299,8 +300,8 @@ For the default G2 path, omit both performance fields from the tag
 certificate and omit `performance_sha256` from the release index's `r17_tag`.
 With performance evidence, verify the certificate's receipt and digest
 together and match the digest against `r17_tag`. Reject partial pairs and
-mismatches. If a report tool requires the absent digest, mark the report
-pending until the tool supports that path. Never fabricate a receipt.
+mismatches. `tools/release_records.py` supports the default G2 path without
+a performance receipt. Never fabricate a receipt.
 
 ## Release records
 

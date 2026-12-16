@@ -150,7 +150,8 @@ def release(tmp_path):
 
 
 RECEIPT = {"samples": [1, 2], "legacy": True}
-DIGEST = runpy.run_path(str(TOOL.with_name("release_candidate.py")))["digest_json"](RECEIPT)
+digest_json = runpy.run_path(str(TOOL.with_name("release_candidate.py")))["digest_json"]
+DIGEST = digest_json(RECEIPT)
 INDEX = {"performance_sha256": DIGEST}
 CERT = {"performance": RECEIPT, **INDEX}
 
@@ -203,26 +204,74 @@ def test_invalid_performance_fields(release, field, value):
         runpy.run_path(str(TOOL))["report_sections"](*release(cert, index))
 
 
-def test_unserializable_receipt():
+@pytest.mark.parametrize("receipt", [
+    RECEIPT,
+    {"z": [{"b": False, "a": None}], "a": {"嵌套": "值🌏"}},
+    {"numbers": [-1, 0.0, 1.25e-10, 2**64], "passed": True},
+])
+def test_performance_digest_matches_release_candidate(receipt):
     validate = runpy.run_path(str(TOOL))["_validate_performance_pair"]
-    with pytest.raises(ValueError, match="performance receipt JSON"):
-        validate({**CERT, "performance": {"value": object()}}, INDEX)
+    index = {"performance_sha256": digest_json(receipt)}
+    assert validate({"performance": receipt, **index}, index) is True
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), object()])
+def test_unserializable_receipt(value):
+    validate = runpy.run_path(str(TOOL))["_validate_performance_pair"]
+    with pytest.raises(ValueError, match="^Invalid performance receipt JSON$"):
+        validate({**CERT, "performance": {"value": value}}, INDEX)
+
+
+REPORT_PROBE = """
+import json
+import runpy
+import sys
+
+attempts = {"packaging": 0, "rstimes": 0}
+if attempts.keys() & sys.modules.keys():
+    raise RuntimeError("Blocked package already loaded")
+
+class BlockImports:
+    def find_spec(self, fullname, path=None, target=None):
+        package = fullname.partition(".")[0]
+        if package in attempts:
+            attempts[package] += 1
+            raise ImportError(fullname)
+
+sys.meta_path.insert(0, BlockImports())
+sys.argv = sys.argv[1:]
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+finally:
+    print(json.dumps(attempts))
+"""
+
+
+def run_blocked_report(args, optimized):
+    flags = ["-O"] if optimized else []
+    result = subprocess.run(
+        [sys.executable, *flags, "-I", "-B", "-c", REPORT_PROBE, TOOL, "report", *args],
+        cwd=args[0], text=True, capture_output=True,
+    )
+    assert json.loads(result.stdout) == {"packaging": 0, "rstimes": 0}
+    return result
+
+
+@pytest.mark.parametrize("optimized", [False, True])
+@pytest.mark.parametrize("with_receipt", [False, True])
+def test_standard_library_report(release, optimized, with_receipt):
+    args = release(CERT, INDEX) if with_receipt else release({}, {})
+    result = run_blocked_report(args, optimized)
+    assert result.returncode == 0, result.stderr
+    report = args[2].read_text()
+    assert ("和性能回执及其摘要。" in report) is with_receipt
+    assert ("本次发行按无性能回执路径签发。" in report) is not with_receipt
 
 
 def test_optimized_report_rejects_tampering(release):
     assert not any(isinstance(node, ast.Assert) for node in ast.walk(ast.parse(TOOL.read_text())))
     args = release({**CERT, "performance": {"changed": True}}, INDEX)
-    probe = """
-from pathlib import Path
-import runpy
-import sys
-report = runpy.run_path(sys.argv[1])["report_sections"]
-try:
-    report(*map(Path, sys.argv[2:]))
-except ValueError as exc:
-    if "differs from its digest" not in str(exc):
-        raise
-else:
-    raise SystemExit("Accepted tampered receipt")
-"""
-    subprocess.run([sys.executable, "-O", "-I", "-B", "-c", probe, TOOL, *args], cwd=args[0], check=True)
+    result = run_blocked_report(args, optimized=True)
+    assert result.returncode != 0
+    assert "ValueError: Performance receipt differs from its digest" in result.stderr
+    assert not args[2].exists()
