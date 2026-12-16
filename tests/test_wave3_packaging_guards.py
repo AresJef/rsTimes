@@ -166,6 +166,14 @@ def test_localization_output_matches_the_tracked_table():
     assert hashlib.sha256((ROOT / output).read_bytes()).hexdigest() == metadata["generated_sha256"]
 
 
+def private_archive(relative):
+    return (
+        relative.parent.as_posix().casefold() == "docs"
+        and relative.name.casefold().startswith("rstimes-")
+        and relative.suffix.casefold() == ".md"
+    )
+
+
 def active_documents(root):
     yield root / "AGENTS.md"
     yield root / "README.md"
@@ -174,7 +182,7 @@ def active_documents(root):
     for page in docs.rglob("*.md"):
         if page.is_relative_to(docs / "releases") or page.is_relative_to(docs / "decisions/origins"):
             continue
-        if page.parent == docs and page.match("rsTimes-*.md"):
+        if private_archive(page.relative_to(root)):
             continue
         yield page
 
@@ -190,12 +198,9 @@ def pages_pattern():
 
 DOCS_LINK = pages_pattern()
 PRIVATE = {".local", "tasks", "reference", "evidence", "origins", "sources"}
-LINK = re.compile(
-    r"<((?i:file:)[^\s<>]*)>|"
-    r"(?:\[[^\]]*\]\(\s*|^[ \t]*\[[^\]\n]+\]:\s*)"
-    r"(?:<([^>\n]+)>|((?:[^\s()]|\([^()\n]*\))+))",
-    re.MULTILINE,
-)
+TOKEN = re.compile(r"\\[\\\[\]]|<((?i:file:)[^\s<>]*)>|^([ \t]*\[)|[\[\]]", re.MULTILINE)
+DESTINATION = re.compile(r"\s*(?:<([^>\n]+)>|((?:[^\s()]|\([^()\n]*\))+))")
+HEADING = re.compile(r" {0,3}#{1,6}(?: |$)")
 QUOTE = re.compile(r" {0,3}> ?")
 # Five or more spaces after a marker leave indented code after one separator.
 LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|\d+[.)])(?: {1,4}(?! )| )")
@@ -206,53 +211,43 @@ CODE_SPAN = re.compile(r"\\[\\`]|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 def markdown_paragraphs(text):
     paragraph = []
     fence = None
-    depth = 0
-    indents: list[int] = []
+    containers: list[re.Pattern[str]] = []
     for line in text.expandtabs(4).splitlines():
-        # Extra quote markers inside a fence are literal code.
-        level = 0
-        while not fence or level < depth:
-            quote = QUOTE.match(line)
-            if not quote:
+        # Replay quote markers and list indentation in their original order.
+        for level, prefix in enumerate(containers):
+            match = prefix.match(line)
+            if not match:
+                if prefix is not QUOTE and not line.strip():
+                    continue
+                del containers[level:]
+                fence = None
+                if paragraph:
+                    yield "\n".join(paragraph)
+                    paragraph.clear()
                 break
-            level += 1
-            line = line[quote.end():]
-        # A fence ends with its container even if the closing marker is absent.
-        previous_levels = len(indents)
-        if level != depth:
-            indents.clear()
-        elif line.strip():
-            spaces = len(line) - len(line.lstrip(" "))
-            while indents and spaces < indents[-1]:
-                indents.pop()
-        if level != depth or len(indents) != previous_levels:
-            if paragraph:
-                yield "\n".join(paragraph)
-                paragraph.clear()
-            depth = level
-            fence = None
-        indent = indents[-1] if indents else 0
-        line = line[indent:]
+            line = line[match.end():]
         if fence:
             if fence.fullmatch(line):
                 fence = None
             continue
 
-        item = LIST_ITEM.match(line)
-        if item:
+        while marker := QUOTE.match(line) or LIST_ITEM.match(line):
             if paragraph:
                 yield "\n".join(paragraph)
                 paragraph.clear()
-            indents.append(indent + item.end())
-            line = line[item.end():]
+            containers.append(QUOTE if marker.re is QUOTE else re.compile(" " * marker.end()))
+            line = line[marker.end():]
         opening = FENCE.match(line)
+        heading = HEADING.match(line)
         code = not paragraph and line.startswith("    ")
-        if paragraph and (opening or not line.strip()):
+        if paragraph and (opening or heading or not line.strip()):
             yield "\n".join(paragraph)
             paragraph.clear()
         if opening:
-            marker = opening[1] or opening[2]
-            fence = re.compile(r" {0,3}" + marker + marker[0] + r"* *")
+            delimiter = opening[1] or opening[2]
+            fence = re.compile(r" {0,3}" + delimiter + delimiter[0] + r"* *")
+        elif heading:
+            yield line
         elif not code and line.strip():
             paragraph.append(line)
     if paragraph:
@@ -263,8 +258,23 @@ def markdown_targets(text):
     for paragraph in markdown_paragraphs(text):
         # Keep the brackets around code-formatted labels, masking just the span.
         visible = CODE_SPAN.sub(lambda m: "code" if m[1] else m[0], paragraph)
-        for match in LINK.finditer(visible):
-            yield match[1] or match[2] or match[3]
+        # Each opening bracket records whether it can start a reference definition.
+        labels = []
+        position = 0
+        while token := TOKEN.search(visible, position):
+            position = token.end()
+            if token[1]:
+                yield token[1]
+            elif token[2] or token[0] == "[":
+                labels.append(bool(token[2]))
+            elif token[0] == "]" and labels:
+                separators = ("(", ":") if labels.pop() else ("(",)
+                if not visible.startswith(separators, position):
+                    continue
+                destination = DESTINATION.match(visible, position + 1)
+                if destination:
+                    yield destination[1] or destination[2]
+                    position = destination.end()
 
 
 def check_target(root, page, target):
@@ -283,7 +293,7 @@ def check_target(root, page, target):
     assert resolved.is_relative_to(root), context
     relative = resolved.relative_to(root)
     assert PRIVATE.isdisjoint(part.casefold() for part in relative.parts), context
-    assert not (relative.parent == Path("docs") and relative.match("rsTimes-*.md")), context
+    assert not private_archive(relative), context
     assert resolved.exists(), context
     if path.endswith("/"):
         assert resolved.is_dir(), context
@@ -343,6 +353,17 @@ def docs_repo(tmp_path):
     ("See the guide\n    [bad](/Users/jef/a)", "/Users/jef/a"),
     ("[review the latest\n    report](../tasks/)", "../tasks/"),
     ("[read][id]\n\n[id]:\n    missing.md", "missing.md"),
+    ("[Series[Datetime]](missing.md)", "missing.md"),
+    ("[Pldt [ns]](../tasks/)", "../tasks/"),
+    (r"[foo \] bar](missing.md)", "missing.md"),
+    (r"[foo \[ bar](missing.md)", "missing.md"),
+    (r"[foo \\](missing.md)", "missing.md"),
+    ("[maintainer\nnotes]: ../tasks/", "../tasks/"),
+    ("[local\nref]: missing.md", "missing.md"),
+    ("[local\nref]: <missing.md>", "missing.md"),
+    ("[nested [label]](missing(v1).md)", "missing(v1).md"),
+    ("# [See](missing.md)", "missing.md"),
+    ("# Heading\n[real](missing.md)", "missing.md"),
     ("[file](../README.md/)", "../README.md/"),
 ])
 def test_markdown_prose_targets(docs_repo, markdown, target):
@@ -361,7 +382,7 @@ def test_markdown_prose_targets(docs_repo, markdown, target):
     check_links(docs_repo)
 
 
-@pytest.mark.parametrize("prefix", ["", "> ", "- ", "* ", "+ ", "1. ", "1) ", "> 1. "])
+@pytest.mark.parametrize("prefix", ["", "> ", "- ", "* ", "+ ", "1. ", "1) ", "> 1. ", "- > ", "> - > ", "- > 1. > "])
 def test_markdown_fence_containers(prefix):
     continuation = re.sub(r"[-*+1.)]", " ", prefix)
     block = [
@@ -373,6 +394,34 @@ def test_markdown_fence_containers(prefix):
         "[read](real.md)",
     ]
     assert list(markdown_targets("\n".join(block))) == ["real.md"]
+
+
+@pytest.mark.parametrize("image,outer,bad", [
+    ("https://example.org/ci.svg", "/Users/name/report.md", "/Users/name/report.md"),
+    ("README.md", "missing.md", "missing.md"),
+    ("missing.svg", "README.md", "missing.svg"),
+    ("README.md", "AGENTS.md", None),
+])
+def test_clickable_badge(docs_repo, image, outer, bad):
+    markdown = f"[![CI]({image})]({outer})"
+    assert list(markdown_targets(markdown)) == [image, outer]
+    (docs_repo / "README.md").write_text(markdown)
+    if bad:
+        with pytest.raises(AssertionError, match=re.escape(bad)):
+            check_links(docs_repo)
+    else:
+        check_links(docs_repo)
+
+
+@pytest.mark.parametrize("markdown", [
+    "# Heading\n    [fake](missing.md)",
+    "[local\n\nref]: missing.md",
+    r"\[escaped](missing.md)",
+    "`[![CI](missing.svg)](missing.md)`",
+    "- > ~~~\n  > [fake](missing.md)\n  > ~~~",
+])
+def test_markdown_hidden_targets(markdown):
+    assert list(markdown_targets(markdown + "\n\n[real](real.md)")) == ["real.md"]
 
 
 def test_markdown_paragraph_boundaries():
@@ -429,7 +478,10 @@ def test_stale_pages_version(docs_repo, url):
 
 
 def test_private_archives_are_excluded_only_as_sources(docs_repo):
-    archives = ("docs/rsTimes-1.1.1-private.md", "docs/decisions/origins/old.md")
+    archives = (
+        "docs/rsTimes-1.1.1-private.md", "docs/decisions/origins/old.md",
+        "docs/RSTIMES-note.md", "docs/rstimes-draft.md", "docs/rsTIMES-old.MD",
+    )
     for name in (*archives, "docs/releases/v1.0.0.md"):
         page = docs_repo / name
         page.parent.mkdir(parents=True, exist_ok=True)
