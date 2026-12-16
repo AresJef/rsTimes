@@ -243,7 +243,7 @@ def test_month_end_factory_matches_public_validation(monkeypatch, freq, start, p
     assert (result.name, result.unit, result.freq, result.freqstr) == (
         "stamp", "us", expected.freq, expected.freqstr,
     )
-    if factory is not None and pd.__version__ == "3.0.6":
+    if factory is not None and range_module._MONTH_END_SUPPORTED:
         assert calls == [pd.offsets.MonthEnd()]
         if type(freq) is pd.offsets.MonthEnd:
             assert calls[0] is freq
@@ -273,7 +273,7 @@ def test_month_end_exclusions_use_public_validator(monkeypatch, change):
     assert len(calls) == 1
 
 
-def test_month_end_verifies_plan_source_version_and_all_ticks(monkeypatch):
+def test_month_end_verifies_plan_source_and_original_buffer(monkeypatch):
     from rstimes._pddt import range as range_module
 
     plan, metadata, _ = range_module.frequency("ME")
@@ -284,9 +284,13 @@ def test_month_end_verifies_plan_source_version_and_all_ticks(monkeypatch):
 
     monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", forbidden)
 
+    packed = values.tobytes()
+    values = np.frombuffer(packed, dtype="datetime64[us]")
+    monkeypatch.setattr(range_module, "_MONTH_END_SUPPORTED", True)
+
     def check(data, source="ME", candidate=plan):
         assert range_module.prepared_range_array(
-            data, metadata, source, candidate, "us", normalize=False,
+            data, metadata, source, candidate, "us", normalize=False, month_end_buffer=packed,
         ) is None
 
     check(values, pd.offsets.MonthEnd())
@@ -298,5 +302,25 @@ def test_month_end_verifies_plan_source_version_and_all_ticks(monkeypatch):
         shifted = values.copy()
         shifted[index] -= np.timedelta64(1, "us")
         check(shifted)
-    monkeypatch.setattr(pd, "__version__", "3.1.0")
-    check(values)
+    check(values.copy())
+    check(values[1:])
+
+
+def test_month_end_probe_failure_only_disables_month_end(monkeypatch):
+    from rstimes._pddt import compat, range as range_module
+
+    def unsupported(*args, **kwargs):
+        raise TypeError("unsupported layout")
+
+    assert not compat._supports_month_end(unsupported)
+    monkeypatch.setattr(range_module, "_MONTH_END_SUPPORTED", False)
+    factory = range_module._PREPARED_RANGE_ARRAY
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("failed capability probe reached the factory")
+
+    monkeypatch.setattr(range_module, "_PREPARED_RANGE_ARRAY", forbidden)
+    result = Pddt.date_range(start="2024-01-01", periods=3, freq="ME", unit="us")
+    assert result.freq == pd.offsets.MonthEnd()
+    assert result.day.tolist() == [31, 29, 31]
+    assert compat._PREPARED_RANGE_ARRAY is factory

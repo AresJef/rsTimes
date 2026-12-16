@@ -17,7 +17,7 @@ from . import (
 from .._core.formatting import prepare_format as _prepare_format
 from .._core.localization import fixed_offset_to_iana, local_timezone as _local_zone, resolve_timezone as _resolve_zone
 from .._core.polars_interop import plain_series as _plain_series
-from .._core.types import is_text
+from .._core.types import I64_MIN, is_text, known_length as _size
 from .._native import (
     _bool_option,
     _integer_arg,
@@ -55,6 +55,7 @@ from ..parser import Configs
 from . import pandas_interop
 from .pandas_interop import pandas_types as _pandas_types
 from .tz import (
+    _timedelta_us,
     _timezone_policy,
     prepare_source_timezone as _prepare_source_zone,
     prepare_timezone as _prepare_zone,
@@ -129,8 +130,11 @@ def _pandas_timestamp_column(value) -> pl.Series | None:
         return result
     return None
 
-def _timedelta_us(delta: timedelta) -> int:
-    return (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+def _column_array(value, source_type, pandas):
+    if issubclass(source_type, pandas.indexed):
+        value = value.array
+        return value, type(value)
+    return value, source_type
 
 
 def _pandas_datetime_timezone(
@@ -180,9 +184,7 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
     if issubclass(source_type, pandas.column):
         source_name = getattr(data, "name", None)
         selected_name = name if name is not None else _name(source_name) or ""
-        if issubclass(source_type, pandas.indexed):
-            data = data.array
-            source_type = type(data)
+        data, source_type = _column_array(data, source_type, pandas)
         if issubclass(source_type, pandas.datetime_array):
             source_zone = ("UTC" if tz is not None else _zone_key(data.tz)) if data.tz is not None else None
             array = _base_array(data.asi8)
@@ -331,12 +333,6 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
     except Exception as error:
         _raise_argument_context(error, "Pldt.strptime", "arguments", None)
 
-def _size(value, entry):
-    value = _integer_arg(value, entry, "size")
-    if value < 0:
-        raise _own_error(ValueError("must be nonnegative"), "size", value)
-    return value
-
 def _clock_factory(cls: type[_SeriesT], size, tz, unit, name, entry, naive: bool) -> _SeriesT:
     try:
         size = _size(size, entry)
@@ -368,9 +364,7 @@ def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=
             column = True
             if getattr(data.dtype, "kind", None) in ("M", "m", "b", "c", "S", "V"):
                 raise _own_error(TypeError("this declared dtype is not numeric epoch input"), "data", data)
-            if issubclass(source_type, pandas.indexed):
-                data = data.array
-                source_type = type(data)
+            data, source_type = _column_array(data, source_type, pandas)
         if issubclass(source_type, np.ndarray):
             data = _base_array(data, own=True)
             column = True
@@ -569,9 +563,7 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
                 raise _own_error(TypeError("fromdatetime64 requires real NumPy datetime64 sources"), "dt64", data)
             source_name = getattr(data, "name", None)
             column = True
-            if issubclass(source_type, pandas.indexed):
-                data = data.array
-                source_type = type(data)
+            data, source_type = _column_array(data, source_type, pandas)
             if issubclass(source_type, pandas.datetime_array):
                 if size is not None:
                     raise _own_error(ValueError("omit size for a collection"), "size", size)
@@ -662,7 +654,7 @@ def _real_pandas_source(data, zone):
         raise _own_error(TypeError("a pandas datetime source must expose signed int64 ticks"))
     epoch = None
     for tick in ticks:
-        if tick == -9223372036854775808:
+        if tick == I64_MIN:
             yield None
             continue
         seconds, fraction = divmod(int(tick) * factor, 1_000_000_000)
@@ -691,9 +683,7 @@ def _part_source(value, clock, keep_zone):
     if issubclass(source_type, pandas.column):
         name = getattr(value, "name", None)
         column = True
-        if issubclass(source_type, pandas.indexed):
-            value = value.array
-            source_type = type(value)
+        value, source_type = _column_array(value, source_type, pandas)
         if issubclass(source_type, pandas.datetime_array):
             prepared = _pandas_datetime_timezone(value.tz)
             if prepared is not None:

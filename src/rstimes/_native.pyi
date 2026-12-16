@@ -218,7 +218,7 @@ def _pddt_prepare(data: object, policy: _PddtPolicies, unit: str | None = None, 
 def _pddt_query(data: _InputBytes, unit: str, zone: object | None, query: int, entry: str, target: _PddtIntegers | None = None) -> tuple[bytes | bytearray, bytes | None]:
     ...
 
-def _pddt_range(start: object | None, end: object | None, periods: int | None, plan: _RangeFrequency | None, policy: _PddtPolicies, unit: str | None = None, target: object | None = None, inclusive: str = 'both', normalize: bool = False, default: object | None = None, yearfirst: bool | None = None, dayfirst: bool | None = None, isoformat: bool = True, strict: bool = False, cfg: object | None = None) -> tuple[bytes, _Unit, tzinfo | None, int, int]:
+def _pddt_range(start: object | None, end: object | None, periods: int | None, plan: _RangeFrequency | None, policy: _PddtPolicies, unit: str | None = None, target: object | None = None, inclusive: str = 'both', normalize: bool = False, default: object | None = None, yearfirst: bool | None = None, dayfirst: bool | None = None, isoformat: bool = True, strict: bool = False, cfg: object | None = None) -> tuple[bytes, _Unit, tzinfo | None, int, int, bool]:
     ...
 
 def _pddt_range_endpoints(start: object | None, end: object | None, policy: _PddtPolicies, unit: str | None = None, target: object | None = None, normalize: bool = False, default: object | None = None, yearfirst: bool | None = None, dayfirst: bool | None = None, isoformat: bool = True, strict: bool = False, cfg: object | None = None) -> _PddtRangeEndpoints:

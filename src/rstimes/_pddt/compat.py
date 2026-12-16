@@ -57,6 +57,30 @@ def _prepared_array_factory():
 _PREPARED_RANGE_ARRAY = _prepared_array_factory()
 
 
+def _supports_month_end(factory):
+    if factory is None:
+        return False
+    values = np.array(["2024-01-31", "2024-02-29", "2024-03-31"], dtype="datetime64[us]")
+    try:
+        metadata = pd.offsets.MonthEnd()
+        reference = pd.array(values.copy(), copy=False)
+        if type(reference) is not pd.arrays.DatetimeArray or reference.freq is not None:
+            return False
+        reference.freq = metadata
+        result = factory(values, freq=metadata, dtype=values.dtype)
+        return (type(result) is type(reference) is pd.arrays.DatetimeArray
+                and result.dtype == reference.dtype == values.dtype
+                and result.freq is metadata and reference.freq == metadata
+                and result.freqstr == reference.freqstr
+                and np.shares_memory(result.asi8, values)
+                and np.array_equal(result.asi8, reference.asi8))
+    except (TypeError, ValueError, AttributeError, AssertionError):
+        return False
+
+
+_MONTH_END_SUPPORTED = _supports_month_end(_PREPARED_RANGE_ARRAY)
+
+
 def index_array(index):
     """Read DatetimeIndex storage without an overridden array property."""
     return index._data

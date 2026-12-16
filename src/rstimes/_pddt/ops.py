@@ -10,7 +10,7 @@ from .. import pddt as _public
 from .._core.localization import local_timezone as _local_timezone, resolve_timezone as _timezone
 from .._core.optional import loaded_polars
 from .._core.polars_interop import null_bytes as _polars_null_bytes, plain_series as _plain_series
-from .._core.types import boolean as _boolean, is_text, is_known_collection
+from .._core.types import boolean as _boolean, is_text, is_known_collection, known_length as _size
 from .._native import (
     _date_transform_roles,
     _pddt_binary,
@@ -45,7 +45,6 @@ from .input import (
     _numeric_values,
     _outer,
     _policies,
-    _size,
     _unit,
 )
 from .range import (
@@ -226,8 +225,12 @@ def _transformed(self: _PddtT, kind, values, entry, policy=None, target=None, re
     else:
         array = _date_array(values, zone)
         freq = self.freq
+    return _finish_array(self, array, freq)
+
+def _finish_array(self: _PddtT, array, freq) -> _PddtT:
     validated_freq = _range_attach_frequency(array, freq)
-    return cast(_PddtT, _finish(cls, array, name=self.name, freq=validated_freq))
+    return cast(_PddtT, _finish(type(self), array, name=self.name, freq=validated_freq))
+
 
 def _fields(self: _PddtT, values, entry, strict=False, tzinfo=_UNSET,
             ambiguous: object = "raise", nonexistent: object = "raise") -> _PddtT:
@@ -315,8 +318,7 @@ def _binary(self, other, subtract=False, reflected=False):
             and type(_index_array(self)) is pd.arrays.DatetimeArray and self.freq is None):
         return _finish(_public.Pddt, values, name=self.name)
     array = _date_array(values, zone)
-    validated_freq = _range_attach_frequency(array, self.freq)
-    return _finish(type(self), array, name=self.name, freq=validated_freq)
+    return _finish_array(self, array, self.freq)
 
 @overload
 def _period(self: _PddtT, unit: str, mode: int, query: Literal[False], entry: str, *, error_parameter: str = "unit") -> _PddtT: ...
@@ -351,8 +353,7 @@ def _finish_period_values(self: _PddtT, packed) -> _PddtT:
     else:
         array = _date_array(values, zone)
         freq = self.freq
-    validated_freq = _range_attach_frequency(array, freq)
-    return cast(_PddtT, _finish(cls, array, name=self.name, freq=validated_freq))
+    return _finish_array(self, array, freq)
 
 def _rounded(self: _PddtT, freq, mode, entry) -> _PddtT:
     step=_rounding_step(freq)

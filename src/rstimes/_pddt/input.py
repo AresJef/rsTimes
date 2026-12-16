@@ -9,7 +9,6 @@ from .._core.optional import loaded_polars
 from .._core.polars_interop import null_bytes as _polars_null_bytes, plain_series as _plain_series
 from .._core.types import is_known_collection, validate_unit
 from .._native import (
-    _integer_arg,
     _pddt_check_native_dates,
     _pddt_check_policies,
     _pddt_component,
@@ -176,12 +175,6 @@ def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
         else:
             packed, selected, zone = native
     return _date_ticks(packed, selected), zone, name
-
-def _size(value, entry):
-    value = _integer_arg(value, entry, "size")
-    if value < 0:
-        raise _own_error(ValueError("must be nonnegative"), "size", value)
-    return value
 
 def _numeric_source(value, parameter="data", integer=False) -> tuple[object, bool, object, _NumericLayout | None]:
     known = is_known_collection(value)

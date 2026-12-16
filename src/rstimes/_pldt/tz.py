@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import zoneinfo
-from datetime import timezone, tzinfo
+from datetime import timedelta, timezone, tzinfo
 from functools import lru_cache
 from pickle import PicklingError
 from typing import TYPE_CHECKING, cast, overload
@@ -33,6 +33,10 @@ from .._native import (
     _pldt_policies, _pldt_timezone, _pldt_zone_context,
 )
 from ..errors import _own_error, _raise_argument_context
+
+def _timedelta_us(delta: timedelta) -> int:
+    return (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+
 
 if TYPE_CHECKING:
     from .._native import _PldtZoneContext
@@ -87,7 +91,7 @@ def prepare_timezone(value, parameter: str | None="tz"):
             kind = type(value)
         if kind is timezone:
             offset = value.utcoffset(None)
-            offset_us = (offset.days * 86_400 + offset.seconds) * 1_000_000 + offset.microseconds
+            offset_us = _timedelta_us(offset)
             key = fixed_offset_to_iana(offset_us)
             if key is None:
                 raise _own_error(ValueError(

@@ -7,6 +7,14 @@ use crate::range_generate::Inclusive;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDelta, PyDict, PyTzInfo};
 
+type NativeRangeOutput<'py> = (
+    Bound<'py, PyBytes>,
+    &'static str,
+    Py<PyAny>,
+    usize,
+    usize,
+    bool,
+);
 type RangeOutput<'py> = (Bound<'py, PyBytes>, &'static str, Py<PyAny>, usize, usize);
 
 fn integer(props: &Bound<'_, PyDict>, key: &str, default: i64) -> PyResult<i64> {
@@ -240,7 +248,7 @@ fn _pddt_range<'py>(
     isoformat: bool,
     strict: bool,
     cfg: Option<&Bound<'py, PyAny>>,
-) -> PyResult<RangeOutput<'py>> {
+) -> PyResult<NativeRangeOutput<'py>> {
     let calendar = plan
         .as_ref()
         .is_some_and(|p| !matches!(p.frequency.kind, Kind::Fixed(_)));
@@ -263,7 +271,30 @@ fn _pddt_range<'py>(
         minimum_unit,
     )?;
     let target = (!inputs.zone.bind(py).is_none()).then(|| inputs.zone.bind(py));
-    _pddt_range_sequence(
+    // The monthly boundary cursor emits consecutive calendar ends. Only
+    // an unzoned, untrimmed forward sequence preserves those exact ticks.
+    let month_end = start.is_some()
+        && end.is_none()
+        && periods.is_some()
+        && !normalize
+        && target.is_none()
+        && inputs.unit == Unit::Microsecond
+        && plan.as_ref().is_some_and(|plan| {
+            let frequency = &plan.frequency;
+            frequency.n == 1
+                && !frequency.normalize
+                && frequency.offset == 0
+                && matches!(
+                    frequency.kind,
+                    Kind::Boundary {
+                        stride: 1,
+                        start: false,
+                        business: false,
+                        ..
+                    }
+                )
+        });
+    let (data, unit, zone, left, right) = _pddt_range_sequence(
         py,
         inputs.coordinates[0],
         inputs.coordinates[1],
@@ -275,7 +306,9 @@ fn _pddt_range<'py>(
         inclusive,
         inputs.known[0],
         inputs.known[1],
-    )
+    )?;
+    let month_end_proved = month_end && left == 0 && right == 0 && unit == "us";
+    Ok((data, unit, zone, left, right, month_end_proved))
 }
 
 #[pyclass(frozen, name = "_PddtRangeEndpoints")]

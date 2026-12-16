@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from typing import TYPE_CHECKING, Literal, cast
 import sys
 import numpy as np
-from .compat import pd, _ARRAY_HAS_FREQ, _PREPARED_RANGE_ARRAY
+from .compat import pd, _ARRAY_HAS_FREQ, _MONTH_END_SUPPORTED, _PREPARED_RANGE_ARRAY
 from .._native import _pddt_frequency, _pldt_frequency
 from ..errors import _own_error, _external_error
 
@@ -236,42 +236,24 @@ def prepared_utc_array(values, unit: Literal["s", "ms", "us", "ns"]):
     return _PREPARED_RANGE_ARRAY(values, freq=None, dtype=dtype)
 
 
-def _matches_month_ends(values):
-    """Check every native tick against an independent NumPy month lattice."""
-    if type(values) is not np.ndarray or values.ndim != 1 or values.dtype != np.dtype("datetime64[us]"):
-        return False
-    first, last = values[0], values[-1]
-    # Stay inside the probed calendar span, with room for the next month.
-    if not (np.datetime64("1000-01-01", "us") <= first <= last < np.datetime64("10001-01-01", "us")):
-        return False
-    month = int(first.astype("datetime64[M]").astype("int64"))
-    count = len(values)
-    if int(last.astype("datetime64[M]").astype("int64")) != month + count - 1:
-        return False
-    # Midnight on the first of the following month minus one day, with
-    # the original sub-day clock. Checking only the ends misses interior edits.
-    following = np.arange(month + 1, month + count + 1, dtype="int64").view("datetime64[M]")
-    expected = following.astype("datetime64[us]").view("int64")
-    ticks = values.view("int64")
-    day = 86_400_000_000
-    expected += int(ticks[0]) % day - day
-    return np.array_equal(ticks, expected)
-
-
-def prepared_range_array(values, metadata, source, plan, unit, *, normalize=None, trimmed=False):
+def prepared_range_array(values, metadata, source, plan, unit, *, normalize=None, trimmed=False, month_end_buffer=None):
     """Attach verified metadata to the native, naive start/periods result."""
     count = len(values)
     if _PREPARED_RANGE_ARRAY is None or plan is None or not count:
         return None
     cls = type(metadata)
     if cls is _o.MonthEnd:
-        # Only this pandas version and this exact offset have been checked
-        # against public validation. Other plans retain attach_frequency.
-        if (pd.__version__ != "3.0.6" or unit != "us" or trimmed or normalize is not False
+        # The proof belongs only to the complete original native bytes.
+        if (not _MONTH_END_SUPPORTED or type(month_end_buffer) is not bytes
+                or type(values) is not np.ndarray or values.base is not month_end_buffer
+                or values.ndim != 1 or values.dtype != np.dtype("datetime64[us]")
+                or values.strides != (8,) or values.nbytes != len(month_end_buffer)
+                or values[0] < np.datetime64("1000-01-01", "us")
+                or values[-1] >= np.datetime64("10001-01-01", "us")
+                or unit != "us" or trimmed or normalize is not False
                 or metadata.normalize is not False or metadata.n != 1 or metadata.kwds
                 or not (source is metadata or (type(source) is str and source == "ME"))
-                or plan.calendar_metadata != ("MonthEnd", 1, [])
-                or not _matches_month_ends(values)):
+                or plan.calendar_metadata != ("MonthEnd", 1, [])):
             return None
         return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
     scale = _FIXED_SCALES.get(cls)

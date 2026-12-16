@@ -15,14 +15,14 @@ from typing import (
 from zoneinfo import ZoneInfo, available_timezones
 
 import numpy as np
-from ._core.optional import require_pandas, loaded_polars, configure_pandas, _warn_dependency_version
+from ._core.optional import require_pandas, loaded_polars, configure_pandas, warn_pandas_version
 from .errors import _own_error, _external_error, _raise_argument_context
 
 if TYPE_CHECKING:
     import pandas as pd
 else:
     pd = require_pandas()
-_warn_dependency_version("pandas", pd.__version__)
+warn_pandas_version(pd)
 configure_pandas(pd)
 
 from ._native import (
@@ -40,7 +40,7 @@ from ._native import (
     _pddt_range_endpoints,
     _pddt_range_external,
 )
-from ._core.types import boolean as _boolean, is_text
+from ._core.types import boolean as _boolean, is_text, known_length as _size
 from ._core.formatting import prepare_format as _prepare_format
 from ._native import _strftime_prepare, _pddt_strftime
 from ._pddt.range import (
@@ -68,7 +68,7 @@ from ._core.localization import resolve_timezone as _timezone, local_timezone as
 
 from ._pddt.buffer import _localize_values, _utc_values, _wall_values
 from ._pddt.compat import _convert_aware_index, _date_array, _finish, _wrap
-from ._pddt.input import _NAIVE_DATETIME_UNITS, _UNITS, _combine_part, _outer, _policies, _prepare, _size, _unit
+from ._pddt.input import _NAIVE_DATETIME_UNITS, _UNITS, _combine_part, _outer, _policies, _prepare, _unit
 from ._pddt.ops import (
     _UNSET,
     _binary,
@@ -1704,6 +1704,7 @@ class Pddt(pd.DatetimeIndex):
             if freq is None and (start is None or end is None or periods is None):
                 freq = "D"
             plan, metadata, delegate = _range_frequency(freq)
+            month_end_proved = False
             if delegate:
                 if sum(x is not None for x in (start, end, periods)) != 2:
                     raise _own_error(ValueError("exactly two of start, end and periods are required with a frequency"))
@@ -1724,7 +1725,7 @@ class Pddt(pd.DatetimeIndex):
                     _snapshot_ticks(external.asi8), external.unit, policy, inclusive,
                     unit or minimum_unit, unit is None and minimum_unit is not None)
             else:
-                packed, selected, zone, left, right = _pddt_range(start, end, periods,
+                packed, selected, zone, left, right, month_end_proved = _pddt_range(start, end, periods,
                     plan, policy, unit, target, inclusive, normalize, default,
                     yearfirst, dayfirst, isoformat, strict, cfg)
             values = _date_ticks(packed, selected)
@@ -1737,6 +1738,7 @@ class Pddt(pd.DatetimeIndex):
                     prepared = _range_prepared_array(
                         values, metadata, freq, plan, selected,
                         normalize=normalize, trimmed=bool(left or right),
+                        month_end_buffer=packed if month_end_proved else None,
                     )
                     if prepared is not None:
                         try:
