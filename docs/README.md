@@ -1,6 +1,6 @@
 # rsTimes 开发文档
 
-日常开发从项目根开始。用户接口见[英文文档站](https://aresjef.github.io/rsTimes/)、[项目说明](../README.md)和对应安装包的 docstring。
+日常开发从项目根开始。用户接口见[项目说明](../README.md)、对应安装包的 docstring 和[英文文档站](https://aresjef.github.io/rsTimes/)。
 
 | 要做的事 | 入口 |
 | --- | --- |
