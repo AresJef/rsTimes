@@ -197,7 +197,8 @@ LINK = re.compile(
     re.MULTILINE,
 )
 QUOTE = re.compile(r" {0,3}> ?")
-LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|\d+[.)]) {1,4}")
+# Five or more spaces after a marker leave indented code after one separator.
+LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|\d+[.)])(?: {1,4}(?! )| )")
 FENCE = re.compile(r" {0,3}(`{3,})(?!`)[^`]*$| {0,3}(~{3,})")
 CODE_SPAN = re.compile(r"\\[\\`]|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 
@@ -205,7 +206,8 @@ CODE_SPAN = re.compile(r"\\[\\`]|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 def markdown_paragraphs(text):
     paragraph = []
     fence = None
-    depth = indent = 0
+    depth = 0
+    indents: list[int] = []
     for line in text.expandtabs(4).splitlines():
         # Extra quote markers inside a fence are literal code.
         level = 0
@@ -216,13 +218,20 @@ def markdown_paragraphs(text):
             level += 1
             line = line[quote.end():]
         # A fence ends with its container even if the closing marker is absent.
-        if level != depth or (line.strip() and not line.startswith(" " * indent)):
+        previous_levels = len(indents)
+        if level != depth:
+            indents.clear()
+        elif line.strip():
+            spaces = len(line) - len(line.lstrip(" "))
+            while indents and spaces < indents[-1]:
+                indents.pop()
+        if level != depth or len(indents) != previous_levels:
             if paragraph:
                 yield "\n".join(paragraph)
                 paragraph.clear()
             depth = level
-            indent = 0
             fence = None
+        indent = indents[-1] if indents else 0
         line = line[indent:]
         if fence:
             if fence.fullmatch(line):
@@ -231,11 +240,14 @@ def markdown_paragraphs(text):
 
         item = LIST_ITEM.match(line)
         if item:
-            indent += item.end()
+            if paragraph:
+                yield "\n".join(paragraph)
+                paragraph.clear()
+            indents.append(indent + item.end())
             line = line[item.end():]
         opening = FENCE.match(line)
-        code = line.startswith("    ")
-        if paragraph and (item or opening or code or not line.strip()):
+        code = not paragraph and line.startswith("    ")
+        if paragraph and (opening or not line.strip()):
             yield "\n".join(paragraph)
             paragraph.clear()
         if opening:
@@ -323,6 +335,14 @@ def docs_repo(tmp_path):
     ("> [read][id]\n>\n> [id]: missing.md", "missing.md"),
     ("- [id]: missing.md\n\n[read][id]", "missing.md"),
     ("<file:///Users/jef/local.md>", "file:///Users/jef/local.md"),
+    ("- Outer\n    - Child 1\n    - Child 2 [bad](/Users/jef/a)", "/Users/jef/a"),
+    ("- Outer\n\t- Child 1\n\t- Child 2 [bad](/Users/jef/a)", "/Users/jef/a"),
+    ("- L1\n  - L2\n    - L3a\n    - L3b [bad](missing.md)", "missing.md"),
+    ("10. Tenth\n    - Sub1\n    - Sub2 [bad](../tasks/)", "../tasks/"),
+    ("- Outer\n    - ```py\n      pass\n      ```\n    - [real](/Users/jef/a)", "/Users/jef/a"),
+    ("See the guide\n    [bad](/Users/jef/a)", "/Users/jef/a"),
+    ("[review the latest\n    report](../tasks/)", "../tasks/"),
+    ("[read][id]\n\n[id]:\n    missing.md", "missing.md"),
     ("[file](../README.md/)", "../README.md/"),
 ])
 def test_markdown_prose_targets(docs_repo, markdown, target):
@@ -356,6 +376,8 @@ def test_markdown_fence_containers(prefix):
 
 
 def test_markdown_paragraph_boundaries():
+    assert not list(markdown_targets("Text\n\n    [fake](missing.md)"))
+    assert not list(markdown_targets("- Text\n-     [fake](missing.md)"))
     assert not list(markdown_targets("[not a\n\nlink](missing.md)"))
     assert not list(markdown_targets("`multi\n[fake](missing.md)`"))
     assert list(markdown_targets("open `\n~~~\n~~~\n[read](real.md) `")) == ["real.md"]
