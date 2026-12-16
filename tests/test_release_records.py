@@ -1,7 +1,12 @@
 """Regression checks for release reporting and terminal handoffs."""
 
+import ast
+from hashlib import sha256
+import json
 from pathlib import Path
 import runpy
+import subprocess
+import sys
 
 import pytest
 
@@ -99,3 +104,125 @@ def test_untimed_recheck_requires_its_receipt():
     step = {"id": "R08", "continuation": {"accepted_at": "now"}}
     with pytest.raises(ValueError, match="R08"):
         runpy.run_path(str(TOOL))["step_time_label"](step, {})
+
+
+@pytest.fixture
+def release(tmp_path):
+    def write(name, data):
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(data))
+        return sha256(path.read_bytes()).hexdigest()
+
+    xml = tmp_path / "result.xml"
+    xml.write_text('<testsuite tests="2" failures="0" errors="0" skipped="0"><testcase/></testsuite>')
+    totals = dict(tests=2, passed=2, skipped=0, errors=0, failures=0)
+    write("R11/qualified.json", dict(manifest_sha256="manifest", run=12, attempt=1,
+                                     pytest={"cp315": dict(xml=str(xml), regressions=totals)}))
+    date = "2026-01-01T00:00:00Z"
+    preview_hash = write("preview.json", dict(
+        status="PASS", product="source", run_id=13, attempt=2, actual_workflow_commit="docs",
+        preview_archive=dict(artifact=42, sha256="archive"), recorded_at=date,
+    ))
+    preview = dict(receipt=str(tmp_path / "preview.json"), receipt_sha256=preview_hash,
+                   run=13, attempt=2, commit="docs", artifact_id=42, archive_sha256="archive")
+    ledger_hash = write("ledger.json", dict(
+        phase="已完成", handoff={}, steps=[dict(id="R11", title="资格")],
+    ))
+    budget_hash = write("R23/budget-settlement.json", dict(
+        actual_resumed_segment_by_step_ms={"R11": 2}, resumed_effective_ms=2,
+        original_effective_ms=1, combined_effective_ms=3, resumed_cap_ms=6, resumed_balance_ms=4,
+    ))
+    write("R23/delivery.json", dict(ledger_sha256=ledger_hash, budget_settlement_sha256=budget_hash))
+
+    def prepare(fields, index_fields):
+        certificate = dict(version="1.0", source_commit="source", manifest_sha256="manifest",
+                           ci_run_id=12, ci_attempt=1, **fields)
+        write("R17/remote-tag-object.json", dict(
+            sha="object", tag="v1.0", object=dict(type="commit", sha="source"),
+            tagger=dict(date=date), message=json.dumps(certificate),
+        ))
+        tagged = dict(tag_object="object", target="source", **index_fields)
+        write("release-identity.json", dict(version="1.0", r17_tag=tagged, r16_pages_preview=preview))
+        return tmp_path, tmp_path / "ledger.json", tmp_path / "report.md"
+
+    return prepare
+
+
+RECEIPT = {"samples": [1, 2], "legacy": True}
+DIGEST = runpy.run_path(str(TOOL.with_name("release_candidate.py")))["digest_json"](RECEIPT)
+INDEX = {"performance_sha256": DIGEST}
+CERT = {"performance": RECEIPT, **INDEX}
+
+
+@pytest.mark.parametrize("with_receipt", [True, False])
+def test_release_report(release, with_receipt):
+    args = release(CERT, INDEX) if with_receipt else release({}, {})
+    report = runpy.run_path(str(TOOL))["report_sections"](*args)
+    if with_receipt:
+        assert "分发清单 SHA-256 和性能回执及其摘要。" in report
+    else:
+        assert "分发清单 SHA-256，本次发行按无性能回执路径签发。" in report
+        assert "和性能回执及其摘要" not in report
+    assert "注解标签 `v1.0` 的对象为 `object`，目标产品提交为 `source`。标签记录正式 full 运行 `12/1`" in report
+    assert "[标签正文](<R17/remote-tag-object.json>)" in report
+    assert "对应预览运行 `13/2`，文档提交 `docs`，制品 `42`。" in report
+    assert "[发行身份索引](<release-identity.json>) · [预览验收回执](<preview.json>)" in report
+    assert "| [CP315](<result.xml>) | 1 | 1 | 0 | 0 | 0 | 2 |" in report
+    assert "原段 **0:00:00.001**，续发段 **0:00:00.002**，累计 **0:00:00.003**，续发余额 **0:00:00.004**。" in report
+    assert "[发行结算](<R23/budget-settlement.json>)" in report
+    assert "| R11 资格 | 0:00:00.002 |" in report
+    subprocess.run([sys.executable, "-I", "-B", TOOL, "report", *args], cwd=args[0], check=True)
+    assert args[2].read_text() == report
+
+
+@pytest.mark.parametrize("fields,index", [
+    (INDEX, INDEX), ({"performance": RECEIPT}, INDEX), (CERT, {}),
+    ({}, INDEX), ({"performance": RECEIPT}, {}), (INDEX, {}),
+    (CERT, {"performance_sha256": "0" * 64}),
+    ({**CERT, "performance": {"legacy": False}}, INDEX),
+    ({**CERT, "performance": {"value": float("nan")}}, INDEX),
+    ({**CERT, "performance": {"value": float("inf")}}, INDEX),
+])
+def test_invalid_performance_pair(release, fields, index):
+    with pytest.raises(ValueError, match="(?i)performance"):
+        runpy.run_path(str(TOOL))["report_sections"](*release(fields, index))
+
+
+@pytest.mark.parametrize("value", [None, "", {}, [], 1, True, "A" * 64, "g" * 64, "a" * 63, "a" * 65])
+@pytest.mark.parametrize("field", ["receipt", "certificate", "index", "both"])
+def test_invalid_performance_fields(release, field, value):
+    cert, index = CERT.copy(), INDEX.copy()
+    if field == "receipt":
+        cert["performance"] = value
+    if field in ("certificate", "both"):
+        cert["performance_sha256"] = value
+    if field in ("index", "both"):
+        index["performance_sha256"] = value
+    with pytest.raises(ValueError, match="(?i)performance"):
+        runpy.run_path(str(TOOL))["report_sections"](*release(cert, index))
+
+
+def test_unserializable_receipt():
+    validate = runpy.run_path(str(TOOL))["_validate_performance_pair"]
+    with pytest.raises(ValueError, match="performance receipt JSON"):
+        validate({**CERT, "performance": {"value": object()}}, INDEX)
+
+
+def test_optimized_report_rejects_tampering(release):
+    assert not any(isinstance(node, ast.Assert) for node in ast.walk(ast.parse(TOOL.read_text())))
+    args = release({**CERT, "performance": {"changed": True}}, INDEX)
+    probe = """
+from pathlib import Path
+import runpy
+import sys
+report = runpy.run_path(sys.argv[1])["report_sections"]
+try:
+    report(*map(Path, sys.argv[2:]))
+except ValueError as exc:
+    if "differs from its digest" not in str(exc):
+        raise
+else:
+    raise SystemExit("Accepted tampered receipt")
+"""
+    subprocess.run([sys.executable, "-O", "-I", "-B", "-c", probe, TOOL, *args], cwd=args[0], check=True)

@@ -2,7 +2,7 @@
 
 ## 标签与 Pages 放行
 
-注解标签 `$tag` 的对象为 `$tag_object`，目标产品提交为 `$source`。标签记录正式 full 运行 `$full`、分发清单 SHA-256 和性能回执及其摘要。[标签正文]($tag_path)
+注解标签 `$tag` 的对象为 `$tag_object`，目标产品提交为 `$source`。标签记录正式 full 运行 `$full`、分发清单 SHA-256$performance_note。[标签正文]($tag_path)
 
 Pages 的签发前放行依据保存在发行身份索引的 `r16_pages_preview`。对应预览运行 `$preview_run`，文档提交 `$pages_source`，制品 `$artifact`。[发行身份索引]($index_path) · [预览验收回执]($preview_path)
 
