@@ -84,7 +84,7 @@ impl Namespace {
 /// An independently editable vocabulary namespace owner.
 pub type Owner = Namespace;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
 enum NamespaceId {
     Jump = 0,
@@ -118,15 +118,15 @@ impl Clone for LazyIndex {
 
 // Linear probing at no more than half load. Equality always compares the
 // complete key, including surrogate code points from Python strings.
-struct Table<V> {
-    slots: Vec<Option<Entry<V>>>,
+struct Table<V, Unit = u32> {
+    slots: Vec<Option<Entry<V, Unit>>>,
 }
-struct Entry<V> {
-    key: Box<[u32]>,
+struct Entry<V, Unit> {
+    key: Box<[Unit]>,
     value: V,
 }
 
-impl<V: Copy> Table<V> {
+impl<V: Copy, Unit: Copy + Eq + Into<u32>> Table<V, Unit> {
     fn new(count: usize) -> Self {
         let size = (2 * count).next_power_of_two();
         Self {
@@ -134,10 +134,10 @@ impl<V: Copy> Table<V> {
         }
     }
 
-    fn position(&self, key: &[u32]) -> usize {
-        let hash = key
-            .iter()
-            .fold(0x811c9dc5u32, |h, &ch| (h ^ ch).wrapping_mul(0x01000193));
+    fn position(&self, key: &[Unit]) -> usize {
+        let hash = key.iter().fold(0x811c9dc5u32, |h, &ch| {
+            (h ^ ch.into()).wrapping_mul(0x01000193)
+        });
         let mask = self.slots.len() - 1;
         let mut i = (hash ^ (hash >> 16)) as usize & mask;
         while let Some(entry) = &self.slots[i] {
@@ -149,7 +149,7 @@ impl<V: Copy> Table<V> {
         i
     }
 
-    fn insert(&mut self, key: &[u32], value: V) -> &mut V {
+    fn insert(&mut self, key: &[Unit], value: V) -> &mut V {
         let i = self.position(key);
         &mut self.slots[i]
             .get_or_insert_with(|| Entry {
@@ -159,7 +159,7 @@ impl<V: Copy> Table<V> {
             .value
     }
 
-    fn get(&self, key: &[u32]) -> Option<V> {
+    fn get(&self, key: &[Unit]) -> Option<V> {
         self.slots[self.position(key)]
             .as_ref()
             .map(|entry| entry.value)
@@ -228,17 +228,18 @@ impl Namespace {
 #[derive(Default, Clone, Copy)]
 pub struct Classification {
     jump: bool,
-    namespace: Option<usize>,
+    namespace: Option<NamespaceId>,
     value: i32,
     overlapped: bool,
 }
 
 impl Classification {
+    #[inline]
     pub(super) fn value(self, rule: Rule) -> i32 {
         if rule == Rule::Jump {
             return i32::from(self.jump);
         }
-        let hit = self.namespace == Some(rule_namespace(rule));
+        let hit = self.namespace == Some(namespace_id(rule));
         if rule == Rule::HmsContains {
             return i32::from(hit);
         }
@@ -258,7 +259,7 @@ impl VocabIndex {
                 } else if hit.namespace.is_some() {
                     hit.overlapped = true;
                 } else {
-                    hit.namespace = Some(i);
+                    hit.namespace = Some(SLOTS[i]);
                     hit.value = value;
                 }
             }
@@ -273,6 +274,7 @@ impl VocabIndex {
 }
 
 /// Classify using the process-owned default vocabulary.
+#[inline]
 pub fn default_classify(token: &[u32]) -> Option<Classification> {
     static DEFAULT: OnceLock<VocabIndex> = OnceLock::new();
     DEFAULT
@@ -307,7 +309,10 @@ impl Overlay {
 
     fn classify(&self, token: &[u32]) -> Option<Classification> {
         let mut hit = default_classify(token)?;
-        if hit.namespace.is_some_and(|i| self.changed & (1 << i) != 0) {
+        if hit
+            .namespace
+            .is_some_and(|id| self.changed & (1 << id as usize) != 0)
+        {
             hit.namespace = None;
         }
         let mut changed = self.changed;
@@ -322,7 +327,7 @@ impl Overlay {
                 if hit.namespace.is_some() {
                     return None;
                 }
-                hit.namespace = Some(i);
+                hit.namespace = Some(SLOTS[i]);
                 hit.value = value;
             }
         }
@@ -347,6 +352,7 @@ impl VocabCache {
     }
 
     /// Resolve a token against a borrowed snapshot, guarding all owner identities.
+    #[inline]
     pub fn classify(&self, owners: &[Owner; 8], token: &[u32]) -> Option<Classification> {
         if same_owners(owners, defaults()) {
             return default_classify(token);
@@ -621,15 +627,20 @@ impl FormattedRules for NativeRules {
 #[inline]
 /// Return the table index backing a rule.
 pub fn rule_namespace(rule: Rule) -> usize {
+    namespace_id(rule) as usize
+}
+
+#[inline]
+fn namespace_id(rule: Rule) -> NamespaceId {
     match rule {
-        Rule::Jump => NamespaceId::Jump as usize,
-        Rule::Pertain => NamespaceId::Pertain as usize,
-        Rule::Utc => NamespaceId::Utc as usize,
-        Rule::Tz => NamespaceId::Tz as usize,
-        Rule::Month => NamespaceId::Month as usize,
-        Rule::Weekday => NamespaceId::Weekday as usize,
-        Rule::Hms | Rule::HmsContains => NamespaceId::Hms as usize,
-        Rule::Ampm => NamespaceId::Ampm as usize,
+        Rule::Jump => NamespaceId::Jump,
+        Rule::Pertain => NamespaceId::Pertain,
+        Rule::Utc => NamespaceId::Utc,
+        Rule::Tz => NamespaceId::Tz,
+        Rule::Month => NamespaceId::Month,
+        Rule::Weekday => NamespaceId::Weekday,
+        Rule::Hms | Rule::HmsContains => NamespaceId::Hms,
+        Rule::Ampm => NamespaceId::Ampm,
     }
 }
 #[inline]
@@ -705,36 +716,25 @@ pub fn default_lookup(rule: Rule, token: &[u32]) -> i32 {
 /// canonical Unicode rules once. User Configs edits detach their own maps and
 /// never change the library defaults. This cache owns Rust data only.
 pub fn default_calendar_name(token: &str, weekday: bool) -> i32 {
-    static NAMES: std::sync::OnceLock<[HashMap<String, i32>; 2]> = std::sync::OnceLock::new();
+    static NAMES: OnceLock<[Table<i32, u8>; 2]> = OnceLock::new();
     let names = NAMES.get_or_init(|| {
-        std::array::from_fn(|index| {
-            let rule = if index == 0 {
-                Rule::Month
-            } else {
-                Rule::Weekday
-            };
-            defaults()[rule_namespace(rule)]
-                .ext
-                .iter()
-                .map(|(word, &value)| {
-                    // Defaults are created exclusively from Rust string chars;
-                    // their u32 values are therefore Unicode scalars by construction.
-                    #[expect(clippy::expect_used, reason = "Only Rust chars populate the default vocabulary, so every unit is a Unicode scalar")]
-                    let text = word
-                        .iter()
-                        .map(|&unit| {
-                            char::from_u32(unit)
-                                .expect("library default word contains Unicode scalars")
-                        })
-                        .collect::<String>();
-                    (text, value)
-                })
-                .collect()
+        [NamespaceId::Month, NamespaceId::Weekday].map(|slot| {
+            // Retain the exact declared UTF-8 spellings, without constructing
+            // Unicode strings from the parser's code-point representation.
+            let mut index = Table::new(defaults()[slot as usize].ext.len());
+            for &(id, value, base, variants) in WORDS {
+                if id == slot {
+                    index.insert(base.as_bytes(), value);
+                    for spelling in variants {
+                        index.insert(spelling.as_bytes(), value);
+                    }
+                }
+            }
+            index
         })
     });
     names[usize::from(weekday)]
-        .get(token)
-        .copied()
+        .get(token.as_bytes())
         .unwrap_or(-1)
 }
 
@@ -1631,6 +1631,12 @@ fn default_vocabulary_snapshot() {
         count += 1;
         for token in std::iter::once(key).chain(parts) {
             expected[slot].put_ext(token.chars().map(u32::from).collect(), number);
+            if matches!(id, NamespaceId::Month | NamespaceId::Weekday) {
+                assert_eq!(
+                    default_calendar_name(token, id == NamespaceId::Weekday),
+                    number
+                );
+            }
             count += 1;
         }
     }
