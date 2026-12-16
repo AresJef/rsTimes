@@ -82,18 +82,7 @@ fn meta(source: &Field, spec: &Spec) -> Result<Field, Failure> {
     let valid_period = |period, clock| match period {
         Period::NamedMonth(value) => (1..=12).contains(&value),
         Period::NamedWeekday(value) => clock && (0..=6).contains(&value),
-        Period::Tick(value) => {
-            clock
-                && [
-                    1,
-                    1000,
-                    1_000_000,
-                    1_000_000_000,
-                    60_000_000_000,
-                    3_600_000_000_000,
-                ]
-                .contains(&value)
-        }
+        Period::Tick(value) => clock && crate::period::valid_tick_step(value),
         Period::Day => clock,
         _ => true,
     };
@@ -247,64 +236,46 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         .as_ref()
         .map_or(Some(0), Zone::fixed_seconds)
         .map(|s| i128::from(s) * 1_000_000_000);
-    if !unchanged
+    if query
+        && !unchanged
         && let Some(offset) = fixed_ns
-        && let Operation::Boundary {
-            period: period @ (Period::Year | Period::Quarter | Period::Month | Period::Week),
-            mode: mode @ (op::BOUNDARY_START | op::BOUNDARY_END),
-            query,
-        } = spec.operation
+        && let Some(mut cache) =
+            crate::period::FixedBoundaryCache::new(spec.operation.into(), offset, unit.nanos())
     {
-        let resolve = |wall, row| {
-            crate::period::fixed_boundary(
-                period,
-                mode == op::BOUNDARY_END,
-                offset,
-                unit.nanos(),
-                wall,
-            )
-            .map_err(|error| Failure::from(error).at(row))
-        };
-        if query {
-            let mut flags = BooleanChunkedBuilder::new(source.name().clone(), source.len());
-            let mut cached = None;
-            super::input::visit_nanos(source, |row, value| {
-                let Some(instant) = value else {
-                    flags.append_value(false);
-                    return Ok(());
-                };
-                let wall = instant + offset;
-                let point = match cached {
-                    Some(((lower, upper), point)) if (lower..upper).contains(&wall) => point,
-                    _ => {
-                        let boundary = resolve(wall, row)?;
-                        cached = Some(boundary);
-                        boundary.1
-                    }
-                };
-                flags.append_value(point == Some(instant));
-                Ok(())
+        let mut flags = BooleanChunkedBuilder::new(source.name().clone(), source.len());
+        super::input::visit_nanos(source, |row, value| {
+            let Some(instant) = value else {
+                flags.append_value(false);
+                return Ok(());
+            };
+            let point = cache.resolve(instant, |point| {
+                point.map_err(|error| Failure::from(error).at(row))
             })?;
-            return Ok(flags.finish().into_series());
-        }
+            flags.append_value(point == Some(instant));
+            Ok(())
+        })?;
+        return Ok(flags.finish().into_series());
+    }
+    if !query
+        && !unchanged
+        && let Some(offset) = fixed_ns
+        && let Some(mut cache) =
+            crate::period::FixedBoundaryCache::new(spec.operation.into(), offset, unit.nanos())
+    {
         let mut dates =
             PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
-        let mut cached = None;
         super::input::visit_nanos(source, |row, value| {
             let Some(instant) = value else {
                 dates.append_null();
                 return Ok(());
             };
-            let wall = instant + offset;
-            let tick = match cached {
-                Some(((lower, upper), tick)) if (lower..upper).contains(&wall) => tick,
-                _ => {
-                    let (bounds, point) = resolve(wall, row)?;
-                    let tick = output_tick(point, unit, row)?;
-                    cached = Some((bounds, tick));
-                    tick
-                }
-            };
+            let tick = cache.resolve(instant, |point| {
+                output_tick(
+                    point.map_err(|error| Failure::from(error).at(row))?,
+                    unit,
+                    row,
+                )
+            })?;
             dates.append_value(tick);
             Ok(())
         })?;

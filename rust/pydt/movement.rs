@@ -13,7 +13,6 @@ use super::timezone::{
 use crate::epoch::offset_us;
 use crate::host_zone::{HostRegion, custom_candidates_from_validity};
 use crate::opcodes as op;
-use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyDateTime;
@@ -233,7 +232,7 @@ fn selector(value: Option<&Bound<'_, PyAny>>, weekday: bool) -> PyResult<i64> {
             lookup_selector(value.py(), text, weekday)
                 .map_err(|error| crate::error_context::location(value.py(), error, "", name))?,
         )
-    } else if unsafe { ffi::PyIndex_Check(value.as_ptr()) != 0 } {
+    } else if crate::py_ffi::has_index(value) {
         crate::numeric::index_i64(value)?
     } else {
         return Err(crate::error_context::argument(

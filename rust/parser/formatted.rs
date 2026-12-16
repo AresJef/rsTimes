@@ -1,4 +1,5 @@
 //! Python input, context and error adapters for compiled strptime.
+use super::zones::RegisteredZone;
 use super::{
     config::FormatRules,
     text::{TextView, UNICODE},
@@ -7,9 +8,10 @@ use crate::epoch::{Parsed, Unit, Zone};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 use rstimes_core::parser::formatted::{
-    Format as NativeFormat, FormatError, FormatReader, FormattedZone,
+    Format as NativeFormat, FormatError, FormatReader, FormattedZone, NativeOutput,
 };
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Python handle owning the pure strptime program.
 #[pyclass(frozen, skip_from_py_object, name = "_StrptimeFormat")]
@@ -105,14 +107,47 @@ impl Output {
 /// and error at the existing public boundary. No worker calls this adapter.
 pub(crate) fn read(context: &Context<'_>, text: &Bound<'_, PyString>) -> PyResult<Output> {
     let view = TextView::new(text);
-    let parsed = FormatReader::new(&context.format.native, UNICODE)
-        .read_view(&context.rules, &view)
-        .map_err(|error| python_error(error, text, context.format.native.label()))?;
+    let parsed =
+        FormatReader::new(&context.format.native, UNICODE).read_view(&context.rules, &view);
+    finish_text(text.py(), parsed, context.format, || {
+        crate::error_context::preview(text.as_any())
+    })
+}
+
+/// Resolve host zones and construct diagnostics only after the native read.
+pub(crate) fn finish_text(
+    py: Python<'_>,
+    parsed: Result<NativeOutput<Arc<RegisteredZone>>, FormatError>,
+    format: &Format,
+    preview: impl FnOnce() -> PyResult<String>,
+) -> PyResult<Output> {
+    let parsed = match parsed {
+        Ok(parsed) => parsed,
+        Err(FormatError::Mismatch) => {
+            let value = preview()?;
+            let label = format.native.label();
+            let points = &label[..label.len().min(120)];
+            let ordinary: Option<String> =
+                points.iter().map(|&point| char::from_u32(point)).collect();
+            let label = match ordinary {
+                Some(label) => format!("{label:?}"),
+                None => crate::error_context::preview(
+                    crate::parser::text::unicode(py, points)?.as_any(),
+                )?,
+            };
+            return Err(crate::error_context::value_error(format!(
+                "time data {value} does not match format {label}"
+            )));
+        }
+        Err(FormatError::Value(message)) => return Err(crate::error_context::value_error(message)),
+        Err(FormatError::Overflow(message)) => return Err(crate::error_context::overflow(message)),
+        Err(FormatError::Runtime(message)) => return Err(crate::error_context::runtime(message)),
+    };
     let zone = match parsed.zone {
         FormattedZone::Naive => Zone::Naive,
         FormattedZone::Offset(value) => Zone::Offset(value),
-        FormattedZone::Region(value) => Zone::Object(
-            value
+        FormattedZone::Region(region) => Zone::Object(
+            region
                 .object
                 .as_ref()
                 .ok_or_else(|| {
@@ -120,7 +155,7 @@ pub(crate) fn read(context: &Context<'_>, text: &Bound<'_, PyString>) -> PyResul
                         "registered %Z region is unavailable; restore its timezone data",
                     )
                 })?
-                .clone_ref(text.py()),
+                .clone_ref(py),
         ),
     };
     Ok(Output {
@@ -128,35 +163,6 @@ pub(crate) fn read(context: &Context<'_>, text: &Bound<'_, PyString>) -> PyResul
         tail: parsed.tail,
         zone,
     })
-}
-
-fn python_error(error: FormatError, text: &Bound<'_, PyString>, format: &[u32]) -> PyErr {
-    match error {
-        FormatError::Mismatch => mismatch(text, format),
-        FormatError::Value(message) => crate::error_context::value_error(message),
-        FormatError::Overflow(message) => crate::error_context::overflow(message),
-        FormatError::Runtime(message) => crate::error_context::runtime(message),
-    }
-}
-
-fn mismatch(text: &Bound<'_, PyString>, fmt: &[u32]) -> PyErr {
-    let description = (|| -> PyResult<String> {
-        let value = crate::error_context::preview(text.as_any())?;
-        let points = &fmt[..fmt.len().min(120)];
-        let ordinary: Option<String> = points.iter().map(|&point| char::from_u32(point)).collect();
-        let label = if let Some(format) = ordinary {
-            // Retain the existing Rust-quoted diagnostic for ordinary formats.
-            format!("{format:?}")
-        } else {
-            let format = super::text::unicode(text.py(), points)?;
-            crate::error_context::preview(format.as_any())?
-        };
-        Ok(format!("time data {value} does not match format {label}"))
-    })();
-    match description {
-        Ok(message) => crate::error_context::value_error(message),
-        Err(error) => error,
-    }
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -9,8 +9,8 @@ use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    PyByteArray, PyBytes, PyDate, PyDateAccess, PyDateTime, PyDelta, PyInt, PyString, PyTime,
-    PyTimeAccess,
+    PyByteArray, PyBytes, PyDate, PyDateAccess, PyDateTime, PyDelta, PyFloat, PyInt, PyString,
+    PyTime, PyTimeAccess,
 };
 
 const NS_DAY: i128 = 86_400_000_000_000;
@@ -46,16 +46,22 @@ pub(crate) enum InputRole {
     NumericEpoch,
 }
 
-pub(crate) fn has_index(value: &Bound<'_, PyAny>) -> bool {
-    // SAFETY: this reads the live object's slot without calling the protocol.
-    unsafe { ffi::PyIndex_Check(value.as_ptr()) != 0 }
+/// Callback-bearing defaults keep the adopted live Reader path. Real strings
+/// use immutable storage; the other admitted builtin values have no callbacks.
+pub(crate) fn stable_default(value: Option<&Bound<'_, PyAny>>) -> bool {
+    value.is_none_or(|value| {
+        value.is_none()
+            || value.is_instance_of::<PyString>()
+            || value.is_exact_instance_of::<PyInt>()
+            || value.is_exact_instance_of::<PyFloat>()
+            || value.is_exact_instance_of::<PyDateTime>()
+            || value.is_exact_instance_of::<PyDate>()
+    })
 }
 
-fn has_float(value: &Bound<'_, PyAny>) -> bool {
-    // SAFETY: the bound value keeps its real type alive. Looking up the
-    // numeric protocol slot does not invoke Python conversion.
-    unsafe { !ffi::PyType_GetSlot(ffi::Py_TYPE(value.as_ptr()), ffi::Py_nb_float).is_null() }
-}
+pub(crate) use crate::py_ffi::has_index;
+
+use crate::py_ffi::has_float;
 
 impl ScalarClass {
     fn read(value: &Bound<'_, PyAny>) -> PyResult<Self> {
@@ -320,15 +326,12 @@ pub(crate) fn named_date(
             })?;
         return epoch::numpy_ticks(ticks, code, multiplier).map(|value| Some((value, false)));
     }
-    // SAFETY: only real ancestry of a live bound object is checked here.
-    let valid = unsafe {
-        if matches!(kind, DateSource::Date) {
-            ffi::PyDate_Check(value.as_ptr())
-        } else {
-            ffi::PyDateTime_Check(value.as_ptr())
-        }
+    let valid = if matches!(kind, DateSource::Date) {
+        crate::py_ffi::is_date(value)
+    } else {
+        crate::py_ffi::is_datetime(value)
     };
-    if valid == 0 {
+    if !valid {
         return Err(crate::error_context::type_error(
             if matches!(kind, DateSource::Date) {
                 "requires date or datetime values; use parse for text and fromdatetime64 for NumPy dates"
@@ -521,7 +524,7 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
             }
             return epoch::numpy_ticks(ticks, code, multiplier).map(|p| Some((p, false)));
         }
-        if item.is_instance_of::<PyInt>() || unsafe { ffi::PyIndex_Check(item.as_ptr()) != 0 } {
+        if item.is_instance_of::<PyInt>() || has_index(item) {
             let ticks = crate::numeric::index_i64(item)?;
             self.unit = self.unit.max(numeric);
             if SENTINEL && ticks == i64::MIN {
@@ -565,7 +568,7 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
         }
         // Actual datetime/date subclasses keep the existing live-field and
         // offset protocol. Other iterable objects are not scalar dates.
-        if unsafe { ffi::PyDate_Check(item.as_ptr()) != 0 } {
+        if crate::py_ffi::is_date(item) {
             let parsed = epoch::read(item, &self.opts)?;
             let instant = !matches!(parsed.zone, Zone::Naive);
             return Ok(Some((parsed, instant)));

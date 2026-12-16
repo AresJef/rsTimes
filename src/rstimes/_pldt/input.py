@@ -235,18 +235,16 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
     return _pldt_objects(data, pl.Series, unit, base_unit, name if name is not None else _name(source_name) or "", default, yearfirst, dayfirst, isoformat, strict, cfg, tz, policy)
 
 def _text_eager(source, unit, tz, policy, default=None, yearfirst: _Boolean | None=None,
-                dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg=None, formatted=None):
+                dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg=None):
     """Prepare live host data once, then parse typed String chunks in Rust."""
     source = _arrow_input(source)
-    prepared = None
-    if formatted is None:
-        effective_default = default
-        if default is not None and not _pldt_text_needed(source):
-            effective_default = None
-        prepared = _pldt_prepare_text(cfg=cfg, default=effective_default,
-                                     yearfirst=yearfirst, dayfirst=dayfirst,
-                                     isoformat=isoformat, strict=strict, expression=False)
-    return _pldt_text(source, pl.Series, prepared, formatted, unit, tz, policy)
+    effective_default = default
+    if default is not None and not _pldt_text_needed(source):
+        effective_default = None
+    prepared = _pldt_prepare_text(cfg=cfg, default=effective_default,
+                                 yearfirst=yearfirst, dayfirst=dayfirst,
+                                 isoformat=isoformat, strict=strict, expression=False)
+    return _pldt_text(source, pl.Series, prepared, None, unit, tz, policy)
 
 _NO_FORMAT = object()
 

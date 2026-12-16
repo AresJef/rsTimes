@@ -33,8 +33,16 @@ impl From<crate::date_transform::Error> for Error {
         }
     }
 }
-#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+/// Supported named clock ticks in nanoseconds. Round accepts arbitrary positive steps.
+pub fn valid_tick_step(step: i128) -> bool {
+    matches!(
+        step,
+        1 | 1000 | 1_000_000 | 1_000_000_000 | 60_000_000_000 | 3_600_000_000_000
+    )
+}
+
 /// Boundaries of a local calendar period or fixed wall-clock grid.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub enum Period {
     /// Gregorian year.
     Year,
@@ -476,6 +484,59 @@ fn fixed_point(
     Ok((lower..upper).contains(&(value + offset)).then_some(value))
 }
 
+/// One fixed-offset operation's last half-open wall interval and projected result.
+pub struct FixedBoundaryCache<T> {
+    period: Period,
+    offset: i128,
+    quantum: i128,
+    end: bool,
+    last: Option<((i128, i128), T)>,
+}
+
+impl<T: Copy> FixedBoundaryCache<T> {
+    /// Only full calendar boundaries have a constant result throughout the interval.
+    pub fn new(operation: Operation, offset: i128, quantum: i128) -> Option<Self> {
+        let Operation::Boundary {
+            period: period @ (Period::Year | Period::Quarter | Period::Month | Period::Week),
+            mode: mode @ (op::BOUNDARY_START | op::BOUNDARY_END),
+            ..
+        } = operation
+        else {
+            return None;
+        };
+        Some(Self {
+            period,
+            offset,
+            quantum,
+            end: mode == op::BOUNDARY_END,
+            last: None,
+        })
+    }
+
+    /// Reuse the same projection for every row. Predicates retain the wide instant.
+    #[inline]
+    pub fn resolve<E>(
+        &mut self,
+        instant: i128,
+        project: impl FnOnce(Result<Option<i128>, Error>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let wall = instant + self.offset;
+        if let Some(((lower, upper), value)) = self.last
+            && (lower..upper).contains(&wall)
+        {
+            return Ok(value);
+        }
+        let (bounds, point) =
+            match fixed_boundary(self.period, self.end, self.offset, self.quantum, wall) {
+                Ok(boundary) => boundary,
+                Err(error) => return project(Err(error)),
+            };
+        let value = project(Ok(point))?;
+        self.last = Some((bounds, value));
+        Ok(value)
+    }
+}
+
 /// Prepared period calculation over valid epoch nanoseconds. The caller
 /// owns missing values, physical capacity checks and row diagnostics.
 pub struct Driver<Z> {
@@ -485,14 +546,8 @@ pub struct Driver<Z> {
     reusable: bool,
     previous_wall: Option<(i128, i128)>,
     candidates: Option<(i128, Candidates)>,
-    month: Option<MonthBoundary>,
+    month: Option<(i128, i128)>,
     snap: Option<(Snap, SnapCache)>,
-}
-
-#[derive(Clone, Copy)]
-struct MonthBoundary {
-    bounds: (i128, i128),
-    fixed_point: Option<i128>,
 }
 
 enum Projection<Z> {
@@ -556,25 +611,19 @@ impl<Z: RegionalZone> Driver<Z> {
                 query,
             } => 'boundary: {
                 let (lower, upper) = if let Some(month) = self.month
-                    && (month.bounds.0..month.bounds.1).contains(&wall)
+                    && (month.0..month.1).contains(&wall)
                 {
-                    month.bounds
+                    month
                 } else {
                     let bounds = period.bounds(wall).map_err(Z::period_error)?;
                     if matches!(period, Period::Month) {
-                        self.month = Some(MonthBoundary {
-                            bounds,
-                            fixed_point: None,
-                        });
+                        self.month = Some(bounds);
                     }
                     bounds
                 };
                 let end = mode % 2 == 1;
                 let edge = if end { upper - 1 } else { lower };
-                // A fixed month has one aligned instant for the whole interval.
-                // Both predicate adapters compare that cached instant to the source.
-                let fixed_month = self.month.is_some() && matches!(self.zone, Projection::Fixed(_));
-                if mode < op::BOUNDARY_START || (query && !fixed_month) {
+                if mode < op::BOUNDARY_START || query {
                     let day = edge.div_euclid(NS_DAY);
                     if mode < op::BOUNDARY_START {
                         if query {
@@ -593,15 +642,8 @@ impl<Z: RegionalZone> Driver<Z> {
                 }
                 return match &self.zone {
                     Projection::Fixed(offset) => {
-                        if let Some(point) = self.month.and_then(|month| month.fixed_point) {
-                            return Ok(Some(point));
-                        }
-                        let point = fixed_point((lower, upper), end, *offset, self.quantum)
-                            .map_err(Z::period_error)?;
-                        if let Some(month) = &mut self.month {
-                            month.fixed_point = point;
-                        }
-                        Ok(point)
+                        fixed_point((lower, upper), end, *offset, self.quantum)
+                            .map_err(Z::period_error)
                     }
                     Projection::Region(zone) => Ok(regional::boundary(
                         (lower, upper),
@@ -696,6 +738,16 @@ mod tests {
                         mode: if end { 3 } else { 2 },
                         query: false,
                     };
+                    let mut cache = FixedBoundaryCache::new(operation, offset, quantum).unwrap();
+                    assert_eq!(cache.resolve(-offset, |result| result).unwrap(), edge.1);
+                    assert_eq!(
+                        cache
+                            .resolve(bounds.1 - 1 - offset, |result| result)
+                            .unwrap(),
+                        edge.1
+                    );
+                    let next = cache.resolve(bounds.1 - offset, |result| result).unwrap();
+                    assert_ne!(next, edge.1);
                     let mut driver =
                         Driver::<Zone>::new(operation, quantum, Some(offset), None, true).unwrap();
                     assert_eq!(driver.point(-offset).unwrap(), edge.1);

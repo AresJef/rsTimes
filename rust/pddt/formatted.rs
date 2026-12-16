@@ -1,67 +1,12 @@
 //! Batch formatted strings use one native format and one effective rules snapshot.
 use super::common::{Rows, finish_truncated};
-use crate::epoch::{Parsed, Unit, Zone};
+use crate::epoch::Unit;
 use crate::parser::config::FormatRules;
-use crate::parser::formatted::{Format, Output};
+use crate::parser::formatted::{Format, finish_text};
 use crate::parser::text::{TextView, UNICODE};
-use crate::parser::zones::RegisteredZone;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
-use rstimes_core::parser::formatted::{FormatError, FormatReader, FormattedZone, NativeOutput};
-use std::sync::Arc;
-
-// The scalar adapter accepts only Python strings. Keep its diagnostics and
-// registered host identities without replaying a failed row against live cfg.
-fn finish_text(
-    py: Python<'_>,
-    parsed: Result<NativeOutput<Arc<RegisteredZone>>, FormatError>,
-    format: &Format,
-    preview: impl FnOnce() -> PyResult<String>,
-) -> PyResult<Parsed> {
-    let parsed = match parsed {
-        Ok(parsed) => parsed,
-        Err(FormatError::Mismatch) => {
-            let value = preview()?;
-            let label = format.native.label();
-            let points = &label[..label.len().min(120)];
-            let ordinary: Option<String> =
-                points.iter().map(|&point| char::from_u32(point)).collect();
-            let label = match ordinary {
-                Some(label) => format!("{label:?}"),
-                None => crate::error_context::preview(
-                    crate::parser::text::unicode(py, points)?.as_any(),
-                )?,
-            };
-            return Err(crate::error_context::value_error(format!(
-                "time data {value} does not match format {label}"
-            )));
-        }
-        Err(FormatError::Value(message)) => return Err(crate::error_context::value_error(message)),
-        Err(FormatError::Overflow(message)) => return Err(crate::error_context::overflow(message)),
-        Err(FormatError::Runtime(message)) => return Err(crate::error_context::runtime(message)),
-    };
-    let zone = match parsed.zone {
-        FormattedZone::Naive => Zone::Naive,
-        FormattedZone::Offset(value) => Zone::Offset(value),
-        FormattedZone::Region(region) => Zone::Object(
-            region
-                .object
-                .as_ref()
-                .ok_or_else(|| {
-                    crate::error_context::value_error(
-                        "registered %Z region is unavailable; restore its timezone data",
-                    )
-                })?
-                .clone_ref(py),
-        ),
-    };
-    Output {
-        fields: parsed.fields,
-        tail: parsed.tail,
-        zone,
-    }
-    .into_epoch()
-}
+use rstimes_core::parser::formatted::FormatReader;
 
 #[pyfunction]
 #[expect(
@@ -103,7 +48,8 @@ fn _pddt_strptime<'py>(
             let parsed = reader.read_view_with_scratch(&rules, &view, &mut scratch);
             let parsed = finish_text(py, parsed, &format, || {
                 crate::error_context::preview(text.as_any())
-            })?;
+            })?
+            .into_epoch()?;
             rows.push(py, parsed, false)
         } else if super::arguments::date_missing(value)? {
             rows.missing();
@@ -117,10 +63,8 @@ fn _pddt_strptime<'py>(
     let scalar = !column
         && (data.is_instance_of::<PyString>()
             || super::arguments::date_missing(data)?
-            || unsafe {
-                pyo3::ffi::PyIndex_Check(data.as_ptr()) != 0
-                    || pyo3::ffi::PyDate_Check(data.as_ptr()) != 0
-            }
+            || crate::py_ffi::has_index(data)
+            || crate::py_ffi::is_date(data)
             || crate::numeric::supported_float(data)
             || data.is_instance_of::<pyo3::types::PyBytes>()
             || data.is_instance_of::<pyo3::types::PyByteArray>());
@@ -177,7 +121,8 @@ fn _pddt_strptime<'py>(
                 let parsed = reader.read(&rules, text, &mut scratch);
                 finish_text(py, parsed, &format, || {
                     crate::error_context::text_preview(py, text)
-                })
+                })?
+                .into_epoch()
             })?;
             return finish_truncated(py, rows, requested, target, entry, &policy);
         }

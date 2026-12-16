@@ -9,7 +9,7 @@ use crate::parser::fields::{Lenient, Nano, Strict};
 use crate::precision::TickError as ScaleError;
 use polars::prelude::*;
 use pyo3::prelude::*;
-use pyo3::types::{PyDate, PyDateTime, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyList, PyString, PyTuple};
 use pyo3_polars::PySeries;
 use rstimes_polars::input::*;
 pub(super) use rstimes_polars::input::{
@@ -215,19 +215,6 @@ pub(super) fn builtin_len(data: &Bound<'_, PyAny>) -> Option<usize> {
     }
 }
 
-/// Callback-bearing defaults keep the adopted live Reader path. Real strings
-/// use immutable storage; the other admitted builtin values have no callbacks.
-fn stable_default(value: Option<&Bound<'_, PyAny>>) -> bool {
-    value.is_none_or(|value| {
-        value.is_none()
-            || value.is_instance_of::<PyString>()
-            || value.is_exact_instance_of::<PyInt>()
-            || value.is_exact_instance_of::<PyFloat>()
-            || value.is_exact_instance_of::<PyDateTime>()
-            || value.is_exact_instance_of::<PyDate>()
-    })
-}
-
 // Only inspect exact builtin sequences. The result is a hint: a concurrent
 // writer can change the next item before the live iterator reaches it.
 fn plain_strings(data: &Bound<'_, PyAny>) -> PyResult<bool> {
@@ -304,15 +291,15 @@ fn _pldt_objects<'py>(
             .map_err(|error| error.python(py, "Pldt"))?;
         // With explicit rules a later callback-capable item must keep
         // the whole sequence on the live configuration path.
-        plain = stable_default(default) && (cfg.is_none() || plain_strings(data)?);
+        plain =
+            crate::date_input::stable_default(default) && (cfg.is_none() || plain_strings(data)?);
     }
     let mut prepared = None;
     let mut read_item = |item: &Bound<'py, PyAny>| -> PyResult<_> {
         let text = if plain && let Ok(text) = item.cast_exact::<PyString>() {
             text
         } else {
-            // Once callbacks are possible, keep the original owner of the
-            // column's lazy default. Reader owns it only if we never prepared it.
+            // Keep live configuration reads after the first possible callback.
             plain = false;
             if prepared.is_none() {
                 return reader.read(item, "Pldt");
@@ -326,19 +313,7 @@ fn _pldt_objects<'py>(
             return Ok(None);
         }
         if prepared.is_none() {
-            let fallback = crate::parser::prepare_default(
-                py,
-                default,
-                yearfirst,
-                dayfirst,
-                isoformat.0,
-                cfg,
-                strict.0,
-            )
-            .map_err(|error| match default {
-                Some(value) => crate::error_context::argument(py, error, "Pldt", "default", value),
-                None => error,
-            })?;
+            let fallback = reader.prepare_default(py, "Pldt")?;
             prepared = Some((
                 crate::parser::native::Options {
                     default: fallback,

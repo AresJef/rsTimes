@@ -316,6 +316,27 @@ pub fn project_microseconds(mut value: CivilNs) -> Result<[i64; 7], &'static str
     ])
 }
 
+/// Apply a canonical calendar delta to a local coordinate.
+pub fn apply_wall_delta(value: &DeltaValue, wall: i128, sign: i64) -> Result<i128, &'static str> {
+    let (year, month, day) = from_ordinal(wall.div_euclid(NS_PER_DAY) + 719_163)?;
+    let result = apply(
+        value,
+        CivilNs {
+            year,
+            month,
+            day,
+            clock_ns: wall.rem_euclid(NS_PER_DAY) as u64,
+        },
+        sign,
+    )?;
+    let ordinal = ordinal(result.year, result.month, result.day)?;
+    ordinal
+        .checked_sub(719_163)
+        .and_then(|value| value.checked_mul(NS_PER_DAY))
+        .and_then(|value| value.checked_add(i128::from(result.clock_ns)))
+        .ok_or("Delta result exceeds native calendar range")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

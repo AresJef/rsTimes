@@ -63,7 +63,7 @@
 - **解析**　[准备入口](../rust/parser/prepared.rs) 在 eager 路径先执行真实 default 回调，再读取活配置。
   Expr 先冻结配置，再用该快照解析 default，见 [D02](PLDT与Delta纳秒升级最终讨论决定-20261030.md#pldt-d02)。
 - **Delta**　按[核心断言 C22.2](decisions/core-assertions.md)，Python v2 状态四元组第三项要求 17 个精确 Python 整数组成的元组，拒绝 144 字节串。
-  Polars 的 `plugin_column`（Binary 伴随列）和 `plugin_data`（标量 Delta Expr）直接调用 `CanonicalRecord::pack_fields`，每条记录为 136 字节小端数据。
+  Polars eager 算术直接借用原生 `TemporalOperand` 切片。只有 Expr 出口 `plugin_column`（Binary 伴随列）和 `plugin_data`（标量 Delta Expr）直接调用 `CanonicalRecord::pack_fields`，每条记录为 136 字节小端数据。
   pickle 私有重建实参另加 8 字节标记，共 144 字节，业务状态另传。
 
 ## 按公开入口找实现

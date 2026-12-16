@@ -5,59 +5,11 @@ use crate::opcodes as op;
 use crate::epoch::Unit;
 use rstimes_core::delta::{CanonicalRecord, RecordError, value::DeltaValue};
 
+use crate::TemporalOperand as Value;
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
 use serde::Deserialize;
-/// Exact temporal operand after host protocol extraction.
-#[derive(Clone, Copy)]
-pub enum Value {
-    /// Canonical calendar delta.
-    Delta(DeltaValue),
-    /// Fixed duration in nanoseconds.
-    Span(i128),
-    /// Epoch nanoseconds and awareness.
-    Date(i128, bool),
-    /// Missing value with its operand role.
-    Missing(u8),
-}
-
 const DAY: i128 = 86_400_000_000_000;
-/// Prepared eager temporal operand with exact integer coordinates.
-pub enum Wire {
-    /// Select delta processing.
-    Delta([i64; 17]),
-    /// Exact fixed duration in nanoseconds.
-    Span(i128),
-    /// Select date processing.
-    Date(i128, bool),
-    /// Represent this case as a missing value.
-    Missing(u8),
-}
-impl Wire {
-    /// Decode the prepared record into its native value.
-    pub fn native(&self) -> Result<Value, Failure> {
-        Ok(match self {
-            Self::Delta(value) => Value::Delta(canonical_delta(*value)?),
-            Self::Span(value) => Value::Span(*value),
-            Self::Date(value, aware) => Value::Date(*value, *aware),
-            Self::Missing(kind) => Value::Missing(*kind),
-        })
-    }
-    /// Prepare the exact wire representation of a native operand.
-    pub fn from_native(value: Value) -> Self {
-        match value {
-            Value::Delta(value) => Self::Delta(value.core17()),
-            Value::Span(value) => Self::Span(value),
-            Value::Date(value, aware) => Self::Date(value, aware),
-            Value::Missing(kind) => Self::Missing(kind),
-        }
-    }
-}
-fn canonical_delta(fields: [i64; 17]) -> Result<DeltaValue, Failure> {
-    DeltaValue::from_core17(fields)
-        .map_err(|_| Failure::new(Kind::Value, "invalid prepared Delta canonical fields"))
-}
-
 /// Prepared temporal operand and scalar or positional shape metadata.
 pub struct Data {
     /// Version of this native preparation.
@@ -71,7 +23,7 @@ pub struct Data {
     /// Shared awareness domain if known.
     pub domain: Option<bool>,
     /// Prepared coordinates or operands in positional order.
-    pub values: Vec<Wire>,
+    pub values: Vec<Value>,
 }
 /// Identify the native temporal operand role.
 pub fn kind(value: &Value) -> u8 {
@@ -120,8 +72,8 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
                 .physical()
                 .iter()
             {
-                values.push(value.map_or(Wire::Missing(op::OPERAND_DATE), |v| {
-                    Wire::Date(i128::from(v) * DAY, false)
+                values.push(value.map_or(Value::Missing(op::OPERAND_DATE), |v| {
+                    Value::Date(i128::from(v) * DAY, false)
                 }))
             }
         }
@@ -132,8 +84,8 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
                 .physical()
                 .iter()
             {
-                values.push(value.map_or(Wire::Missing(op::OPERAND_DATE), |v| {
-                    Wire::Date(i128::from(v) * unit.nanos(), domain == Some(true))
+                values.push(value.map_or(Value::Missing(op::OPERAND_DATE), |v| {
+                    Value::Date(i128::from(v) * unit.nanos(), domain == Some(true))
                 }))
             }
         }
@@ -144,8 +96,8 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
                 .physical()
                 .iter()
             {
-                values.push(value.map_or(Wire::Missing(op::OPERAND_SPAN), |v| {
-                    Wire::Span(i128::from(v) * unit.nanos())
+                values.push(value.map_or(Value::Missing(op::OPERAND_SPAN), |v| {
+                    Value::Span(i128::from(v) * unit.nanos())
                 }))
             }
         }
@@ -223,29 +175,6 @@ pub fn result_meta(
         ))
     }
 }
-/// Apply a canonical calendar delta to a local coordinate.
-pub fn civil_apply(value: &DeltaValue, wall: i128, sign: i64) -> Result<i128, Failure> {
-    let (year, month, day) = crate::civil::from_ordinal(wall.div_euclid(DAY) + 719_163)
-        .map_err(|m| Failure::new(Kind::Capacity, m))?;
-    let result = crate::civil::apply(
-        value,
-        crate::civil::CivilNs {
-            year,
-            month,
-            day,
-            clock_ns: wall.rem_euclid(DAY) as u64,
-        },
-        sign,
-    )
-    .map_err(|m| Failure::new(Kind::Capacity, m))?;
-    let ordinal = crate::civil::ordinal(result.year, result.month, result.day)
-        .map_err(|m| Failure::new(Kind::Capacity, m))?;
-    ordinal
-        .checked_sub(719_163)
-        .and_then(|value| value.checked_mul(DAY))
-        .and_then(|value| value.checked_add(i128::from(result.clock_ns)))
-        .ok_or_else(|| Failure::new(Kind::Capacity, "Delta result exceeds native calendar range"))
-}
 /// Evaluate one pair of prepared temporal operands.
 pub fn one(
     source: i128,
@@ -285,7 +214,8 @@ pub fn one(
         ),
         Value::Delta(value) => {
             let wall = zone.map_or(Ok(source), |zone| zone.wall(source))?;
-            let changed = civil_apply(value, wall, sign)?;
+            let changed = crate::civil::apply_wall_delta(value, wall, sign)
+                .map_err(|m| Failure::new(Kind::Capacity, m))?;
             Some(if changed == wall {
                 source
             } else {
@@ -351,18 +281,13 @@ pub fn calculate(
         return Err(operand_length_error());
     }
     if data.scalar && !return_only {
-        let value = data.values[0].native()?;
+        let value = &data.values[0];
         let zone = arithmetic_zone(source)?;
         return calculate_rows(source, unit, dtype, |_, tick| {
-            arithmetic_at(tick, &value, zone.as_ref(), subtract)
+            arithmetic_at(tick, value, zone.as_ref(), subtract)
         });
     }
-    let values = data
-        .values
-        .iter()
-        .enumerate()
-        .map(|(row, value)| value.native().map_err(|error| error_at_row(error, row)))
-        .collect::<Result<Vec<_>, _>>()?;
+    let values = data.values.as_slice();
     let zone = arithmetic_zone(source)?;
     if return_only {
         // The callback already computed absolute dates, including its own nulls.

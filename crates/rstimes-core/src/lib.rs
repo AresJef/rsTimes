@@ -36,5 +36,6 @@ pub mod range_calendar;
 pub mod range_generate;
 /// Compact native values for Polars plugin arguments.
 pub mod serde_values;
+pub mod temporal_operand;
 /// Timezone rules, wall-clock operations and local time inference.
 pub mod zone;

@@ -11,7 +11,7 @@ use crate::parser::text::{TextView, UNICODE};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString};
 use pyo3_polars::PySeries;
-use rstimes_core::parser::formatted::{Format, FormatError, FormatReader, FormattedZone};
+use rstimes_core::parser::formatted::{Format, FormatReader};
 use rstimes_polars::text::*;
 use rstimes_polars::wire::TextData;
 
@@ -163,35 +163,6 @@ fn _pldt_text<'py>(
     super::export(py, &result, target)
 }
 
-// Keep object diagnostics identical to the scalar strptime adapter, including
-// isolated surrogates which cannot be represented by a Rust str.
-#[cold]
-fn object_format_error(error: FormatError, text: &Bound<'_, PyString>, format: &Format) -> PyErr {
-    use crate::error_context::{overflow, preview, runtime, value_error};
-    match error {
-        FormatError::Value(message) => value_error(message),
-        FormatError::Overflow(message) => overflow(message),
-        FormatError::Runtime(message) => runtime(message),
-        FormatError::Mismatch => {
-            let description = || -> PyResult<String> {
-                let value = preview(text.as_any())?;
-                let points = &format.label()[..format.label().len().min(120)];
-                let label = match points
-                    .iter()
-                    .copied()
-                    .map(char::from_u32)
-                    .collect::<Option<String>>()
-                {
-                    Some(label) => format!("{label:?}"),
-                    None => preview(crate::parser::text::unicode(text.py(), points)?.as_any())?,
-                };
-                Ok(format!("time data {value} does not match format {label}"))
-            };
-            description().map_or_else(|error| error, value_error)
-        }
-    }
-}
-
 /// Mixed Python text keeps real str-subclass/iterator protocols at one boundary.
 #[pyfunction]
 #[expect(
@@ -242,29 +213,10 @@ fn _pldt_format_objects<'py>(
             return Ok(());
         }
         let view = TextView::new(text);
-        let parsed = reader
-            .read_view_with_scratch(&rules, &view, &mut scratch)
-            .map_err(|error| object_format_error(error, text, &format.native))?;
-        let zone = match parsed.zone {
-            FormattedZone::Naive => crate::epoch::Zone::Naive,
-            FormattedZone::Offset(value) => crate::epoch::Zone::Offset(value),
-            FormattedZone::Region(value) => crate::epoch::Zone::Object(
-                value
-                    .object
-                    .as_ref()
-                    .ok_or_else(|| {
-                        crate::error_context::value_error(
-                            "registered %Z region is unavailable; restore its timezone data",
-                        )
-                    })?
-                    .clone_ref(py),
-            ),
-        };
-        let parsed = formatted::Output {
-            fields: parsed.fields,
-            tail: parsed.tail,
-            zone,
-        }
+        let parsed = reader.read_view_with_scratch(&rules, &view, &mut scratch);
+        let parsed = formatted::finish_text(py, parsed, &format, || {
+            crate::error_context::preview(text.as_any())
+        })?
         .into_epoch()?;
         let source = match parsed.zone {
             crate::epoch::Zone::Naive => 0,

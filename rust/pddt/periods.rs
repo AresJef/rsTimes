@@ -153,20 +153,23 @@ fn apply<'py>(
     let reusable = region.as_ref().is_some_and(HostRegion::is_exact_zoneinfo);
     let mut driver = Driver::new(operation, unit.nanos(), fixed_ns, region, reusable)?;
     let query = matches!(operation, Operation::Boundary { query: true, .. });
+    let mut cache = fixed_ns
+        .and_then(|offset| crate::period::FixedBoundaryCache::new(operation, offset, unit.nanos()));
     let mut transform = |tick: i64, row: usize| {
-        driver
-            .point(i128::from(tick) * unit.nanos())
-            .and_then(|target| {
-                if !query && target.is_none() {
-                    return Err(crate::error_context::value_error(
-                        "the requested period has no existing representable local time",
-                    ));
-                }
-                Ok(target)
-            })
-            .map_err(|error| {
-                crate::error_context::item(py, error, entry, "result", row, None, false)
-            })
+        let instant = i128::from(tick) * unit.nanos();
+        match &mut cache {
+            Some(cache) => cache.resolve(instant, |point| point.map_err(period_error)),
+            None => driver.point(instant),
+        }
+        .and_then(|target| {
+            if !query && target.is_none() {
+                return Err(crate::error_context::value_error(
+                    "the requested period has no existing representable local time",
+                ));
+            }
+            Ok(target)
+        })
+        .map_err(|error| crate::error_context::item(py, error, entry, "result", row, None, false))
     };
     if fixed.is_some() && !query {
         // Keep the host driver attached. As in pack(), a later transform

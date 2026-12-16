@@ -5,7 +5,7 @@ use crate::parser::config::{Configs, FormatRules};
 use crate::parser::fields::{Lenient, Nano, Policy, Strict};
 use polars::prelude::Series;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDate, PyDateTime, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBytes, PyList, PyString, PyTuple};
 use pyo3_polars::PySeries;
 
 #[pyfunction]
@@ -19,19 +19,6 @@ pub(super) type Reader<'a, 'py> = crate::date_input::Reader<'a, 'py, true>;
 pub(super) use crate::date_input::{missing_text, nat, scalar_unit};
 
 type Prepared<'py> = (Bound<'py, PyBytes>, &'static str, Py<PyAny>);
-
-/// Callback-bearing defaults keep the adopted live Reader path. Real strings
-/// use immutable storage; the other admitted builtin values have no callbacks.
-fn stable_default(value: Option<&Bound<'_, PyAny>>) -> bool {
-    value.is_none_or(|value| {
-        value.is_none()
-            || value.is_instance_of::<PyString>()
-            || value.is_exact_instance_of::<PyInt>()
-            || value.is_exact_instance_of::<PyFloat>()
-            || value.is_exact_instance_of::<PyDateTime>()
-            || value.is_exact_instance_of::<PyDate>()
-    })
-}
 
 /// Only a definition-module identity can justify bypassing Python iteration.
 /// Top-level aliases are mutable and may have been cached while rebound.
@@ -374,7 +361,7 @@ fn _pddt_strings<'py>(
             crate::error_context::expected_type(cfg, entry, "cfg", "a Configs instance or None")
         })?;
     }
-    if !stable_default(default) {
+    if !crate::date_input::stable_default(default) {
         return Ok(None);
     }
     let Some(source) = string_series(data)? else {
@@ -451,7 +438,7 @@ fn _pddt_prepare<'py>(
     if list || data.is_exact_instance_of::<PyTuple>() {
         rows.reserve(data.len()?)?;
         // Explicit configuration stays live for callback-bearing collections.
-        if stable_default(default)
+        if crate::date_input::stable_default(default)
             && (cfg.is_none()
                 || if list {
                     data.cast::<PyList>()?

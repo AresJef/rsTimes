@@ -19,13 +19,11 @@ static NUMPY: PyOnceLock<NumpyScalars> = PyOnceLock::new();
 
 /// Identify real boolean scalars before any integer/float protocol is invoked.
 pub(crate) fn is_bool(value: &Bound<'_, PyAny>) -> bool {
-    // SAFETY: the live reference is held while attached to its interpreter.
-    if unsafe { ffi::PyBool_Check(value.as_ptr()) != 0 } {
+    if crate::py_ffi::is_bool(value) {
         return true;
     }
     // Real int/float values cannot be NumPy boolean scalars.
-    if unsafe { ffi::PyLong_Check(value.as_ptr()) != 0 || ffi::PyFloat_Check(value.as_ptr()) != 0 }
-    {
+    if crate::py_ffi::is_long(value) || crate::py_ffi::is_float(value) {
         return false;
     }
     NUMPY
@@ -58,7 +56,7 @@ pub(crate) fn boolean(value: &Bound<'_, PyAny>) -> PyResult<bool> {
 pub(crate) fn index_i64(value: &Bound<'_, PyAny>) -> PyResult<i64> {
     // Exact int excludes both boolean families and cannot invoke an index hook.
     // Keep its checked full-width conversion, without reclassifying it twice.
-    if unsafe { ffi::PyLong_CheckExact(value.as_ptr()) != 0 } {
+    if crate::py_ffi::exact_long(value) {
         return crate::delta::converted_integer(value);
     }
     if is_bool(value) {
@@ -80,7 +78,7 @@ pub(crate) fn index_i128(value: &Bound<'_, PyAny>) -> PyResult<i128> {
     if value.is_instance_of::<pyo3::types::PyInt>() {
         return value.extract::<i128>();
     }
-    if unsafe { ffi::PyIndex_Check(value.as_ptr()) } == 0 {
+    if !crate::py_ffi::has_index(value) {
         return Err(crate::error_context::type_error(
             "an integer index value is required",
         ));

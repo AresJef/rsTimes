@@ -198,13 +198,12 @@ fn _pddt_operand<'py>(
         let parsed=read(&value,&mut unit).map_err(|e|crate::error_context::item(py,e,entry,"other",i,Some(&value),false))?
             .ok_or_else(||crate::error_context::item(py,crate::error_context::type_error("requires actual Delta, fixed-duration or date values; strings and numeric guesses are not arithmetic operands"),entry,"other",i,Some(&value),false))?;
         let kind = kind(&parsed);
-        let actual = unsafe { pyo3::ffi::Py_TYPE(value.as_ptr()) };
-        let callback = if actual == bases.0.as_type_ptr()
-            || actual == bases.1.as_type_ptr()
+        let callback = if crate::py_ffi::exact_type(&value, &bases.0)
+            || crate::py_ffi::exact_type(&value, &bases.1)
             || bases
                 .2
                 .as_ref()
-                .is_some_and(|base| actual == base.as_type_ptr())
+                .is_some_and(|base| crate::py_ffi::exact_type(&value, base))
         {
             None
         } else {
@@ -510,8 +509,8 @@ fn binary<'py, const DYNAMIC: bool>(
                             None,
                         )?
                     };
-                    let input = super::operations::fields(wall)?;
-                    let civil = if let Some(hours) = scalar_hours {
+                    let changed = if let Some(hours) = scalar_hours {
+                        let input = super::operations::fields(wall)?;
                         let (output, _) = crate::calendar::apply_hours(
                             fields,
                             [
@@ -523,38 +522,12 @@ fn binary<'py, const DYNAMIC: bool>(
                             hours,
                         )
                         .map_err(crate::error_context::overflow)?;
-                        // Whole-hour movement preserves the exact lower clock;
-                        // the source nanosecond tail remains independent of the
-                        // microsecond-oriented field helper, with no projection.
-                        crate::civil::CivilNs {
-                            year: i128::from(output[0]),
-                            month: output[1] as u8,
-                            day: output[2] as u8,
-                            clock_ns: ((output[3] * 3600 + output[4] * 60 + output[5])
-                                * 1_000_000_000
-                                + output[6] * 1000
-                                + input[7]) as u64,
-                        }
+                        crate::civil::fields_nanos(output, input[7])
+                            .map_err(crate::error_context::overflow)?
                     } else {
-                        let civil = crate::civil::CivilNs {
-                            year: i128::from(input[0]),
-                            month: input[1] as u8,
-                            day: input[2] as u8,
-                            clock_ns: ((input[3] * 3600 + input[4] * 60 + input[5]) * 1_000_000_000
-                                + input[6] * 1000
-                                + input[7]) as u64,
-                        };
-                        crate::civil::apply(fields, civil, sign as i64)
+                        crate::civil::apply_wall_delta(fields, wall, sign as i64)
                             .map_err(crate::error_context::overflow)?
                     };
-                    let ordinal = crate::civil::ordinal(civil.year, civil.month, civil.day)
-                        .map_err(crate::error_context::overflow)?;
-                    let changed = (ordinal - 719_163)
-                        .checked_mul(NS_DAY)
-                        .and_then(|date| date.checked_add(i128::from(civil.clock_ns)))
-                        .ok_or_else(|| {
-                            crate::error_context::overflow("date arithmetic overflow")
-                        })?;
                     if changed == wall {
                         return Ok(source);
                     }
