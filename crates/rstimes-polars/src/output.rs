@@ -90,6 +90,20 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
     } else {
         None
     };
+    // With no local conversion, consume physical ticks directly and preserve validity.
+    if matches!(K, op::OUTPUT_SECONDS | op::OUTPUT_TIMESTAMP)
+        && zone.is_none()
+        && local.is_none()
+        && let Ok(dates) = source.datetime()
+    {
+        let denominator = unit.ticks_per_second();
+        let seconds: Float64Chunked = dates
+            .physical()
+            .apply_nonnull_values_generic(DataType::Float64, |tick| {
+                crate::temporal_output::seconds_float(i128::from(tick), denominator)
+            });
+        return Ok(seconds.into_series());
+    }
     // No wall shift is requested on these native integer exports. Keep the
     // original unit/null buffers or divide signed ns directly; every ns tick
     // has a representable us result, including the complete signed64 domain.
@@ -199,7 +213,9 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
                 wall
             };
             match K {
-                op::OUTPUT_SECONDS|op::OUTPUT_TIMESTAMP=>floats.append_value(crate::temporal_output::seconds_float(value,1_000_000_000)),
+                op::OUTPUT_SECONDS | op::OUTPUT_TIMESTAMP => {
+                    floats.append_value(crate::temporal_output::wall_seconds(value, unit));
+                }
                 op::OUTPUT_MICROSECONDS=>integers.append_value(i64::try_from(value.div_euclid(1000)).map_err(|_|Failure::new(Kind::Capacity,"microseconds exceed int64 output capacity"))?),
                 op::OUTPUT_ORDINAL=>integers.append_value(i64::try_from(wall.div_euclid(DAY)+719_163).map_err(|_|Failure::new(Kind::Capacity,"ordinal exceeds int64 output capacity"))?),
                 op::OUTPUT_NAIVE=>integers.append_value(crate::precision::epoch_tick(wall,unit.nanos(),false).map_err(|_|Failure::new(Kind::Capacity,"local wall coordinates exceed current unit capacity; use as_unit explicitly"))?),
@@ -218,7 +234,7 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
                         strings.append_value(iso_buffer.as_str());
                     } else {
                         let day = crate::calendar_query::fact::<{ op::QUERY_WEEKDAY }>(wall, None, &mut cached)? as usize;
-                        strings.append_value(crate::temporal_output::ctime_text(&f, day));
+                        crate::temporal_output::ctime_text(&mut iso_buffer,&f,day);strings.append_value(iso_buffer.as_str());
                     }
                 },
                 _=>return Err(Failure::new(Kind::Runtime,"unknown output code")),

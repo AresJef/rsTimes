@@ -73,22 +73,10 @@ impl<'a, 'py> View<'a, 'py> {
 use crate::temporal_output::{iso_text, seconds_float};
 
 fn write_zero_offset_seconds(data: &[u8], out: &mut [u8], unit: Unit) {
-    if matches!(unit, Unit::Microsecond) {
-        write_seconds(data, out, |tick| {
-            // A correctly rounded division suffices when both inputs are exact.
-            const EXACT: i64 = 1 << 53;
-            if (-EXACT..=EXACT).contains(&tick) {
-                tick as f64 / 1_000_000.0
-            } else {
-                seconds_float(i128::from(tick) * 1000, 1_000_000_000)
-            }
-        });
-    } else {
-        let scale = unit.nanos();
-        write_seconds(data, out, |tick| {
-            seconds_float(i128::from(tick) * scale, 1_000_000_000)
-        });
-    }
+    let denominator = unit.ticks_per_second();
+    write_seconds(data, out, |tick| {
+        seconds_float(i128::from(tick), denominator)
+    });
 }
 
 fn write_seconds(data: &[u8], out: &mut [u8], convert: impl Fn(i64) -> f64) {
@@ -123,7 +111,7 @@ const OBJECT_ISOFORMAT: u8 = 5;
 const OBJECT_CTIME: u8 = 6;
 const OBJECT_MONTH_NAME: u8 = 7;
 const OBJECT_WEEKDAY_NAME: u8 = 8;
-fn write_numeric(out: &mut [u8], nanos: i128, kind: u8) -> Result<(), &'static str> {
+fn write_numeric(out: &mut [u8], nanos: i128, kind: u8, unit: Unit) -> Result<(), &'static str> {
     match kind {
         NUMERIC_MICROSECONDS => {
             let value = i64::try_from(nanos.div_euclid(1000))
@@ -135,7 +123,7 @@ fn write_numeric(out: &mut [u8], nanos: i128, kind: u8) -> Result<(), &'static s
                 .map_err(|_| "ordinal exceeds int64 capacity")?;
             out.copy_from_slice(&value.to_ne_bytes());
         }
-        _ => out.copy_from_slice(&seconds_float(nanos, 1_000_000_000).to_ne_bytes()),
+        _ => out.copy_from_slice(&crate::temporal_output::wall_seconds(nanos, unit).to_ne_bytes()),
     }
     Ok(())
 }
@@ -169,6 +157,12 @@ fn _pddt_export<'py>(
     let mut mask = None;
     let mut fixed_dst = None;
     let packed = PyBytes::new_with(py, size, |out| {
+        if kind == NUMERIC_SECONDS && view.fixed == Some(0) {
+            super::buffer::run_native(py, data.len(), || {
+                write_zero_offset_seconds(data, out, unit)
+            });
+            return Ok(());
+        }
         if kind <= NUMERIC_ORDINAL
             && let Some(offset) = view.fixed
         {
@@ -191,7 +185,7 @@ fn _pddt_export<'py>(
                         continue;
                     }
                     let nanos = i128::from(tick) * unit.nanos() + i128::from(offset) * 1000;
-                    write_numeric(cell, nanos, kind).map_err(|error| Some((row, error)))?;
+                    write_numeric(cell, nanos, kind, unit).map_err(|error| Some((row, error)))?;
                 }
                 Ok(())
             };
@@ -300,7 +294,7 @@ fn _pddt_export<'py>(
                     local.nanos
                 };
                 if kind <= NUMERIC_TIMESTAMP {
-                    write_numeric(out, ns, kind).map_err(crate::error_context::overflow)?;
+                    write_numeric(out, ns, kind, unit).map_err(crate::error_context::overflow)?;
                 } else {
                     let f = super::operations::fields(ns)?;
                     let ordinal = crate::calendar::checked_ordinal(f[0], f[1], f[2])
@@ -451,9 +445,8 @@ fn objects<'py, const K: u8>(
                 .map_err(crate::error_context::overflow)?;
             let weekday = (ordinal - 1).rem_euclid(7) as usize;
             if K == OBJECT_CTIME {
-                return Ok(
-                    PyString::new(py, &crate::temporal_output::ctime_text(&f, weekday)).into_any(),
-                );
+                crate::temporal_output::ctime_text(&mut iso_buffer, &f, weekday);
+                return Ok(PyString::new(py, &iso_buffer).into_any());
             }
             let position = if K == OBJECT_MONTH_NAME {
                 (f[1] - 1) as usize

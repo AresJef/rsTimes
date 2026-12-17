@@ -5,7 +5,7 @@ use crate::strftime_plan::Plan;
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
 use pyo3::prelude::*;
-use pyo3::types::PyDateTime;
+
 use pyo3_polars::PySeries;
 use rstimes_polars::format::*;
 #[pyfunction]
@@ -92,36 +92,17 @@ fn host_values<'py>(
             };
             let carrier = if let Some(offset) = fixed {
                 let wall = instant + i128::from(offset) * 1_000_000_000;
-                let fields =
-                    crate::parser::objects::wide_microsecond_fields(wall.div_euclid(1000))?;
-                if !(1..=9999).contains(&fields[0]) {
-                    return Err(crate::error_context::overflow(
-                        "system strftime requires a Python date carrier in years 1 through 9999; use native numeric directives for wide years",
-                    ));
-                }
-                if zone.is_none() {
-                    PyDateTime::new(
-                        py,
-                        fields[0] as i32,
-                        fields[1] as u8,
-                        fields[2] as u8,
-                        fields[3] as u8,
-                        fields[4] as u8,
-                        fields[5] as u8,
-                        fields[6] as u32,
-                        None,
-                    )?
-                } else {
-                    crate::pydt::wall_carrier(py, fields, zone)?
-                }
+                crate::strftime_output::fixed_carrier(py, wall, zone)?
             } else {
                 crate::host_zone::utc_local(instant, zone)?.0
             };
+            let [y, m, d, ..] = crate::pydt::parts(&carrier);
             let format = crate::strftime_output::system_format(
                 py,
                 plan,
                 instant.rem_euclid(1_000_000_000) as u32,
                 digits,
+                [y, m, d],
             )?;
             let value = crate::strftime_output::standard(py)?
                 .bind(py)

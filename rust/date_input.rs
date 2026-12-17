@@ -602,3 +602,15 @@ pub(crate) fn fixed_offset(py: Python<'_>, zone: &Zone) -> PyResult<Option<i64>>
         }
     }
 }
+
+/// Only exact standard zones can preserve the subsecond part without callbacks.
+pub(crate) fn whole_second_zone(py: Python<'_>, zone: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if zone.is_none() || crate::pydt::is_exact_zoneinfo(zone) {
+        return Ok(true);
+    }
+    if !standard_fixed(zone) {
+        return Ok(false);
+    }
+    Ok(fixed_offset(py, &Zone::Object(zone.clone().unbind()))?
+        .is_some_and(|us| us % 1_000_000 == 0))
+}

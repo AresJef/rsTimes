@@ -3,7 +3,7 @@ use crate::parser::text::{CharacterRead, TextView};
 use crate::strftime_plan::{Plan, SystemFormat};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyAny, PyDateTime, PyDict, PyList, PyString, PyTimeAccess};
+use pyo3::types::{PyAny, PyDateTime, PyDict, PyList, PyString, PyTimeAccess, PyTzInfoAccess};
 
 static STANDARD: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(crate) fn standard(py: Python<'_>) -> PyResult<&Py<PyAny>> {
@@ -48,100 +48,122 @@ pub(crate) fn system_format<'py>(
     plan: &Plan,
     nanos: u32,
     digits: u8,
+    date: [i64; 3],
 ) -> PyResult<Bound<'py, PyAny>> {
-    match plan.system_format(nanos, digits) {
+    let [year, month, day] = date;
+    let ordinal = crate::calendar::checked_ordinal(year, month, day)
+        .map_err(crate::error_context::overflow)?;
+    let iso = crate::calendar_query::iso_at(year, ordinal)
+        .map_err(crate::error_context::calendar_query_error)?;
+    match plan.system_format(nanos, digits, year, iso[0]) {
         SystemFormat::Utf8(text) => Ok(PyString::new(py, &text).into_any()),
         SystemFormat::Codepoints(points) => {
             crate::parser::text::unicode(py, &points).map(Bound::into_any)
         }
     }
 }
+
+fn has_surrogate(text: &Bound<'_, PyString>) -> bool {
+    let view = TextView::new(text);
+    view.as_ascii_str().is_none()
+        && (0..view.len()).any(|i| char::from_u32(CharacterRead::get(&view, i)).is_none())
+}
+
 #[pyfunction]
 fn _pydt_strftime<'py>(
     value: &Bound<'py, PyDateTime>,
     format: &Bound<'py, PyAny>,
+    ordinary: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = value.py();
-    let context = _strftime_prepare(format)?;
-    let standard = standard(py)?;
-    if !context.plan.modified() {
-        return standard
-            .bind(py)
-            .call1((value, format))
-            .map_err(crate::error_context::external);
+    if ordinary
+        && crate::pydt::is_exact(value)
+        && let Ok(text) = format.cast::<PyString>()
+    {
+        let tz = value.get_tzinfo();
+        if tz.as_ref().is_none_or(|z| {
+            crate::date_input::standard_fixed(z) || crate::pydt::is_exact_zoneinfo(z)
+        }) {
+            let view = TextView::new(text);
+            let wall = rstimes_core::civil::fields_nanos(crate::pydt::parts(value), 0)
+                .map_err(crate::error_context::overflow)?;
+            let rendered = Plan::render_native_streaming(
+                (0..view.len()).map(|i| CharacterRead::get(&view, i)),
+                wall,
+                6,
+                |code, out| {
+                    if let Some(zone) = &tz {
+                        if code == b'z' {
+                            if let Some(us) =
+                                crate::epoch::offset_us(&crate::pydt::utc_offset(value)?)?
+                            {
+                                Plan::write_offset(out, us);
+                            }
+                        } else {
+                            let name = zone
+                                .call_method1("tzname", (value,))
+                                .map_err(crate::error_context::external)?;
+                            if !name.is_none() {
+                                let text = name.cast::<PyString>()?;
+                                if has_surrogate(text) {
+                                    return Ok(false);
+                                }
+                                out.push_str(text.to_str()?);
+                            }
+                        }
+                    }
+                    Ok(true)
+                },
+                crate::error_context::value_error,
+            )?;
+            if let Some(text) = rendered {
+                return Ok(PyString::new(py, &text).into_any());
+            }
+        }
     }
-    let nanos = if context.plan.has_fraction() {
-        value.get_microsecond() * 1000
-    } else {
-        0
-    };
-    let prepared = system_format(py, &context.plan, nanos, 6)?;
-    standard
-        .bind(py)
-        .call1((value, prepared))
+    let context = _strftime_prepare(format)?;
+    let tuple = value
+        .call_method0("timetuple")
+        .map_err(crate::error_context::external)?;
+    let date = [
+        tuple.get_item(0)?.extract()?,
+        tuple.get_item(1)?.extract()?,
+        tuple.get_item(2)?.extract()?,
+    ];
+    let prepared = system_format(py, &context.plan, value.get_microsecond() * 1000, 6, date)?;
+    py.import("rstimes.pydt")?
+        .getattr("_format_tuple")?
+        .call1((value, tuple, prepared))
         .map_err(crate::error_context::external)
 }
-struct NumericZone {
-    wall_offset: i128,
-    offset: Option<i32>,
-    name: Option<String>,
+
+pub(crate) fn fixed_carrier<'py>(
+    py: Python<'py>,
+    wall: i128,
+    zone: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyDateTime>> {
+    let fields = crate::parser::objects::wide_microsecond_fields(wall.div_euclid(1000))?;
+    if !(1..=9999).contains(&fields[0]) {
+        return Err(crate::error_context::overflow(
+            "system strftime requires a Python date carrier in years 1 through 9999; use native numeric directives for wide years",
+        ));
+    }
+    if !zone.is_none() {
+        return crate::pydt::wall_carrier(py, fields, zone);
+    }
+    PyDateTime::new(
+        py,
+        fields[0] as i32,
+        fields[1] as u8,
+        fields[2] as u8,
+        fields[3] as u8,
+        fields[4] as u8,
+        fields[5] as u8,
+        fields[6] as u32,
+        None,
+    )
 }
 
-/// Only proved date-independent zones and platform-independent numeric forms
-/// can bypass the mature host formatter. Custom and dynamic protocols stay there.
-fn numeric_zone(
-    py: Python<'_>,
-    zone: &Bound<'_, PyAny>,
-    plan: &Plan,
-) -> PyResult<Option<NumericZone>> {
-    if !plan.system_numeric() {
-        return Ok(None);
-    }
-    let source = if zone.is_none() {
-        crate::epoch::Zone::Naive
-    } else {
-        crate::epoch::Zone::Object(zone.clone().unbind())
-    };
-    let Some(offset) = crate::date_input::fixed_offset(py, &source)? else {
-        return Ok(None);
-    };
-    if offset % 1_000_000 != 0 {
-        return Ok(None);
-    }
-    let name = if plan.needs_name() && !zone.is_none() {
-        let name = zone
-            .call_method1("tzname", (py.None(),))
-            .map_err(crate::error_context::external)?;
-        if name.is_none() {
-            None
-        } else {
-            let text = name.cast::<PyString>()?;
-            let Some(text) = crate::parser::text::TextView::new(text).as_ascii_str() else {
-                return Ok(None);
-            };
-            if text.contains('\0') {
-                return Ok(None);
-            }
-            Some(text.to_owned())
-        }
-    } else {
-        None
-    };
-    Ok(Some(NumericZone {
-        wall_offset: i128::from(offset) * 1000,
-        offset: if zone.is_none() {
-            None
-        } else {
-            Some(i32::try_from(offset / 1_000_000).map_err(|_| {
-                crate::error_context::overflow("fixed timezone exceeds integer seconds")
-            })?)
-        },
-        name,
-    }))
-}
-
-/// Ordinary numeric fractional output shares the native plan. Every system
-/// extension, dynamic zone and small/wide year retains mature pandas formatting.
 #[pyfunction]
 fn _pddt_strftime<'py>(
     py: Python<'py>,
@@ -149,78 +171,123 @@ fn _pddt_strftime<'py>(
     unit: &str,
     zone: &Bound<'py, PyAny>,
     context: PyRef<'_, Context>,
-) -> PyResult<Bound<'py, PyList>> {
+) -> PyResult<(Bound<'py, PyList>, bool)> {
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date output buffer"));
     }
     let quantum = crate::epoch::parse_unit(unit)?.nanos();
-    let mut fallback = None;
-    let numeric = numeric_zone(py, zone, &context.plan)?;
-    let lower = i128::from(crate::calendar::ordinal(1000, 1, 1) - 719_163) * 86_400_000_000_000;
-    let upper = i128::from(crate::calendar::ordinal(10000, 1, 1) - 719_163) * 86_400_000_000_000;
     let digits = if unit == "ns" { 9 } else { 6 };
-    let out = PyList::empty(py);
+    let plan = &context.plan;
+    let native = plan.native();
+    let name_needed = native && plan.needs_name() && !zone.is_none();
+    let fixed = if zone.is_none() {
+        Some(0)
+    } else if crate::date_input::standard_fixed(zone) {
+        crate::date_input::fixed_offset(py, &crate::epoch::Zone::Object(zone.clone().unbind()))?
+    } else if native
+        && !name_needed
+        && !plan.needs_offset()
+        && !plan.needs_wall()
+        && crate::date_input::whole_second_zone(py, zone)?
+    {
+        Some(0)
+    } else {
+        None
+    };
     let mut text = String::new();
-    let mut has_fraction = None;
+    let mut surrogate = false;
+    let mut last = None;
+    let cacheable = native && crate::pydt::is_exact_zoneinfo(zone);
+    let fixed_name = if fixed.is_some() && name_needed {
+        Some(zone.call_method1("tzname", (py.None(),))?)
+    } else {
+        None
+    };
+    if native && let Some(offset) = fixed {
+        let name = fixed_name
+            .as_ref()
+            .map(|s| s.cast::<PyString>())
+            .transpose()?;
+        if !name.is_some_and(has_surrogate) {
+            let offset = (!zone.is_none()).then_some(offset);
+            let name = name.map(|s| s.to_str()).transpose()?;
+            let values = crate::pddt::format_fixed(py, data, quantum, digits, plan, offset, name)?;
+            return Ok((values, false));
+        }
+    }
+    let out = PyList::empty(py);
     for (row, raw) in data.as_chunks::<8>().0.iter().enumerate() {
         let tick = i64::from_ne_bytes(*raw);
+        if tick == i64::MIN {
+            out.append(f64::NAN)?;
+            continue;
+        }
+        let ns = i128::from(tick) * quantum;
         let result = (|| -> PyResult<()> {
-            if tick == i64::MIN {
-                out.append(f64::NAN)?;
-                return Ok(());
-            }
-            if let Some(zone) = &numeric {
-                let wall = i128::from(tick) * quantum + zone.wall_offset;
-                if (lower..upper).contains(&wall) {
-                    context
-                        .plan
-                        .render_into(wall, digits, zone.offset, zone.name.as_deref(), &mut text)
-                        .map_err(|error| match error {
-                            crate::calendar_query::Error::Capacity(message) => {
-                                crate::error_context::overflow(message)
-                            }
-                            crate::calendar_query::Error::Internal(message) => {
-                                crate::error_context::runtime(message)
-                            }
-                        })?;
-                    // PyO3 copies into an owned Python string before scratch reuse.
-                    out.append(text.as_str())?;
-                    return Ok(());
-                }
-            }
-            let (timestamp, kwargs) = match &fallback {
-                Some(pair) => pair,
-                None => {
-                    let timestamp = crate::interop::timestamp_class(py)?;
-                    let kwargs = PyDict::new(py);
-                    kwargs.set_item("unit", unit)?;
-                    kwargs.set_item("tz", zone)?;
-                    fallback.insert((timestamp, kwargs))
-                }
-            };
-            let value = timestamp
-                .call((tick,), Some(kwargs))
-                .map_err(crate::error_context::external)?;
-            let fraction = if *has_fraction.get_or_insert_with(|| context.plan.has_fraction()) {
-                let micros = value.getattr("microsecond")?.extract::<u32>()?;
-                let tail = (i128::from(tick) * quantum).rem_euclid(1000) as u32;
-                micros * 1000 + tail
+            let second = ns.div_euclid(1_000_000_000);
+            let mut carrier = None;
+            let (offset, name) = if let Some(offset) = fixed {
+                (offset, fixed_name.as_ref())
             } else {
-                0
+                if !cacheable || last.as_ref().is_none_or(|(key, _, _)| *key != second) {
+                    let (local, offset, _) = crate::host_zone::utc_local(ns, zone)?;
+                    let name = if name_needed {
+                        Some(
+                            zone.call_method1("tzname", (&local,))
+                                .map_err(crate::error_context::external)?,
+                        )
+                    } else {
+                        None
+                    };
+                    carrier = Some(local);
+                    last = Some((second, offset, name));
+                }
+                let (_, offset, name) = last
+                    .as_ref()
+                    .ok_or_else(|| crate::error_context::runtime("missing local offset"))?;
+                (*offset, name.as_ref())
             };
-            let format = system_format(py, &context.plan, fraction, digits)?;
-            out.append(
-                value
-                    .call_method1("strftime", (format,))
-                    .map_err(crate::error_context::external)?,
+            let wall = ns + i128::from(offset) * 1000;
+            let name = name
+                .filter(|v| !v.is_none())
+                .map(|v| v.cast::<PyString>())
+                .transpose()?;
+            if native && !name.is_some_and(has_surrogate) {
+                plan.render_into(
+                    wall,
+                    digits,
+                    (!zone.is_none()).then_some(offset),
+                    name.map(|s| s.to_str()).transpose()?,
+                    &mut text,
+                )
+                .map_err(crate::error_context::calendar_query_error)?;
+                return out.append(text.as_str());
+            }
+            let local = match carrier {
+                Some(local) => local,
+                None if fixed.is_some() => fixed_carrier(py, wall, zone)?,
+                None => crate::host_zone::utc_local(ns, zone)?.0,
+            };
+            let [y, m, d, ..] = crate::pydt::parts(&local);
+            let format = system_format(
+                py,
+                plan,
+                wall.rem_euclid(1_000_000_000) as u32,
+                digits,
+                [y, m, d],
             )?;
-            Ok(())
+            let value = standard(py)?
+                .bind(py)
+                .call1((local, format))
+                .map_err(crate::error_context::external)?;
+            surrogate |= has_surrogate(value.cast::<PyString>()?);
+            out.append(value)
         })();
         result.map_err(|e| {
             crate::error_context::location(py, e, "Pddt.strftime", &format!("data[{row}]"))
         })?;
     }
-    Ok(out)
+    Ok((out, surrogate))
 }
 pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_strftime_prepare, module)?)?;

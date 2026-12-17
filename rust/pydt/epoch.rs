@@ -213,7 +213,8 @@ pub(super) fn _pydt_compare_now(
 /// Return floating-point seconds without an intermediate Python integer.
 #[pyfunction(signature=(value, utc=Truth(false)), text_signature="(value, utc=False)")]
 pub(super) fn _pydt_to_seconds(value: &Bound<'_, PyDateTime>, utc: Truth) -> PyResult<f64> {
-    epoch_microseconds(value, utc.0).map(|us| us as f64 * 1e-6)
+    epoch_microseconds(value, utc.0)
+        .map(|us| crate::temporal_output::seconds_float(i128::from(us), 1_000_000))
 }
 
 /// Reuse NumPy's checked scalar decoder and Parser's established constructor shape.

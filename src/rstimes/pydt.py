@@ -3369,7 +3369,9 @@ class Pydt(_PydtBase, _CalendarMethods):
         '123456|.123|.123456000|'
         """
         try:
-            return _pydt_strftime(self, format)
+            ordinary = (type(self) is Pydt and Pydt.timetuple is _DEFAULT_TIMETUPLE
+                        and "timetuple" not in self.__dict__)
+            return _pydt_strftime(self, format, ordinary)
         except Exception as error:
             _raise_argument_context(error, "Pydt.strftime", "format", format)
 
@@ -3508,3 +3510,28 @@ public_method_names(__name__, "Pydt", _CalendarMethods)
 _DEFAULT_PYDT_NEW = Pydt.__new__
 _DEFAULT_PYDT_REDUCE = Pydt.__reduce__
 _pydt_register(Pydt, _timezone)
+
+_DEFAULT_TIMETUPLE = Pydt.timetuple
+
+
+class _FormatCarrier(datetime):
+    """Let datetime expand timezone directives against the original receiver."""
+
+    source: datetime
+    calendar_tuple: _struct_time
+
+    def timetuple(self) -> _struct_time:
+        return self.calendar_tuple
+
+    def utcoffset(self) -> _dt.timedelta | None:
+        return self.source.utcoffset()
+
+    def tzname(self) -> str | None:
+        return self.source.tzname()
+
+
+def _format_tuple(value: datetime, calendar_tuple: _struct_time, fmt: str) -> str:
+    carrier = _FormatCarrier(2000, 1, 1, tzinfo=_pydt_stored_timezone(value))
+    carrier.source = value
+    carrier.calendar_tuple = calendar_tuple
+    return carrier.strftime(fmt)

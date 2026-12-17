@@ -29,11 +29,18 @@ pub fn iso_precision(timespec: &str) -> Option<u8> {
 
 /// Exact integer ratio, rounded once to binary64, retaining the reference algorithm.
 /// Source ticks plus a legal offset fit 95 bits; the scaled significand fits u128.
+#[inline]
 pub fn seconds_float(tick: i128, denominator: u64) -> f64 {
     if tick == 0 {
         return 0.0;
     }
     let numerator = tick.unsigned_abs();
+    if denominator == 1 {
+        return tick as f64;
+    }
+    if denominator <= 1 << 53 && numerator <= 1 << 53 {
+        return tick as i64 as f64 / denominator as f64;
+    }
     let denominator = u128::from(denominator);
     let mut exponent =
         (127 - numerator.leading_zeros()) as i32 - (127 - denominator.leading_zeros()) as i32;
@@ -64,8 +71,31 @@ pub fn seconds_float(tick: i128, denominator: u64) -> f64 {
     )
 }
 
+/// Preserve fractions from offsets finer than the input unit.
+pub fn wall_seconds(nanos: i128, unit: crate::epoch::Unit) -> f64 {
+    let ticks = unit.ticks(nanos);
+    if ticks * unit.nanos() == nanos {
+        seconds_float(ticks, unit.ticks_per_second())
+    } else {
+        seconds_float(nanos, 1_000_000_000)
+    }
+}
+
+/// Write a sign followed by at least four decimal digits.
+pub fn write_signed_year(out: &mut impl std::fmt::Write, year: i64) {
+    if year < 0 {
+        let _ = out.write_char('-');
+    }
+    let magnitude = year.unsigned_abs();
+    if magnitude < 10_000 {
+        push_padded_digits::<4>(out, magnitude);
+    } else {
+        let _ = write!(out, "{magnitude}");
+    }
+}
+
 /// Render validated local fields as ctime text.
-pub fn ctime_text(fields: &[i64; 8], weekday: usize) -> String {
+pub fn ctime_text(output: &mut String, fields: &[i64; 8], weekday: usize) {
     const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -73,12 +103,23 @@ pub fn ctime_text(fields: &[i64; 8], weekday: usize) -> String {
     let [year, month, day, hour, minute, second, ..] = *fields;
     let day_name = DAYS[weekday];
     let month_name = MONTHS[(month - 1) as usize];
-    let mut output = String::with_capacity(36);
-    let _ = write!(
-        output,
-        "{day_name} {month_name} {day:2} {hour:02}:{minute:02}:{second:02} {year:04}"
-    );
-    output
+    output.clear();
+    output.push_str(day_name);
+    output.push(' ');
+    output.push_str(month_name);
+    output.push(' ');
+    if day < 10 {
+        output.push(' ');
+        output.push(char::from(b'0' + day as u8));
+    } else {
+        push_padded_digits::<2>(output, day as u64);
+    }
+    for (sep, part) in [(' ', hour), (':', minute), (':', second)] {
+        output.push(sep);
+        push_padded_digits::<2>(output, part as u64);
+    }
+    output.push(' ');
+    write_signed_year(output, year);
 }
 
 fn write_offset(result: &mut String, offset: i64) {
@@ -94,16 +135,22 @@ fn write_offset(result: &mut String, offset: i64) {
         let _ = write!(result, ".{micros:06}");
     }
 }
-// Only validated calendar fields (0..=60) and already-truncated fractional
+// Only validated calendar fields and already-truncated fractional
 // seconds reach this writer. Require the whole number to fit its width.
-fn push_padded_digits<const WIDTH: usize>(result: &mut String, mut number: u64) {
+#[inline]
+pub(super) fn push_padded_digits<const WIDTH: usize>(
+    result: &mut impl std::fmt::Write,
+    mut number: u64,
+) {
     let mut digits = [b'0'; WIDTH];
     for digit in digits.iter_mut().rev() {
         *digit += (number % 10) as u8;
         number /= 10;
     }
-    assert_eq!(number, 0, "ISO component exceeds its digit width");
-    result.extend(digits.into_iter().map(char::from));
+    assert_eq!(number, 0, "calendar component exceeds its digit width");
+    for digit in digits {
+        let _ = result.write_char(char::from(digit));
+    }
 }
 
 /// Write the ISO date and time using the selected fraction width and optional offset.
@@ -126,7 +173,8 @@ pub fn iso_text(
     ] = fields;
     result.clear();
     result.reserve(40);
-    let _ = write!(result, "{year:04}-");
+    write_signed_year(result, year);
+    result.push('-');
     push_padded_digits::<2>(result, month as u64);
     result.push('-');
     push_padded_digits::<2>(result, day as u64);
