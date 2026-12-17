@@ -334,7 +334,7 @@ impl UnicodeVersion {
     /// All supported databases share this set, unlike the scanner's ASCII delimiters.
     fn is_whitespace(self, ch: u32) -> bool {
         match self {
-            Self::V15_0 | Self::V15_1 | Self::V16_0 | Self::V17_0 => matches!(
+            Self::V15_1 | Self::V16_0 | Self::V17_0 => matches!(
                 ch, 9..=13 | 28..=32 | 0x85 | 0xa0 | 0x1680 | 0x2000..=0x200a |
                 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000
             ),

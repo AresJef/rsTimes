@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "crates/rstimes-core/src/parser/unicode_data.rs"
-VERSIONS = {12: "15.0.0", 13: "15.1.0", 14: "16.0.0", 15: "17.0.0"}
+VERSIONS = {13: "15.1.0", 14: "16.0.0", 15: "17.0.0"}
 PROBE = """
 import json
 import sys

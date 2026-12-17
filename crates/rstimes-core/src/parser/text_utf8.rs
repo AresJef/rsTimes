@@ -238,8 +238,6 @@ mod data;
 /// CPython's character database version, selected by the host once per input.
 #[derive(Clone, Copy, Debug, Default)]
 pub enum UnicodeVersion {
-    /// CPython 3.12.
-    V15_0,
     /// CPython 3.13.
     V15_1,
     /// CPython 3.14.
@@ -256,7 +254,6 @@ impl UnicodeVersion {
             return false;
         }
         let blocks = match self {
-            Self::V15_0 => data::LETTER_BLOCKS_12,
             Self::V15_1 => data::LETTER_BLOCKS_13,
             Self::V16_0 => data::LETTER_BLOCKS_14,
             Self::V17_0 => data::LETTER_BLOCKS_15,
@@ -272,7 +269,6 @@ impl UnicodeVersion {
             return digit(ch).then_some(i64::from(ch.wrapping_sub(48)));
         }
         let starts = match self {
-            Self::V15_0 => data::DECIMAL_STARTS_12,
             Self::V15_1 => data::DECIMAL_STARTS_13,
             Self::V16_0 => data::DECIMAL_STARTS_14,
             Self::V17_0 => data::DECIMAL_STARTS_15,

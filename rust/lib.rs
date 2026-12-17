@@ -4,7 +4,7 @@
 //! Configs, Pydt, Pddt and Pldt. It also exports Polars Expr plugins whose
 //! workers operate on native data without calling Python.
 //!
-//! Targets 64-bit CPython 3.12 through 3.15 and free-threaded CPython 3.14t
+//! Targets 64-bit CPython 3.13 through 3.15 and free-threaded CPython 3.14t
 //! and 3.15t. The Rust implementation is internal to the Python package.
 
 #![deny(missing_docs)]
@@ -13,6 +13,17 @@
 compile_error!(
     "rsTimes requires a 64-bit Python interpreter and target; 32-bit builds are unsupported."
 );
+
+#[cfg(not(Py_3_13))]
+compile_error!("rsTimes requires 64-bit CPython 3.13 or later.");
+
+#[cfg(all(Py_GIL_DISABLED, not(Py_3_14)))]
+compile_error!(
+    "rsTimes requires free-threaded CPython 3.14t or later. Experimental 3.13t is unsupported."
+);
+
+#[cfg(any(PyPy, GraalPy, RustPython, Py_LIMITED_API))]
+compile_error!("rsTimes requires a version-specific CPython ABI without the limited API.");
 
 use pyo3::prelude::*;
 
