@@ -299,34 +299,7 @@ fn directive(code: char) -> String {
 }
 
 fn known_field(code: char) -> bool {
-    matches!(
-        code,
-        'Y' | 'y'
-            | 'm'
-            | 'd'
-            | 'e'
-            | 'H'
-            | 'I'
-            | 'k'
-            | 'l'
-            | 'M'
-            | 'S'
-            | 'f'
-            | 'b'
-            | 'B'
-            | 'a'
-            | 'A'
-            | 'p'
-            | 'j'
-            | 'G'
-            | 'V'
-            | 'u'
-            | 'w'
-            | 'U'
-            | 'W'
-            | 'z'
-            | 'Z'
-    )
+    numeric(code) || matches!(code, 'b' | 'B' | 'a' | 'A' | 'p' | 'z' | 'Z')
 }
 
 impl UnicodeVersion {

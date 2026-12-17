@@ -139,13 +139,26 @@ fn _pddt_date_objects<'py>(
         })?;
         let parsed = role(data, kind, replace, &mut rows, numpy)
             .map_err(|e| crate::error_context::argument(py, e, entry, parameter, data))?;
-        rows.reserve(count)?;
+        Rows::check_capacity(count)?;
         if let Some((parsed, instant)) = parsed {
             rows.push(py, parsed, instant)?;
         } else {
             rows.missing();
         }
         rows.empty_zone = rows.sources[0].zone;
+        let fixed_source = match &rows.zones[rows.empty_zone] {
+            Zone::Naive | Zone::Offset(_) => true,
+            Zone::Object(zone) => crate::date_input::standard_fixed(zone.bind(py)),
+        };
+        if count > 1
+            && policy.is_scalar()
+            && fixed_source
+            && target.is_none_or(|zone| zone.is_none() || crate::date_input::standard_fixed(zone))
+        {
+            let (packed, unit, zone) = finish(py, rows, requested, target, entry, &policy)?;
+            return Ok((broadcast_tick(py, &packed, count)?, unit, zone));
+        }
+        rows.reserve(count.saturating_sub(1))?;
         rows.values.resize(count, rows.values[0]);
         rows.sources.resize(count, rows.sources[0]);
     } else {

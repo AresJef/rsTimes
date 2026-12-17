@@ -55,7 +55,7 @@ def _bind_annotations() -> None:
 _UNCHANGED_ZONE = object()
 _TRANSFORM_ROLES: dict[str, tuple[tuple[str, bool], ...]] = {}
 
-def _component(value, entry, transform, field, parameter, names, *, eager=False) -> tuple[pl.Series | _PldtField, bool]:
+def _component(value, entry, transform, field, parameter, names, *, eager=False) -> tuple[pl.Series | _PldtField | int | None, bool]:
     """Read a modification parameter once, preserving None and owning literals."""
     pandas = _pandas_types()
     source_type = type(value)
@@ -131,8 +131,7 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
             else:
                 argument, scalar = _component(value, entry, kind, field, parameter, names, eager=not expression)
                 if expression:
-                    series = cast(pl.Series, argument)
-                    argument = pl.lit(series[0], dtype=pl.Int64) if scalar else pl.lit(series)
+                    argument = pl.lit(argument, dtype=pl.Int64) if scalar else pl.lit(argument)
             args.append(argument)
             scalars.append(scalar)
         if expression:
@@ -207,7 +206,7 @@ def _prepare_arithmetic(other, entry, subtract, reflected=False, named=False):
             return _pldt_operand_column(other)
         if other.dtype.base_type() is not pl.Object:
             if other.dtype.base_type() is pl.Null:
-                other = [None] * len(other)
+                return _pldt_operand_column(other, subtract, named)
             else:
                 raise _own_error(TypeError("arithmetic columns require actual date/duration/Delta values"), "other", other)
     return _pldt_operand_objects(other, column, subtract, reflected, named, entry)

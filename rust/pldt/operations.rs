@@ -11,9 +11,9 @@ use rstimes_polars::operations::*;
 
 /// Eager preparation owns the same checked values that the native call reads.
 #[pyclass(frozen, skip_from_py_object, name = "_PldtField")]
-struct PreparedField {
-    values: Column<Option<i64>>,
-    role: Role,
+pub(super) struct PreparedField {
+    pub(super) values: Column<Option<i64>>,
+    pub(super) role: Role,
 }
 
 #[pyfunction]
@@ -87,7 +87,7 @@ fn export_field<'py>(
         .map(Bound::into_any);
     }
     let series = match column {
-        Column::Scalar(value) => Series::new(name, [value]),
+        Column::Scalar(value) => return Ok(value.into_pyobject(py)?.into_any()),
         Column::Values(values) => Series::new(name, values),
     };
     PySeries(series).into_pyobject(py).map(Bound::into_any)

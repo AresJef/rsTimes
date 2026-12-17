@@ -33,24 +33,47 @@ impl Operation {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Plugin options deserialized from the SDK kwargs.
-pub struct Options {
+pub struct Options<Z = ZoneData, P = Policies> {
     /// Accepted version of this plugin payload.
     pub version: u8,
     /// Prepared operation selector.
     pub operation: Operation,
     /// Prepared output timezone, when requested.
-    pub target: Option<ZoneData>,
+    pub target: Option<Z>,
     /// Prepared source timezone for localization.
-    pub base: Option<ZoneData>,
+    pub base: Option<Z>,
     /// Owned DST ambiguity and gap handling policy.
-    pub policy: Policies,
+    pub policy: P,
     /// Whether to emit naive wall coordinates.
     pub naive: bool,
     /// Prepared mask scalar for this operation.
     pub mask_scalar: bool,
 }
 
-fn meta(source: &DataType, options: &Options) -> Result<(TimeUnit, Option<TimeZone>), ZoneError> {
+trait Rules {
+    fn key(&self) -> &str;
+    fn resolve(self) -> Result<Zone, ZoneError>;
+}
+impl Rules for ZoneData {
+    fn key(&self) -> &str {
+        &self.key
+    }
+    fn resolve(self) -> Result<Zone, ZoneError> {
+        Zone::from_data(self).map_err(|_| ZoneError::Value("invalid timezone data"))
+    }
+}
+impl Rules for &Zone {
+    fn key(&self) -> &str {
+        Zone::key(self)
+    }
+    fn resolve(self) -> Result<Zone, ZoneError> {
+        Ok(self.clone())
+    }
+}
+fn meta<Z: Rules, P>(
+    source: &DataType,
+    options: &Options<Z, P>,
+) -> Result<(TimeUnit, Option<TimeZone>), ZoneError> {
     if options.version != crate::wire::VERSION {
         return Err(ZoneError::Value(
             "unsupported rstimes timezone kwargs version",
@@ -68,7 +91,7 @@ fn meta(source: &DataType, options: &Options) -> Result<(TimeUnit, Option<TimeZo
                     "source already has a timezone; use tz_convert to preserve its instants",
                 ));
             }
-            options.target.as_ref().map(|zone| zone.key.as_str())
+            options.target.as_ref().map(Rules::key)
         }
         Operation::Convert => {
             if source_zone.is_none() {
@@ -76,7 +99,7 @@ fn meta(source: &DataType, options: &Options) -> Result<(TimeUnit, Option<TimeZo
                     "source is naive; attach its timezone using tz_localize first",
                 ));
             }
-            options.target.as_ref().map(|zone| zone.key.as_str())
+            options.target.as_ref().map(Rules::key)
         }
         Operation::Switch => {
             if options.target.is_some() && source_zone.is_none() && options.base.is_none() {
@@ -87,14 +110,14 @@ fn meta(source: &DataType, options: &Options) -> Result<(TimeUnit, Option<TimeZo
             if options.naive {
                 None
             } else {
-                options.target.as_ref().map(|zone| zone.key.as_str())
+                options.target.as_ref().map(Rules::key)
             }
         }
         Operation::Astimezone => {
             if options.target.is_none() || (source_zone.is_none() && options.base.is_none()) {
                 return Err(ZoneError::Value("local timezone preparation is missing"));
             }
-            options.target.as_ref().map(|zone| zone.key.as_str())
+            options.target.as_ref().map(Rules::key)
         }
     };
     let zone = TimeZone::opt_try_new(key)
@@ -121,13 +144,30 @@ pub fn execute(inputs: &[Series], mut options: Options) -> Result<Series, Failur
         .first()
         .ok_or(ZoneError::Value("timezone operation requires one source"))?;
     let (time_unit, output_zone) = meta(source.dtype(), &options)?;
-    let unit = super::input::epoch_unit(time_unit);
+
     if let Some(mask) = inputs.get(1) {
         options.policy = options
             .policy
             .with_expression_mask(mask, options.mask_scalar)?;
     }
-    options.policy.check_len(source.len())?;
+    calculate(source, options, time_unit, output_zone)
+}
+
+/// Eager execution borrows the prepared rules and mask throughout.
+pub fn prepared(source: &Series, options: Options<&Zone, &Policies>) -> Result<Series, Failure> {
+    let (unit, zone) = meta(source.dtype(), &options)?;
+    calculate(source, options, unit, zone)
+}
+
+fn calculate<Z: Rules, P: std::borrow::Borrow<Policies>>(
+    source: &Series,
+    options: Options<Z, P>,
+    time_unit: TimeUnit,
+    output_zone: Option<TimeZone>,
+) -> Result<Series, Failure> {
+    let unit = super::input::epoch_unit(time_unit);
+    let policy = options.policy.borrow();
+    policy.check_len(source.len())?;
     let promoted;
     let source = if source.dtype() == &DataType::Date {
         promoted = source
@@ -167,14 +207,14 @@ pub fn execute(inputs: &[Series], mut options: Options) -> Result<Series, Failur
     };
     let target = options
         .target
-        .map(Zone::from_data)
+        .map(Rules::resolve)
         .transpose()
         .map_err(|_| ZoneError::Value("target timezone data is invalid or unavailable"))?;
     let interpretation = match options.operation {
         Operation::Localize => target.clone(),
         Operation::Astimezone | Operation::Switch if source_key.is_none() && !strip => options
             .base
-            .map(Zone::from_data)
+            .map(Rules::resolve)
             .transpose()
             .map_err(|_| ZoneError::Value("base timezone data is invalid or unavailable"))?,
         _ => None,
@@ -233,7 +273,7 @@ pub fn execute(inputs: &[Series], mut options: Options) -> Result<Series, Failur
             .into_series());
     }
     let mut result = Vec::with_capacity(source.len());
-    let mut pending = if options.policy.infer()
+    let mut pending = if policy.infer()
         && interpretation
             .as_ref()
             .is_some_and(|zone| zone.fixed_seconds().is_none())
@@ -254,16 +294,14 @@ pub fn execute(inputs: &[Series], mut options: Options) -> Result<Series, Failur
                     .map_or(Ok(Some(value)), |zone| zone.wall(value).map(Some));
             }
             match interpretation.as_ref() {
-                Some(zone) => options
-                    .policy
-                    .localize(value, zone, unit, row, 0, &mut pending),
+                Some(zone) => policy.localize(value, zone, unit, row, 0, &mut pending),
                 None => Ok(Some(value)),
             }
         })()
         .map_err(|kind| Failure::from(kind).at(row))?;
         result.push(converted);
     }
-    options.policy.complete(&mut result, &pending)?;
+    policy.complete(&mut result, &pending)?;
     let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
     for (row, value) in result.into_iter().enumerate() {
         let value=value.map(|value|{

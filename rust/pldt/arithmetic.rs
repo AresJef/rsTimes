@@ -149,6 +149,26 @@ fn prepare(
             })?;
         }
     }
+    let selected = operand_kind(selected, scalar, subtract, named, &values)?;
+    Ok(Some(Operand {
+        data: Data {
+            version: rstimes_polars::wire::VERSION,
+            kind: selected,
+            unit: unit.name().into(),
+            scalar,
+            domain: None,
+            values,
+        },
+        callbacks,
+    }))
+}
+fn operand_kind(
+    mut selected: u8,
+    scalar: bool,
+    subtract: bool,
+    named: bool,
+    values: &[Value],
+) -> PyResult<u8> {
     if named && values.iter().any(|value| !matches!(value, Value::Delta(_))) {
         return Err(crate::error_context::type_error(
             "add_delta/sub_delta require actual nonmissing Delta values",
@@ -181,17 +201,7 @@ fn prepare(
             "Delta increments cannot be missing; use Delta()",
         ));
     }
-    Ok(Some(Operand {
-        data: Data {
-            version: rstimes_polars::wire::VERSION,
-            kind: selected,
-            unit: unit.name().into(),
-            scalar,
-            domain: None,
-            values,
-        },
-        callbacks,
-    }))
+    Ok(selected)
 }
 #[pyfunction]
 #[pyo3(signature=(data,column,subtract,reflected,named,entry))]
@@ -206,7 +216,32 @@ fn _pldt_operand_objects(
     prepare(data, column, subtract, reflected, named, entry)
 }
 #[pyfunction]
-fn _pldt_operand_column(py: Python<'_>, source: PySeries) -> PyResult<Operand> {
+#[pyo3(signature=(source,subtract=false,named=false))]
+fn _pldt_operand_column(
+    py: Python<'_>,
+    source: PySeries,
+    subtract: bool,
+    named: bool,
+) -> PyResult<Operand> {
+    if source.0.dtype() == &DataType::Null {
+        // Every row has the same unknown role. Decide invalid operations
+        // before allocating any row storage, retaining empty Delta semantics.
+        let missing = [Value::Missing(op::OPERAND_UNKNOWN)];
+        let sample = &missing[..source.0.len().min(1)];
+        let kind = operand_kind(op::OPERAND_UNKNOWN, false, subtract, named, sample)?;
+        let values = vec![missing[0]; source.0.len()];
+        return Ok(Operand {
+            data: Data {
+                version: rstimes_polars::wire::VERSION,
+                kind,
+                unit: Unit::Second.name().into(),
+                scalar: false,
+                domain: None,
+                values,
+            },
+            callbacks: Vec::new(),
+        });
+    }
     column_values(&source.0)
         .map(|data| Operand {
             data,

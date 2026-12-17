@@ -81,6 +81,8 @@ pub fn current<F: FnOnce() -> i128>(
 }
 /// Typed numeric epoch coordinates with an independent validity mask.
 pub struct Values {
+    /// Logical size for a single static input.
+    pub repeat: Option<usize>,
     /// Prepared nanos for this operation.
     pub nanos: Vec<Option<i128>>,
 }
@@ -170,7 +172,10 @@ pub fn native_values(source: &Series, operation: Operation) -> Result<Values, Fa
             ));
         }
     }
-    Ok(Values { nanos: output })
+    Ok(Values {
+        nanos: output,
+        repeat: None,
+    })
 }
 /// Assemble the final typed Series from prepared values.
 pub fn finish(
@@ -182,7 +187,7 @@ pub fn finish(
     local: Option<&Zone>,
     policy: &Policies,
 ) -> Result<Series, Failure> {
-    policy.check_len(values.nanos.len())?;
+    policy.check_len(values.repeat.unwrap_or(values.nanos.len()))?;
     let mut rows = Rows::new(Unit::Microsecond);
     for (row, value) in values.nanos.into_iter().enumerate() {
         let Some(mut ns) = value else {
@@ -206,6 +211,9 @@ pub fn finish(
             Unit::Nanosecond
         };
         rows.push(ns, 0, operation.instant(), unit);
+    }
+    if let Some(size) = values.repeat {
+        rows.repeat(size)?;
     }
     rows.finish(name, requested, target, policy, false)
 }

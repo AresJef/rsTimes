@@ -1,6 +1,40 @@
 //! One date-range sequence algorithm; target containers own localization/limits.
 use crate::epoch::Unit;
 use crate::range_calendar::{Frequency, Kind};
+/// Return the generation coordinate and any known calendar instant.
+/// A normalized endpoint loses its original instant. Resolve only when
+/// stepping on instants or validating an explicitly requested resolution.
+pub fn endpoint<E>(
+    wall: i128,
+    instant: Option<i128>,
+    normalize: bool,
+    calendar: bool,
+    requested: Option<Unit>,
+    resolve: impl FnOnce(i128) -> Result<(i128, bool), E>,
+    validate: impl FnOnce(i128, Unit) -> Result<(), E>,
+) -> Result<(i128, Option<i128>), E> {
+    const DAY: i128 = 86_400_000_000_000;
+    let (wall, instant) = if normalize {
+        (wall.div_euclid(DAY) * DAY, None)
+    } else {
+        (wall, instant)
+    };
+    if calendar && requested.is_none() {
+        return Ok((wall, instant));
+    }
+    let (stored, known) = match instant {
+        Some(value) => (value, true),
+        None => resolve(wall)?,
+    };
+    if let Some(unit) = requested {
+        validate(stored, unit)?;
+    }
+    Ok((
+        if calendar { wall } else { stored },
+        (calendar && known).then_some(stored),
+    ))
+}
+
 #[derive(Debug)]
 /// Failures in range arity, stepping or interpolation.
 pub enum Error {

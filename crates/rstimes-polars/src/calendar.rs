@@ -101,6 +101,11 @@ where
 pub fn values(source: &Series, scalar: bool) -> Result<Column<Option<i64>>, Failure> {
     let values = match source.dtype() {
         DataType::Null => vec![None; source.len()],
+        DataType::Int64 => source
+            .i64()
+            .map_err(|error| Failure::new(Kind::Type, error.to_string()))?
+            .iter()
+            .collect(),
         DataType::UInt64 => checked_wide(
             source
                 .u64()
@@ -218,7 +223,36 @@ pub fn calculate(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let size = length(values.iter().map(Column::len), size)
+    let columns = values.iter().collect::<Vec<_>>();
+    prepared(
+        &columns,
+        sources[0].name().clone(),
+        size,
+        operation,
+        unit,
+        target,
+        policy,
+    )
+}
+
+/// Calendar evaluation over owned eager snapshots or decoded plugin fields.
+pub fn prepared(
+    values: &[&Column<Option<i64>>],
+    name: PlSmallStr,
+    size: Option<usize>,
+    operation: Operation,
+    unit: Unit,
+    target: Option<&Zone>,
+    policy: &Policies,
+) -> Result<Series, CalendarFailure> {
+    if values.len() != operation.arity() {
+        return Err((
+            Failure::new(Kind::Runtime, "invalid calendar component arity"),
+            None,
+        ));
+    }
+    let parameters = operation.parameters();
+    let size = length(values.iter().map(|value| value.len()), size)
         .map_err(|message| (Failure::new(Kind::Value, message), None))?;
     // Validate every supplied low component even when another value is missing,
     // a column is empty, or all-scalar output explicitly requests zero rows.
@@ -252,22 +286,20 @@ pub fn calculate(
         .check_len(size)
         .map_err(|failure| (Failure::from(failure), None))?;
     let mut rows = Rows::new(Unit::Microsecond);
-    if size > 0 && scalars.iter().all(|value| *value) {
-        push(&mut rows, &values, 0, operation).map_err(|failure| (failure, None))?;
-        return rows
-            .finish_calendar_repeat(size, sources[0].name().clone(), unit, target, policy)
-            .map_err(|failure| (failure, None));
+    if size > 0 && values.iter().all(|value| value.len().is_none()) {
+        push(&mut rows, values, 0, operation).map_err(|failure| (failure, None))?;
+        rows.repeat(size).map_err(|failure| (failure, None))?;
     } else {
         for row in 0..size {
-            push(&mut rows, &values, row, operation).map_err(|failure| (failure, None))?;
+            push(&mut rows, values, row, operation).map_err(|failure| (failure, None))?;
         }
     }
-    rows.finish(sources[0].name().clone(), Some(unit), target, policy, false)
+    rows.finish(name, Some(unit), target, policy, false)
         .map_err(|failure| (failure, None))
 }
 fn push(
     rows: &mut Rows,
-    values: &[Column<Option<i64>>],
+    values: &[&Column<Option<i64>>],
     row: usize,
     operation: Operation,
 ) -> Result<(), Failure> {

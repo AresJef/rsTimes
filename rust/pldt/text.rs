@@ -87,12 +87,27 @@ fn _pldt_prepare_format(
     })
 }
 
+#[pyclass(frozen, skip_from_py_object, name = "_PldtTextSource")]
+struct TextSource {
+    source: PySeries,
+    #[pyo3(get)]
+    needed: bool,
+    prefix: usize,
+}
+
 #[pyfunction]
-fn _pldt_text_needed(source: PySeries) -> PyResult<bool> {
+fn _pldt_text_source(source: PySeries) -> PyResult<TextSource> {
     let values = source.0.str().map_err(super::eager_error)?;
-    Ok(values
+    let prefix = values
         .iter()
-        .any(|value| value.is_some_and(|value| !missing(value))))
+        .position(|value| value.is_some_and(|value| !missing(value)))
+        .unwrap_or(values.len());
+    let needed = prefix < values.len();
+    Ok(TextSource {
+        source,
+        needed,
+        prefix,
+    })
 }
 
 #[pyfunction]
@@ -102,7 +117,7 @@ fn _pldt_text_needed(source: PySeries) -> PyResult<bool> {
 )]
 #[pyo3(signature=(source,target,prepared,format,unit,tz,policy,name=None))]
 fn _pldt_text<'py>(
-    source: PySeries,
+    source: &Bound<'py, PyAny>,
     target: &Bound<'py, PyAny>,
     prepared: Option<PyRef<'_, TextContext>>,
     format: Option<PyRef<'_, FormatContext>>,
@@ -112,6 +127,11 @@ fn _pldt_text<'py>(
     name: Option<&Bound<'py, PyString>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
+    let (source, prefix) = if let Ok(owner) = source.cast::<TextSource>() {
+        (owner.get().source.0.clone(), owner.get().prefix)
+    } else {
+        (source.extract::<PySeries>()?.0, 0)
+    };
     let requested = super::input::selected(unit)?;
     let (options, rules, strict) = if let Some(context) = prepared.as_ref() {
         (context.options, &context.rules, context.strict)
@@ -140,8 +160,9 @@ fn _pldt_text<'py>(
     let mut result = py
         .detach(move || {
             execute(
-                &source.0,
+                &source,
                 Run {
+                    prefix,
                     unicode: UNICODE,
                     prepared: options,
                     rules,
@@ -271,7 +292,8 @@ fn _pldt_format_objects<'py>(
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<FormatContext>()?;
     module.add_function(wrap_pyfunction!(_pldt_prepare_format, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_text_needed, module)?)?;
+    module.add_class::<TextSource>()?;
+    module.add_function(wrap_pyfunction!(_pldt_text_source, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_text, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_format_objects, module)?)
 }

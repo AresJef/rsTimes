@@ -189,6 +189,8 @@ pub struct Run<'a> {
     pub policy: Policies,
     /// Whether expression-specific dtype and unit constraints apply.
     pub expression: bool,
+    /// Leading missing rows already inspected by the eager default probe.
+    pub prefix: usize,
 }
 
 fn parse_error(error: crate::parser::fields::ParseError) -> Failure {
@@ -241,7 +243,18 @@ fn parse_into<P: Policy>(
         .format
         .map(|format| FormatReader::new(format, run.unicode));
     let mut scratch = native::Scratch::new(run.unicode);
-    read_strings(values, |row, value| {
+    let suffix;
+    let values = if run.prefix == 0 {
+        values
+    } else {
+        for _ in 0..run.prefix {
+            rows.missing();
+        }
+        suffix = values.slice(run.prefix as i64, values.len() - run.prefix);
+        &suffix
+    };
+    read_strings(values, |index, value| {
+        let row = index + run.prefix;
         let Some(value) = value.filter(|value| !missing(value)) else {
             rows.missing();
             return Ok(());
@@ -378,6 +391,7 @@ pub fn pldt_parse(
             target: target.as_ref(),
             policy,
             expression: true,
+            prefix: 0,
         },
     )
     .map_err(|error| error.polars(entry))

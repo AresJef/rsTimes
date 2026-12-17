@@ -211,18 +211,15 @@ fn endpoint_utc(
 }
 
 fn validate_endpoint_unit(ns: i128, unit: Unit) -> PyResult<()> {
-    if ns.rem_euclid(unit.nanos()) != 0 {
-        return Err(crate::error_context::value_error(
+    match crate::precision::unit_tick(ns, unit, false) {
+        Ok(tick) if tick != i64::MIN => Ok(()),
+        Err(crate::precision::TickError::Precision) => Err(crate::error_context::value_error(
             "endpoint cannot be preserved at the requested unit; choose a finer unit",
-        ));
-    }
-    let tick = ns.div_euclid(unit.nanos());
-    if tick <= i128::from(i64::MIN) || tick > i128::from(i64::MAX) {
-        return Err(crate::error_context::overflow(
+        )),
+        _ => Err(crate::error_context::overflow(
             "endpoint is outside the requested unit; choose a coarser unit",
-        ));
+        )),
     }
-    Ok(())
 }
 
 #[pyfunction]
@@ -460,7 +457,7 @@ fn prepare_endpoints<'py>(
         let endpoint_policy = policy.endpoint(i == 1);
         let fresh_local = !source.instant && (source.zone == 0 || same);
         let mut utc = None;
-        let mut wall = if fresh_local {
+        let wall = if fresh_local {
             ns
         } else {
             let value = if source.instant {
@@ -480,46 +477,30 @@ fn prepare_endpoints<'py>(
                 super::zones::utc_wall(value, selected_object.bind(py), None)?
             }
         };
-        if normalize {
-            wall = wall.div_euclid(super::common::NS_DAY) * super::common::NS_DAY;
-            utc = None;
-        }
-        let coordinate = if calendar {
-            wall
-        } else if let Some(utc) = utc {
-            utc
-        } else if let Some(offset) = selected_fixed {
-            wall.checked_sub(i128::from(offset) * 1000)
-                .ok_or_else(|| crate::error_context::overflow("range offset overflow"))?
-        } else {
-            endpoint_utc(py, wall, &selected, &endpoint_policy, selected_unit)?
-        };
-        if let Some(unit) = requested {
-            // Validate every supplied endpoint, even if rolling, inclusive or
-            // an empty range omits it. Calendar generation retains wall fields;
-            // unit precision belongs to the stored instant after localization.
-            let stored = if calendar {
-                if let Some(utc) = utc {
-                    utc
-                } else if let Some(offset) = selected_fixed {
+        let (coordinate, known_instant) = crate::range_generate::endpoint(
+            wall,
+            utc,
+            normalize,
+            calendar,
+            requested,
+            |wall| {
+                if let Some(offset) = selected_fixed {
                     wall.checked_sub(i128::from(offset) * 1000)
-                        .ok_or_else(|| crate::error_context::overflow("range offset overflow"))?
+                        .map(|value| (value, false))
+                        .ok_or_else(|| crate::error_context::overflow("range offset overflow"))
                 } else {
-                    let value = endpoint_utc(py, wall, &selected, &endpoint_policy, unit)?;
-                    utc = Some(value);
-                    value
+                    endpoint_utc(py, wall, &selected, &endpoint_policy, selected_unit)
+                        .map(|value| (value, true))
                 }
-            } else {
-                coordinate
-            };
-            validate_endpoint_unit(stored, unit).map_err(|error| {
-                crate::error_context::argument(py, error, "Pddt.date_range", name, input)
-            })?;
-        }
+            },
+            |stored, unit| {
+                validate_endpoint_unit(stored, unit).map_err(|error| {
+                    crate::error_context::argument(py, error, "Pddt.date_range", name, input)
+                })
+            },
+        )?;
         coordinates[i] = Some(coordinate);
-        if calendar {
-            known[i] = utc;
-        }
+        known[i] = known_instant;
     }
     Ok(Endpoints {
         coordinates,

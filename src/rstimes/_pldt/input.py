@@ -48,7 +48,7 @@ from .._native import (
     _pldt_range_endpoints,
     _pldt_range_external,
     _pldt_text,
-    _pldt_text_needed,
+    _pldt_text_source,
 )
 from ..errors import _external_error, _location_error, _own_error, _raise_argument_context
 from ..parser import Configs
@@ -63,7 +63,7 @@ from .tz import (
 
 
 if TYPE_CHECKING:
-    from .._native import _PldtZoneContext
+    from .._native import _PldtInteger, _PldtZoneContext
 
 
 _NUMPY_FLOAT_TYPES = (np.float16, np.float32, np.float64)
@@ -241,8 +241,10 @@ def _text_eager(source, unit, tz, policy, default=None, yearfirst: _Boolean | No
     """Prepare live host data once, then parse typed String chunks in Rust."""
     source = _arrow_input(source)
     effective_default = default
-    if default is not None and not _pldt_text_needed(source):
-        effective_default = None
+    if default is not None:
+        source = _pldt_text_source(source)
+        if not source.needed:
+            effective_default = None
     prepared = _pldt_prepare_text(cfg=cfg, default=effective_default,
                                  yearfirst=yearfirst, dayfirst=dayfirst,
                                  isoformat=isoformat, strict=strict, expression=False)
@@ -783,7 +785,7 @@ def _combine_expression(source, time=None, *, tz=None, unit=None, ambiguous: _Ex
     except Exception as error:
         _raise_argument_context(error, "Pldt.combine", "arguments", None)
 
-def _integer_operand(value, entry, parameter):
+def _integer_operand(value, entry, parameter, *, eager=False):
     """Prepare one scalar/positional integer role and own any literal buffer."""
     pandas = _pandas_types()
     source_type = type(value)
@@ -810,12 +812,10 @@ def _integer_operand(value, entry, parameter):
                 error = _own_error(TypeError("calendar components require integers, not Boolean/date/duration values"))
                 raise _location_error(error, entry, parameter)
             carrier = _arrow_input(value)
-            source = _pldt_integer_column(carrier, entry, parameter)
-            if carrier is not value:
-                source = source.rename(value.name)
-            return source, False
-    source, scalar = _pldt_integer_objects(value, column, entry, parameter)
-    return source.rename(source_name or ""), scalar
+            source = _pldt_integer_column(carrier, entry, parameter, eager)
+            return source, False, value.name
+    source, scalar = _pldt_integer_objects(value, column, entry, parameter, eager)
+    return source, scalar, source_name or ""
 
 def _calendar_factory(cls: type[_SeriesT], kind, components, *, size=None, tz=None, unit: object="us", name=None,
                       ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
@@ -827,16 +827,12 @@ def _calendar_factory(cls: type[_SeriesT], kind, components, *, size=None, tz=No
         name = _name(name)
         policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
         labels = {"ordinal": ("ordinal",), "iso": ("year", "week", "weekday"), "doy": ("year", "doy")}[kind]
-        prepared = [_integer_operand(value, entry, label) for value, label in zip(components, labels, strict=True)]
-        sources = [source for source, _ in prepared]
-        scalars = [scalar for _, scalar in prepared]
-        selected_name = name if name is not None else sources[0].name
-        sources[0] = sources[0].rename(selected_name)
-        # Integer snapshots cross the SDK a second time, including non-leading
-        # columns and object inputs whose names were assigned after conversion.
-        carriers = [_arrow_input(source) for source in sources]
-        result = _pldt_calendar(carriers, scalars, _bindings.public if cls is _bindings.public else pl.Series, kind,
-                                unit, target, policy, size)
+        prepared = [_integer_operand(value, entry, label, eager=True) for value, label in zip(components, labels, strict=True)]
+        sources = cast("list[_PldtInteger]", [source for source, _, _ in prepared])
+        selected_name = name if name is not None else prepared[0][2]
+        carrier_name = "" if "\0" in selected_name else selected_name
+        output = _bindings.public if cls is _bindings.public else pl.Series
+        result = _pldt_calendar(sources, carrier_name, output, kind, unit, target, policy, size)
         return _factory_result(cls, result, selected_name)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
@@ -854,8 +850,8 @@ def _calendar_expression(kind, components, *, tz=None, unit: object="us", ambigu
                 args.append(value)
                 scalars.append(value.meta.is_scalar())
             else:
-                source, scalar = _integer_operand(value, entry, label)
-                args.append(pl.lit(source[0], dtype=pl.Int64) if scalar else pl.lit(source))
+                source, scalar, name = _integer_operand(value, entry, label)
+                args.append(pl.lit(source, dtype=pl.Int64) if scalar else pl.lit(cast(pl.Series, source).rename(name)))
                 scalars.append(scalar)
         options = policy.plugin_kwargs()
         kwargs = {"version": _WIRE_VERSION, "operation": kind, "unit": unit,

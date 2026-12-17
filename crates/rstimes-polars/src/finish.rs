@@ -169,6 +169,7 @@ impl OffsetIndex {
 
 /// Compact row coordinates, one distinct zone value and an independent validity.
 pub struct Rows {
+    broadcast: Option<usize>,
     values: Vec<Option<i128>>,
     sources: Vec<Source>,
     zones: Vec<SourceZone>,
@@ -182,6 +183,7 @@ impl Rows {
     /// Create the prepared value from its native inputs.
     pub fn new(unit: Unit) -> Self {
         Self {
+            broadcast: None,
             values: Vec::new(),
             sources: Vec::new(),
             zones: vec![SourceZone::Naive],
@@ -232,7 +234,8 @@ impl Rows {
         }
         Ok(())
     }
-    /// Broadcast the single prepared row to the requested length.
+    /// Defer scalar expansion until finish can distinguish independent ticks
+    /// from rows requiring positional policies or regional localization.
     pub fn repeat(&mut self, size: usize) -> Result<(), Failure> {
         if self.values.len() != 1 {
             return Err(Failure::new(
@@ -241,6 +244,14 @@ impl Rows {
             ));
         }
         Self::check_repeat_size(size)?;
+        if size > 1 {
+            self.broadcast = Some(size);
+            return Ok(());
+        }
+        self.expand(size)
+    }
+
+    fn expand(&mut self, size: usize) -> Result<(), Failure> {
         self.values
             .try_reserve(size.saturating_sub(1))
             .map_err(|_| Failure::new(Kind::Memory, "cannot reserve the requested date column"))?;
@@ -267,44 +278,6 @@ impl Rows {
             ));
         }
         Ok(())
-    }
-    /// Broadcast a calendar factory's one prepared, naive row at final resolution.
-    pub fn finish_calendar_repeat(
-        mut self,
-        size: usize,
-        name: PlSmallStr,
-        unit: Unit,
-        target: Option<&Zone>,
-        policy: &Policies,
-    ) -> Result<Series, Failure> {
-        if size > 1
-            && policy.is_scalar()
-            && let [Some(wall)] = self.values.as_slice()
-            && let [
-                Source {
-                    zone: 0,
-                    instant: false,
-                },
-            ] = self.sources.as_slice()
-            && let Some(offset) = target.map_or(Some(0), Zone::fixed_seconds)
-        {
-            Self::check_repeat_size(size)?;
-            let mut values = Vec::new();
-            values.try_reserve_exact(size).map_err(|_| {
-                Failure::new(Kind::Memory, "cannot reserve the requested date column")
-            })?;
-            let instant = *wall - i128::from(offset) * 1_000_000_000;
-            let tick = rstimes_core::precision::unit_tick(instant, unit, false)
-                .map_err(|error| tick_error(error, 0))?;
-            values.resize(size, tick);
-            let zone = TimeZone::opt_try_new(target.map(Zone::key))
-                .map_err(|error| Failure::new(Kind::Value, error.to_string()))?;
-            return Ok(Int64Chunked::from_vec(name, values)
-                .into_datetime(super::input::resolution(unit), zone)
-                .into_series());
-        }
-        self.repeat(size)?;
-        self.finish(name, Some(unit), target, policy, false)
     }
     /// Intern a fixed source offset and return its row key.
     pub fn offset(&mut self, offset_us: i64) -> Result<usize, Failure> {
@@ -369,6 +342,21 @@ impl Rows {
         truncated: bool,
     ) -> Result<Series, Failure> {
         let unit = requested.unwrap_or(self.unit.max(Unit::Millisecond));
+        let mut count = None;
+        if let Some(size) = self.broadcast {
+            let fixed = self.zones.iter().all(|zone| match zone {
+                SourceZone::Region(zone) => zone.fixed_seconds().is_some(),
+                _ => true,
+            });
+            if policy.is_scalar()
+                && fixed
+                && target.is_none_or(|zone| zone.fixed_seconds().is_some())
+            {
+                count = Some(size);
+            } else {
+                self.expand(size)?;
+            }
+        }
         policy.check_len(self.values.len())?;
         let output_zone = if let Some(target) = target {
             Some(target.key().to_owned())
@@ -437,18 +425,37 @@ impl Rows {
             }
             policy.complete(&mut self.values, &pending)?;
         }
-        let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(name, self.values.len());
-        for (row, value) in self.values.into_iter().enumerate() {
-            let tick = value
+        let output = if let Some(size) = count {
+            let tick = self.values[0]
                 .map(|value| {
                     rstimes_core::precision::unit_tick(value, unit, truncated)
-                        .map_err(|error| tick_error(error, row))
+                        .map_err(|error| tick_error(error, 0))
                 })
                 .transpose()?;
-            output.append_option(tick);
-        }
+            if let Some(tick) = tick {
+                let mut values = Vec::new();
+                values.try_reserve_exact(size).map_err(|_| {
+                    Failure::new(Kind::Memory, "cannot reserve the requested date column")
+                })?;
+                values.resize(size, tick);
+                Int64Chunked::from_vec(name, values)
+            } else {
+                Int64Chunked::full_null(name, size)
+            }
+        } else {
+            let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(name, self.values.len());
+            for (row, value) in self.values.into_iter().enumerate() {
+                let tick = value
+                    .map(|value| {
+                        rstimes_core::precision::unit_tick(value, unit, truncated)
+                            .map_err(|error| tick_error(error, row))
+                    })
+                    .transpose()?;
+                output.append_option(tick);
+            }
+            output.finish()
+        };
         Ok(output
-            .finish()
             .into_datetime(
                 super::input::resolution(unit),
                 TimeZone::opt_try_new(output_zone)

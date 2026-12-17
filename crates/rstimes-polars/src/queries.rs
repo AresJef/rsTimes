@@ -3,6 +3,7 @@ use super::finish::{Failure, Kind};
 use crate::opcodes as op;
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
+use rstimes_core::batch_shape::Column;
 use rstimes_core::zone::local::local_zone_rules;
 use serde::Deserialize;
 const DAY: i128 = 86_400_000_000_000;
@@ -171,24 +172,26 @@ fn calendar_source(source: &Series, zone: Option<&Zone>) -> (i128, Option<LocalD
 
 fn single<const Q: u8>(
     zone_name: Option<&TimeZone>,
-    inputs: &[Series],
+    source: &Series,
+    targets: Option<&Column<Option<i64>>>,
     options: &Options,
 ) -> Result<Series, Failure> {
-    let source = &inputs[0];
     let boolean = (op::QUERY_IS_YEAR..op::QUERY_INDEX_YEAR).contains(&Q);
-    let targets = if targeted(Q) {
-        let values = super::operations::query_values(&inputs[1], options.scalar, target_names(Q))?;
-        if values.len().is_some_and(|len| len != source.len()) {
-            return Err(Failure::new(
-                Kind::Value,
-                "query target length must equal source length; a one-element collection is not a scalar",
-            ));
+    // Keep both the scalar and the borrowed slice local to the query.
+    // A one-element slice still participates in strict positional pairing.
+    let (scalar, column) = match targets {
+        Some(Column::Scalar(value)) => (*value, None),
+        Some(Column::Values(values)) => {
+            if values.len() != source.len() {
+                return Err(Failure::new(
+                    Kind::Value,
+                    "query target length must equal source length; a one-element collection is not a scalar",
+                ));
+            }
+            (None, Some(values.as_slice()))
         }
-        Some(values)
-    } else {
-        None
+        None => (None, None),
     };
-
     let clock = Q == op::QUERY_IS_PAST || Q == op::QUERY_IS_FUTURE;
     let reference = if clock && source.null_count() != source.len() {
         let (high, low) = options
@@ -235,7 +238,11 @@ fn single<const Q: u8>(
     );
     let mut cached = None;
     visit(source, |row, value| {
-        let selected = targets.as_ref().and_then(|target| target.get(row));
+        let selected = if targeted(Q) {
+            column.map_or(scalar, |values| values[row])
+        } else {
+            None
+        };
         let Some(tick) = value else {
             if boolean {
                 flags.append_value(false)
@@ -471,15 +478,44 @@ pub fn execute(inputs: &[Series], options: &Options) -> Result<Series, Failure> 
     if inputs.len() != 1 + usize::from(targeted(options.code)) {
         return Err(Failure::new(Kind::Value, "invalid query input count"));
     }
-    if matches!(options.code, op::QUERY_ISO_CALENDAR..=op::QUERY_UTC_TIMEDF) {
-        return table(&inputs[0], options);
+    evaluate(&inputs[0], options, || {
+        inputs
+            .get(1)
+            .map(|value| {
+                super::operations::query_values(value, options.scalar, target_names(options.code))
+            })
+            .transpose()
+    })
+}
+
+/// Evaluate a checked eager field without converting it back into a Series.
+pub fn prepared(
+    source: &Series,
+    target: Option<&Column<Option<i64>>>,
+    options: &Options,
+) -> Result<Series, Failure> {
+    if targeted(options.code) != target.is_some() {
+        return Err(Failure::new(Kind::Value, "invalid query input count"));
     }
-    let zone_name = temporal(inputs[0].dtype())?;
+    evaluate(source, options, || Ok(target))
+}
+
+fn evaluate<T: std::borrow::Borrow<Column<Option<i64>>>>(
+    source: &Series,
+    options: &Options,
+    read: impl FnOnce() -> Result<Option<T>, Failure>,
+) -> Result<Series, Failure> {
+    if matches!(options.code, op::QUERY_ISO_CALENDAR..=op::QUERY_UTC_TIMEDF) {
+        return table(source, options);
+    }
+    let zone_name = temporal(source.dtype())?;
     query_dtype(options)?;
+    let column = read()?;
+    let target = column.as_ref().map(std::borrow::Borrow::borrow);
     macro_rules! dispatch {
         ($($id:path),*) => {
             match options.code {
-                $($id => single::<{ $id }>(zone_name, inputs, options),)*
+                $($id => single::<{ $id }>(zone_name, source, target, options),)*
                 _ => Err(Failure::new(Kind::Value, "unknown query code")),
             }
         };
