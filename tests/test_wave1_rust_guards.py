@@ -871,7 +871,7 @@ def test_w1_01_expr_diff_wide_numpy_overflow_no_python_attach(entry):
 @pytest.mark.parametrize("editing", [False, True], ids=["shared-read", "active-edit"])
 def test_w1_02_nogil_configs_concurrent_edit_strptime(entry, editing):
     free_threaded = _native._free_threaded_build()
-    assert getattr(sys, "_is_gil_enabled", lambda: True)() is not free_threaded
+    assert sys._is_gil_enabled() is not free_threaded
     cfg = Configs()
     cfg.add_month("harvest", 2)
     source = pl.Series("text", ["14 harvest 2024"], dtype=pl.String)

@@ -1,6 +1,7 @@
 """Exercise the installed native boundary and inline public documentation gate."""
 
 import ast
+from datetime import datetime
 import inspect
 import json
 import os
@@ -19,7 +20,7 @@ PACKAGE = ROOT / "src/rstimes"
 TOOLS = ROOT / "tools"
 
 
-def _without_signatures(monkeypatch, hidden, version=(3, 12)):
+def _without_signatures(monkeypatch, hidden):
     """Hide signature metadata on real descriptors without changing their types."""
     tool = runpy.run_path(str(TOOLS / "check_typing.py"))
     namespace = tool["check_native"].__globals__
@@ -29,8 +30,6 @@ def _without_signatures(monkeypatch, hidden, version=(3, 12)):
         if name == "__text_signature__":
             if hidden(value):
                 return None
-            if value is int.__lt__ or value is object.__lt__:
-                return "($self, value, /)"
         return getattr(value, name, *default)
 
     def read_signature(value, **kwargs):
@@ -38,7 +37,6 @@ def _without_signatures(monkeypatch, hidden, version=(3, 12)):
             raise ValueError("no signature found for builtin")
         return signature(value, **kwargs)
 
-    monkeypatch.setitem(namespace, "sys", SimpleNamespace(version_info=version))
     monkeypatch.setitem(namespace, "getattr", read_attribute)
     local_inspect = ModuleType("inspect")
     vars(local_inspect).update(vars(inspect), signature=read_signature)
@@ -46,15 +44,58 @@ def _without_signatures(monkeypatch, hidden, version=(3, 12)):
     return tool
 
 
-def test_native_slots_without_signatures(tmp_path, monkeypatch):
+@pytest.mark.parametrize("old_host", [False, True])
+def test_typing_rejects_python_312_before_setup(monkeypatch, tmp_path, capsys, old_host):
+    main = runpy.run_path(str(TOOLS / "check_typing.py"))["main"]
+    output = tmp_path / "evidence"
+    argv = ["check_typing.py", "--full", "--evidence-dir", str(output)]
+    if not old_host:
+        argv.extend(["--python-version", "3.12"])
+    host = SimpleNamespace(version_info=(3, 12) if old_host else sys.version_info, argv=argv)
+    monkeypatch.setitem(main.__globals__, "sys", host)
+    monkeypatch.setattr(sys, "argv", argv)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("unexpected subprocess or directory creation")
+
+    monkeypatch.setattr(subprocess, "run", unexpected)
+    monkeypatch.setattr(subprocess, "check_output", unexpected)
+    monkeypatch.setattr(Path, "mkdir", unexpected)
+    with pytest.raises(SystemExit) as error:
+        main()
+    if old_host:
+        assert "requires Python >= 3.13" in str(error.value)
+    else:
+        assert error.value.code == 2
+        assert "invalid choice" in capsys.readouterr().err
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("text", [None, "(year, month, day)"])
+def test_native_datetime_constructor_signature(tmp_path, monkeypatch, text):
     import rstimes._native as native
 
-    direct = tuple(vars(native.Delta)[name] for name in ("__add__", "__radd__", "__sub__", "__rsub__"))
-    tool = _without_signatures(
-        monkeypatch, lambda obj: isinstance(obj, WrapperDescriptorType) or any(obj is item for item in direct)
-    )
+    tool = runpy.run_path(str(TOOLS / "check_typing.py"))
+    namespace = tool["check_native"].__globals__
+    checked = []
+    runtime_signature = tool["_runtime_signature"]
+
+    def read_attribute(value, name, *default):
+        if value is datetime and name == "__text_signature__":
+            return text
+        return getattr(value, name, *default)
+
+    def signature(location, value):
+        if value is datetime or value is native._PydtBase:
+            checked.append(value)
+            return inspect.signature(lambda year, month, day: None)
+        return runtime_signature(location, value)
+
+    monkeypatch.setitem(namespace, "getattr", read_attribute)
+    monkeypatch.setitem(namespace, "_runtime_signature", signature)
     check = tool["check_native"]
     report = check(PACKAGE, native)
+    assert checked == ([native._PydtBase, datetime, native._PydtBase] if text else [])
     assert report["classes"]["_PydtBase"]["inherited_or_generated_slots"] == 7
     assert report["classes"]["Delta"]["inherited_or_generated_slots"] == 4
 
@@ -66,23 +107,23 @@ def test_native_slots_without_signatures(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("params", ["self", "self, other", "self, other, /, *args"])
-def test_native_checks_each_delta_binary_overload(monkeypatch, params):
+def test_native_checks_each_delta_binary_overload(params):
     import rstimes._native as native
 
-    tool = _without_signatures(monkeypatch, lambda obj: obj is native.Delta.__add__)
+    tool = runpy.run_path(str(TOOLS / "check_typing.py"))
     tree = ast.parse((PACKAGE / "delta.pyi").read_text())
     owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Delta")
     overloads = [node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "__add__"]
     assert len(overloads) > 1
     overloads[-1].args = ast.parse(f"def f({params}): ...").body[0].args
-    with pytest.raises(ValueError, match="Delta.__add__: invalid stub signature"):
+    with pytest.raises(ValueError, match="Delta.__add__: stub signature .* differs from runtime"):
         tool["_check_native_class"]("Delta", native.Delta, owner)
 
 
 def test_native_requires_delta_signature_from_313(monkeypatch):
     import rstimes._native as native
 
-    tool = _without_signatures(monkeypatch, lambda obj: obj is native.Delta.__add__, (3, 13))
+    tool = _without_signatures(monkeypatch, lambda obj: obj is native.Delta.__add__)
     with pytest.raises(ValueError, match="Delta.__add__: no usable runtime signature"):
         tool["check_native"](PACKAGE, native)
 
@@ -98,31 +139,32 @@ def test_native_rejects_unrelated_binary_descriptor(monkeypatch):
 @pytest.mark.parametrize("method, args", [
     ("__add__", "self"), ("__neg__", "self, other"), ("__add__", "self, *args"),
     ("__add__", "self, other=None"), ("__add__", "self, *, other"),
-    ("__add__", "self, other, **kwargs"), ("__invert__", "self"),
+    ("__add__", "self, other, **kwargs"), ("__invert__", "self, other"),
 ])
-def test_native_rejects_invalid_slot_stub(monkeypatch, method, args):
-    tool = _without_signatures(monkeypatch, lambda obj: isinstance(obj, WrapperDescriptorType))
+def test_native_rejects_invalid_slot_stub(method, args):
+    tool = runpy.run_path(str(TOOLS / "check_typing.py"))
     cls = type("Example", (), {method: getattr(int, method)})
     declaration = ast.parse(f"class Example:\n    def {method}({args}): ...").body[0]
-    with pytest.raises(ValueError, match=f"Example.{method}: invalid stub signature"):
+    with pytest.raises(ValueError, match=f"Example.{method}: stub signature .* differs from runtime"):
         tool["_check_native_class"]("Example", cls, declaration)
 
 
-@pytest.mark.parametrize("hidden", [int.__lt__, object.__lt__])
-def test_native_rejects_one_missing_slot_signature(monkeypatch, hidden):
-    tool = _without_signatures(monkeypatch, lambda obj: obj is hidden)
-    assert not tool["_slot_matches_base"]("Example.__lt__", int.__lt__, object, "__lt__")
+@pytest.mark.parametrize("hidden", [(int.__lt__,), (object.__lt__,), (int.__lt__, object.__lt__)])
+def test_native_rejects_missing_slot_signatures(monkeypatch, hidden):
+    tool = _without_signatures(monkeypatch, lambda obj: obj in hidden)
+    with pytest.raises(ValueError, match="no usable runtime signature"):
+        tool["_slot_matches_base"]("Example.__lt__", int.__lt__, object, "__lt__")
 
 
-@pytest.mark.parametrize("descriptor, version, location", [
-    (MethodDescriptorType, (3, 12), "Configs"),
-    (BuiltinFunctionType, (3, 12), "_"),
-    (WrapperDescriptorType, (3, 13), r"(Configs|Delta)\."),
+@pytest.mark.parametrize("descriptor, location", [
+    (MethodDescriptorType, "Configs"),
+    (BuiltinFunctionType, "_"),
+    (WrapperDescriptorType, r"(Configs|Delta)\."),
 ])
-def test_native_requires_runtime_signature(monkeypatch, descriptor, version, location):
+def test_native_requires_runtime_signature(monkeypatch, descriptor, location):
     import rstimes._native as native
 
-    tool = _without_signatures(monkeypatch, lambda obj: isinstance(obj, descriptor), version)
+    tool = _without_signatures(monkeypatch, lambda obj: isinstance(obj, descriptor))
     with pytest.raises(ValueError, match=rf"{location}.*: no usable runtime signature"):
         tool["check_native"](PACKAGE, native)
 

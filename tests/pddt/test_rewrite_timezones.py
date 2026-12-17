@@ -516,8 +516,7 @@ def test_fromutc_descriptor_first_use(mode):
         import zoneinfo
 
         mode = sys.argv[1]
-        gil = getattr(sys, "_is_gil_enabled", lambda: True)
-        initial = gil()
+        initial = sys._is_gil_enabled()
         reads = []
         failure = RuntimeError("descriptor unavailable")
         barrier = Barrier(4, timeout=15)
@@ -549,7 +548,7 @@ def test_fromutc_descriptor_first_use(mode):
                 barrier.wait()
             result = _native._pddt_wall(pack("=q", 0), "us", zone, "Pddt.snap")
             assert result == pack("=q", -18000 * 10**6)
-            assert gil() == initial
+            assert sys._is_gil_enabled() == initial
 
         armed = True
         if mode == "retry":
@@ -565,7 +564,7 @@ def test_fromutc_descriptor_first_use(mode):
                 for future in futures:
                     future.result()
         if mode == "builtin":
-            assert gil() == initial
+            assert sys._is_gil_enabled() == initial
             sys.exit(0)
         convert()
         convert()

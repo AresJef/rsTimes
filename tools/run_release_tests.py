@@ -17,19 +17,23 @@ def run_tests(options: list[str]) -> int:
     """Keep actual t execution GIL-free through the entire selected test lane."""
     if not __debug__:
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+    gil_at_start = sys._is_gil_enabled()
     import pytest
     import rstimes._native as native
 
     free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
     if native._free_threaded_build() is not free_threaded:
         raise AssertionError()
-    if free_threaded:
-        if getattr(sys, "_is_gil_enabled")() is not False:
-            raise AssertionError("GIL enabled before regression tests")
+    if free_threaded and gil_at_start:
+        raise AssertionError("GIL enabled before regression imports")
+    gil_after_import = sys._is_gil_enabled()
+    if free_threaded and gil_after_import:
+        raise AssertionError("regression imports enabled the GIL")
     result = pytest.main(options)
-    if free_threaded:
-        if getattr(sys, "_is_gil_enabled")() is not False:
-            raise AssertionError("a regression-test path re-enabled the GIL")
+    gil_after_work = sys._is_gil_enabled()
+    if free_threaded and gil_after_work:
+        raise AssertionError("a regression-test path re-enabled the GIL")
+    print(f"GIL at start={gil_at_start}, after imports={gil_after_import}, after tests={gil_after_work}")
     return int(result)
 
 

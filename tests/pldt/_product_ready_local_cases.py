@@ -24,7 +24,7 @@ else:
 import rstimes._core.localization as service
 import rstimes._native as native
 
-before = getattr(sys,"_is_gil_enabled",lambda:None)()
+before = sys._is_gil_enabled()
 if sysconfig.get_config_var("Py_GIL_DISABLED"):
     assert before is False, "free-threaded child must start actual work without GIL"
 WALL = datetime(2024,1,1)
@@ -170,6 +170,6 @@ elif mode == "lazy_and_explicit":
     matches(first)
 else:raise ValueError(mode)
 
-after = getattr(sys,"_is_gil_enabled",lambda:None)()
+after = sys._is_gil_enabled()
 assert before == after, "GIL state changed during actual work"
 print(json.dumps({"mode":mode,"first":first,"checks":checks,"native":native.__file__,"native_sha256":hashlib.sha256(Path(native.__file__).read_bytes()).hexdigest(),"gil_before":before,"gil_after":after},ensure_ascii=True))

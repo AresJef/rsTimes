@@ -80,7 +80,7 @@ def test_concurrent_list_replacements_keep_current_scalar_type():
     from datetime import datetime
     from threading import Event, Thread
 
-    if getattr(sys, "_is_gil_enabled", lambda: True)():
+    if sys._is_gil_enabled():
         pytest.skip("requires free-threaded Python")
 
     text = "1970-01-01"
@@ -116,7 +116,7 @@ def test_default_date_is_frozen_but_text_rules_follow_callbacks(mode):
 
     from rstimes import Configs
 
-    if mode == "race" and getattr(sys, "_is_gil_enabled", lambda: True)():
+    if mode == "race" and sys._is_gil_enabled():
         pytest.skip("concurrent replacement requires free-threaded Python")
 
     class Text(str):

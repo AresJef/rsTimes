@@ -111,7 +111,7 @@ def main():
     if free_threaded:
         if "PYTHON_GIL" in os.environ or "gil" in sys._xoptions:
             raise AssertionError("validation must not force the GIL state")
-        if getattr(sys, "_is_gil_enabled")() is not False:
+        if sys._is_gil_enabled() is not False:
             raise AssertionError("validation interpreter already enabled the GIL")
         if args.internal_polars is None:
             raise AssertionError("t integration needs the qualified official runtime")

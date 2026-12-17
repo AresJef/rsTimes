@@ -90,8 +90,7 @@ def test_parallel_query_rescale_and_exports(zone):
     expected_ordinals = [day.toordinal() for day in dates]
     expected_iso = [tuple(day.isocalendar()) for day in dates]
     gate = Barrier(4)
-    gil_enabled = getattr(sys, "_is_gil_enabled", lambda: True)
-    gil = gil_enabled()
+    gil = sys._is_gil_enabled()
 
     def compute(_):
         gate.wait(timeout=30)
@@ -105,11 +104,11 @@ def test_parallel_query_rescale_and_exports(zone):
         assert column.as_unit("us").asi8.tolist() == (ticks // 1000).tolist()
         assert column.tomicroseconds(utc=True).tolist() == (ticks // 1000).tolist()
         assert column.diff(column, unit="ns").tolist() == [0] * len(column)
-        assert gil_enabled() is gil
+        assert sys._is_gil_enabled() is gil
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(compute, range(4)))
-    assert gil_enabled() is gil
+    assert sys._is_gil_enabled() is gil
 
 
 def test_iso_columns_preserve_wide_year_and_independent_missing_masks():

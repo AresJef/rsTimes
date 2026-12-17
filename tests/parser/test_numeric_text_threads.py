@@ -14,7 +14,7 @@ import json
 import sys
 from rstimes import parse_to_float, parse_to_integer
 
-gil_before = getattr(sys, "_is_gil_enabled", lambda: True)()
+gil_before = sys._is_gil_enabled()
 integer_text = "quantity -123.456.789 items"
 floating_text = "price -1.234,56 EUR"
 def run(seed):
@@ -32,7 +32,7 @@ def run(seed):
     return total
 with ThreadPoolExecutor(max_workers=WORKERS) as pool:
     values = list(pool.map(run, range(WORKERS)))
-gil_after = getattr(sys, "_is_gil_enabled", lambda: True)()
+gil_after = sys._is_gil_enabled()
 assert gil_before == gil_after
 print(json.dumps(dict(values=values, gil_before=gil_before, gil_after=gil_after)))
 '''.replace("WORKERS", str(workers))
