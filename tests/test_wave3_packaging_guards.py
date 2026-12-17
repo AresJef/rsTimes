@@ -1,5 +1,7 @@
 """Packaging and contributor documentation checks that only need Python."""
 import ast
+import base64
+import csv
 from email.message import Message
 import hashlib
 import importlib.util
@@ -102,39 +104,86 @@ def test_production_files_include_workspace_and_python_subpackages():
         assert set(directory.rglob("*.py")) <= inputs
 
 
+PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+VERSION = PROJECT["version"]
+INFO = f"rstimes-{VERSION}.dist-info"
+
+
+def package_metadata():
+    metadata = Message()
+    metadata["Name"] = PROJECT["name"]
+    metadata["Version"] = VERSION
+    metadata["Requires-Python"] = PROJECT["requires-python"]
+    for classifier in PROJECT["classifiers"]:
+        metadata["Classifier"] = classifier
+    for extra in PROJECT["optional-dependencies"]:
+        metadata["Provides-Extra"] = extra
+    for requirement in manifest.declared_requirements(PROJECT):
+        metadata["Requires-Dist"] = str(requirement)
+    metadata.set_payload((ROOT / "README.md").read_text(encoding="utf-8"))
+    return metadata.as_string(maxheaderlen=0).encode()
+
+
+def wheel_payload():
+    members = {f"{INFO}/METADATA": package_metadata(), "rstimes/_native.so": b"fixture"}
+    for filename in manifest.LICENSES:
+        members[f"{INFO}/licenses/{filename}"] = (ROOT / filename).read_bytes()
+    package = ROOT / "src/rstimes"
+    for source in package.rglob("*"):
+        name = source.relative_to(package)
+        if source.is_file() and "__pycache__" not in name.parts and source.suffix not in (".so", ".pyd", ".pyc"):
+            members["rstimes/" + name.as_posix()] = source.read_bytes()
+    return members
+
+
+def write_wheel(wheel, payload, *, bad_tag=False, bad_record=False):
+    tag = "cp312-cp312-win_amd64" if bad_tag else wheel.stem.split("-", 2)[2]
+    members = dict(payload)
+    members[f"{INFO}/WHEEL"] = f"Wheel-Version: 1.0\nTag: {tag}\n".encode()
+    record = io.StringIO(newline="")
+    writer = csv.writer(record)
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip("=")
+            size = len(data) + 1 if bad_record and name == "rstimes/_native.so" else len(data)
+            writer.writerow([name, "sha256=" + digest, size])
+        writer.writerow([f"{INFO}/RECORD", "", ""])
+        archive.writestr(f"{INFO}/RECORD", record.getvalue())
+
+
+def sdist_payload():
+    members = {path.relative_to(ROOT).as_posix(): path.read_bytes() for path in manifest.production_files()}
+    members["PKG-INFO"] = package_metadata()
+    return members
+
+
+def write_sdist(sdist, members):
+    with tarfile.open(sdist, "w:gz", compresslevel=1) as archive:
+        for name, data in members.items():
+            info = tarfile.TarInfo(f"rstimes-{VERSION}/{name}")
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+
+
+def damage_member(members, name, damage):
+    if damage == "missing":
+        del members[name]
+    else:
+        members[name] = b"changed"
+
+
 @pytest.mark.parametrize("damage", ["missing", "changed"])
 @pytest.mark.parametrize("relative", ["_core/optional.py", "_pddt/buffer.py", "_pldt/state.py"])
 def test_wheel_rejects_missing_or_changed_subpackage_files(tmp_path, relative, damage):
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    version = project["version"]
-    wheel = tmp_path / f"rstimes-{version}-cp315-cp315-macosx_11_0_arm64.whl"
-    info = f"rstimes-{version}.dist-info"
-    metadata = Message()
-    metadata["Name"] = project["name"]
-    metadata["Version"] = version
-    metadata["Requires-Python"] = project["requires-python"]
-    for extra in project["optional-dependencies"]:
-        metadata["Provides-Extra"] = extra
-    for requirement in manifest.declared_requirements(project):
-        metadata["Requires-Dist"] = str(requirement)
-    metadata.set_payload((ROOT / "README.md").read_text(encoding="utf-8"))
-    with zipfile.ZipFile(wheel, "w") as archive:
-        archive.writestr(f"{info}/METADATA", metadata.as_string().encode())
-        archive.writestr("rstimes/_native.so", b"fixture")
-        for filename in manifest.LICENSES:
-            archive.write(ROOT / filename, f"{info}/licenses/{filename}")
-        package = ROOT / "src/rstimes"
-        for source in package.rglob("*"):
-            name = source.relative_to(package)
-            if not source.is_file() or "__pycache__" in name.parts or source.suffix in (".so", ".pyd", ".pyc"):
-                continue
-            member = "rstimes/" + name.as_posix()
-            if name.as_posix() != relative:
-                archive.write(source, member)
-            elif damage == "changed":
-                archive.writestr(member, b"changed")
+    wheel = tmp_path / f"rstimes-{VERSION}-cp315-cp315-macosx_11_0_arm64.whl"
+    members = wheel_payload()
+    write_wheel(wheel, members)
+    manifest.check_wheel(wheel, Version(VERSION))
+    damage_member(members, "rstimes/" + relative, damage)
+    write_wheel(wheel, members)
     with pytest.raises(AssertionError, match=re.escape(relative)):
-        manifest.check_wheel(wheel, Version(version))
+        manifest.check_wheel(wheel, Version(VERSION))
 
 
 @pytest.mark.parametrize("damage", ["missing", "changed"])
@@ -142,21 +191,32 @@ def test_wheel_rejects_missing_or_changed_subpackage_files(tmp_path, relative, d
     "crates/rstimes-core/Cargo.toml", "crates/rstimes-polars/src/lib.rs", "src/rstimes/_pldt/state.py",
 ])
 def test_sdist_rejects_missing_or_changed_production_files(tmp_path, relative, damage):
-    sdist = tmp_path / "rstimes.tar.gz"
+    sdist = tmp_path / f"rstimes-{VERSION}.tar.gz"
     sources = manifest.production_files()
-    with tarfile.open(sdist, "w:gz") as archive:
-        for source in sources:
-            name = source.relative_to(ROOT).as_posix()
-            member = "rstimes/" + name
-            if name != relative:
-                archive.add(source, member, recursive=False)
-            elif damage == "changed":
-                contents = b"changed"
-                info = tarfile.TarInfo(member)
-                info.size = len(contents)
-                archive.addfile(info, io.BytesIO(contents))
+    members = sdist_payload()
+    write_sdist(sdist, members)
+    manifest.check_sdist(sdist, sources)
+    damage_member(members, relative, damage)
+    write_sdist(sdist, members)
     with pytest.raises(AssertionError, match=re.escape(relative)):
         manifest.check_sdist(sdist, sources)
+
+
+@pytest.mark.parametrize("damage,reason", [("bad_tag", "WHEEL Tag mismatch"), ("bad_record", "RECORD hash or size")])
+def test_wheel_rejects_invalid_metadata(tmp_path, damage, reason):
+    wheel = tmp_path / f"rstimes-{VERSION}-cp315-cp315-macosx_11_0_arm64.whl"
+    write_wheel(wheel, wheel_payload(), **{damage: True})
+    with pytest.raises(AssertionError, match=reason):
+        manifest.check_wheel(wheel, Version(VERSION))
+
+
+def test_sdist_rejects_invalid_pkg_info(tmp_path):
+    sdist = tmp_path / f"rstimes-{VERSION}.tar.gz"
+    members = sdist_payload()
+    members["PKG-INFO"] = members["PKG-INFO"].replace(b"Requires-Python: >=3.13", b"Requires-Python: >=3.12")
+    write_sdist(sdist, members)
+    with pytest.raises(AssertionError, match="Unexpected Requires-Python"):
+        manifest.check_sdist(sdist, manifest.production_files())
 
 
 def test_localization_output_matches_the_tracked_table():

@@ -1,6 +1,9 @@
 """Release-gate negatives and dependency policy, independent of candidate speed."""
 from email.message import Message
 import importlib.util
+import json
+import re
+from textwrap import dedent
 from pathlib import Path
 import sys
 import tomllib
@@ -29,12 +32,11 @@ def wheel_rows():
     return result
 
 
-def test_full_matrix_has_all_32_positions_and_four_new_pilots():
-    # The ordinary32 contract remains; Q02 adds16 distinct t ABI positions.
+def test_full_matrix_has_40_positions_and_eight_pilots():
     rows = wheel_rows()
-    assert len(rows) == 48
+    assert len(rows) == 40
     selected = manifest.release_matrix()["include"]
-    assert sum(not row["python"]["free_threaded"] for row in selected) == 32
+    assert sum(not row["python"]["free_threaded"] for row in selected) == 24
     assert sum(row["python"]["free_threaded"] for row in selected) == 16
     pilots = manifest.release_matrix("pilot")["include"]
     assert len(pilots) == 8
@@ -43,7 +45,7 @@ def test_full_matrix_has_all_32_positions_and_four_new_pilots():
 
 
 @pytest.mark.parametrize("tag", [
-    "cp311-cp311-win_amd64", "cp313-cp313-win32",
+    "cp311-cp311-win_amd64", "cp312-cp312-win_amd64", "cp313-cp313-win32",
     "cp313-cp313t-win_amd64", "cp315-cp315-linux_aarch64",
     "cp314-cp314t-macosx_11_0_x86_64",
     "cp313-cp313-manylinux_2_17_x86_64", "cp313-cp313-macosx_11_0_universal2",
@@ -95,7 +97,7 @@ def test_dependency_policy_matches_approved_platform_boundaries():
     assert project["optional-dependencies"]["polars"] == ["polars>=2.0.0"]
     assert len(dependency_warning_matrix(
         manifest.declared_requirements(project), _minimum_dependency_version,
-    )) == 48
+    )) == 40
 
 
 def test_dependency_policy_rejects_a_unix_intel_only_conflict():
@@ -112,9 +114,9 @@ def test_dependency_policy_rejects_a_unix_intel_only_conflict():
     rows = dependency_warning_matrix(requirements, _minimum_dependency_version)
     matches = {(row["platform"], row["abi"]) for row in rows
                if conflict.marker.evaluate(dict(row["environment"], extra="pandas"))}
-    abis = ("cp312", "cp313", "cp314", "cp314t", "cp315", "cp315t")
+    abis = ("cp313", "cp314", "cp314t", "cp315", "cp315t")
     assert matches == {(platform, abi) for platform in unix_intel for abi in abis}
-    assert len(matches) == 18 and len(rows) - len(matches) == 30
+    assert len(matches) == 15 and len(rows) - len(matches) == 25
 
 
 def dependency_warning_matrix(requirements, minimum):
@@ -209,7 +211,7 @@ def test_release_marker_environment_covers_approved_platform_identities():
         environment = manifest.marker_environment(row)
         assert label not in positions
         positions[label] = environment["sys_platform"], environment["platform_machine"]
-    abis = ("cp312", "cp313", "cp314", "cp314t", "cp315", "cp315t")
+    abis = ("cp313", "cp314", "cp314t", "cp315", "cp315t")
     assert positions == {(platform, abi): identity for platform, identity in expected.items() for abi in abis}
 
 
@@ -224,3 +226,126 @@ def test_1_1_1_release_note_limits_the_fsp_no_scan_path():
         "The separate, existing direct return for any valid `precision >= 9` also applies "
         "to subclasses and timezone-aware indexes."
     )
+
+
+def test_pilot_rejects_crossed_abi_and_platform():
+    pilot = manifest.release_matrix("pilot")
+    for tag in ("cp314-cp314t-manylinux_2_28_x86_64", "cp315-cp315t-win_amd64"):
+        manifest.validate_matrix([{"tags": [tag]}])
+        with pytest.raises(AssertionError, match="Unapproved native matrix position"):
+            manifest.validate_matrix([{"tags": [tag]}], matrix=pilot)
+
+
+@pytest.mark.parametrize("group", ["pythons", "free_threaded_pythons"])
+def test_patch_must_match_minor(group):
+    matrix = json.loads((ROOT / manifest.MATRIX_FILE).read_bytes())
+    matrix[group][0]["version"] = "3.12.10"
+    with pytest.raises(AssertionError, match="patch version does not match minor"):
+        manifest._release_matrix("full", json.dumps(matrix).encode())
+
+
+def test_complete_derives_count_and_rejects_old_override(tmp_path, monkeypatch):
+    args = ["manifest", "--directory", str(tmp_path), "--sdists", "0",
+            "--complete", "--output", str(tmp_path / "result.json")]
+    monkeypatch.setattr(sys, "argv", args + ["--wheels", "48"])
+    with pytest.raises(AssertionError, match="Expected 40 wheels, requested 48"):
+        manifest.main()
+    tags = {}
+    for row in wheel_rows():
+        path = tmp_path / f"rstimes-1.1.2-{row['tags'][0]}.whl"
+        path.touch()
+        tags[path] = dict(row, filename=path.name, sha256="0" * 64)
+    monkeypatch.setattr(sys, "argv", args)
+    monkeypatch.setattr(manifest, "check_wheel", lambda path, version, matrix: tags[path])
+    monkeypatch.setattr(manifest.subprocess, "check_output", lambda *args, **kwargs: "a" * 40)
+    manifest.main()
+    assert len(json.loads((tmp_path / "result.json").read_bytes())["wheels"]) == 40
+
+
+def test_explicit_sdist_jobs_match_native_matrix():
+    workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+    section = workflow.split("\n  sdist:\n")[1].split("\n    env:")[0]
+    jobs = section.split("          - python: ")[1:]
+    expected = {("3.13", "macos-arm64"), ("3.14t", "macos-arm64"), ("3.15", "linux-musl-arm64")}
+    assert len(jobs) == len(expected)
+    for job in jobs:
+        python, platform = job.split("            platform:\n")
+        # These three inline mappings contain only quoted strings and booleans.
+        fields = json.loads(re.sub(r"(\w+): ", r'"\1": ', python))
+        host = dict(line.strip().split(": ", 1) for line in platform.splitlines())
+        expected.remove((fields["label"], host["id"]))
+        row, = [row for row in manifest.release_matrix()["include"]
+                if row["python"]["label"] == fields["label"] and row["platform"]["id"] == host["id"]]
+        assert {"label", "minor", "version", "free_threaded"} <= fields.keys()
+        assert fields.items() <= row["python"].items()
+        assert {key: value.strip('"') for key, value in host.items()} == {
+            key: row["platform"][key] for key in ("id", "runner", "arch", "target", "container", "manylinux")
+        }
+
+
+def test_internal_runtime_fingerprint(tmp_path, monkeypatch):
+    action = (ROOT / ".github/actions/internal-polars-runtime/action.yml").read_text(encoding="utf-8")
+    step, cache = action.split("      id: fingerprint\n")[1].split("      id: cache\n")
+    key = cache.split("        key: ")[1].splitlines()[0]
+    assert key == ("internal-polars-v3-${{ steps.fingerprint.outputs.sha256 }}-"
+                   "${{ hashFiles('.github/polars-upstream.json', '.github/actions/internal-polars-runtime/action.yml', "
+                   "'tools/prepare_polars_ci.py') }}")
+    code = dedent(step.split("<<'PYCODE'\n")[1].split("        PYCODE")[0])
+    assert "${{" not in code
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+
+    def fingerprint(values):
+        output.write_text("")
+        for name, value in values.items():
+            monkeypatch.setenv(name, value)
+        exec(code, {})
+        line = output.read_text().strip()
+        assert re.fullmatch("sha256=[a-f0-9]{64}", line)
+        return line
+
+    def inputs(source):
+        for row in manifest._release_matrix("full", source)["include"]:
+            py, host = row["python"], row["platform"]
+            if not py["free_threaded"]:
+                continue
+            os_name = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}[host["id"].split("-")[0]]
+            interpreter = {"Linux": py["linux_interpreter"], "Windows": r"C:\Users\runner\python.exe",
+                           "macOS": "/opt/python/bin/python"}[os_name]
+            yield dict(PLATFORM_ID=host["id"], PYTHON_VERSION=py["version"], ABI_TAG=py["abi_tag"],
+                       INTERPRETER=interpreter, TARGET=host["target"], MANYLINUX=host["manylinux"],
+                       CONTAINER=host["container"], DEPLOYMENT_TARGET=row["macos_deployment_target"],
+                       HOST_OS=os_name, HOST_ARCH=host["arch"].upper())
+
+    source = (ROOT / manifest.MATRIX_FILE).read_bytes()
+    values = list(inputs(source))
+    hashes = [fingerprint(row) for row in values]
+    assert len(set(hashes)) == len(hashes) == 16
+    matrix = json.loads(source)
+    matrix["pythons"][0]["version"] = "3.13.99"
+    assert hashes == [fingerprint(row) for row in inputs(json.dumps(matrix).encode())]
+    linux = next(row for row in values if row["HOST_OS"] == "Linux")
+    mac = next(row for row in values if row["HOST_OS"] == "macOS")
+    assert mac["MANYLINUX"] == mac["CONTAINER"] == "off"
+    assert fingerprint(linux) != fingerprint(dict(linux, CONTAINER=linux["CONTAINER"][:-64] + "0" * 64))
+    assert fingerprint(mac) != fingerprint(dict(mac, DEPLOYMENT_TARGET="15.0"))
+    fingerprint(dict(linux, DEPLOYMENT_TARGET=""))
+    for field in mac:
+        with pytest.raises(SystemExit, match=field):
+            fingerprint(dict(mac, **{field: ""}))
+
+    bindings = {field: "inputs." + field.lower().replace("_", "-") for field in mac}
+    bindings.update(DEPLOYMENT_TARGET="env.MACOSX_DEPLOYMENT_TARGET", HOST_OS="runner.os", HOST_ARCH="runner.arch")
+    assert dict(re.findall(r"^        (\w+): \$\{\{ (.*?) \}\}$", step, re.M)) == bindings
+    for name in ("build.yml", "publish.yml", "verify-published.yml"):
+        workflow = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+        before, after = workflow.split("uses: ./.github/actions/internal-polars-runtime\n")
+        assert "MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_deployment_target }}" in before
+        assert before.rstrip().endswith("if: matrix.python.free_threaded")
+        call = after.split("\n      - ", 1)[0]
+        assert dict(re.findall(r"^          ([\w-]+): \$\{\{ (.*?) \}\}$", call, re.M)) == {
+            "platform-id": "matrix.platform.id", "python-version": "matrix.python.version",
+            "abi-tag": "matrix.python.abi_tag", "target": "matrix.platform.target",
+            "manylinux": "matrix.platform.manylinux", "container": "matrix.platform.container",
+            "interpreter": "runner.os == 'Linux' && matrix.python.linux_interpreter || steps.python.outputs.python-path",
+        }

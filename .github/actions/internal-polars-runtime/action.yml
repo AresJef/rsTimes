@@ -28,6 +28,42 @@ runs:
     - name: Prepare fixed official sources
       shell: bash
       run: python -I -B tools/prepare_polars_ci.py prepare
+    - name: Fingerprint the runtime build inputs
+      id: fingerprint
+      shell: bash
+      env:
+        PLATFORM_ID: ${{ inputs.platform-id }}
+        PYTHON_VERSION: ${{ inputs.python-version }}
+        ABI_TAG: ${{ inputs.abi-tag }}
+        INTERPRETER: ${{ inputs.interpreter }}
+        TARGET: ${{ inputs.target }}
+        MANYLINUX: ${{ inputs.manylinux }}
+        CONTAINER: ${{ inputs.container }}
+        DEPLOYMENT_TARGET: ${{ env.MACOSX_DEPLOYMENT_TARGET }}
+        HOST_OS: ${{ runner.os }}
+        HOST_ARCH: ${{ runner.arch }}
+      run: |
+        python -I -B - <<'PYCODE'
+        import hashlib
+        import json
+        import os
+        import re
+
+        fields = ("PLATFORM_ID", "PYTHON_VERSION", "ABI_TAG", "INTERPRETER", "TARGET",
+                  "MANYLINUX", "CONTAINER", "DEPLOYMENT_TARGET", "HOST_OS", "HOST_ARCH")
+        values = {field: os.environ[field] for field in fields}
+        for field, value in values.items():
+            if field == "DEPLOYMENT_TARGET" and values["HOST_OS"] != "macOS":
+                continue
+            if not value.strip():
+                raise SystemExit(f"Missing build input {field}")
+        data = json.dumps(values, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        digest = hashlib.sha256(data.encode("utf-8")).hexdigest()
+        if not re.fullmatch("[0-9a-f]{64}", digest):
+            raise SystemExit("Invalid runtime fingerprint")
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("sha256=" + digest, file=output)
+        PYCODE
     - name: Reuse this exact internal official runtime
       id: cache
       uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
@@ -35,7 +71,7 @@ runs:
         path: .local/internal-polars-wheels/
         # Include only actual upstream build inputs. Unrelated rsTimes workflow
         # edits must not invalidate a qualified dependency binary.
-        key: internal-polars-v2-${{ inputs.platform-id }}-${{ inputs.python-version }}-${{ inputs.abi-tag }}-${{ hashFiles('.github/polars-upstream.json', '.github/native-matrix.json', '.github/actions/internal-polars-runtime/action.yml', 'tools/prepare_polars_ci.py') }}
+        key: internal-polars-v3-${{ steps.fingerprint.outputs.sha256 }}-${{ hashFiles('.github/polars-upstream.json', '.github/actions/internal-polars-runtime/action.yml', 'tools/prepare_polars_ci.py') }}
     - name: Isolate a cold Windows upstream toolchain
       if: runner.os == 'Windows' && steps.cache.outputs.cache-hit != 'true'
       shell: bash

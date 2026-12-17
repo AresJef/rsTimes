@@ -66,6 +66,9 @@ def _optimized_checks():
         raise RuntimeError("Run this probe under -O")
     sys.path.insert(0, str(TOOLS))
     modules = {name: importlib.import_module(name) for name in ENTRY_POINTS}
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_release_candidate import HISTORICAL, complete_performance_receipt
+
     sys.addaudithook(_reject_actions)
     for name, functions in ENTRY_POINTS.items():
         for function, count in {"main": 0, **functions}.items():
@@ -79,10 +82,18 @@ def _optimized_checks():
     smoke = modules["wheel_smoke"]
     if smoke.LICENSES is not manifest.LICENSES:
         raise AssertionError("Smoke must use the manifest's license tuple")
+    receipt, cert, historical = complete_performance_receipt()
+    candidate.CONTRACT_FILE = Path.cwd() / "missing.json"
+    with pytest.raises(AssertionError, match="No active release performance contract frozen"):
+        candidate._check_performance(receipt, cert, historical)
+    candidate.CONTRACT_FILE = HISTORICAL
+    candidate._check_performance(receipt, cert, historical)
     with pytest.raises(AssertionError):
-        candidate._check_performance({}, {"performance_sha256": "0" * 64}, {})
+        candidate._check_performance(receipt, {"performance_sha256": "0" * 64}, historical)
+    receipt["items"].pop()
+    cert["performance_sha256"] = candidate.digest_json(receipt)
     with pytest.raises(AssertionError):
-        candidate._check_performance({}, {"performance_sha256": candidate.digest_json({})}, {})
+        candidate._check_performance(receipt, cert, historical)
     with pytest.raises(AssertionError):
         manifest._release_matrix("full", b'{"pythons":[]}')
     with pytest.raises(AssertionError, match="cp315-cp315t"):

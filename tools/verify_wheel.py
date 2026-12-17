@@ -90,27 +90,24 @@ def main():
     parser.add_argument("--mode", choices=("pilot", "full", "sdist", "public"), default="full")
     parser.add_argument("--evidence", type=Path, default=Path("evidence"))
     args = parser.parse_args()
-    output = args.evidence.resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    if (output / "verification.json").exists():
-        parser.error("Choose a new --evidence directory; previous attempts must be retained")
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    package_version = project["version"]
-    wheels = list(args.directory.resolve().glob("*.whl"))
-    if len(wheels) != 1:
-        raise AssertionError(wheels)
-    wheel = wheels[0]
-    with zipfile.ZipFile(wheel) as archive:
-        native, = [name for name in archive.namelist() if name.startswith("rstimes/_native")
-                   and name.endswith((".so", ".pyd"))]
-        native_sha256 = hashlib.sha256(archive.read(native)).hexdigest()
     if not (struct.calcsize("P") == 8 and sys.implementation.name == "cpython"):
         raise AssertionError()
-    if f"{sys.version_info.major}.{sys.version_info.minor}" != args.python_minor:
-        raise AssertionError()
+    if sys.version_info < (3, 13) or args.python_minor != f"{sys.version_info.major}.{sys.version_info.minor}":
+        parser.error("expected Python >= 3.13 matching --python-minor")
     free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
     if free_threaded is not args.free_threaded:
         raise AssertionError("interpreter ABI differs from the selected matrix lane")
+    matrix = json.loads((ROOT / ".github/native-matrix.json").read_bytes())
+    languages = tuple(row["minor"] for row in matrix["pythons"])
+    if languages != ("3.13", "3.14", "3.15"):
+        parser.error("unexpected ordinary Python matrix")
+    versions = matrix["free_threaded_pythons"] if free_threaded else matrix["pythons"]
+    if (sum(row["minor"] == args.python_minor for row in versions) != 1
+            or sum(row["id"] == args.platform_id for row in matrix["platforms"]) != 1):
+        parser.error("expected exactly one approved matrix position")
+    host = {"macos": "darwin", "windows": "win32", "linux": "linux"}
+    if host.get(args.platform_id.partition("-")[0]) != sys.platform:
+        parser.error("platform ID differs from host OS")
     if free_threaded:
         if "PYTHON_GIL" in os.environ or "gil" in sys._xoptions:
             raise AssertionError("validation must not force the GIL state")
@@ -131,6 +128,20 @@ def main():
         libc_text = ldd.stdout + ldd.stderr
         if ("musl" in libc_text.lower()) != ("musl" in args.platform_id):
             raise AssertionError(libc_text)
+    output = args.evidence.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    if (output / "verification.json").exists():
+        parser.error("Choose a new --evidence directory; previous attempts must be retained")
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    package_version = project["version"]
+    wheels = list(args.directory.resolve().glob("*.whl"))
+    if len(wheels) != 1:
+        raise AssertionError(wheels)
+    wheel = wheels[0]
+    with zipfile.ZipFile(wheel) as archive:
+        native, = [name for name in archive.namelist() if name.startswith("rstimes/_native")
+                   and name.endswith((".so", ".pyd"))]
+        native_sha256 = hashlib.sha256(archive.read(native)).hexdigest()
     receipt = {
         "started_at": datetime.now(timezone.utc).isoformat(),
         "mode": args.mode, "platform_id": args.platform_id,
@@ -272,7 +283,7 @@ def main():
                             target = oracle / path
                             target.parent.mkdir(parents=True, exist_ok=True)
                             target.write_bytes(archive.read(name))
-                for language in ("3.12", "3.14", "3.15"):
+                for language in languages:
                     run("public-typing-" + language, [typing, "-I", "-B", ROOT / "tools/check_typing.py",
                         "--full", "--python-version", language, "--oracle-package", oracle / "cytimes",
                         "--evidence-dir", output / ("typing-" + language)])

@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from test_release_candidate import complete_performance_receipt, gate
+from test_release_candidate import HISTORICAL, complete_performance_receipt, gate
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 try:
@@ -22,8 +22,10 @@ finally:
                                   "wrong-baseline", "wrong-baseline-native", "wrong-contract",
                                   "wrong-wheel", "inc", "raw-not-audited", "wrong-total-pairs",
                                   "missing-round", "negative-precision", "nonfinite-stability"])
-def test_release_gate_rejects_incomplete_or_mixed_six_abi_evidence(change):
+def test_release_gate_rejects_incomplete_or_mixed_six_abi_evidence(change, monkeypatch):
+    monkeypatch.setattr(gate, "CONTRACT_FILE", HISTORICAL)
     receipt, cert, manifest = complete_performance_receipt()
+    gate.validate_performance(receipt, cert, manifest)
     if change == "missing-case":
         receipt["items"].pop()
     elif change == "duplicate-case":
@@ -61,7 +63,8 @@ def test_release_gate_rejects_incomplete_or_mixed_six_abi_evidence(change):
         gate.validate_performance(receipt, cert, manifest)
 
 
-def test_release_gate_rejects_old_single_case_receipt_even_when_that_case_passed():
+def test_release_gate_rejects_old_single_case_receipt_even_when_that_case_passed(monkeypatch):
+    monkeypatch.setattr(gate, "CONTRACT_FILE", HISTORICAL)
     wheel = {"filename": "rstimes-0.2.0b3-cp313-cp313-macosx_11_0_arm64.whl",
              "sha256": "a" * 64, "native_sha256": "b" * 64}
     receipt = {"source_commit": "a" * 40, "version": "0.2.0b3", "baseline": "0.2.0b1",
@@ -87,7 +90,7 @@ def test_public_position_distinguishes_actual_t_and_ordinary_abi(platform, minor
     assert position["platform"]["id"] == platform
 
 
-@pytest.mark.parametrize("minor,free", [("3.13", True), ("3.11", False)])
+@pytest.mark.parametrize("minor,free", [("3.13", True), ("3.12", False), ("3.11", False)])
 def test_public_position_rejects_unsupported_interpreters(minor, free):
     with pytest.raises(ValueError):
         download_public.select_position("macos-arm64", minor, free)
