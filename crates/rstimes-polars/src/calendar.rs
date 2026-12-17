@@ -252,7 +252,7 @@ pub fn calculate(
         .check_len(size)
         .map_err(|failure| (Failure::from(failure), None))?;
     let mut rows = Rows::new(Unit::Microsecond);
-    if scalars.iter().all(|value| *value) {
+    if size > 0 && scalars.iter().all(|value| *value) {
         push(&mut rows, &values, 0, operation).map_err(|failure| (failure, None))?;
         return rows
             .finish_calendar_repeat(size, sources[0].name().clone(), unit, target, policy)

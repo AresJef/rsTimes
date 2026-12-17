@@ -19,12 +19,15 @@ impl Context {
 #[pyo3(signature=(kind,token,value,mode,query,entry))]
 fn _pldt_period_prepare(
     kind: &str,
-    token: Option<&str>,
+    token: Option<&Bound<'_, pyo3::types::PyString>>,
     value: i128,
     mode: u8,
     query: bool,
     entry: &str,
 ) -> PyResult<Context> {
+    let token = token
+        .map(|text| crate::error_context::argument_text(text, "unit"))
+        .transpose()?;
     let operation = match kind {
         "boundary" if mode <= op::BOUNDARY_END => Operation::Boundary {
             period: Period::parse(token.unwrap_or(""), mode >= op::BOUNDARY_START)

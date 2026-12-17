@@ -62,7 +62,10 @@ def _period_operation(owner, kind, token, value, mode, query, method):
                 if delegated or plan is None:
                     raise _own_error(ValueError("requires a positive fixed frequency"), "freq", value)
             else:
-                plan = _pldt_frequency(value)
+                try:
+                    plan = _pldt_frequency(value)
+                except ValueError as error:
+                    _raise_argument_context(error, entry, "freq", value)
             step = None if plan is None else plan.rounding_step
             if step is None or step <= 0:
                 raise _own_error(ValueError("requires a positive fixed frequency such as '15min', 'h' or 'D'"), "freq", value)

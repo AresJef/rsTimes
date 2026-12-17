@@ -21,7 +21,52 @@ fn loop_query<'py, const Q: u8>(
 ) -> PyResult<Output<'py>> {
     let boolean = (op::QUERY_IS_YEAR..op::QUERY_INDEX_YEAR).contains(&Q);
     let count = data.len() / 8;
-    let fixed = if Q == op::QUERY_IS_PAST || Q == op::QUERY_IS_FUTURE {
+    if Q == op::QUERY_IS_PAST || Q == op::QUERY_IS_FUTURE {
+        let bytes = PyBytes::new_with(py, count, |out| {
+            let ticks = data.as_chunks::<8>().0;
+            let Some(first) = run_native(py, data.len(), || {
+                ticks
+                    .iter()
+                    .position(|raw| i64::from_ne_bytes(*raw) != i64::MIN)
+            }) else {
+                return Ok(());
+            };
+            let utc = crate::clock::system_nanos(std::time::SystemTime::now());
+            let now = if zone.is_some() {
+                utc
+            } else {
+                (|| {
+                    let local = super::common::local_zone(py)?;
+                    let fixed =
+                        super::common::fixed_offset(py, &Zone::Object(local.clone().unbind()))?;
+                    super::zones::utc_wall(utc, &local, fixed)
+                })()
+                .map_err(|error| {
+                    crate::error_context::item(py, error, entry, "result", first, None, false)
+                })?
+            };
+            run_native(py, data.len(), || {
+                for (raw, cell) in ticks[first..].iter().zip(&mut out[first..]) {
+                    let tick = i64::from_ne_bytes(*raw);
+                    let source = i128::from(tick) * unit.nanos();
+                    *cell = u8::from(
+                        tick != i64::MIN
+                            && if Q == op::QUERY_IS_PAST {
+                                source < now
+                            } else {
+                                source > now
+                            },
+                    );
+                }
+            });
+            Ok(())
+        })?;
+        return Ok((bytes, None));
+    }
+    let fixed = if crate::calendar_query::is_whole_second_invariant(Q)
+        && let Some(zone) = zone
+        && crate::date_input::whole_second_zone(py, zone)?
+    {
         Some(0)
     } else {
         super::common::fixed_offset(
@@ -73,7 +118,6 @@ fn loop_query<'py, const Q: u8>(
         return Ok((bytes, mask.map(|values| PyBytes::new(py, &values))));
     }
     let mut mask: Option<Vec<u8>> = None;
-    let mut now = None;
     let mut fixed_dst = None;
     let mut cached = None;
     // PyBytes::new_with zero-initializes and publishes only after this closure succeeds.
@@ -100,31 +144,6 @@ fn loop_query<'py, const Q: u8>(
                     return Ok(());
                 }
                 let source = i128::from(ticks) * unit.nanos();
-                if Q == op::QUERY_IS_PAST || Q == op::QUERY_IS_FUTURE {
-                    let current = if let Some(current) = now {
-                        current
-                    } else {
-                        let utc = crate::clock::system_nanos(std::time::SystemTime::now());
-                        let current = if zone.is_some() {
-                            utc
-                        } else {
-                            let local = super::common::local_zone(py)?;
-                            let fixed = super::common::fixed_offset(
-                                py,
-                                &Zone::Object(local.clone().unbind()),
-                            )?;
-                            super::zones::utc_wall(utc, &local, fixed)?
-                        };
-                        now = Some(current);
-                        current
-                    };
-                    cell[0] = u8::from(if Q == op::QUERY_IS_PAST {
-                        source < current
-                    } else {
-                        source > current
-                    });
-                    return Ok(());
-                }
                 if Q == op::QUERY_UTC_OFFSET || Q == op::QUERY_IS_DST {
                     let value = if let Some(zone) = zone {
                         if let Some(offset) = fixed {

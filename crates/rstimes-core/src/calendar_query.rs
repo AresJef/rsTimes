@@ -1,5 +1,13 @@
 //! Shared pure calendar facts; container, validity and timezone are adapters.
 use crate::opcodes as op;
+/// Fractional clock fields are unchanged by any integral second offset.
+pub fn is_whole_second_invariant(code: u8) -> bool {
+    matches!(
+        code,
+        op::QUERY_MILLISECOND | op::QUERY_MICROSECOND | op::QUERY_NANOSECOND
+    )
+}
+
 const DAY: i128 = 86_400_000_000_000;
 #[derive(Debug)]
 /// Failure while deriving a calendar fact.

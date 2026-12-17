@@ -380,3 +380,31 @@ pub(crate) fn range_generate_error(error: crate::range_generate::Error) -> PyErr
         crate::range_generate::Error::Capacity(message) => crate::error_context::overflow(message),
     }
 }
+
+/// Decode a native string without invoking subclass display hooks on encoding failure.
+#[inline]
+pub(crate) fn argument_text<'a>(
+    text: &'a Bound<'_, pyo3::types::PyString>,
+    parameter: &str,
+) -> PyResult<&'a str> {
+    match text.to_str() {
+        Ok(value) => Ok(value),
+        Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(text.py()) => {
+            Err(invalid_unicode(text, parameter)?)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cold]
+fn invalid_unicode(text: &Bound<'_, pyo3::types::PyString>, parameter: &str) -> PyResult<PyErr> {
+    use crate::parser::text::{CharacterRead, TextView, unicode};
+    let py = text.py();
+    let view = TextView::new(text);
+    let fragment = unicode(py, &CharacterRead::range(&view, 0, view.len().min(96)))?;
+    let preview = helper(py, 5)?.call1((fragment, view.len()))?;
+    let error = value_error("contains an unpaired surrogate");
+    let contextual =
+        helper(py, 2)?.call1((error.value(py), "", parameter, py.None(), true, preview))?;
+    Ok(PyErr::from_value(contextual))
+}

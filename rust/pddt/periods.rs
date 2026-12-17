@@ -5,6 +5,7 @@ use crate::error_context::period_error;
 use crate::host_zone::HostRegion;
 use crate::opcodes as op;
 use crate::period::{BoundaryGrid, Driver, Operation};
+use crate::precision::TickError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -66,7 +67,7 @@ fn _pddt_period<'py>(
     data: super::buffer::InputBytes<'py>,
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
-    token: &str,
+    token: &Bound<'_, pyo3::types::PyString>,
     mode: u8,
     query: bool,
     entry: &str,
@@ -75,6 +76,7 @@ fn _pddt_period<'py>(
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date source buffer"));
     }
+    let token = crate::error_context::argument_text(token, "unit")?;
     let period = Period::parse(token, mode >= op::BOUNDARY_START).map_err(period_error)?;
     let unit = crate::epoch::parse_unit(unit)?;
     let zone = zone.filter(|v| !v.is_none());
@@ -100,10 +102,77 @@ fn apply<'py>(
     operation: Operation,
     entry: &str,
 ) -> PyResult<Output<'py>> {
-    let fixed = super::common::fixed_offset(
-        py,
-        &zone.map_or(Zone::Naive, |z| Zone::Object(z.clone().unbind())),
-    )?;
+    let unchanged = operation.is_whole_second_no_op(unit);
+    let invariant = (unchanged || operation.is_whole_second_invariant())
+        && match zone {
+            None => true,
+            Some(zone) => crate::date_input::whole_second_zone(py, zone)?,
+        };
+    if invariant {
+        if let Operation::Boundary {
+            period,
+            mode,
+            query: true,
+        } = operation
+        {
+            // A finer grid contains every stored tick. Coarser clock periods
+            // have exact edges because both widths are powers of ten.
+            let grid = BoundaryGrid::new(
+                Operation::Boundary {
+                    period,
+                    mode,
+                    query: false,
+                },
+                0,
+                unit.nanos(),
+            );
+            let flags = PyBytes::new_with(py, data.len() / 8, |out| {
+                super::buffer::run_native(py, data.len(), || {
+                    for (raw, flag) in data.as_chunks::<8>().0.iter().zip(out) {
+                        let tick = i64::from_ne_bytes(*raw);
+                        *flag = u8::from(
+                            tick != i64::MIN
+                                && (unchanged
+                                    || grid
+                                        .is_some_and(|grid| grid.apply(tick) == i128::from(tick))),
+                        );
+                    }
+                });
+                Ok(())
+            })?;
+            return Ok((flags, false));
+        }
+        if unchanged {
+            return Ok((PyBytes::new(py, b""), false));
+        }
+        if let Operation::Fsp(precision) = operation {
+            let factor = 10_i128.pow((9 - precision) as u32);
+            return naive_floor_ticks(py, data, (factor / unit.nanos()) as i64, entry);
+        }
+        if let Operation::Round { step, .. } = operation
+            && step % unit.nanos() != 0
+        {
+            // A grid such as 2500us stays in the second but can select
+            // a fractional millisecond. Check each selected point losslessly.
+            return fixed_grid(
+                py,
+                data,
+                |tick| {
+                    let source = i128::from(tick) * unit.nanos();
+                    pack_tick(source - source.rem_euclid(step), unit, true)
+                },
+                |error, row| pack_error(py, error, entry, row),
+            );
+        }
+    }
+    let fixed = if invariant {
+        Some(0)
+    } else {
+        super::common::fixed_offset(
+            py,
+            &zone.map_or(Zone::Naive, |z| Zone::Object(z.clone().unbind())),
+        )?
+    };
     let fixed_ns = fixed.map(|offset| i128::from(offset) * 1000);
     if let Some(offset) = fixed_ns
         && let Some(grid) = BoundaryGrid::new(operation, offset, unit.nanos())
@@ -114,8 +183,8 @@ fn apply<'py>(
         return fixed_grid(
             py,
             data,
-            |tick| grid.apply(tick),
-            |row| pack_error(py, crate::precision::TickError::Capacity, entry, row),
+            |tick| checked_tick(grid.apply(tick)),
+            |error, row| pack_error(py, error, entry, row),
         );
     }
     if let Operation::Round { step, mode } = operation
@@ -133,8 +202,8 @@ fn apply<'py>(
         return fixed_grid(
             py,
             data,
-            |tick| grid.nearest(tick),
-            |row| {
+            |tick| checked_tick(grid.nearest(tick)),
+            |_, row| {
                 crate::error_context::item(
                     py,
                     crate::error_context::overflow(
@@ -260,19 +329,10 @@ fn _pddt_fsp<'py>(
         return Err(crate::error_context::runtime("invalid date source buffer"));
     }
     if precision >= 9 {
-        return Ok((PyBytes::new(py, data), false));
+        return Ok((PyBytes::new(py, b""), false));
     }
     let unit = crate::epoch::parse_unit(unit)?;
-    let factor = 10_i128.pow((9 - precision) as u32);
     let zone = zone.filter(|v| !v.is_none());
-    if zone.is_none() {
-        // Both scales are powers of ten, so the fraction either leaves the
-        // storage ticks unchanged or selects an exact grid on those ticks.
-        if factor <= unit.nanos() {
-            return Ok((PyBytes::new(py, &[]), false));
-        }
-        return naive_floor_ticks(py, data, (factor / unit.nanos()) as i64, entry);
-    }
     apply(py, data, unit, zone, Operation::Fsp(precision), entry)
 }
 
@@ -309,10 +369,7 @@ fn round_grid<'py>(
                     *slot = *raw;
                     continue;
                 }
-                let packed = i64::try_from(grid.apply(tick))
-                    .ok()
-                    .filter(|tick| *tick != i64::MIN)
-                    .ok_or(index)?;
+                let packed = checked_tick(grid.apply(tick)).map_err(|_| index)?;
                 *slot = packed.to_ne_bytes();
             }
             Ok(())
@@ -350,7 +407,7 @@ fn _pddt_snap<'py>(
     data: super::buffer::InputBytes<'py>,
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
-    token: &str,
+    token: &Bound<'_, pyo3::types::PyString>,
     entry: &str,
 ) -> PyResult<Output<'py>> {
     let data = data.as_slice()?;
@@ -358,6 +415,7 @@ fn _pddt_snap<'py>(
         return Err(crate::error_context::runtime("invalid date source buffer"));
     }
     // Validate even empty/all-missing data; the actual alignment uses each row.
+    let token = crate::error_context::argument_text(token, "unit")?;
     let period = Period::parse(token, true).map_err(period_error)?;
     let unit = crate::epoch::parse_unit(unit)?;
     if matches!(period, Period::Tick(1))
@@ -369,11 +427,18 @@ fn _pddt_snap<'py>(
     apply(py, data, unit, zone, Operation::Snap(period), entry)
 }
 
+fn checked_tick(value: i128) -> Result<i64, TickError> {
+    i64::try_from(value)
+        .ok()
+        .filter(|tick| *tick != i64::MIN)
+        .ok_or(TickError::Capacity)
+}
+
 fn fixed_grid<'py>(
     py: Python<'py>,
     data: &[u8],
-    transform: impl Fn(i64) -> i128 + Sync,
-    capacity_error: impl Fn(usize) -> PyErr,
+    transform: impl Fn(i64) -> Result<i64, TickError> + Sync,
+    failure: impl Fn(TickError, usize) -> PyErr,
 ) -> PyResult<Output<'py>> {
     let mut changed = false;
     let output = PyBytes::new_with(py, data.len(), |output| {
@@ -389,17 +454,14 @@ fn fixed_grid<'py>(
                 let value = if tick == i64::MIN {
                     tick
                 } else {
-                    i64::try_from(transform(tick))
-                        .ok()
-                        .filter(|value| *value != i64::MIN)
-                        .ok_or(row)?
+                    transform(tick).map_err(|error| (error, row))?
                 };
                 changed |= value != tick;
                 *output = value.to_ne_bytes();
             }
             Ok(())
         };
-        super::buffer::run_native(py, data.len(), fill).map_err(&capacity_error)
+        super::buffer::run_native(py, data.len(), fill).map_err(|(error, row)| failure(error, row))
     })?;
     Ok((output, changed))
 }

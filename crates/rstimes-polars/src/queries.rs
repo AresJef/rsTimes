@@ -207,11 +207,7 @@ fn single<const Q: u8>(
     };
     // Every supported native zone offset is an integral number of seconds.
     // Fraction fields therefore need no regional calendar/offset lookup.
-    let zone = if clock
-        || matches!(
-            Q,
-            op::QUERY_MILLISECOND | op::QUERY_MICROSECOND | op::QUERY_NANOSECOND
-        ) {
+    let zone = if clock || crate::calendar_query::is_whole_second_invariant(Q) {
         None
     } else {
         zone_name

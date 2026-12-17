@@ -63,6 +63,7 @@ pub enum Period {
 }
 impl Period {
     /// Decode a period, checking whether clock-level boundaries are accepted.
+    #[inline(always)]
     pub fn parse(text: &str, clock: bool) -> Result<Self, Error> {
         let value = match text {
             "Y" => Self::Year,
@@ -342,14 +343,9 @@ impl RoundGrid {
         };
         let remainder = wall.rem_euclid(self.step);
         let distance = self.step - remainder;
-        let up = match self.mode {
-            op::ROUNDING_NEAREST => {
-                remainder > distance
-                    || (remainder == distance && wall.div_euclid(self.step) & 1 != 0)
-            }
-            op::ROUNDING_CEIL => remainder != 0,
-            _ => false,
-        };
+        let up = round_up(remainder as u128, self.step as u128, self.mode, || {
+            wall.div_euclid(self.step) & 1 != 0
+        });
         i128::from(tick) + i128::from(if up { distance } else { -remainder })
     }
 }
@@ -415,11 +411,7 @@ pub fn rounded(wall: i128, step: i128, mode: u8) -> Result<i128, Error> {
     if r == 0 {
         return Ok(wall);
     }
-    let up = match mode {
-        op::ROUNDING_NEAREST => r > step - r || (r == step - r && q.rem_euclid(2) != 0),
-        op::ROUNDING_CEIL => true,
-        _ => false,
-    };
+    let up = round_up(r as u128, step as u128, mode, || q & 1 != 0);
     q.checked_add(i128::from(up))
         .and_then(|value| value.checked_mul(step))
         .ok_or(Error::Capacity("rounded date overflow"))
@@ -453,6 +445,61 @@ pub enum Operation {
     Snap(Period),
     /// Select fsp processing.
     Fsp(i64),
+}
+
+/// Decide whether to advance from the Euclidean quotient of a positive step.
+/// Only a half-way nearest rounding needs the quotient parity.
+#[inline(always)]
+pub fn round_up(
+    remainder: u128,
+    step: u128,
+    mode: u8,
+    quotient_odd: impl FnOnce() -> bool,
+) -> bool {
+    match mode {
+        op::ROUNDING_NEAREST => {
+            remainder > step - remainder || (remainder == step - remainder && quotient_odd())
+        }
+        op::ROUNDING_CEIL => remainder != 0,
+        _ => false,
+    }
+}
+
+impl Operation {
+    /// Every representable tick is already aligned at every whole-second offset.
+    pub fn is_whole_second_no_op(self, unit: crate::epoch::Unit) -> bool {
+        let quantum = unit.nanos();
+        match self {
+            Self::Boundary {
+                period: Period::Tick(step),
+                mode: op::BOUNDARY_START | op::BOUNDARY_END,
+                ..
+            }
+            | Self::Snap(Period::Tick(step))
+            | Self::Round { step, .. } => {
+                step > 0 && step <= quantum && quantum % step == 0 && 1_000_000_000 % step == 0
+            }
+            Self::Fsp(p @ 0..=9) => 10_i128.pow((9 - p) as u32) <= quantum,
+            _ => false,
+        }
+    }
+
+    /// These operations stay in the source second even across a zone transition.
+    pub fn is_whole_second_invariant(self) -> bool {
+        match self {
+            Self::Fsp(_) => true,
+            Self::Round {
+                step,
+                mode: op::ROUNDING_FLOOR,
+            }
+            | Self::Boundary {
+                period: Period::Tick(step),
+                mode: op::BOUNDARY_START | op::BOUNDARY_END,
+                ..
+            } => step > 0 && 1_000_000_000 % step == 0,
+            _ => false,
+        }
+    }
 }
 
 fn project_fixed(target: i128, offset_ns: i128) -> Result<i128, Error> {

@@ -121,21 +121,6 @@ fn meta(source: &Field, spec: &Spec) -> Result<Field, Failure> {
     };
     Ok(Field::new(source.name().clone(), dtype))
 }
-fn no_op(operation: Operation, unit: Unit) -> bool {
-    let fine = |step| step <= unit.nanos() && unit.nanos() % step == 0 && 1_000_000_000 % step == 0;
-    match operation {
-        Operation::Boundary {
-            period: Period::Tick(step),
-            mode,
-            ..
-        } if mode >= op::BOUNDARY_START => fine(step),
-        Operation::Snap(Period::Tick(step)) => fine(step),
-        Operation::Round { step, .. } => fine(step),
-        Operation::Fsp(precision) => fine(10i128.pow((9 - precision) as u32)),
-        _ => false,
-    }
-}
-
 fn finish_dates(dates: Int64Chunked, field: Field) -> Result<Series, Failure> {
     let DataType::Datetime(resolution, zone) = field.dtype else {
         return Err(Failure::new(Kind::Runtime, "invalid period output schema"));
@@ -197,11 +182,12 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         _ => return Err(Failure::new(Kind::Runtime, "validated date dtype was lost")),
     };
     let query = matches!(spec.operation, Operation::Boundary { query: true, .. });
-    let unchanged = no_op(spec.operation, unit);
+    let operation = CoreOperation::from(spec.operation);
+    let unchanged = operation.is_whole_second_no_op(unit);
     if unchanged && !query && matches!(source.dtype(), DataType::Datetime(_, _)) {
         return Ok(source.clone());
     }
-    let zone = if unchanged || matches!(spec.operation, Operation::Fsp(_)) {
+    let zone = if unchanged || operation.is_whole_second_invariant() {
         None
     } else {
         name.map(|key| Zone::named(key.as_str()))
@@ -212,7 +198,7 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         && matches!(source.dtype(), DataType::Datetime(_, _))
     {
         let step = (10_i128.pow((9 - precision) as u32) / unit.nanos()) as i64;
-        // Finer/equal requests already returned through no_op above.
+        // Finer/equal requests already returned as unchanged above.
         debug_assert!(step > 0);
         let mut dates =
             PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
@@ -320,7 +306,7 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
     );
     let mut flags =
         BooleanChunkedBuilder::new(source.name().clone(), if query { source.len() } else { 0 });
-    let mut driver = Driver::new(spec.operation.into(), unit.nanos(), fixed_ns, zone, true)?;
+    let mut driver = Driver::new(operation, unit.nanos(), fixed_ns, zone, true)?;
     let mut push = |row: usize, source: Option<i128>| -> Result<(), Failure> {
         let Some(source) = source else {
             if query {

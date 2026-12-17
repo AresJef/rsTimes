@@ -164,14 +164,6 @@ fn _pddt_transform<'py>(
         ));
     }
     let increment = date_transform::scalar_increment(kind, |i| args[i].0.scalar().flatten());
-    if source.is_none()
-        && output.is_none()
-        && policy.is_none()
-        && increment.as_ref().is_some_and(Increment::is_zero)
-    {
-        // The caller ignores packed data when the original object is unchanged.
-        return Ok((PyBytes::new(py, b""), unit.name(), py.None(), false));
-    }
     let shift =
         date_transform::short_wall_shift(kind, increment.as_ref(), || args[0].0.scalar().flatten());
     let source_zone = source.map_or(Zone::Naive, |v| Zone::Object(v.clone().unbind()));
@@ -179,6 +171,21 @@ fn _pddt_transform<'py>(
     let source_fixed = super::common::fixed_offset(py, &source_zone)?;
     let output_fixed = super::common::fixed_offset(py, &output_zone)?;
     let same = super::common::same_zone(py, &source_zone, &output_zone)?;
+    if same
+        && policy.is_none()
+        && increment.as_ref().is_some_and(Increment::is_zero)
+        && match source {
+            None => true,
+            Some(zone) => crate::date_input::whole_second_zone(py, zone)?,
+        }
+    {
+        return Ok((
+            PyBytes::new(py, b""),
+            unit.name(),
+            output.map_or_else(|| py.None(), |v| v.clone().unbind()),
+            false,
+        ));
+    }
     let mut changed_any = !same;
     if policy.is_none()
         && let (Some(source_offset), Some(output_offset)) = (source_fixed, output_fixed)
