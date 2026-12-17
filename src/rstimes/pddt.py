@@ -50,7 +50,6 @@ from ._pddt.range import (
 )
 from ._pddt.buffer import (
     snapshot_ticks as _snapshot_ticks,
-    pack_ticks as _pack_ticks,
     restore_ticks as _restore_ticks,
     date_ticks as _date_ticks,
 )
@@ -3510,7 +3509,7 @@ class Pddt(pd.DatetimeIndex):
                     raise _own_error(TypeError("must be a string; an empty string is allowed"),"format",format)
                 format = str.__str__(format)
             prepared = _strftime_prepare(format)
-            values, surrogate = _pddt_strftime(_pack_ticks(self.asi8), self.unit, self.tz, prepared)
+            values, surrogate = _pddt_strftime(_snapshot_ticks(self.asi8), self.unit, self.tz, prepared)
             dtype = object if surrogate else pd.DatetimeIndex([]).strftime("%Y").dtype
             return pd.Index(values, dtype=dtype, name=self.name)
         except Exception as error:

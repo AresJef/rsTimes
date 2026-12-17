@@ -89,6 +89,39 @@ pub struct DayFactCache {
     result: Option<(u8, i64)>,
 }
 
+/// Gregorian fields shared by all wall times on a local day.
+#[derive(Clone, Copy)]
+pub struct CalendarDay {
+    ordinal: i64,
+    /// Year, month and day of month.
+    pub fields: [i64; 3],
+    /// Monday is zero.
+    pub weekday: u8,
+    /// January first is one.
+    pub yearday: u16,
+}
+
+impl CalendarDay {
+    /// Reuse only the date. Clock fields and daylight status belong to each instant.
+    pub fn resolve(ordinal: i64, cache: &mut Option<Self>) -> Result<Self, Error> {
+        if let Some(day) = *cache
+            && day.ordinal == ordinal
+        {
+            return Ok(day);
+        }
+        let fields = crate::calendar::from_ordinal(ordinal).map_err(Error::Capacity)?;
+        let [year, month, day] = fields;
+        let result = Self {
+            ordinal,
+            fields,
+            weekday: (ordinal.rem_euclid(7) + 6).rem_euclid(7) as u8,
+            yearday: crate::calendar::day_of_year(year, month, day) as u16,
+        };
+        *cache = Some(result);
+        Ok(result)
+    }
+}
+
 /// Prepared conversion from native UTC ticks to local Gregorian ordinals.
 /// The fixed offset is stored exactly even for sub-tick time zones.
 #[derive(Clone, Copy)]
@@ -175,7 +208,8 @@ pub fn fact<const Q: u8>(
     date_fact::<Q>(ordinal, target, cached)
 }
 
-fn date_fact<const Q: u8>(
+/// Query a local Gregorian ordinal from the supported timestamp range.
+pub fn date_fact<const Q: u8>(
     ordinal: i64,
     target: Option<i64>,
     cached: &mut Option<DayFactCache>,

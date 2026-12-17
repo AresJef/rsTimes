@@ -10,7 +10,15 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDelta, PyDict};
 
 #[pyclass(frozen, name = "_PddtOperand")]
-pub(super) struct Operand {
+pub(super) struct Operand(Prepared);
+
+enum Prepared {
+    General(General),
+    // Keep native spans compact. A full Value also reserves space for Delta.
+    Duration { ticks: Vec<Option<i64>>, unit: Unit },
+}
+
+struct General {
     values: Column<Value>,
     kind: u8,
     unit: Unit,
@@ -21,10 +29,10 @@ pub(super) struct Operand {
 impl Operand {
     #[getter]
     fn date(&self) -> bool {
-        self.kind == op::OPERAND_DATE
+        matches!(&self.0, Prepared::General(value) if value.kind == op::OPERAND_DATE)
     }
 }
-impl Operand {
+impl General {
     fn get(&self, i: usize) -> &Value {
         match &self.values {
             Column::Scalar(v) => v,
@@ -39,6 +47,31 @@ fn kind(v: &Value) -> u8 {
         Value::Date(_, _) => op::OPERAND_DATE,
         Value::Missing(kind) => *kind,
     }
+}
+
+#[pyfunction]
+fn _pddt_duration(source: pyo3_polars::PySeries, dates: &Bound<'_, PyAny>) -> PyResult<Operand> {
+    let series = source.0;
+    let polars::prelude::DataType::Duration(unit) = series.dtype() else {
+        return Err(crate::error_context::type_error(
+            "expected a Duration column",
+        ));
+    };
+    let ticks = rstimes_polars::arithmetic::duration_ticks(&series)
+        .map_err(|error| crate::error_context::type_error(error.message.into_owned()))?
+        .iter()
+        .collect::<Vec<_>>();
+    // A Pddt subclass may mutate an external duration alias in __len__.
+    // Finish reading all physical values and validity before that callback.
+    if ticks.len() != dates.len()? {
+        return Err(crate::error_context::value_error(
+            "operand column length must equal source length",
+        ));
+    }
+    Ok(Operand(Prepared::Duration {
+        ticks,
+        unit: rstimes_polars::input::epoch_unit(*unit),
+    }))
 }
 
 #[pyfunction]
@@ -112,7 +145,7 @@ fn _pddt_operand<'py>(
             };
             values.push(value);
         }
-        return Ok(Some(Operand {
+        return Ok(Some(Operand(Prepared::General(General {
             values: Column::Values(values),
             kind: if date_domain.is_some() {
                 op::OPERAND_DATE
@@ -122,7 +155,7 @@ fn _pddt_operand<'py>(
             unit,
             date_domain,
             callbacks: Vec::new(),
-        }));
+        }))));
     }
     if !column {
         if data.is_none() {
@@ -158,7 +191,7 @@ fn _pddt_operand<'py>(
             } else {
                 kind(&value)
             };
-            return Ok(Some(Operand {
+            return Ok(Some(Operand(Prepared::General(General {
                 values: Column::Scalar(value),
                 kind,
                 unit,
@@ -168,7 +201,7 @@ fn _pddt_operand<'py>(
                     None
                 },
                 callbacks: Vec::new(),
-            }));
+            }))));
         }
         if data.is_instance_of::<pyo3::types::PyString>()
             || data.is_instance_of::<pyo3::types::PyBytes>()
@@ -245,13 +278,13 @@ fn _pddt_operand<'py>(
             "Delta increments cannot be missing; use Delta() for no adjustment",
         ));
     }
-    Ok(Some(Operand {
+    Ok(Some(Operand(Prepared::General(General {
         values: Column::Values(values),
         kind: selected,
         unit,
         date_domain: None,
         callbacks,
-    }))
+    }))))
 }
 
 type Output<'py> = (Bound<'py, PyBytes>, &'static str, bool, bool);
@@ -267,10 +300,48 @@ fn _pddt_binary<'py>(
     entry: &str,
 ) -> PyResult<Output<'py>> {
     let data = data.as_slice()?;
-    if operand.callbacks.is_empty() {
-        binary::<false>(py, data, unit, zone, &operand, subtract, entry)
-    } else {
-        binary::<true>(py, data, unit, zone, &operand, subtract, entry)
+    match &operand.0 {
+        Prepared::Duration {
+            ticks,
+            unit: span_unit,
+        } => {
+            let unit = crate::epoch::parse_unit(unit)?;
+            if !data.len().is_multiple_of(8) || ticks.len() != data.len() / 8 {
+                return Err(crate::error_context::value_error(
+                    "operand length must equal source dates",
+                ));
+            }
+            let sign = if subtract { -1 } else { 1 };
+            let (packed, changed) = write_ticks::<false>(py, data, entry, false, |i, tick| {
+                let Some(span) = ticks[i] else {
+                    return Ok((i64::MIN, true));
+                };
+                if unit == *span_unit {
+                    // Subtract directly: negating a valid i64::MIN span would overflow.
+                    let result = if subtract {
+                        tick.checked_sub(span)
+                    } else {
+                        tick.checked_add(span)
+                    }
+                    .filter(|value| *value != i64::MIN)
+                    .ok_or(TickFailure::Pack(crate::precision::TickError::Capacity))?;
+                    return Ok((result, span != 0));
+                }
+                // Even i64 seconds plus i64 milliseconds fit i128 nanoseconds.
+                // Project only the sum so a wide span can cancel against the date.
+                let nanos =
+                    i128::from(tick) * unit.nanos() + i128::from(span) * span_unit.nanos() * sign;
+                Ok((
+                    pack_tick(nanos, unit, true).map_err(TickFailure::Pack)?,
+                    span != 0,
+                ))
+            })?;
+            Ok((packed, unit.name(), false, changed))
+        }
+        Prepared::General(value) if value.callbacks.is_empty() => {
+            binary::<false>(py, data, unit, zone, value, subtract, entry)
+        }
+        Prepared::General(value) => binary::<true>(py, data, unit, zone, value, subtract, entry),
     }
 }
 
@@ -396,7 +467,7 @@ fn binary<'py, const DYNAMIC: bool>(
     data: &[u8],
     unit: &str,
     zone: Option<&Bound<'py, PyAny>>,
-    operand: &Operand,
+    operand: &General,
     subtract: bool,
     entry: &str,
 ) -> PyResult<Output<'py>> {
@@ -610,6 +681,7 @@ fn binary<'py, const DYNAMIC: bool>(
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pddt_duration, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_operand, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_binary, module)?)
 }

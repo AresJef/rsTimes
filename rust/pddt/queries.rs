@@ -358,23 +358,21 @@ fn iso_table<'py>(
     })?;
     Ok((packed, mask.map(|m| PyBytes::new(py, &m))))
 }
-fn dense_years<'py>(
+fn index_years<'py>(
     py: Python<'py>,
     ticks: &[[u8; 8]],
     unit: Unit,
     entry: &str,
-) -> PyResult<Option<Bound<'py, PyByteArray>>> {
+) -> PyResult<Bound<'py, PyAny>> {
     let mut cached = None;
     let local = LocalDay::new(unit, 0);
-    let mut dense = true;
+    let mut floating = None;
     let years = PyByteArray::new_with(py, ticks.len() * 4, |out| {
         let fill = || {
             for (i, (tick, out)) in ticks.iter().zip(out.as_chunks_mut::<4>().0).enumerate() {
                 let tick = i64::from_ne_bytes(*tick);
                 if tick == i64::MIN {
-                    // Missing years need the general mask and float64 result.
-                    dense = false;
-                    break;
+                    return Ok(Some(i));
                 }
                 let year = local
                     .fact::<{ op::QUERY_INDEX_YEAR }>(tick, None, &mut cached)
@@ -382,12 +380,43 @@ fn dense_years<'py>(
                 // At most i64 milliseconds from the epoch. An i32 year fits.
                 *out = (year as i32).to_ne_bytes();
             }
-            Ok(())
+            Ok(None)
         };
-        run_native(py, std::mem::size_of_val(ticks), fill)
+        let Some(first) = run_native(py, std::mem::size_of_val(ticks), fill)
+            .map_err(|error: QueryError| error.attached(py, entry))?
+        else {
+            return Ok(());
+        };
+        // The private int32 allocation is still borrowed by this initializer.
+        // Widen its completed prefix once and resume at the first missing row.
+        floating = Some(PyByteArray::new_with(py, ticks.len() * 8, |result| {
+            run_native(py, std::mem::size_of_val(ticks), || {
+                let (prefix, suffix) = result.as_chunks_mut::<8>().0.split_at_mut(first);
+                for (slot, raw) in prefix.iter_mut().zip(out.as_chunks::<4>().0) {
+                    *slot = f64::from(i32::from_ne_bytes(*raw)).to_ne_bytes();
+                }
+                for (i, (slot, raw)) in suffix.iter_mut().zip(&ticks[first..]).enumerate() {
+                    let tick = i64::from_ne_bytes(*raw);
+                    let year = if tick == i64::MIN {
+                        f64::NAN
+                    } else {
+                        local
+                            .fact::<{ op::QUERY_INDEX_YEAR }>(tick, None, &mut cached)
+                            .map_err(|error| QueryError::Calendar(first + i, error))?
+                            as f64
+                    };
+                    *slot = year.to_ne_bytes();
+                }
+                Ok(())
+            })
             .map_err(|error: QueryError| error.attached(py, entry))
+        })?);
+        Ok(())
     })?;
-    Ok(dense.then_some(years))
+    match floating {
+        Some(values) => Ok((values, "float64").into_pyobject(py)?.into_any()),
+        None => Ok(years.into_any()),
+    }
 }
 
 #[pyfunction]
@@ -427,9 +456,8 @@ fn _pddt_query<'py>(
             py,
             &zone.map_or(Zone::Naive, |z| Zone::Object(z.clone().unbind())),
         )? == Some(0)
-        && let Some(years) = dense_years(py, ticks, unit, entry)?
     {
-        return Ok((years.into_any(), None));
+        return Ok((index_years(py, ticks, unit, entry)?, None));
     }
     macro_rules! dispatch {
         ($($id:path),*) => {

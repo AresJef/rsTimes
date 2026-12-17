@@ -34,7 +34,7 @@ fn _pddt_parts<'py>(
     clock: bool,
     column: bool,
     entry: &str,
-    buffer: Option<&[u8]>,
+    buffer: Option<super::InputBytes<'_>>,
     source: Option<&str>,
     multiplier: i32,
     source_zone: Option<&Bound<'py, PyAny>>,
@@ -45,6 +45,7 @@ fn _pddt_parts<'py>(
     let parameter = if clock { "time" } else { "date" };
     let mut reader = Reader::new(clock, resolver);
     if let Some(bytes) = buffer {
+        let bytes = bytes.as_slice()?;
         if bytes.len() % 8 != 0 || multiplier < 1 {
             return Err(crate::error_context::runtime(
                 "invalid date component buffer",

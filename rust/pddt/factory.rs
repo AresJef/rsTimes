@@ -145,7 +145,7 @@ impl<'a, 'py> NumericRows<'a, 'py> {
                 .ok_or_else(|| crate::error_context::runtime("local zone is unavailable"))?;
             nanos = super::zones::utc_wall(nanos, zone.bind(py), *offset)?;
         }
-        let unit = if nanos.rem_euclid(1000) == 0 {
+        let unit = if matches!(self.kind, Numeric::Micros) || nanos.rem_euclid(1000) == 0 {
             Unit::Microsecond
         } else {
             Unit::Nanosecond
@@ -245,10 +245,10 @@ fn _pddt_numbers<'py>(
     clippy::too_many_arguments,
     reason = "Homogeneous numeric buffer and ownership metadata"
 )]
-#[pyo3(signature=(data,storage,mask,policy,kind,unit=None,target=None,local=None,entry="Pddt"))]
+#[pyo3(signature=(data,storage,mask,policy,kind,unit=None,target=None,local=None,entry="Pddt",parameter="data"))]
 fn _pddt_number_buffer<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: super::InputBytes<'py>,
     storage: &str,
     mask: Option<&[u8]>,
     policy: PyRef<'_, super::zones::Policies>,
@@ -257,7 +257,9 @@ fn _pddt_number_buffer<'py>(
     target: Option<&Bound<'py, PyAny>>,
     local: Option<&Bound<'py, PyAny>>,
     entry: &str,
+    parameter: &str,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
+    let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) || mask.is_some_and(|m| m.len() != data.len() / 8) {
         return Err(crate::error_context::value_error(
             "invalid numeric buffer or missing mask",
@@ -266,30 +268,38 @@ fn _pddt_number_buffer<'py>(
     let kind = Numeric::parse(kind)?;
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let mut output = NumericRows::new(kind, local);
-    for (index, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
-        if mask.is_some_and(|m| m[index] != 0) {
-            output.push(py, None)?;
-            continue;
-        }
-        let value = match storage {
-            "i" => i128::from(i64::from_ne_bytes(*bytes)),
-            "u" => i128::from(u64::from_ne_bytes(*bytes)),
-            "f" => {
-                output.push(py, float_number(f64::from_ne_bytes(*bytes), kind)?)?;
-                continue;
-            }
-            _ => return Err(crate::error_context::runtime("unknown numeric buffer type")),
-        };
-        let scale = if matches!(kind, Numeric::Micros) {
-            1000
+    let ticks = data.as_chunks::<8>().0;
+    output.rows.reserve(ticks.len())?;
+    let scale = if matches!(kind, Numeric::Micros) {
+        1000
+    } else {
+        1_000_000_000
+    };
+    // Select the homogeneous decoder once. A widened i64/u64 times at most
+    // 1e9 fits i128. Masked rows never invoke the decoder.
+    enum Storage {
+        Signed,
+        Unsigned,
+        Float,
+    }
+    let storage = match storage {
+        "i" => Storage::Signed,
+        "u" => Storage::Unsigned,
+        "f" => Storage::Float,
+        _ => return Err(crate::error_context::runtime("unknown numeric buffer type")),
+    };
+    for (index, bytes) in ticks.iter().enumerate() {
+        let locate = |e| crate::error_context::item(py, e, entry, parameter, index, None, false);
+        let nanos = if mask.is_some_and(|m| m[index] != 0) {
+            None
         } else {
-            1_000_000_000
+            match storage {
+                Storage::Signed => Some(i128::from(i64::from_ne_bytes(*bytes)) * scale),
+                Storage::Unsigned => Some(i128::from(u64::from_ne_bytes(*bytes)) * scale),
+                Storage::Float => float_number(f64::from_ne_bytes(*bytes), kind).map_err(locate)?,
+            }
         };
-        // Only native i64/u64 storage reaches this point; after widening to
-        // i128, multiplying by at most 1e9 stays below 2^94. Generic Python
-        // integers retain their independent checked conversion above.
-        let nanos = value * scale;
-        output.push(py, Some(nanos))?;
+        output.push(py, nanos).map_err(locate)?;
     }
     super::common::finish(py, output.rows, requested, target, entry, &policy)
 }

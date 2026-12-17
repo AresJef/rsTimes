@@ -79,11 +79,15 @@ def _metadata_fixed(step, minimum=None):
                 return None
 
 
-def _string_frequency(value):
+def _parse_frequency(value):
     try:
         plan = _pldt_frequency(value)
     except (ValueError, OverflowError) as error:
         raise _own_error(error, "freq", value)
+    return plan
+
+
+def _string_frequency(value, plan):
     if plan is None:
         # A signed implicit multiplier is valid in the shared grammar.
         if value[0] in "+-" and value[1].isalpha():
@@ -111,7 +115,7 @@ def frequency(value):
     if issubclass(source_type, str):
         if source_type is not str:
             value = str.__str__(value)
-        return _string_frequency(value)
+        return _string_frequency(value, _parse_frequency(value))
     elif issubclass(source_type, timedelta):
         plan = _pddt_frequency("duration", 1, {"duration": value})
         return plan, _metadata_fixed(plan.tick), False
@@ -321,12 +325,19 @@ def rounding_step(value):
     """Read a positive fixed rounding grid, retaining the current vocabulary."""
     if type(value) is str and value in _ROUNDING_STEPS:
         return _ROUNDING_STEPS[value]
-    plan, metadata, delegated = frequency(value)
-    if type(metadata) is _o.Day:
-        step=metadata.n * 86_400_000_000_000
+    if issubclass(type(value), str):
+        text = str.__str__(value)
+        plan = _parse_frequency(text)
+        step = None if plan is None else plan.rounding_step
+        if step is None:
+            # Retain validation priority for calendar offsets and delegated text.
+            _string_frequency(text, plan)
+    elif issubclass(type(value), timedelta):
+        step = _pddt_frequency("duration", 1, {"duration": value}).rounding_step
     else:
-        step=None if plan is None else plan.tick
-    if delegated or step is None or step<=0:
+        plan, _, delegated = frequency(value)
+        step = None if delegated or plan is None else plan.rounding_step
+    if step is None or step <= 0:
         raise _own_error(ValueError("rounding requires a positive fixed frequency, such as '15min', 'h' or 'D'"),"freq",value)
     return step
 

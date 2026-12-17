@@ -1,6 +1,8 @@
 //! Direct calendar tables and final scalar/string exports over native date ticks.
 use super::common::NS_DAY;
+use crate::calendar_query::{self, CalendarDay, LocalDay};
 use crate::epoch::{Unit, Zone};
+use crate::opcodes as op;
 use pyo3::prelude::*;
 use pyo3::types::{
     PyBytes, PyDate, PyDateTime, PyDict, PyList, PyString, PyTime, PyTimeAccess, PyTzInfo,
@@ -152,11 +154,57 @@ fn _pddt_export<'py>(
         || kind == NUMERIC_TIMESTAMP && aware;
     let view = View::new(py, if utc_only { None } else { zone })?;
     let size = count
-        .checked_mul(if kind >= NUMERIC_TIMEDF { 72 } else { 8 })
+        .checked_mul(if kind >= NUMERIC_TIMEDF { 17 } else { 8 })
         .ok_or_else(|| crate::error_context::overflow("export array is too large"))?;
     let mut mask = None;
-    let mut fixed_dst = None;
     let packed = PyBytes::new_with(py, size, |out| {
+        if kind >= NUMERIC_TIMEDF {
+            // Column order and native widths match _TM_DTYPES. The total size
+            // was checked before allocation, so each column offset fits.
+            let (years, tail) = out.split_at_mut(count * 8);
+            let (months, tail) = tail.split_at_mut(count);
+            let (days, tail) = tail.split_at_mut(count);
+            let (hours, tail) = tail.split_at_mut(count);
+            let (minutes, tail) = tail.split_at_mut(count);
+            let (seconds, tail) = tail.split_at_mut(count);
+            let (weekdays, tail) = tail.split_at_mut(count);
+            let (yeardays, daylight) = tail.split_at_mut(count * 2);
+            let years = years.as_chunks_mut::<8>().0;
+            let yeardays = yeardays.as_chunks_mut::<2>().0;
+            let mut cached = None;
+            let mut fixed_dst = None;
+            for (i, raw) in data.as_chunks::<8>().0.iter().enumerate() {
+                let tick = i64::from_ne_bytes(*raw);
+                if tick == i64::MIN {
+                    super::common::missing_mask(&mut mask, count, i)?;
+                    continue;
+                }
+                let locate = |e| crate::error_context::item(py, e, entry, "result", i, None, false);
+                let local = view
+                    .local(i128::from(tick) * unit.nanos())
+                    .map_err(locate)?;
+                // Even signed 64-bit seconds plus a zone offset fit in i64 days.
+                let ordinal = (local.nanos.div_euclid(NS_DAY) + 719_163) as i64;
+                let date = CalendarDay::resolve(ordinal, &mut cached)
+                    .map_err(crate::error_context::calendar_query_error)
+                    .map_err(locate)?;
+                let clock = (local.nanos.rem_euclid(NS_DAY) / 1_000_000_000) as u32;
+                years[i] = date.fields[0].to_ne_bytes();
+                months[i] = date.fields[1] as u8;
+                days[i] = date.fields[2] as u8;
+                hours[i] = (clock / 3600) as u8;
+                minutes[i] = (clock / 60 % 60) as u8;
+                seconds[i] = (clock % 60) as u8;
+                weekdays[i] = date.weekday;
+                yeardays[i] = date.yearday.to_ne_bytes();
+                daylight[i] = if utc_only {
+                    0
+                } else {
+                    view.dst(py, &local, &mut fixed_dst).map_err(locate)? as u8
+                };
+            }
+            return Ok(());
+        }
         if kind == NUMERIC_SECONDS && view.fixed == Some(0) {
             super::buffer::run_native(py, data.len(), || {
                 write_zero_offset_seconds(data, out, unit)
@@ -247,7 +295,7 @@ fn _pddt_export<'py>(
             .as_chunks::<8>()
             .0
             .iter()
-            .zip(out.chunks_exact_mut(if kind >= NUMERIC_TIMEDF { 72 } else { 8 }))
+            .zip(out.as_chunks_mut::<8>().0)
             .enumerate()
         {
             let tick = i64::from_ne_bytes(*raw);
@@ -293,34 +341,7 @@ fn _pddt_export<'py>(
                 } else {
                     local.nanos
                 };
-                if kind <= NUMERIC_TIMESTAMP {
-                    write_numeric(out, ns, kind, unit).map_err(crate::error_context::overflow)?;
-                } else {
-                    let f = super::operations::fields(ns)?;
-                    let ordinal = crate::calendar::checked_ordinal(f[0], f[1], f[2])
-                        .map_err(crate::error_context::overflow)?;
-                    let start = crate::calendar::checked_ordinal(f[0], 1, 1)
-                        .map_err(crate::error_context::overflow)?;
-                    let dst = if kind == NUMERIC_UTC_TIMEDF {
-                        0
-                    } else {
-                        view.dst(py, &local, &mut fixed_dst)?
-                    };
-                    let values = [
-                        f[0],
-                        f[1],
-                        f[2],
-                        f[3],
-                        f[4],
-                        f[5],
-                        (ordinal - 1).rem_euclid(7),
-                        ordinal - start + 1,
-                        dst,
-                    ];
-                    for (cell, value) in out.as_chunks_mut::<8>().0.iter_mut().zip(values) {
-                        cell.copy_from_slice(&value.to_ne_bytes());
-                    }
-                }
+                write_numeric(out, ns, kind, unit).map_err(crate::error_context::overflow)?;
                 Ok(())
             })();
             result
@@ -347,6 +368,8 @@ fn objects<'py, const K: u8>(
 ) -> PyResult<Bound<'py, PyList>> {
     let out = PyList::empty(py);
     let mut fixed_name = None;
+    let mut cached = None;
+    let fixed_day = view.fixed.map(|offset| LocalDay::new(unit, offset));
     let mut iso_buffer = String::new();
     for (i, raw) in data.as_chunks::<8>().0.iter().enumerate() {
         let tick = i64::from_ne_bytes(*raw);
@@ -361,6 +384,24 @@ fn objects<'py, const K: u8>(
         let result = (|| -> PyResult<Bound<'py, PyAny>> {
             if K == OBJECT_TZNAME && view.zone.is_none() {
                 return Ok(py.None().into_bound(py));
+            }
+            if K == OBJECT_MONTH_NAME || K == OBJECT_WEEKDAY_NAME {
+                let ordinal = match fixed_day {
+                    Some(day) => day.ordinal(tick),
+                    None => {
+                        let local = view.local(i128::from(tick) * unit.nanos())?;
+                        (local.nanos.div_euclid(NS_DAY) + 719_163) as i64
+                    }
+                };
+                let position = if K == OBJECT_MONTH_NAME {
+                    calendar_query::date_fact::<{ op::QUERY_MONTH }>(ordinal, None, &mut cached)
+                        .map_err(crate::error_context::calendar_query_error)?
+                        - 1
+                } else {
+                    12 + (ordinal - 1).rem_euclid(7)
+                };
+                return crate::localization::calendar_name(py, options.group, position as usize)
+                    .map(Bound::into_any);
             }
             let local = view.local(i128::from(tick) * unit.nanos())?;
             if K == OBJECT_TZNAME {
@@ -444,16 +485,8 @@ fn objects<'py, const K: u8>(
             let ordinal = crate::calendar::checked_ordinal(f[0], f[1], f[2])
                 .map_err(crate::error_context::overflow)?;
             let weekday = (ordinal - 1).rem_euclid(7) as usize;
-            if K == OBJECT_CTIME {
-                crate::temporal_output::ctime_text(&mut iso_buffer, &f, weekday);
-                return Ok(PyString::new(py, &iso_buffer).into_any());
-            }
-            let position = if K == OBJECT_MONTH_NAME {
-                (f[1] - 1) as usize
-            } else {
-                12 + weekday
-            };
-            crate::localization::calendar_name(py, options.group, position).map(Bound::into_any)
+            crate::temporal_output::ctime_text(&mut iso_buffer, &f, weekday);
+            Ok(PyString::new(py, &iso_buffer).into_any())
         })();
         out.append(
             result

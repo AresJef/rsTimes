@@ -9,7 +9,7 @@ from typing import Literal, TYPE_CHECKING, TypeVar, TypedDict, cast, overload
 from .. import pddt as _public
 from .._core.localization import local_timezone as _local_timezone, resolve_timezone as _timezone
 from .._core.optional import loaded_polars
-from .._core.polars_interop import null_bytes as _polars_null_bytes, plain_series as _plain_series
+from .._core.polars_interop import plain_series as _plain_series
 from .._core.types import boolean as _boolean, is_text, is_known_collection, known_length as _size
 from .._native import (
     _date_transform_roles,
@@ -23,6 +23,7 @@ from .._native import (
     _pddt_number_buffer,
     _pddt_numbers,
     _pddt_objects,
+    _pddt_duration,
     _pddt_operand,
     _pddt_period,
     _pddt_query,
@@ -112,7 +113,7 @@ def _from_numeric(cls: type[_PddtT], value, size, tz, unit, name, ambiguous, non
     if native is not None:
         data, storage, mask = native
         packed, selected, zone = _pddt_number_buffer(
-            data, storage, mask, policy, kind, unit, target, local, entry
+            data, storage, mask, policy, kind, unit, target, local, entry, parameter
         )
     else:
         packed, selected, zone = _pddt_numbers(source, policy, kind, count,
@@ -263,14 +264,15 @@ def _binary(self, other, subtract=False, reflected=False):
     source, source_zone, _, _, validity = (other, None, None, None, None)
     column = is_known_collection(other)
     native = None
+    duration = None
     if column:
         if pl is not None and issubclass(type(other), pl.Series) and other.dtype.base_type()==pl.Duration:
             # Snapshot one native owner before reading either its physical
             # duration bits or its independent missing mask. MIN is a valid
             # Polars span; only the eventual date target reserves that value.
             duration = _plain_series(other)
-            validity = _polars_null_bytes(duration)
-            source = duration.to_numpy()
+            if "\0" in duration.name:
+                duration = duration.rename("")
         else:
             source, source_zone, _, _, validity = _outer(other, "other")
         if issubclass(type(source), pd.arrays.TimedeltaArray):
@@ -288,7 +290,9 @@ def _binary(self, other, subtract=False, reflected=False):
             except Exception as error:
                 raise _external_error(error)
     entry = "Pddt.__sub__" if subtract else "Pddt.__radd__" if reflected else "Pddt.__add__"
-    if native is None:
+    if duration is not None:
+        operand = _pddt_duration(duration, self)
+    elif native is None:
         operand = _pddt_operand(source, column, len(self), entry, subtract, reflected)
     else:
         buffer, storage, unit, multiplier, source_zone, validity = native
@@ -377,6 +381,9 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, *, error_p
         packed,mask=_pddt_query(source,unit,self.tz,code,entry,prepared)
         if type(packed) is bytearray:
             return pd.Index(_read_ticks(packed, "int32"),name=self.name)
+        if isinstance(packed, tuple):
+            data, dtype = packed
+            return pd.Index(_read_ticks(data, dtype), name=self.name)
         if _op.QUERY_IS_YEAR <= code < _op.QUERY_INDEX_YEAR:
             return pd.Index(_boolean_ticks(packed),name=entry.rsplit(".",1)[-1])
         missing=None if mask is None else _boolean_ticks(mask)
@@ -482,14 +489,17 @@ def _numeric_export(self, kind, entry, utc: object = False):
     try:
         use_utc = _boolean(utc, entry, "utc") if kind in (_NUMERIC_SECONDS, _NUMERIC_MICROSECONDS) else False
         packed,mask=_pddt_export(_snapshot_ticks(self.asi8),self.unit,self.tz,kind,entry, use_utc)
-        values=_read_ticks(packed, "float64" if kind in (_NUMERIC_SECONDS,_NUMERIC_TIMESTAMP) else "int64")
-        missing=None if mask is None else _boolean_ticks(mask)
-        if kind>=_NUMERIC_TIMEDF:
-            values=values.reshape((-1,9))
-            columns={}
-            for i,(name,dtype) in enumerate(zip(_TM_KEYS,_TM_DTYPES)):
-                columns[name] = _native_integer_array(values[:, i], dtype, missing)
+        missing = None if mask is None else _boolean_ticks(mask)
+        if kind >= _NUMERIC_TIMEDF:
+            count = len(packed) // 17
+            offset = 0
+            columns = {}
+            for name, dtype in zip(_TM_KEYS, _TM_DTYPES):
+                values = _read_ticks(packed, dtype, count=count, offset=offset)
+                columns[name] = _native_integer_array(values, dtype, missing)
+                offset += values.nbytes
             return pd.DataFrame(columns, index=pd.RangeIndex(len(self)), copy=False)
+        values=_read_ticks(packed, "float64" if kind in (_NUMERIC_SECONDS,_NUMERIC_TIMESTAMP) else "int64")
         name=("seconds","microseconds","ordinal","timestamp")[kind]
         if kind not in (_NUMERIC_SECONDS,_NUMERIC_TIMESTAMP):
             values = _native_integer_array(values, "int64", missing)

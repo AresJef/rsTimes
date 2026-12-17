@@ -167,11 +167,12 @@ pub(crate) fn fixed_carrier<'py>(
 #[pyfunction]
 fn _pddt_strftime<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: crate::pddt::InputBytes<'py>,
     unit: &str,
     zone: &Bound<'py, PyAny>,
     context: PyRef<'_, Context>,
 ) -> PyResult<(Bound<'py, PyList>, bool)> {
+    let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date output buffer"));
     }

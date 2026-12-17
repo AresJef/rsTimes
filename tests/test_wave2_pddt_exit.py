@@ -20,7 +20,7 @@ if pd is None:
 
 from rstimes import Pddt
 from rstimes._native import _pddt_rescale
-from rstimes._pddt.buffer import pack_ticks, snapshot_ticks
+from rstimes._pddt.buffer import snapshot_ticks
 from rstimes._pddt.range import _outside_frequency_range
 
 
@@ -31,9 +31,6 @@ def test_pddt_snapshot_borrows_only_a_proven_bytes_root():
     assert snapshot_ticks(readonly) is owner
     dates = readonly.view("datetime64[ns]")
     assert snapshot_ticks(dates) is owner
-    assert pack_ticks(readonly) is owner
-    assert pack_ticks(readonly[4:-4]) == readonly[4:-4].tobytes()
-
     span = snapshot_ticks(readonly[4:-4])
     assert type(span) is not bytes
     result = _pddt_rescale(span, "ns", "us", True, "Pddt.as_unit")

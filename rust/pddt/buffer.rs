@@ -19,7 +19,7 @@ struct TickSpan {
 
 /// Both forms own immutable bytes through the kernel's last read. A span never
 /// constructs an immutable Rust slice over a writable ndarray or PyBuffer.
-pub(super) struct InputBytes<'py> {
+pub(crate) struct InputBytes<'py> {
     owner: Bound<'py, PyBytes>,
     start: usize,
     end: usize,
@@ -44,7 +44,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for InputBytes<'py> {
 }
 impl InputBytes<'_> {
     #[inline]
-    pub(super) fn as_slice(&self) -> PyResult<&[u8]> {
+    pub(crate) fn as_slice(&self) -> PyResult<&[u8]> {
         self.owner
             .as_bytes()
             .get(self.start..self.end)

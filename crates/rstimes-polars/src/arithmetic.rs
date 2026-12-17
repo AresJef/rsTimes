@@ -46,6 +46,14 @@ fn selected(unit: &str) -> Result<Unit, Failure> {
         )),
     }
 }
+/// Borrow the physical ticks with their independent Duration validity.
+pub fn duration_ticks(source: &Series) -> Result<&Int64Chunked, Failure> {
+    source
+        .duration()
+        .map(|duration| duration.physical())
+        .map_err(|error| Failure::new(Kind::Type, error.to_string()))
+}
+
 /// Read native temporal operands and their metadata.
 pub fn column_values(source: &Series) -> Result<Data, Failure> {
     let (unit, kind, domain) = match source.dtype() {
@@ -90,12 +98,7 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
             }
         }
         DataType::Duration(_) => {
-            for value in source
-                .duration()
-                .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
-                .physical()
-                .iter()
-            {
+            for value in duration_ticks(source)?.iter() {
                 values.push(value.map_or(Value::Missing(op::OPERAND_SPAN), |v| {
                     Value::Span(i128::from(v) * unit.nanos())
                 }))

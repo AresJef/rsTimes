@@ -18,6 +18,7 @@ mod strftime;
 mod validity;
 mod zones;
 
+pub(crate) use buffer::InputBytes;
 use pyo3::prelude::*;
 pub(crate) use strftime::format_fixed;
 
