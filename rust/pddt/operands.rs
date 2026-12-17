@@ -76,23 +76,32 @@ fn _pddt_operand<'py>(
         let validity = super::validity::TemporalValidity::new(mask, length)?;
         let code = numpy_code(source.unwrap_or(""))?;
         unit = super::prepare::scalar_unit(code)?;
-        let duration_scale = if storage == Some("M") {
+        let date_domain = (storage == Some("M")).then(|| source_zone.is_some_and(|v| !v.is_none()));
+        let duration_scale = if date_domain.is_some() {
             1
         } else {
             span_scale(code, multiplier)?
         };
+        // Compute a fixed column's scale once. A product of two i64 values
+        // always fits i128. Calendar units, larger scales and invalid
+        // multipliers retain the original decoder at the first valid row.
+        let date_scale = date_domain
+            .and_then(|_| crate::numpy_scalar::duration_scale(code))
+            .filter(|_| multiplier > 0)
+            .and_then(|scale| i64::try_from(scale * i128::from(multiplier)).ok());
         let mut values = Vec::with_capacity(length);
         for (i, bytes) in bytes.as_chunks::<8>().0.iter().enumerate() {
             let raw: [u8; 8] = *bytes;
             let ticks = i64::from_ne_bytes(raw);
-            let value = if storage == Some("M") {
+            let value = if let Some(aware) = date_domain {
                 if validity.missing(i, ticks) {
                     Value::Missing(op::OPERAND_DATE)
                 } else {
-                    Value::Date(
-                        crate::epoch::native_datetime_ticks(ticks, code, multiplier)?.nanos,
-                        source_zone.is_some_and(|v| !v.is_none()),
-                    )
+                    let nanos = match date_scale {
+                        Some(scale) => i128::from(ticks) * i128::from(scale),
+                        None => crate::epoch::native_datetime_ticks(ticks, code, multiplier)?.nanos,
+                    };
+                    Value::Date(nanos, aware)
                 }
             } else if validity.missing(i, ticks) {
                 Value::Missing(op::OPERAND_SPAN)
@@ -105,17 +114,13 @@ fn _pddt_operand<'py>(
         }
         return Ok(Some(Operand {
             values: Column::Values(values),
-            kind: if storage == Some("M") {
+            kind: if date_domain.is_some() {
                 op::OPERAND_DATE
             } else {
                 op::OPERAND_SPAN
             },
             unit,
-            date_domain: if storage == Some("M") {
-                Some(source_zone.is_some_and(|v| !v.is_none()))
-            } else {
-                None
-            },
+            date_domain,
             callbacks: Vec::new(),
         }));
     }
