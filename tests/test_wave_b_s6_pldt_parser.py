@@ -277,7 +277,15 @@ def test_null_operand_c_name_boundary(size, length):
 def test_temporal_operand_c_name_boundary(dtype):
     source = Pldt([0, None], unit="us", name="d")
     operand = pl.Series("a\0b", [1, None], dtype=dtype)
-    assert _operand_outcomes(source, operand) == _operand_outcomes(source, operand.rename("n"))
+    actual = _operand_outcomes(source, operand)
+    ordinary = _operand_outcomes(source, operand.rename("n"))
+    if dtype.base_type() in (pl.Date, pl.Datetime):
+        # Polars owns reverse subtraction and keeps its left column name.
+        ticks = [86400000000 if dtype == pl.Date else 1, None]
+        expected = (pl.Duration("us"), ticks, [False, True])
+        assert actual.pop("rsub") == (operand.name, *expected)
+        assert ordinary.pop("rsub") == ("n", *expected)
+    assert actual == ordinary
     assert operand.name == "a\0b"
     result = source - operand
     assert result.name == "d" and result.is_null().to_list() == [False, True]
