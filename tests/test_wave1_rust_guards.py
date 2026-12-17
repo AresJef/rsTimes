@@ -721,17 +721,17 @@ def _production_json_violations(root, members):
         if member["name"] in _ISOLATED_CRATES:
             for dep in member["dependencies"]:
                 if dep["kind"] is None and dep["name"] == "serde_json":
-                    yield f"{path.relative_to(root)} depends on serde_json in production"
+                    yield f"{path.relative_to(root).as_posix()} depends on serde_json in production"
 
 
 @pytest.mark.parametrize("crate", _ISOLATED_CRATES)
 def test_isolated_crates_reject_production_serde_json(tmp_path, crate):
-    (tmp_path / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*"]\n')
+    (tmp_path / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*"]\n', encoding="utf-8")
     manifest = tmp_path / "crates" / crate / "Cargo.toml"
     manifest.parent.mkdir(parents=True)
-    manifest.write_text(f'[package]\nname = "{crate}"\n[dev-dependencies]\nserde_json = "=1.0.154"\n')
+    manifest.write_text(f'[package]\nname = "{crate}"\n[dev-dependencies]\nserde_json = "=1.0.154"\n', encoding="utf-8")
     assert not list(_production_json_violations(tmp_path, _workspace_packages_from_manifests(tmp_path)))
-    with manifest.open("a") as stream:
+    with manifest.open("a", encoding="utf-8") as stream:
         stream.write('[dependencies]\nserde_json = "=1.0.154"\n')
     members = _workspace_packages_from_manifests(tmp_path)
     assert list(_production_json_violations(tmp_path, members)) == [
@@ -753,7 +753,7 @@ def test_w1_01_workspace_zero_pyo3_isolation():
         path = ROOT / "crates" / crate / "Cargo.toml"
         member = members.get(path.resolve())
         if member is None or member["name"] != crate:
-            violations.append(f"{path.relative_to(ROOT)} is not a workspace member named {crate}")
+            violations.append(f"{path.relative_to(ROOT).as_posix()} is not a workspace member named {crate}")
         if root_package is not None and not any(
             dep["kind"] is None and dep["name"] == crate and dep.get("path")
             and Path(dep["path"]).resolve() == path.parent.resolve()
@@ -803,8 +803,8 @@ def test_w1_01_workspace_zero_pyo3_isolation():
     for path in sorted((ROOT / "crates").rglob("*.rs")):
         tokens = _rust_tokens(path)
         for use in _python_boundary_uses(tokens, _rust_imports(tokens)):
-            violations.append(f"{path.relative_to(ROOT)} uses {use}")
-        violations.extend(f"{path.relative_to(ROOT)} uses cfg {name}" for name in _python_cfgs(tokens))
+            violations.append(f"{path.relative_to(ROOT).as_posix()} uses {use}")
+        violations.extend(f"{path.relative_to(ROOT).as_posix()} uses cfg {name}" for name in _python_cfgs(tokens))
 
     for path, tokens in root_tokens.items():
         violations.extend(f"{path} uses {name}" for name in _adapter_violations(tokens))

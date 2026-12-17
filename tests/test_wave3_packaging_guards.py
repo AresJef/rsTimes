@@ -372,7 +372,7 @@ def test_active_documentation_pages_version():
 
 @pytest.fixture
 def docs_repo(tmp_path):
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.1.2"\n')
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.1.2"\n', encoding="utf-8")
     (tmp_path / "src/rstimes/_core").mkdir(parents=True)
     for name in ("AGENTS.md", "README.md", "demo/README.md", "docs/sub/guide.md"):
         page = tmp_path / name
@@ -420,7 +420,7 @@ def test_markdown_prose_targets(docs_repo, markdown, target):
     (docs_repo / "tasks").mkdir()
     page = docs_repo / "demo/README.md"
     assert list(markdown_targets(markdown)) == [target]
-    page.write_text(markdown)
+    page.write_text(markdown, encoding="utf-8")
     with pytest.raises(AssertionError, match=re.escape(target)):
         check_links(docs_repo)
 
@@ -428,7 +428,7 @@ def test_markdown_prose_targets(docs_repo, markdown, target):
     if target.startswith("file:"):
         valid = f"`{markdown}` [read](../README.md)"
     assert list(markdown_targets(valid)) == ["../README.md"]
-    page.write_text(valid)
+    page.write_text(valid, encoding="utf-8")
     check_links(docs_repo)
 
 
@@ -446,13 +446,13 @@ def test_container_paragraph_links(docs_repo, prefix, continuation, template, im
     (docs_repo / "tasks").mkdir()
     page = docs_repo / "demo/README.md"
     markdown = prefix + template.replace("\n", "\n" + continuation, 1)
-    page.write_text(markdown.format(target))
-    assert list(markdown_targets(page.read_text())) == [*images, target]
+    page.write_text(markdown.format(target), encoding="utf-8")
+    assert list(markdown_targets(page.read_text(encoding="utf-8"))) == [*images, target]
     with pytest.raises(AssertionError, match=re.escape(f"{page}: {target}")):
         check_links(docs_repo)
 
-    page.write_text(markdown.format("../README.md"))
-    assert list(markdown_targets(page.read_text())) == [*images, "../README.md"]
+    page.write_text(markdown.format("../README.md"), encoding="utf-8")
+    assert list(markdown_targets(page.read_text(encoding="utf-8"))) == [*images, "../README.md"]
     check_links(docs_repo)
 
 
@@ -499,7 +499,7 @@ def test_markdown_fence_containers(prefix):
 def test_clickable_badge(docs_repo, image, outer, bad):
     markdown = f"[![CI]({image})]({outer})"
     assert list(markdown_targets(markdown)) == [image, outer]
-    (docs_repo / "README.md").write_text(markdown)
+    (docs_repo / "README.md").write_text(markdown, encoding="utf-8")
     if bad:
         with pytest.raises(AssertionError, match=re.escape(bad)):
             check_links(docs_repo)
@@ -533,7 +533,8 @@ def test_markdown_links_and_code(docs_repo):
         '[ref]: <../README.md?x=1#top> "title"\n'
         '[here](#top) [site](/rsTimes/1.1.2/guide) [mail](mailto:a@example.org)\n'
         '`[fake](missing.md)`\n  ```py\n[fake](missing.md)\n  ````\n'
-        '~~~\n```\n[ref]: missing.md\n~~~~\n'
+        '~~~\n```\n[ref]: missing.md\n~~~~\n',
+        encoding="utf-8",
     )
     check_links(docs_repo)
     check_pages(docs_repo)
@@ -548,7 +549,7 @@ def test_markdown_links_and_code(docs_repo):
 ])
 def test_invalid_documentation_target(docs_repo, link):
     page = docs_repo / "docs/sub/guide.md"
-    page.write_text(link)
+    page.write_text(link, encoding="utf-8")
     with pytest.raises(AssertionError, match="guide.md"):
         check_links(docs_repo)
 
@@ -556,7 +557,7 @@ def test_invalid_documentation_target(docs_repo, link):
 @pytest.mark.parametrize("directory", [".local", "tasks", "reference", "evidence", "origins", "sources"])
 def test_existing_private_directory(docs_repo, directory):
     (docs_repo / directory).mkdir()
-    (docs_repo / "README.md").write_text(f"[bad]({directory}/)")
+    (docs_repo / "README.md").write_text(f"[bad]({directory}/)", encoding="utf-8")
     with pytest.raises(AssertionError, match=re.escape(directory)):
         check_links(docs_repo)
 
@@ -573,11 +574,11 @@ def test_existing_private_directory(docs_repo, directory):
 ])
 def test_pages_consume_whole_targets(docs_repo, text):
     page = docs_repo / "README.md"
-    page.write_text(text)
+    page.write_text(text, encoding="utf-8")
     check_links(docs_repo)
     check_pages(docs_repo)
 
-    page.write_text(text + "：/rsTimes/old#sec")
+    page.write_text(text + "：/rsTimes/old#sec", encoding="utf-8")
     check_links(docs_repo)
     with pytest.raises(AssertionError, match="old !="):
         check_pages(docs_repo)
@@ -592,7 +593,7 @@ def test_pages_consume_whole_targets(docs_repo, text):
     "“/rsTimes/1.0.0”",
 ])
 def test_pages_stale_version_in_prose(docs_repo, text):
-    (docs_repo / "README.md").write_text(text)
+    (docs_repo / "README.md").write_text(text, encoding="utf-8")
     check_links(docs_repo)
     with pytest.raises(AssertionError, match=r"1\.0\.0 !="):
         check_pages(docs_repo)
@@ -602,7 +603,7 @@ def test_pages_stale_version_in_prose(docs_repo, text):
     "https://aresjef.github.io/rsTimes/1.1.1/guide", "/rsTimes/1.0.0/guide",
 ])
 def test_stale_pages_version(docs_repo, url):
-    (docs_repo / "AGENTS.md").write_text(f"[guide]({url})")
+    (docs_repo / "AGENTS.md").write_text(f"[guide]({url})", encoding="utf-8")
     check_links(docs_repo)
     with pytest.raises(AssertionError, match="AGENTS.md"):
         check_pages(docs_repo)
@@ -616,11 +617,11 @@ def test_private_archives_are_excluded_only_as_sources(docs_repo):
     for name in (*archives, "docs/releases/v1.0.0.md"):
         page = docs_repo / name
         page.parent.mkdir(parents=True, exist_ok=True)
-        page.write_text("[local](/Users/a) [bad](missing.md) [old](/rsTimes/1.0.0/guide)")
+        page.write_text("[local](/Users/a) [bad](missing.md) [old](/rsTimes/1.0.0/guide)", encoding="utf-8")
     check_links(docs_repo)
     check_pages(docs_repo)
     for name in archives:
-        (docs_repo / "README.md").write_text(f"[private]({name})")
+        (docs_repo / "README.md").write_text(f"[private]({name})", encoding="utf-8")
         with pytest.raises(AssertionError, match=re.escape(name)):
             check_links(docs_repo)
 

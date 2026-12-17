@@ -136,8 +136,9 @@ def test_pydt_stored_fraction_and_actual_subclass_format_dispatch():
             return 'business'
     assert format(FormatBusiness(2024, 1, 1), '%.9f') == 'business'
     assert calls == ['%.9f']
-    for fmt in ('%Y/%m/%d', '%A', '%_d', 'literal', '', '%%f', '%c'):
-        plain = Pydt(1, 1, 1, 1, 2, 3)
+    plain = Pydt(1, 1, 1, 1, 2, 3)
+    assert plain.strftime('%Y/%m/%d') == '0001/01/01'
+    for fmt in ('%A', '%_d', 'literal', '', '%%f', '%c'):
         try:
             expected = datetime.strftime(plain, fmt)
         except Exception as original:

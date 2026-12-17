@@ -101,7 +101,7 @@ def test_native_datetime_constructor_signature(tmp_path, monkeypatch, text):
 
     package = tmp_path / "rstimes"
     shutil.copytree(PACKAGE, package)
-    (package / "probe.py").write_text("from ._native import _integer_arg\n_integer_arg(1)\n")
+    (package / "probe.py").write_text("from ._native import _integer_arg\n_integer_arg(1)\n", encoding="utf-8")
     with pytest.raises(ValueError, match="probe.py:2: _integer_arg: missing a required argument"):
         check(package, native)
 
@@ -111,7 +111,7 @@ def test_native_checks_each_delta_binary_overload(params):
     import rstimes._native as native
 
     tool = runpy.run_path(str(TOOLS / "check_typing.py"))
-    tree = ast.parse((PACKAGE / "delta.pyi").read_text())
+    tree = ast.parse((PACKAGE / "delta.pyi").read_text(encoding="utf-8"))
     owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Delta")
     overloads = [node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "__add__"]
     assert len(overloads) > 1
@@ -194,37 +194,38 @@ def test_native_signature_rejects_drift(tmp_path, change, message):
     shutil.copytree(PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__"))
     stub = package / "_native.pyi"
     if change == "missing":
-        text = stub.read_text()
+        text = stub.read_text(encoding="utf-8")
         definition = next(node for node in ast.parse(text).body if isinstance(node, ast.FunctionDef)
                           and node.name == "_free_threaded_build")
         lines = text.splitlines(keepends=True)
         del lines[definition.lineno - 1:definition.end_lineno]
-        stub.write_text("".join(lines))
+        stub.write_text("".join(lines), encoding="utf-8")
     elif change == "arity":
-        stub.write_text(stub.read_text().replace(
-            "def _free_threaded_build()", "def _free_threaded_build(extra: object)"))
+        stub.write_text(stub.read_text(encoding="utf-8").replace(
+            "def _free_threaded_build()", "def _free_threaded_build(extra: object)"), encoding="utf-8")
     elif change.startswith("*"):
-        (package / "probe.py").write_text(f"from . import _native\n_native._integer_arg({change})\n")
+        (package / "probe.py").write_text(f"from . import _native\n_native._integer_arg({change})\n", encoding="utf-8")
     elif change == "call":
-        (package / "probe.py").write_text("from ._native import _integer_arg as integer\ninteger(1)\n")
+        (package / "probe.py").write_text("from ._native import _integer_arg as integer\ninteger(1)\n", encoding="utf-8")
     elif change == "qualified":
         (package / "probe.py").write_text(
-            "from . import _native as ffi\nffi._bool_option(True, 'entry', 'parameter', typo='name')\n"
+            "from . import _native as ffi\nffi._bool_option(True, 'entry', 'parameter', typo='name')\n",
+            encoding="utf-8",
         )
     elif change in {"default", "default_type", "sentinel"}:
         replacement = {"default": "True", "default_type": "0", "sentinel": "..."}[change]
         original = "return_only: bool = False"
-        contents = stub.read_text()
+        contents = stub.read_text(encoding="utf-8")
         assert contents.count(original) == 1
-        stub.write_text(contents.replace(original, f"return_only: bool = {replacement}"))
+        stub.write_text(contents.replace(original, f"return_only: bool = {replacement}"), encoding="utf-8")
     elif change == "binding":
         parser = package / "parser.pyi"
-        contents = parser.read_text()
+        contents = parser.read_text(encoding="utf-8")
         original = "@classmethod\n    def from_parserinfo("
         assert contents.count(original) == 1
-        parser.write_text(contents.replace(original, original.replace("classmethod", "staticmethod")))
+        parser.write_text(contents.replace(original, original.replace("classmethod", "staticmethod")), encoding="utf-8")
     elif change in {"carrier_member", "fixed_metadata_scale", "calendar_metadata", "with_inferred_precision"}:
-        contents = stub.read_text()
+        contents = stub.read_text(encoding="utf-8")
         original = "class _RangeFrequency:"
         assert contents.count(original) == 1
         owner = next(node for node in ast.parse(contents).body
@@ -236,7 +237,7 @@ def test_native_signature_rejects_drift(tmp_path, change, message):
             member = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == change)
             first = min([member.lineno] + [d.lineno for d in member.decorator_list])
             del lines[first - 1:member.end_lineno]
-        stub.write_text("".join(lines))
+        stub.write_text("".join(lines), encoding="utf-8")
     else:
         with stub.open("a") as file:
             file.write("\n@type_check_only\nclass _InventedCarrier: ...\n")
@@ -282,16 +283,17 @@ class Public:
 
     def __private_impl__(self, untyped):
         pass
-'''
+''',
+        encoding="utf-8",
     )
     runtime = ModuleType("rstimes.errors")
-    exec(compile(source.read_text(), str(source), "exec"), vars(runtime))
+    exec(compile(source.read_text(encoding="utf-8"), str(source), "exec"), vars(runtime))
     monkeypatch.setitem(sys.modules, runtime.__name__, runtime)
-    (tmp_path / "_native.pyi").write_text("this is invalid Python")
+    (tmp_path / "_native.pyi").write_text("this is invalid Python", encoding="utf-8")
     expected = "errors.py"
     if with_stub:
-        (tmp_path / "errors.pyi").write_text(source.read_text())
-        source.write_text("def untyped(missing): ...")
+        (tmp_path / "errors.pyi").write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+        source.write_text("def untyped(missing): ...", encoding="utf-8")
         expected = "errors.pyi"
     result = audit(tmp_path, ("errors",))
     assert result["files"] == [{"file": expected, "definitions": 2, "runtime_definitions": 2,
@@ -301,9 +303,9 @@ class Public:
     assert result["example_failures"] == 0
 
     path = tmp_path / expected
-    path.write_text(path.read_text().replace("*items: int", "*items")
+    path.write_text(path.read_text(encoding="utf-8").replace("*items: int", "*items")
                     .replace("**named: int", "**named").replace(" -> int:", ":")
-                    .replace("    2\n", "    3\n").replace('"""Public class."""', "pass"))
+                    .replace("    2\n", "    3\n").replace('"""Public class."""', "pass"), encoding="utf-8")
     result = audit(tmp_path, ("errors",))
     assert (expected, "public", "items") in result["missing"]
     assert (expected, "public", "named") in result["missing"]
@@ -320,12 +322,12 @@ def test_public_docs_rejects_a_deleted_runtime_method(tmp_path):
     path = package / "pydt.pyi"
     if not path.is_file():
         path = path.with_suffix(".py")
-    lines = path.read_text().splitlines(keepends=True)
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     owner = next(node for node in ast.parse("".join(lines)).body
                  if isinstance(node, ast.ClassDef) and node.name == "Pydt")
     method = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "snap")
     del lines[method.lineno - 1:method.end_lineno]
-    path.write_text("".join(lines))
+    path.write_text("".join(lines), encoding="utf-8")
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c",
          """
@@ -396,7 +398,7 @@ def test_generator_check_rejects_version_link_drift(tmp_path, monkeypatch, capsy
 
 
 def test_typing_gate_has_no_removable_assertions():
-    tree = ast.parse((TOOLS / "check_typing.py").read_text())
+    tree = ast.parse((TOOLS / "check_typing.py").read_text(encoding="utf-8"))
     assert not any(isinstance(node, ast.Assert) for node in ast.walk(tree))
 
 
@@ -510,7 +512,7 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "check_output", lambda *args, **kwargs: tool["NODE_VERSION"])
     monkeypatch.setattr(sys, "argv", [str(script), "--evidence-dir", str(tmp_path)])
     main()
-    installed = json.loads((tmp_path / "typing.json").read_text())["installed"]
+    installed = json.loads((tmp_path / "typing.json").read_text(encoding="utf-8"))["installed"]
     counts = {row["file"]: len(row["error_lines"]) for row in installed["fixtures"]}
     assert len(counts) == 18
     assert installed["negative_locations_by_fixture"] == counts
@@ -521,7 +523,7 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
     # A new checked location must change both totals without editing the report.
     fixtures["range_carrier_invalid.py"].add(99)
     main()
-    updated = json.loads((tmp_path / "typing.json").read_text())["installed"]
+    updated = json.loads((tmp_path / "typing.json").read_text(encoding="utf-8"))["installed"]
     assert updated["negative_locations_total"] == 80
     assert updated["negative_locations_by_fixture"]["range_carrier_invalid.py"] == 2
 
@@ -580,7 +582,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         cwd=tmp_path, text=True, capture_output=True,
     )
     assert result.returncode == int(drift), result.stderr
-    report = json.loads((tmp_path / "public-docs-audit.json").read_text())
+    report = json.loads((tmp_path / "public-docs-audit.json").read_text(encoding="utf-8"))
     assert report["version_link_mismatches"] == expected
     assert not report["missing"] and not report["example_failures"]
 
@@ -595,7 +597,8 @@ def test_docs_link_boundaries(tmp_path):
         "[英文文档站](https://aresjef.github.io/rsTimes/)、[项目说明](../README.md)\n"
         "https://evil.example/?next=/rsTimes/1.0.0/a\n"
         '/rsTimes/1.0.0?foo=1 href="https://AresJef.github.io/rsTimes/1.0.1#sec"\n'
-        "'/rsTimes/1.0.0#sec' /rsTimes/、../README.md\n"
+        "'/rsTimes/1.0.0#sec' /rsTimes/、../README.md\n",
+        encoding="utf-8",
     )
     assert tool["version_link_mismatches"](tmp_path) == [
         {"file": "links.py", "line": line, "expected": current, "actual": version}

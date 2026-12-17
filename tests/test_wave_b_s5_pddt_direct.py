@@ -24,7 +24,7 @@ def test_snapshot_consumers_and_owner_lifetime(monkeypatch):
     for folder, pattern in (("src", "*.py*"), ("rust", "*.rs")):
         for path in (root / folder).rglob(pattern):
             if path.suffix in (".py", ".pyi", ".rs"):
-                assert "pack_ticks" not in path.read_text(), path
+                assert "pack_ticks" not in path.read_text(encoding="utf-8"), path
     captured = []
 
     def capture(values):

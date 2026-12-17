@@ -18,7 +18,8 @@ def test_passing_pytest_subtests_do_not_inflate_the_testcase_count(tmp_path):
     xml.write_text(
         '<testsuites><testsuite tests="50" failures="0" errors="0" skipped="1">'
         '<testcase name="rounding"/><testcase name="optional"><skipped/></testcase>'
-        '</testsuite></testsuites>'
+        '</testsuite></testsuites>',
+        encoding="utf-8",
     )
     count = runpy.run_path(str(TOOL))["pytest_release_counts"](xml)
     assert count == dict(
@@ -44,7 +45,7 @@ def test_passing_pytest_subtests_do_not_inflate_the_testcase_count(tmp_path):
 )
 def test_invalid_or_failed_junit_input_cannot_produce_a_release_pass(tmp_path, attrs, body):
     xml = tmp_path / "result.xml"
-    xml.write_text(f"<testsuite {attrs}>{body}</testsuite>")
+    xml.write_text(f"<testsuite {attrs}>{body}</testsuite>", encoding="utf-8")
     with pytest.raises(ValueError):
         runpy.run_path(str(TOOL))["pytest_release_counts"](xml)
 
@@ -111,11 +112,11 @@ def release(tmp_path):
     def write(name, data):
         path = tmp_path / name
         path.parent.mkdir(exist_ok=True)
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         return sha256(path.read_bytes()).hexdigest()
 
     xml = tmp_path / "result.xml"
-    xml.write_text('<testsuite tests="2" failures="0" errors="0" skipped="0"><testcase/></testsuite>')
+    xml.write_text('<testsuite tests="2" failures="0" errors="0" skipped="0"><testcase/></testsuite>', encoding="utf-8")
     totals = dict(tests=2, passed=2, skipped=0, errors=0, failures=0)
     write("R11/qualified.json", dict(manifest_sha256="manifest", run=12, attempt=1,
                                      pytest={"cp315": dict(xml=str(xml), regressions=totals)}))
@@ -174,7 +175,7 @@ def test_release_report(release, with_receipt):
     assert "[发行结算](<R23/budget-settlement.json>)" in report
     assert "| R11 资格 | 0:00:00.002 |" in report
     subprocess.run([sys.executable, "-I", "-B", TOOL, "report", *args], cwd=args[0], check=True)
-    assert args[2].read_text() == report
+    assert args[2].read_text(encoding="utf-8") == report
 
 
 @pytest.mark.parametrize("fields,index", [
@@ -263,13 +264,13 @@ def test_standard_library_report(release, optimized, with_receipt):
     args = release(CERT, INDEX) if with_receipt else release({}, {})
     result = run_blocked_report(args, optimized)
     assert result.returncode == 0, result.stderr
-    report = args[2].read_text()
+    report = args[2].read_text(encoding="utf-8")
     assert ("和性能回执及其摘要。" in report) is with_receipt
     assert ("本次发行按无性能回执路径签发。" in report) is not with_receipt
 
 
 def test_optimized_report_rejects_tampering(release):
-    assert not any(isinstance(node, ast.Assert) for node in ast.walk(ast.parse(TOOL.read_text())))
+    assert not any(isinstance(node, ast.Assert) for node in ast.walk(ast.parse(TOOL.read_text(encoding="utf-8"))))
     args = release({**CERT, "performance": {"changed": True}}, INDEX)
     result = run_blocked_report(args, optimized=True)
     assert result.returncode != 0
