@@ -211,3 +211,62 @@ def test_plugin_revalidates_diff_spellings(key):
     frame = pl.DataFrame({"stamp": [datetime(2024, 1, 1)]})
     with pytest.raises(pl.exceptions.PolarsError, match=key):
         frame.lazy().select(expr).collect_schema()
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize("column", [False, True])
+@pytest.mark.parametrize("ticks, row, arithmetic", [
+    ([-86400], 0, True),
+    ([0, -86400], 1, True),
+    ([0, None, 0, -86400, -86400], 3, True),
+    ([0, 86400], 0, False),
+    ([None, 0, None], 1, False),
+])
+def test_date_difference_computes_before_packing(sign, column, ticks, row, arithmetic):
+    # The scaled date is less than a day from the signed i128 boundary.
+    # Epoch minus this value fits i128 but cannot be packed into seconds.
+    y = np.datetime64(sign * 1587293649720097459, "1240619D")
+    other = np.full(len(ticks), y, dtype=y.dtype) if column else y
+    source = Pddt([None if t is None else sign * t for t in ticks], unit="s")
+    before = source.asi8.copy()
+    message = ("date difference overflow" if arithmetic else
+               "date is outside the requested unit; explicitly choose a coarser unit")
+    with pytest.raises(OverflowError) as caught:
+        source - other
+    assert str(caught.value) == f"Pddt.__sub__(): result[{row}]: {message}"
+    np.testing.assert_array_equal(source.asi8, before)
+
+
+def test_date_difference_missing_operand_cannot_mask_later_overflow():
+    y = np.datetime64(1587293649720097459, "1240619D")
+    other = np.array([y, "NaT", y], dtype=y.dtype)
+    source = Pddt([0, -86400, -86400], unit="s")
+    with pytest.raises(OverflowError) as caught:
+        source - other
+    assert str(caught.value) == "Pddt.__sub__(): result[2]: date difference overflow"
+    assert source.asi8.tolist() == [0, -86400, -86400]
+    assert np.isnat(other[1])
+
+
+def test_whole_hour_sentinel_precedes_later_tick_capacity_failure():
+    # Both failures belong to projection, even when only the second one
+    # exceeds the signed integer range inside the shared hour kernel.
+    source = Pddt([MIN + 3600, None, MIN + 1], unit="s")
+    with pytest.raises(OverflowError) as caught:
+        source - Delta(hours=1)
+    assert str(caught.value) == (
+        "Pddt.__sub__(): result[0]: date is outside the requested unit; "
+        "explicitly choose a coarser unit"
+    )
+    assert source.asi8.tolist() == [MIN + 3600, MIN, MIN + 1]
+
+
+def test_date_difference_mixed_domain_precedes_packing():
+    source = Pddt([2**63 - 1, 0], unit="s")
+    other = [datetime(1970, 1, 1), datetime(1970, 1, 1, tzinfo=timezone.utc)]
+    with pytest.raises(TypeError) as caught:
+        source - other
+    assert str(caught.value) == (
+        "Pddt.__sub__(): other[1]: cannot subtract timezone-aware and timezone-naive dates"
+    )
+    assert source.asi8.tolist() == [2**63 - 1, 0]
