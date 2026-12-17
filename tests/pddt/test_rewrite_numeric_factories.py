@@ -15,7 +15,7 @@ if sys.platform == "win32":
     _precise_clock.restype = None
 
     def system_time_ns():
-        """Use Rust's precise OS clock; Python3.12 time_ns is coarser on Windows."""
+        """Reassess removal when Windows CI confirms time_ns matches Rust's precision."""
         stamp = wintypes.FILETIME()
         _precise_clock(ctypes.byref(stamp))
         ticks = (stamp.dwHighDateTime << 32) | stamp.dwLowDateTime

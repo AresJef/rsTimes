@@ -60,7 +60,7 @@ replace the official stubs. The active source scope is explicit in
 The gate also accepts `--python-version 3.14` and `--python-version 3.15` for
 the two added language configurations. These are static language checks; they
 do not prove the runtime GIL state or replace installed t-wheel tests. CI runs
-the 3.12, 3.14, and 3.15 configurations separately against the installed package.
+the 3.13, 3.14, and 3.15 configurations separately against the installed package.
 
 ## Fixed frequencies with Polars and no pandas runtime
 

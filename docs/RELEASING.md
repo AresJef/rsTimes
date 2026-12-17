@@ -73,12 +73,13 @@ merge the expected exact head. Do not force-push main or use an admin bypass.
 Record the merge source commit and tree. The complete matrix is defined by
 `.github/native-matrix.json` and `release_matrix()`, not by a hand-copied table.
 Derive ordinary and free-threaded wheel counts from the approved platform
-and ABI combinations. Include one canonical sdist.
+and ABI combinations. For 1.1.2, expect 40 wheels and one canonical sdist.
+Check the `Verify complete native wheel and sdist bundle` job.
 
 Full CI installs the actual produced wheel in isolated environments. It checks
 the selected NumPy/pandas/Polars profiles, core-only and Polars-only roles,
 typing, stubs, examples, runtime behavior, independent representative
-sdist rebuilds and isolated frozen-oracle environments. Source-tree test
+sdist rebuilds and an isolated frozen-oracle environment on CPython 3.13 only. Source-tree test
 success is not an installation test. The exact final run/attempt must satisfy
 `release_candidate.validate_ci`; pilot or branch-only CI cannot qualify.
 
@@ -145,8 +146,9 @@ Starting with v1.1.2, release qualification does not require a benchmark run.
 Follow this subsection only when attaching performance evidence. Use the
 contract frozen for the measured version. Record the exact baseline artifacts,
 case/ABI set, sampling plan and acceptance limits in the versioned
-`.github/release-performance-contract.json`. Historical contracts apply only
-to their own measurements.
+`.github/release-performance-contract.json`. By default, omit this file. When attaching evidence,
+freeze the current contract there and archive it permanently under
+`docs/releases/<ver>/records/`. Historical contracts apply only to their own measurements.
 
 Reuse existing collectors and the same complete public expressions. Prepare
 controls and a fixed readiness pilot on the new actual artifacts, forecast
@@ -352,15 +354,16 @@ Use fresh absolute paths for `typing_evidence` and `docs_evidence`.
 ```bash
 oracle_package="${ORACLE_PACKAGE:?Set ORACLE_PACKAGE to the verified frozen cytimes package directory}"
 "$test_python" -I -B -m pytest "$project/tests/test_release_candidate.py" "$project/tests/test_release_b3_gate.py"
-"$typing_python" -I -B "$project/tools/check_typing.py" --full --python-version 3.12 \
-  --oracle-package "$oracle_package" --evidence-dir "$typing_evidence"
+for version in 3.13 3.14 3.15; do
+  "$typing_python" -I -B "$project/tools/check_typing.py" --full --python-version "$version" \
+    --oracle-package "$oracle_package" --evidence-dir "$typing_evidence/$version" || exit 1
+done
 "$test_python" -I -B "$project/tools/check_public_docs.py" --evidence-dir "$docs_evidence"
 ```
 
 The b3-specific test remains a historical regression. A future contract needs
 its own current positive/negative inputs rather than editing it to accept an
-old receipt. The existing CI also checks the approved 3.14 and 3.15 language
-views. Use the pinned Actionlint binary for all changed workflow files.
+old receipt. Use the pinned Actionlint binary for all changed workflow files.
 
 Return to the integration checkout. After review and the required checks,
 mark the approved PR ready with `gh pr ready "$release_pr"`. For an authorized

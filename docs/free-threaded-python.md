@@ -1,7 +1,7 @@
 # Free-threaded Python
 
-rsTimes 1.1.2 ships wheels for ordinary CPython
-3.12–3.15 and free-threaded CPython 3.14t / 3.15t. `Delta`, Parser / `Configs`,
+rsTimes 1.1.2 ships wheels for 64-bit CPython
+3.13–3.15 and free-threaded CPython 3.14t / 3.15t. `Delta`, Parser / `Configs`,
 `Pydt`, `Pddt`, and `Pldt` keep the same date semantics and public interfaces.
 See the [1.1.2 release notes](releases/v1.1.2.md) and the online
 [Free-threaded Python guide](https://aresjef.github.io/rsTimes/1.1.2/compatibility/free-threaded.html)
