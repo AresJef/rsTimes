@@ -270,3 +270,59 @@ def test_date_difference_mixed_domain_precedes_packing():
         "Pddt.__sub__(): other[1]: cannot subtract timezone-aware and timezone-naive dates"
     )
     assert source.asi8.tolist() == [2**63 - 1, 0]
+
+
+def assert_first_hour_capacity(source, delta, *, subtract=False):
+    before = source.asi8.copy()
+    entry = "__sub__" if subtract else "__add__"
+    with pytest.raises(OverflowError) as caught:
+        if subtract:
+            source - delta
+        else:
+            source + delta
+    assert str(caught.value) == (
+        f"Pddt.{entry}(): result[0]: date is outside the requested unit; "
+        "explicitly choose a coarser unit"
+    )
+    np.testing.assert_array_equal(source.asi8, before)
+
+
+@pytest.mark.parametrize("unit", ["s", "ms", "us"])
+@pytest.mark.parametrize("zone", [None, timezone.utc, timezone(timedelta(hours=8))])
+@pytest.mark.parametrize("subtract", [False, True])
+def test_fixed_hour_first_error_across_year_zero(unit, zone, subtract):
+    # The first year still fits i64 after movement, but its tick does not.
+    # A later year overflow must not replace the first row's capacity error.
+    second = "0000-01-02" if subtract else "0001-01-01"
+    source = Pddt(["0000-01-01", second], unit=unit, tz=zone)
+    delta = Delta(years=MIN if subtract else 2**63 - 1, hours=1)
+    assert_first_hour_capacity(source, delta, subtract=subtract)
+
+
+def test_fixed_hour_first_error_fractional_offset():
+    zone = timezone(timedelta(seconds=1, microseconds=500_000))
+    source = Pddt(["0000-01-01", "0001-01-01"], unit="us", tz=zone)
+    assert_first_hour_capacity(source, Delta(years=2**63 - 1, hours=1))
+
+
+def test_fixed_hour_first_error_negative_year():
+    source = Pddt([0, -62_167_305_600], unit="s")
+    assert_first_hour_capacity(source, Delta(years=MIN, hours=1))
+
+
+def test_fixed_hour_first_error_detached_with_nat():
+    ticks = np.full(20_000, MIN, dtype="i8")
+    ticks[0], ticks[-1] = -62_167_219_200, 0
+    source = Pddt(ticks, unit="s")
+    assert_first_hour_capacity(source, Delta(years=2**63 - 1, hours=1))
+    np.testing.assert_array_equal(source.asi8, ticks)
+
+
+@pytest.mark.parametrize("days", [106751, 106752])
+def test_date_scale_on_both_sides_of_signed_nanosecond_limit(days):
+    # The second multiplier needs the wide decoder even for a one-tick date.
+    dates = np.array([1, -1, MIN], dtype="i8").view(f"datetime64[{days}D]")
+    source = Pddt([0, 1, 2], unit="s")
+    result = source - dates
+    assert result.asi8.tolist() == [-days * 86400, 1 + days * 86400, MIN]
+    assert source.asi8.tolist() == [0, 1, 2]

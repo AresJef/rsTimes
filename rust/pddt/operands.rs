@@ -319,7 +319,7 @@ enum TickFailure {
     Pack(crate::precision::TickError),
 }
 
-/// Preserve the original two stages without storing intermediate coordinates.
+/// Date subtraction must report arithmetic failures before projection errors.
 /// A computation failure is definitive. Only a failed projection needs to
 /// inspect later nonmissing inputs for an earlier-stage failure.
 #[cold]
@@ -344,7 +344,7 @@ fn first_failure(
 
 /// Write native ticks into the unpublished result. Packing errors are raised
 /// only after the detached loop returns to the interpreter.
-fn write_ticks<'py>(
+fn write_ticks<'py, const TWO_STAGE: bool>(
     py: Python<'py>,
     data: &[u8],
     entry: &str,
@@ -364,8 +364,13 @@ fn write_ticks<'py>(
                 let value = if tick == i64::MIN {
                     tick
                 } else {
-                    let (result, different) =
-                        apply(i, tick).map_err(|error| first_failure(data, i, error, &apply))?;
+                    let (result, different) = apply(i, tick).map_err(|error| {
+                        if TWO_STAGE {
+                            first_failure(data, i, error, &apply)
+                        } else {
+                            (i, error)
+                        }
+                    })?;
                     changed |= different;
                     result
                 };
@@ -444,7 +449,7 @@ fn binary<'py, const DYNAMIC: bool>(
         (fixed, scalar_hours, &operand.values)
         && operand.callbacks.is_empty()
     {
-        let (packed, changed) = write_ticks(py, data, entry, false, |_, tick| {
+        let (packed, changed) = write_ticks::<false>(py, data, entry, false, |_, tick| {
             let result = crate::civil::apply_fixed_hours_tick(
                 tick,
                 unit,
@@ -453,12 +458,7 @@ fn binary<'py, const DYNAMIC: bool>(
                 hours,
                 sign as i64,
             )
-            .map_err(|error| match error {
-                crate::civil::FixedHoursError::Calendar(message) => TickFailure::Compute(message),
-                crate::civil::FixedHoursError::Capacity => {
-                    TickFailure::Pack(crate::precision::TickError::Capacity)
-                }
-            })?;
+            .map_err(TickFailure::Compute)?;
             if result == i64::MIN {
                 return Err(TickFailure::Pack(crate::precision::TickError::Capacity));
             }
@@ -470,7 +470,7 @@ fn binary<'py, const DYNAMIC: bool>(
         if let Column::Scalar(Value::Span(span)) = &operand.values
             && let Some(delta) = crate::civil::fixed_span_tick_delta(*span, unit, sign)
         {
-            let (packed, changed) = write_ticks(py, data, entry, false, |_, tick| {
+            let (packed, changed) = write_ticks::<false>(py, data, entry, false, |_, tick| {
                 let result = tick
                     .checked_add(delta)
                     .filter(|v| *v != i64::MIN)
@@ -486,7 +486,7 @@ fn binary<'py, const DYNAMIC: bool>(
                     |i| !matches!(operand.get(i), Value::Date(_, aware) if *aware != zone.is_some()),
                 ))
         {
-            let (packed, changed) = write_ticks(py, data, entry, selected != unit, |i, tick| {
+            let (packed, changed) = write_ticks::<true>(py, data, entry, selected != unit, |i, tick| {
                 let Value::Date(other, _) = operand.get(i) else {
                     return Ok((i64::MIN, true));
                 };
@@ -620,8 +620,8 @@ mod tests {
     use crate::precision::TickError;
 
     #[test]
-    fn calendar_failure_precedes_sentinel_collision_and_skips_nat() {
-        let ticks = [i64::MIN + 3600, i64::MIN, 0, 1, 2];
+    fn date_subtraction_overflow_precedes_packing_and_skips_nat() {
+        let ticks = [0, i64::MIN, 0, -86400, -86400];
         let data = ticks.map(i64::to_ne_bytes);
         let failure = first_failure(
             data.as_flattened(),
@@ -629,7 +629,7 @@ mod tests {
             TickFailure::Pack(TickError::Capacity),
             |row, _| match row {
                 2 => Err(TickFailure::Pack(TickError::Capacity)),
-                3 => Err(TickFailure::Compute("calendar overflow")),
+                3 => Err(TickFailure::Compute("date difference overflow")),
                 _ => {
                     panic!("must inspect only the valid suffix through the first computation error")
                 }
@@ -637,7 +637,7 @@ mod tests {
         );
         assert!(matches!(
             failure,
-            (3, TickFailure::Compute("calendar overflow"))
+            (3, TickFailure::Compute("date difference overflow"))
         ));
     }
 }

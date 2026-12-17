@@ -72,15 +72,6 @@ pub fn fixed_span_tick_delta(span_ns: i128, unit: Unit, sign: i128) -> Option<i6
     i64::try_from((span_ns / scale).checked_mul(sign)?).ok()
 }
 
-/// Keep calendar computation separate from final tick projection.
-#[derive(Debug)]
-pub enum FixedHoursError {
-    /// The calendar operation itself failed.
-    Calendar(&'static str),
-    /// The computed instant cannot fit the destination resolution.
-    Capacity,
-}
-
 /// Apply a prepared whole-hour shift at a fixed offset. Finer ticks cancel
 /// unchanged, including when the offset is a fraction of a source tick.
 #[inline]
@@ -91,7 +82,7 @@ pub fn apply_fixed_hours_tick(
     fields: &DeltaValue,
     hours: i64,
     sign: i64,
-) -> Result<i64, FixedHoursError> {
+) -> Result<i64, &'static str> {
     // Split at the source resolution before adding the offset. The remainder
     // is under an hour, so converting it to ns never scales the whole epoch.
     let per_hour = unit.ticks_per_second() as i64 * 3600;
@@ -103,21 +94,19 @@ pub fn apply_fixed_hours_tick(
     }
     // Even seconds at either i64 endpoint plus an i64 us offset use < 2^47 days.
     let source_day = wall_hour.div_euclid(24);
-    let [y, m, d] =
-        crate::calendar::from_ordinal(source_day + 719_163).map_err(FixedHoursError::Calendar)?;
+    let [y, m, d] = crate::calendar::from_ordinal(source_day + 719_163)?;
     let hour = wall_hour.rem_euclid(24);
     let (output, _) =
-        crate::calendar::apply_hours(fields, [y, m, d, hour, 0, 0, 0], sign, true, hours)
-            .map_err(FixedHoursError::Calendar)?;
+        crate::calendar::apply_hours(fields, [y, m, d, hour, 0, 0, 0], sign, true, hours)?;
     // A final ordinal outside i64 cannot fit even a seconds container.
     let day = crate::calendar::checked_ordinal_valid(output[0], output[1], output[2])
-        .map_err(|_| FixedHoursError::Capacity)?;
+        .map_err(|_| "date is outside the requested unit; explicitly choose a coarser unit")?;
     let days = i128::from(day) - 719_163 - i128::from(source_day);
     (days * 24 + i128::from(output[3] - hour))
         .checked_mul(i128::from(per_hour))
         .and_then(|delta| i128::from(tick).checked_add(delta))
         .and_then(|v| i64::try_from(v).ok())
-        .ok_or(FixedHoursError::Capacity)
+        .ok_or("date is outside the requested unit; explicitly choose a coarser unit")
 }
 
 /// Round a normalized clock once to even microseconds and return its day carry.
