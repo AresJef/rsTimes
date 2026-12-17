@@ -31,9 +31,10 @@ from .._native import (
     _pldt_scalar_callback,
     _pldt_transform,
 )
-from ..errors import _own_error, _raise_argument_context
-from .input import _NUMPY_DATE_CODES, _base_array, _pandas_timestamp_column
+from ..errors import _location_error, _own_error, _raise_argument_context
+from .input import _NUMPY_DATE_CODES, _arrow_input, _base_array, _pandas_timestamp_column
 from .pandas_interop import pandas_types as _pandas_types
+from .state import _named_result
 from .tz import _timezone_policy, prepare_timezone as _prepare_zone
 
 if TYPE_CHECKING:
@@ -79,7 +80,14 @@ def _component(value, entry, transform, field, parameter, names, *, eager=False)
         value = _plain_series(value)
         column = True
         if value.dtype.base_type() is not pl.Object:
-            return _pldt_component_column(value, transform, field, entry, eager), False
+            # Child field names also cross the Arrow C schema boundary.
+            if value.dtype.is_nested():
+                error = _own_error(TypeError(
+                    "requires integer fields, not Boolean/float/date/duration values; "
+                    "only optional selectors accept saved names"
+                ))
+                raise _location_error(error, entry, parameter)
+            return _pldt_component_column(_arrow_input(value), transform, field, entry, eager), False
     return _pldt_component_objects(value, column, transform, field, entry, eager)
 
 @overload
@@ -149,8 +157,14 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
                                             and mask is None and (options["policy"] is None or options["policy"]["ambiguous"] not in ("infer", "mask"))
                                             and cast(pl.Expr, source).meta.is_column())
         cls = type(owner._series) if isinstance(owner, _bindings.series) and isinstance(owner._series, _bindings.public) else type(owner) if isinstance(owner, _bindings.public) else _bindings.public
-        result = _pldt_transform(cast(pl.Series, source), cast("list[_PldtField]", args),
+        series = cast(pl.Series, source)
+        if series.dtype.is_nested():
+            raise _own_error(TypeError("requires a Datetime source; use parse/fromdate first for field replacement"))
+        carrier = _arrow_input(series)
+        result = _pldt_transform(carrier, cast("list[_PldtField]", args),
                                 _bindings.public if cls is _bindings.public else pl.Series, kind, entry, target, replace_zone, policy)
+        if carrier is not series:
+            result = _named_result(series, result, series.name)
         return result if cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
@@ -203,12 +217,11 @@ def _prepare_arithmetic(other, entry, subtract, reflected=False, named=False):
         if other.dtype.base_type() in (pl.Date, pl.Datetime, pl.Duration):
             if named:
                 raise _own_error(TypeError("requires actual Delta values"), "delta", other)
-            return _pldt_operand_column(other)
+            return _pldt_operand_column(_arrow_input(other))
+        if other.dtype.base_type() is pl.Null:
+            return _pldt_operand_column(_arrow_input(other), subtract, named)
         if other.dtype.base_type() is not pl.Object:
-            if other.dtype.base_type() is pl.Null:
-                return _pldt_operand_column(other, subtract, named)
-            else:
-                raise _own_error(TypeError("arithmetic columns require actual date/duration/Delta values"), "other", other)
+            raise _own_error(TypeError("arithmetic columns require actual date/duration/Delta values"), "other", other)
     return _pldt_operand_objects(other, column, subtract, reflected, named, entry)
 
 def _callback_arithmetic_result(result, entry):
@@ -244,7 +257,12 @@ def _binary_eager(owner, other, subtract=False, reflected=False, named=False):
             return NotImplemented
         cls = type(actual) if isinstance(actual, _bindings.public) else _bindings.public
         output = pl.Series if operand.kind == _op.OPERAND_DATE and not result_only else _bindings.public if cls is _bindings.public else pl.Series
-        result = _pldt_binary(source, operand, output, subtract, entry, result_only, pl.Series, _callback_arithmetic_result)
+        if source.dtype.is_nested():
+            raise _own_error(TypeError("requires a Date/Datetime source"))
+        carrier = _arrow_input(source)
+        result = _pldt_binary(carrier, operand, output, subtract, entry, result_only, pl.Series, _callback_arithmetic_result)
+        if carrier is not source:
+            result = _named_result(source, result, source.name)
         return result if output is _bindings.public or operand.kind == _op.OPERAND_DATE and not result_only else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "other", other)

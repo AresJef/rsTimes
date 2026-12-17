@@ -216,3 +216,90 @@ def test_concurrent_public_calls():
         assert list(pool.map(work, range(24))) == [[0, 0]] * 24
     if sysconfig.get_config_var("Py_GIL_DISABLED"):
         assert not sys._is_gil_enabled()
+
+
+def _operand_outcomes(source, operand):
+    """Read each stage independently, letting any non-Exception panic escape."""
+    outcomes = {}
+
+    def record(key, call):
+        try:
+            value = call()
+        except Exception as error:
+            outcomes[key] = (type(error), str(error))
+            return None
+        if isinstance(value, pl.DataFrame):
+            value = value.to_series()
+        if isinstance(value, pl.Series):
+            outcomes[key] = (value.name, value.dtype, value.to_physical().to_list(),
+                             value.is_null().to_list())
+        elif isinstance(value, pl.Expr):
+            outcomes[key] = pl.Expr
+        else:
+            outcomes[key] = value
+        return value
+
+    record("sub", lambda: source - operand)
+    record("add", lambda: source + operand)
+    record("rsub", lambda: operand - source)
+    record("radd", lambda: operand + source)
+    frame = pl.DataFrame(source)
+    for method in ("add_delta", "sub_delta"):
+        record(method, lambda: getattr(source.pldt, method)(operand))
+        expr = record(method + ".create", lambda: getattr(pl.col("d").pldt, method)(operand))
+        if expr is not None:
+            lazy = frame.lazy().select(expr)
+            record(method + ".schema", lazy.collect_schema)
+            record(method + ".select", lambda: frame.select(expr))
+            record(method + ".collect", lazy.collect)
+            record(method + ".streaming", lambda: lazy.collect(engine="streaming"))
+    return outcomes
+
+
+@pytest.mark.parametrize("size", [0, 2])
+@pytest.mark.parametrize("length", [0, 1, 2, 3])
+def test_null_operand_c_name_boundary(size, length):
+    source = Pldt([0, None][:size], unit="us", name="d")
+    operand = pl.Series("a\0b", [None] * length, dtype=pl.Null)
+    outcomes = _operand_outcomes(source, operand)
+    assert outcomes == _operand_outcomes(source, operand.rename("n"))
+    assert operand.name == "a\0b" and source.name == "d"
+    if size == length:
+        assert outcomes["sub"] == ("d", pl.Duration("us"), [None] * size, [True] * size)
+    if size == length == 0:
+        for method in ("add_delta", "sub_delta"):
+            assert outcomes[method + ".schema"] == pl.Schema({"d": pl.Datetime("us")})
+            for stage in ("select", "collect", "streaming"):
+                assert outcomes[method + "." + stage] == ("d", pl.Datetime("us"), [], [])
+
+
+@pytest.mark.parametrize("dtype", [pl.Date, pl.Datetime("us"), pl.Duration("us")])
+def test_temporal_operand_c_name_boundary(dtype):
+    source = Pldt([0, None], unit="us", name="d")
+    operand = pl.Series("a\0b", [1, None], dtype=dtype)
+    assert _operand_outcomes(source, operand) == _operand_outcomes(source, operand.rename("n"))
+    assert operand.name == "a\0b"
+    result = source - operand
+    assert result.name == "d" and result.is_null().to_list() == [False, True]
+
+
+def test_component_and_receiver_c_name_boundary():
+    source = Pldt([0, None], unit="us", name="d")
+    months = pl.Series("m\0x", [1, 2])
+    assert source.is_month(months).to_list() == [True, False]
+    check_expr(pl.DataFrame(source), pl.col("d").pldt.is_month(months),
+               pl.Series("d", [True, False]))
+    check_expr(pl.DataFrame(source), pl.col("d").pldt.replace(month=months), pl.Series(source))
+    assert months.name == "m\0x"
+    named = Pldt([0, None], unit="us", name="d\0x")
+    changed = named.pldt.replace(month=months)
+    assert type(changed) is Pldt and changed.name == named.name == "d\0x"
+    assert changed.to_physical().to_list() == [0, None]
+    assert (named - pl.Series([None, None])).name == named.name
+    for value in (pl.Series("x\0y", [[1], [2]]), pl.Series("x", [{"a\0b": 1}])):
+        with pytest.raises(TypeError) as exc:
+            source.is_month(value)
+        assert str(exc.value) == (
+            "Pldt.is_month(): month: requires integer fields, not Boolean/float/date/duration values; "
+            "only optional selectors accept saved names"
+        )
