@@ -55,6 +55,22 @@ def test_fields_and_query_shapes():
     check_expr(pl.DataFrame(source), pl.col("d").pldt.replace(day=None), pl.Series(source))
 
 
+@pytest.mark.parametrize(("unit", "scale"), [("ms", 1000), ("us", 10**6), ("ns", 10**9)])
+def test_calendar_predicate_runs_cross_chunks_and_bitmap_words(unit, scale):
+    midnight = -8 * 3600 * scale  # 1970-01-01 in UTC+08
+    dtype = pl.Datetime(unit, "Etc/GMT-8")
+    before = midnight - 1
+    chunks = [
+        pl.Series("d", [before] * 63 + [midnight], dtype=dtype),
+        pl.Series("d", [midnight + 1] * 128 + [before, midnight], dtype=dtype),
+    ]
+    source = pl.concat(chunks, rechunk=False)
+    assert source.n_chunks() == 2
+    expected = pl.Series("d", [False] * 63 + [True] * 129 + [False, True])
+    assert Pldt(source).is_year(1970).equals(expected)
+    check_expr(pl.DataFrame(source), pl.col("d").pldt.is_year(1970), expected)
+
+
 def test_expr_roles_and_aggregation():
     frame = pl.DataFrame({"d": pl.Series([0, 1], dtype=pl.Datetime("us")), "m": [1, 1]})
     expr = pl.col("d").pldt.is_month(pl.col("m").max())

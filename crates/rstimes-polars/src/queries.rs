@@ -3,6 +3,7 @@ use super::finish::{Failure, Kind};
 use crate::opcodes as op;
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
+use polars_core::utils::arrow::bitmap::BitmapBuilder;
 use rstimes_core::batch_shape::Column;
 use rstimes_core::zone::local::local_zone_rules;
 use serde::Deserialize;
@@ -230,13 +231,49 @@ fn single<const Q: u8>(
         if boolean { 0 } else { source.len() },
         source.null_count() == 0,
     );
-    // Predicates always append a bit, even for missing source rows. Polars
-    // writes packed values directly and never allocates validity in this case.
-    let mut flags = BooleanChunkedBuilder::new(
-        source.name().clone(),
-        if boolean { source.len() } else { 0 },
-    );
+    let mut flags = BitmapBuilder::with_capacity(if boolean { source.len() } else { 0 });
     let mut cached = None;
+    // With a fixed target and offset, the predicate is constant throughout
+    // each run of equal local dates. Flush the run directly as packed bits.
+    if boolean
+        && !clock
+        && Q != op::QUERY_IS_DST
+        && column.is_none()
+        && source.null_count() == 0
+        && let Some(local) = local
+        && matches!(source.dtype(), DataType::Datetime(..))
+    {
+        let datetime = source
+            .datetime()
+            .map_err(|e| Failure::new(Kind::Type, e.to_string()))?;
+        let mut start = 0;
+        let mut previous = None;
+        for (row, tick) in datetime
+            .physical()
+            .data_views()
+            .flatten()
+            .copied()
+            .enumerate()
+        {
+            let ordinal = local.ordinal(tick);
+            if let Some((day, flag)) = previous {
+                if day == ordinal {
+                    continue;
+                }
+                flags.extend_constant(row - start, flag);
+            }
+            let value = crate::calendar_query::date_fact::<Q>(ordinal, scalar, &mut cached)
+                .map_err(|error| Failure::from(error).at(row))?;
+            previous = Some((ordinal, value != 0));
+            start = row;
+        }
+        if let Some((_, flag)) = previous {
+            flags.extend_constant(source.len() - start, flag);
+        }
+        return Ok(
+            BooleanChunked::from_bitmap(source.name().clone(), flags.freeze()).into_series(),
+        );
+    }
     visit(source, |row, value| {
         let selected = if targeted(Q) {
             column.map_or(scalar, |values| values[row])
@@ -245,7 +282,7 @@ fn single<const Q: u8>(
         };
         let Some(tick) = value else {
             if boolean {
-                flags.append_value(false)
+                flags.push(false)
             } else {
                 integers.append_null()
             };
@@ -286,7 +323,7 @@ fn single<const Q: u8>(
         })()
         .map_err(|e| e.at(row))?;
         if boolean {
-            flags.append_value(value.is_some_and(|v| v != 0));
+            flags.push(value.is_some_and(|v| v != 0));
         } else if let Some(value) = value {
             integers.append_value(value)
         } else {
@@ -295,7 +332,7 @@ fn single<const Q: u8>(
         Ok(())
     })?;
     Ok(if boolean {
-        flags.finish().into_series()
+        BooleanChunked::from_bitmap(source.name().clone(), flags.freeze()).into_series()
     } else {
         integers.finish().into_series()
     })
