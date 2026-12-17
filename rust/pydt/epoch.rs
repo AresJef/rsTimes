@@ -12,26 +12,20 @@ use pyo3::types::PyTimeAccess;
 use pyo3::types::{PyDateTime, PyInt, PyString, PyType, PyTzInfo};
 use pyo3::{Borrowed, ffi};
 
-/// Split epoch microseconds into calendar fields using the shared ordinal decoder.
-pub(super) fn from_us(us: i64) -> PyResult<[i64; 7]> {
+/// Check the datetime year range before decoding or subtracting epoch ticks.
+pub(super) fn checked_ordinal(us: i64) -> PyResult<i64> {
     let ordinal = us.div_euclid(86_400_000_000) + 719_163;
     if !(1..=3_652_059).contains(&ordinal) {
         return Err(crate::error_context::overflow(
             "result is outside years 1 through 9999",
         ));
     }
-    let [y, m, d] =
-        crate::calendar::from_ordinal(ordinal).map_err(crate::error_context::overflow)?;
-    let t = us.rem_euclid(86_400_000_000);
-    Ok([
-        y,
-        m,
-        d,
-        t / 3_600_000_000,
-        t / 60_000_000 % 60,
-        t / 1_000_000 % 60,
-        t % 1_000_000,
-    ])
+    Ok(ordinal)
+}
+
+pub(super) fn from_us(us: i64) -> PyResult<[i64; 7]> {
+    crate::civil::microsecond_fields(checked_ordinal(us)?, us.rem_euclid(86_400_000_000))
+        .map_err(crate::error_context::overflow)
 }
 
 fn resolve_zone<'py>(tz: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {

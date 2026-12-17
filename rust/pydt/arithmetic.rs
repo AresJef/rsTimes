@@ -2,10 +2,10 @@
 
 use super::create::_pydt_from_calendar;
 use super::epoch::{epoch_microseconds, from_us};
+use super::fields::_pydt_stored_timezone;
 use super::fields::{_pydt_carrier, parts};
 use super::inputs::Integer;
 use super::movement::{result, shifted_days};
-use super::state::SUB;
 use super::timezone::utc_offset;
 use crate::boundary_count::{self, Bucket, TickBucket};
 use crate::epoch::{Unit, offset_us};
@@ -97,6 +97,14 @@ pub(super) fn _pydt_binary<'py>(
     }
     if subtract {
         if let Ok(date) = operand.cast::<PyDate>() {
+            if super::is_exact(value) && _pydt_stored_timezone(value).is_none() {
+                let days = crate::calendar::ordinal(
+                    i64::from(date.get_year()),
+                    i64::from(date.get_month()),
+                    i64::from(date.get_day()),
+                ) - 719_163;
+                return naive_difference(value, days * 86_400_000_000);
+            }
             let date = PyDateTime::new(
                 value.py(),
                 date.get_year(),
@@ -114,16 +122,10 @@ pub(super) fn _pydt_binary<'py>(
             let Some(parsed) = crate::parser::arithmetic_date(operand)? else {
                 return Ok(value.py().NotImplemented().into_bound(value.py()));
             };
-            let py = value.py();
-            let parsed = parsed.bind(py);
-            // This remains datetime's standard string-subtraction result rule.
-            let standard = SUB.get(py).ok_or_else(|| {
-                crate::error_context::runtime("datetime subtraction is unavailable")
-            })?;
-            return standard
-                .bind(py)
-                .call1((value, parsed))
-                .map_err(crate::error_context::external);
+            return crate::pydt_compare::_pydt_datetime_sub(
+                value,
+                parsed.bind(value.py()).cast::<PyDateTime>()?,
+            );
         }
     }
     _pydt_numpy(value, operand, subtract)
@@ -198,6 +200,11 @@ pub(crate) fn _pydt_numpy<'py>(
             },
         );
     }
+    if super::is_exact(value) && _pydt_stored_timezone(value).is_none() {
+        // Validate the original datetime range before subtracting in i64.
+        super::epoch::checked_ordinal(us)?;
+        return naive_difference(value, us);
+    }
     let other = {
         let f = from_us(us)?;
         PyDateTime::new(
@@ -211,15 +218,22 @@ pub(crate) fn _pydt_numpy<'py>(
             f[6] as u32,
             None,
         )?
-        .into_any()
     };
-    let method = SUB
-        .get(py)
-        .ok_or_else(|| crate::error_context::runtime("datetime arithmetic unavailable"))?;
-    method
-        .bind(py)
-        .call1((value, other))
-        .map_err(crate::error_context::external)
+    crate::pydt_compare::_pydt_datetime_sub(value, &other)
+}
+
+/// Both operands are within years 1..9999, so the difference fits i64 us.
+fn naive_difference<'py>(
+    value: &Bound<'py, PyDateTime>,
+    other: i64,
+) -> PyResult<Bound<'py, PyAny>> {
+    let us = epoch_microseconds(value, false)? - other;
+    Ok(crate::interop::standard_timedelta(
+        value.py(),
+        i128::from(us.div_euclid(86_400_000_000)),
+        us.rem_euclid(86_400_000_000) as u64,
+    )?
+    .into_any())
 }
 
 /// Apply the frozen boundary-count inclusive rule without datetime subtraction.
@@ -231,6 +245,18 @@ pub(super) fn _pydt_diff(
     absolute: bool,
     inclusive: &str,
 ) -> PyResult<i64> {
+    // A custom tzinfo can observe the type of its callback argument. Keep
+    // the parser's builtin carrier for that case only.
+    let carrier;
+    let other = if super::is_exact(other)
+        && !super::timezone::ordinary_zone(&_pydt_stored_timezone(other))
+        && !super::timezone::is_exact_zoneinfo(&_pydt_stored_timezone(other))
+    {
+        carrier = _pydt_carrier(other)?;
+        &carrier
+    } else {
+        other
+    };
     let off1 = offset_us(&utc_offset(value)?)?;
     let off2 = offset_us(&utc_offset(other)?)?;
     if off1.is_some() != off2.is_some() {

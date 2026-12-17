@@ -11,6 +11,7 @@ from . import _ExprIntegerInput, _ExprQuerySelection, _PLUGIN_PATH, _WIRE_VERSIO
 from .._core.polars_interop import plain_series as _plain_series
 from .._core.types import is_text
 from .._native import (
+    _DIFF_UNITS, _DIFF_INCLUSIVE,
     _bool_option, _pldt_diff, _pldt_diff_numpy, _pldt_diff_objects,
     _pldt_diff_objects_eager, _pldt_query, _pldt_query_clock,
 )
@@ -75,9 +76,9 @@ def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
             unit = str.__str__(unit)
         if type(inclusive) is not str:
             inclusive = str.__str__(inclusive)
-        if unit not in ("Y", "Q", "M", "W", "D", "h", "m", "min", "s", "ms", "us", "ns"):
+        if unit not in _DIFF_UNITS:
             raise _own_error(ValueError("unit must be Y/Q/M/W/D/h/m/min/s/ms/us/ns"), "unit", unit)
-        if inclusive not in ("one", "both", "neither"):
+        if inclusive not in _DIFF_INCLUSIVE:
             raise _own_error(ValueError("must be 'one', 'both' or 'neither'"), "inclusive", inclusive)
         expression = isinstance(owner, _bindings.expr)
         source = owner._expr if expression else _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)

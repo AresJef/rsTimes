@@ -96,6 +96,14 @@ fn _free_threaded_build() -> bool {
 /// Propagates type registration and descriptor installation errors.
 #[pymodule(gil_used = false)]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add(
+        "_DIFF_UNITS",
+        pyo3::types::PyTuple::new(module.py(), boundary_count::Bucket::SPELLINGS)?,
+    )?;
+    module.add(
+        "_DIFF_INCLUSIVE",
+        pyo3::types::PyTuple::new(module.py(), boundary_count::Inclusive::SPELLINGS)?,
+    )?;
     delta::configure_names(module.py());
     module.add_class::<delta::Delta>()?;
     numeric::configure(module)?;

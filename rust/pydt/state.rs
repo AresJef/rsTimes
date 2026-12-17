@@ -18,7 +18,6 @@ pub(super) static REGION_OFFSET: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 type RegionMethod = (Py<PyAny>, ffi::PyCFunction);
 pub(super) static REGION_METHODS: PyOnceLock<Option<[RegionMethod; 2]>> = PyOnceLock::new();
 pub(super) static UTC_REGIONS: PyOnceLock<Vec<Py<PyAny>>> = PyOnceLock::new();
-pub(super) static SUB: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(super) static TZINFO_FROMUTC: std::sync::OnceLock<ffi::PyCFunction> =
     std::sync::OnceLock::new();
 

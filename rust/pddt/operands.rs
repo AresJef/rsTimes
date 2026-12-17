@@ -1,6 +1,6 @@
 //! Once-read real temporal operands, kept native until one final result container.
 use super::arguments::Column;
-use super::common::{NS_DAY, pack};
+use super::common::{pack, pack_error, pack_tick};
 use crate::delta::Delta;
 use crate::epoch::{Unit, Zone};
 use crate::opcodes as op;
@@ -309,84 +309,52 @@ fn callback_date(
     }
 }
 
-/// A scalar whole-hour calendar shift preserves every finer source tick.
-/// Fixed offsets cancel in the final difference, including fractional seconds.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Prepared scalar calendar data and fixed-offset output boundary, without a new mode structure"
-)]
-fn fixed_hours<'py>(
+enum TickFailure {
+    Calendar(&'static str),
+    Pack(crate::precision::TickError),
+}
+
+/// Write native ticks into the unpublished result. Packing errors are raised
+/// only after the detached loop returns to the interpreter.
+fn write_ticks<'py>(
     py: Python<'py>,
     data: &[u8],
-    unit: Unit,
-    offset: i64,
-    fields: &crate::delta::value::DeltaValue,
-    hours: i64,
-    sign: i64,
     entry: &str,
+    mut changed: bool,
+    mut apply: impl FnMut(usize, i64) -> Result<(i64, bool), TickFailure> + Send,
 ) -> PyResult<(Bound<'py, PyBytes>, bool)> {
-    let mut changed = false;
-    let result = PyBytes::new_with(py, data.len(), |output| {
-        let fill = || {
+    let packed = PyBytes::new_with(py, data.len(), |output| {
+        super::buffer::run_native(py, data.len(), || {
             for (i, (input, out)) in data
                 .as_chunks::<8>()
                 .0
                 .iter()
-                .zip(output.as_chunks_mut::<8>().0.iter_mut())
+                .zip(output.as_chunks_mut::<8>().0)
                 .enumerate()
             {
                 let tick = i64::from_ne_bytes(*input);
                 let value = if tick == i64::MIN {
                     tick
                 } else {
-                    (|| {
-                    let wall = i128::from(tick) * unit.nanos() + i128::from(offset) * 1000;
-                    let source_day = wall.div_euclid(NS_DAY);
-                    // An i64 tick at s/ms/us/ns plus an i64 microsecond offset
-                    // gives |source_day| < 2^47. This source ordinal fits i64;
-                    // subsequent calendar movement and final ticks still check.
-                    let ordinal = (source_day + 719_163) as i64;
-                    let date = crate::calendar::from_ordinal(ordinal)?;
-                    let hour = (wall.rem_euclid(NS_DAY) / 3_600_000_000_000) as i64;
-                    let (output, _) = crate::calendar::apply_hours(
-                        fields,
-                        [date[0], date[1], date[2], hour, 0, 0, 0],
-                        sign,
-                        true,
-                        hours,
-                    )
-                    ?;
-                    let day = crate::civil::ordinal(
-                        i128::from(output[0]),
-                        output[1] as u8,
-                        output[2] as u8,
-                    )
-                    ? - 719_163;
-                    let movement = ((day - source_day) * 24 + i128::from(output[3] - hour))
-                        .checked_mul(3_600_000_000_000 / unit.nanos())
-                        .and_then(|delta| i128::from(tick).checked_add(delta));
-                    movement
-                        .and_then(|value| i64::try_from(value).ok())
-                        .filter(|value| *value != i64::MIN)
-                        .ok_or("date is outside the requested unit; explicitly choose a coarser unit")
-                })()
-                .map_err(|error| (i, error))?
+                    let (result, different) = apply(i, tick).map_err(|error| (i, error))?;
+                    changed |= different;
+                    result
                 };
-                changed |= value != tick;
-                out.copy_from_slice(&value.to_ne_bytes());
+                *out = value.to_ne_bytes();
             }
             Ok(())
-        };
-        super::buffer::run_native(py, data.len(), fill).map_err(|(i, error)| {
-            crate::error_context::location(
+        })
+        .map_err(|(i, error)| match error {
+            TickFailure::Pack(error) => pack_error(py, error, entry, i),
+            TickFailure::Calendar(message) => crate::error_context::location(
                 py,
-                crate::error_context::overflow(error),
+                crate::error_context::overflow(message),
                 entry,
                 &format!("result[{i}]"),
-            )
+            ),
         })
     })?;
-    Ok((result, changed))
+    Ok((packed, changed))
 }
 
 fn binary<'py, const DYNAMIC: bool>(
@@ -447,9 +415,54 @@ fn binary<'py, const DYNAMIC: bool>(
         (fixed, scalar_hours, &operand.values)
         && operand.callbacks.is_empty()
     {
-        let (packed, changed) =
-            fixed_hours(py, data, unit, offset, fields, hours, sign as i64, entry)?;
+        let (packed, changed) = write_ticks(py, data, entry, false, |_, tick| {
+            let result = crate::civil::apply_fixed_hours_tick(
+                tick,
+                unit,
+                offset,
+                fields,
+                hours,
+                sign as i64,
+            )
+            .map_err(TickFailure::Calendar)?;
+            if result == i64::MIN {
+                return Err(TickFailure::Pack(crate::precision::TickError::Capacity));
+            }
+            Ok((result, result != tick))
+        })?;
         return Ok((packed, unit.name(), false, changed));
+    }
+    if operand.callbacks.is_empty() {
+        if let Column::Scalar(Value::Span(span)) = &operand.values
+            && let Some(delta) = crate::civil::fixed_span_tick_delta(*span, unit, sign)
+        {
+            let (packed, changed) = write_ticks(py, data, entry, false, |_, tick| {
+                let result = tick
+                    .checked_add(delta)
+                    .filter(|v| *v != i64::MIN)
+                    .ok_or(TickFailure::Pack(crate::precision::TickError::Capacity))?;
+                Ok((result, delta != 0))
+            })?;
+            return Ok((packed, unit.name(), false, changed));
+        }
+        // Mixed Python columns must diagnose awareness before any packing error.
+        if operand.kind == op::OPERAND_DATE
+            && (operand.date_domain.is_some()
+                || (0..count).all(
+                    |i| !matches!(operand.get(i), Value::Date(_, aware) if *aware != zone.is_some()),
+                ))
+        {
+            let (packed, changed) = write_ticks(py, data, entry, selected != unit, |i, tick| {
+                let Value::Date(other, _) = operand.get(i) else {
+                    return Ok((i64::MIN, true));
+                };
+                let difference = (i128::from(tick) * unit.nanos())
+                    .checked_sub(*other)
+                    .ok_or(TickFailure::Pack(crate::precision::TickError::Capacity))?;
+                Ok((pack_tick(difference, selected, true).map_err(TickFailure::Pack)?, *other != 0))
+            })?;
+            return Ok((packed, selected.name(), true, changed));
+        }
     }
     let mut out = Vec::with_capacity(count);
     let mut changed = selected != unit;

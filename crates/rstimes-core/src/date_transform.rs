@@ -49,7 +49,8 @@ const fn bounded(parameter: &'static str, low: i64, high: i64) -> Role {
     }
 }
 
-const FIELDS: &[Role] = &[
+/// Ordered roles for field replacement and adjustment.
+pub const FIELDS: &[Role] = &[
     Role {
         optional: true,
         ..required("year")
@@ -76,7 +77,26 @@ const INCREMENTS: &[Role] = &[
     required("nanoseconds"),
 ];
 const OFFSET: Role = required("offset");
-const DAY: Role = bounded("day", 1, 31);
+const DAY: Role = FIELDS[2];
+/// Month position within a quarter.
+pub const QUARTER_MONTH: Role = bounded("month", 1, 3);
+/// Monday-based weekday selector.
+pub const WEEKDAY: Role = Role {
+    selector: Selector::Weekday,
+    ..bounded("weekday", 0, 6)
+};
+
+/// Resolve a one-based month in the source quarter.
+#[inline]
+pub fn quarter_month(month: i64, part: i64) -> i64 {
+    (month - 1) / 3 * 3 + part
+}
+
+/// Signed displacement within the current Monday-based week.
+#[inline]
+pub fn weekday_shift(current: i64, target: i64) -> i64 {
+    target - current
+}
 
 /// Look up the ordered component roles of a transform.
 pub const fn roles(kind: &str) -> Option<&'static [Role]> {
@@ -89,25 +109,15 @@ pub const fn roles(kind: &str) -> Option<&'static [Role]> {
                     OFFSET,
                     Role {
                         selector: Selector::Month,
-                        ..bounded("month", 1, 12)
+                        ..FIELDS[1]
                     },
                     DAY,
                 ]
             }
         }
-        b"quarter" => const { &[OFFSET, bounded("month", 1, 3), DAY] },
+        b"quarter" => const { &[OFFSET, QUARTER_MONTH, DAY] },
         b"month" => const { &[OFFSET, DAY] },
-        b"weekday" => {
-            const {
-                &[
-                    OFFSET,
-                    Role {
-                        selector: Selector::Weekday,
-                        ..bounded("weekday", 0, 6)
-                    },
-                ]
-            }
-        }
+        b"weekday" => const { &[OFFSET, WEEKDAY] },
         b"day" => const { &[OFFSET] },
         b"is_year" => const { &[required("year")] },
         b"is_quarter" => const { &[required("quarter")] },
@@ -349,7 +359,7 @@ pub fn moved_wall(
                 offset * 3,
                 0,
                 0,
-                get(1).map(|v| (date[1] - 1) / 3 * 3 + v),
+                get(1).map(|v| quarter_month(date[1], v)),
                 get(2),
             ),
             "month" => (offset, 0, 0, None, get(1)),
@@ -358,7 +368,10 @@ pub fn moved_wall(
                     .map_err(Error::Capacity)?;
                 (
                     0,
-                    offset * 7 + get(1).map_or(0, |v| i128::from(v - (ordinal - 1).rem_euclid(7))),
+                    offset * 7
+                        + get(1).map_or(0, |v| {
+                            i128::from(weekday_shift((ordinal - 1).rem_euclid(7), v))
+                        }),
                     0,
                     None,
                     None,

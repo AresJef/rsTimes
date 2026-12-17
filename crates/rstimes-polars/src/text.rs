@@ -3,7 +3,7 @@ use super::finish::{Failure, Kind, Rows, fields_nanos, read_strings};
 use super::zones::Policies;
 use crate::epoch::Unit;
 use crate::parser::config::{NativeRegion, NativeRules};
-use crate::parser::fields::{Lenient, Nano, Policy, Precision, Strict};
+use crate::parser::fields::{Lenient, Nano, Policy, Strict};
 use crate::parser::native;
 use crate::parser::text::UnicodeVersion;
 use crate::temporal_zone::{Zone, ZoneData};
@@ -280,21 +280,9 @@ fn parse_into<P: Policy>(
                 } else {
                     0
                 };
-                let (nanos, unit) = rstimes_core::civil::fields_nanos(
-                    parsed.completed.map(i64::from),
-                    i64::from(parsed.fields.fraction.tail()),
-                )
-                .map(|nanos| {
-                    (
-                        nanos,
-                        if parsed.fields.fraction.has_nanos() {
-                            Unit::Nanosecond
-                        } else {
-                            Unit::Microsecond
-                        },
-                    )
-                })
-                .map_err(|message| Failure::new(Kind::Capacity, message))?;
+                let (nanos, unit) =
+                    rstimes_core::civil::text_coordinates(parsed.completed, &parsed.fields)
+                        .map_err(|message| Failure::new(Kind::Capacity, message))?;
                 Ok((nanos, zone, unit))
             }
         };

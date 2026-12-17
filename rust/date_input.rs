@@ -4,7 +4,7 @@
 //! Its const sentinel policy applies only to bare numeric ticks: NumPy dates keep
 //! their own NaT semantics while Polars numeric input uses all signed64 values.
 use crate::epoch::{self, Options, Parsed, Unit, Zone};
-use crate::parser::fields::{Lenient, Nano, Policy, Precision, Strict};
+use crate::parser::fields::{Lenient, Nano, Policy, Strict};
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -215,21 +215,7 @@ pub(crate) fn text_fields<P: Policy>(
     finish_text(py, parsed, opts.ignoretz)
 }
 
-/// Project completed parser fields, keeping any real digits beyond microseconds.
-#[inline]
-pub(crate) fn text_coordinates<P: Policy>(
-    completed: [i32; 7],
-    fields: &crate::parser::fields::Fields<P>,
-) -> Result<(i128, Unit), &'static str> {
-    let nanos =
-        crate::civil::fields_nanos(completed.map(i64::from), i64::from(fields.fraction.tail()))?;
-    let unit = if fields.fraction.has_nanos() {
-        Unit::Nanosecond
-    } else {
-        Unit::Microsecond
-    };
-    Ok((nanos, unit))
-}
+pub(crate) use crate::civil::text_coordinates;
 
 /// Finish shared parsed fields without repeating recognition or building a date.
 #[inline]

@@ -3058,7 +3058,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         """
         try:
             try:
-                value = dtobj if type(dtobj) is datetime else _pydt_diff_input(dtobj)
+                value = dtobj if type(dtobj) is Pydt or type(dtobj) is datetime else _pydt_diff_input(dtobj)
             except Exception as error:
                 _raise_argument_context(error, "Pydt.diff", "dtobj", dtobj)
             return _pydt_diff(self, value, unit, absolute if type(absolute) is bool else _boolean(absolute, "Pydt.diff", "absolute"), inclusive)

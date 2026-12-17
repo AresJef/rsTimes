@@ -263,27 +263,13 @@ impl Delta {
                 "start is required for years, months or absolute fields",
             ));
         }
-        let floor = self.value.clock_ns() / 1000;
-        let rem = self.value.clock_ns() % 1000;
-        let micros = floor + u64::from(rem > 500 || (rem == 500 && !floor.is_multiple_of(2)));
+        let (carry, clock) = crate::civil::rounded_clock(self.value.clock_ns());
         let days = self
             .value
             .days
-            .checked_add(i64::from(micros == 86_400_000_000))
+            .checked_add(i64::from(carry))
             .ok_or_else(|| prepare::python_error(super::value::ValueError::Overflow))?;
-        if !(-999_999_999..=999_999_999).contains(&days) {
-            return Err(crate::error_context::overflow(
-                "duration is outside timedelta's supported range",
-            ));
-        }
-        let clock = if micros == 86_400_000_000 { 0 } else { micros };
-        PyDelta::new(
-            py,
-            days as i32,
-            (clock / 1_000_000) as i32,
-            (clock % 1_000_000) as i32,
-            false,
-        )
+        crate::interop::standard_timedelta(py, i128::from(days), clock)
     }
 }
 

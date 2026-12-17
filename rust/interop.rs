@@ -747,16 +747,27 @@ pub(crate) fn span_from_nanoseconds<'py>(
     py: Python<'py>,
     total: i128,
 ) -> PyResult<Bound<'py, PyDelta>> {
-    let quotient = total.div_euclid(1_000);
-    let remainder = total.rem_euclid(1_000);
-    let rounded = quotient + i128::from(remainder > 500 || (remainder == 500 && quotient % 2 != 0));
-    let days = rounded.div_euclid(86_400_000_000);
+    let (carry, clock) = crate::civil::rounded_clock(total.rem_euclid(86_400_000_000_000) as u64);
+    standard_timedelta(
+        py,
+        total.div_euclid(86_400_000_000_000) + i128::from(carry),
+        clock,
+    )
+}
+
+/// Construct a normalized duration after checking the final day capacity.
+#[inline]
+pub(crate) fn standard_timedelta(
+    py: Python<'_>,
+    days: i128,
+    clock: u64,
+) -> PyResult<Bound<'_, PyDelta>> {
     if !(-999_999_999..=999_999_999).contains(&days) {
         return Err(crate::error_context::overflow(
             "duration is outside timedelta's supported range",
         ));
     }
-    let clock = rounded.rem_euclid(86_400_000_000);
+
     PyDelta::new(
         py,
         days as i32,

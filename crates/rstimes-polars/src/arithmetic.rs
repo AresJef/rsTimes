@@ -281,11 +281,7 @@ pub fn calculate(
         return Err(operand_length_error());
     }
     if data.scalar && !return_only {
-        let value = &data.values[0];
-        let zone = arithmetic_zone(source)?;
-        return calculate_rows(source, unit, dtype, |_, tick| {
-            arithmetic_at(tick, value, zone.as_ref(), subtract)
-        });
+        return scalar_rows(source, unit, dtype, &data.values[0], subtract);
     }
     let values = data.values.as_slice();
     let zone = arithmetic_zone(source)?;
@@ -306,6 +302,78 @@ pub fn calculate(
     calculate_rows(source, unit, dtype, |row, tick| {
         arithmetic_at(tick, &values[row], zone.as_ref(), subtract)
     })
+}
+
+fn scalar_rows(
+    source: &Series,
+    unit: Unit,
+    dtype: DataType,
+    value: &Value,
+    subtract: bool,
+) -> Result<Series, Failure> {
+    let zone = arithmetic_zone(source)?;
+    let sign = if subtract { -1 } else { 1 };
+    let offset = zone.as_ref().map_or(Some(0), Zone::fixed_seconds);
+    if let (Value::Delta(fields), Some(seconds)) = (value, offset)
+        && let Some(hours) = rstimes_core::calendar::batch_hours(fields).or_else(|| {
+            // A relative month/year with no clock is also an integral hour shift.
+            (fields.clock_ns() == 0
+                && (fields.months() != 0 || fields.years != 0)
+                && !fields.absolute().replaces_clock())
+            .then_some(0)
+        })
+    {
+        return tick_rows(source, dtype, |tick, row| {
+            crate::civil::apply_fixed_hours_tick(
+                tick,
+                unit,
+                i64::from(seconds) * 1_000_000,
+                fields,
+                hours,
+                sign,
+            )
+            // Preserve the wide kernel's cancellation and exact error on exceptional rows.
+            .or_else(|_| {
+                let ns = i128::from(tick) * unit.nanos();
+                let changed = one(ns, value, zone.as_ref(), subtract, false)?
+                    .ok_or_else(|| Failure::new(Kind::Runtime, "missing scalar Delta"))?;
+                project(changed, unit, row)
+            })
+        });
+    }
+    if let Value::Span(span) = value
+        && let Some(delta) = crate::civil::fixed_span_tick_delta(*span, unit, i128::from(sign))
+    {
+        return tick_rows(source, dtype, |tick, row| {
+            tick.checked_add(delta).ok_or_else(|| {
+                Failure::new(
+                    Kind::Capacity,
+                    "result exceeds int64 capacity at the chosen unit; use as_unit explicitly",
+                )
+                .at(row)
+            })
+        });
+    }
+    calculate_rows(source, unit, dtype, |_, tick| {
+        arithmetic_at(tick, value, zone.as_ref(), subtract)
+    })
+}
+
+fn tick_rows(
+    source: &Series,
+    dtype: DataType,
+    mut apply: impl FnMut(i64, usize) -> Result<i64, Failure>,
+) -> Result<Series, Failure> {
+    let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+    super::input::visit_ticks(source, |row, tick| {
+        output.append_option(
+            tick.map(|v| apply(v, row))
+                .transpose()
+                .map_err(|error| error_at_row(error, row))?,
+        );
+        Ok(())
+    })?;
+    typed_result(output.finish(), dtype)
 }
 
 fn arithmetic_zone(source: &Series) -> Result<Option<Zone>, Failure> {
@@ -492,11 +560,7 @@ pub fn pldt_delta(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
         if let Some(delta) = kwargs.scalar_value()? {
             let source = &inputs[0];
             let (unit, dtype) = delta_meta(source.dtype())?;
-            let zone = arithmetic_zone(source)?;
-            let delta = Value::Delta(delta);
-            calculate_rows(source, unit, dtype, |_, tick| {
-                arithmetic_at(tick, &delta, zone.as_ref(), kwargs.subtract)
-            })
+            scalar_rows(source, unit, dtype, &Value::Delta(delta), kwargs.subtract)
         } else {
             delta_column(&inputs[0], &inputs[1], kwargs.subtract)
         }

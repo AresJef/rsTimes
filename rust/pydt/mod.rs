@@ -18,7 +18,7 @@ mod timezone;
 use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDateTime, PyType};
-use state::{DATETIME_NEW, REGION_OFFSET, SUB, UTC_REGIONS, ZONEINFO, ZONEINFO_KEY};
+use state::{DATETIME_NEW, REGION_OFFSET, UTC_REGIONS, ZONEINFO, ZONEINFO_KEY};
 
 pub(crate) use calendar::lookup_selector;
 pub(crate) use create::{_pydt_from_instant, try_from_fields, try_pytz_copy};
@@ -84,14 +84,6 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
             }
         }
         Ok(zones)
-    })?;
-    crate::python_cache::get_or_prepare(&SUB, module.py(), || -> PyResult<_> {
-        Ok(module
-            .py()
-            .get_type::<PyDateTime>()
-            .getattr("__sub__")
-            .map_err(crate::error_context::external)?
-            .unbind())
     })?;
     module.add_function(wrap_pyfunction!(calendar::_pydt_name_matches, module)?)?;
     module.add_function(wrap_pyfunction!(calendar::_pydt_iso, module)?)?;

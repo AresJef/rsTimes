@@ -8,6 +8,8 @@ from .delta import Delta as Delta
 from .parser import Configs as Configs, parse as parse, parse_str as parse_str, parse_to_epoch as parse_to_epoch
 from .parser import parse_to_integer as parse_to_integer, parse_to_float as parse_to_float
 
+_DIFF_UNITS: tuple[str, ...]
+_DIFF_INCLUSIVE: tuple[str, ...]
 _DateT = TypeVar("_DateT", bound=datetime)
 _SeriesT = TypeVar("_SeriesT", bound=pl.Series)
 _Unit: TypeAlias = Literal["s", "ms", "us", "ns"]
