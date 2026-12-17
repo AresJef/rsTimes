@@ -345,17 +345,21 @@ pub(super) fn _pydt_utcfromtimestamp<'py>(
 pub(super) fn _pydt_fromtimestamp<'py>(
     class: &Bound<'py, PyType>,
     value: &Bound<'py, PyAny>,
-    target: &Bound<'py, PyAny>,
-    strip: bool,
+    zone: &Bound<'py, PyAny>,
+    local_timezone: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = class.py();
     let us = timestamp_us(value)?;
     let utc_fields = checked_fields(us)?;
     let utc = PyTzInfo::utc(py)?;
-    let zone = if strip {
-        py.None().into_bound(py)
+    // Resolving local time can publish a process-wide identity. Only a
+    // validated UTC instant needs that choice.
+    let local_zone;
+    let target = if zone.is_none() {
+        local_zone = local_timezone.call0()?;
+        &local_zone
     } else {
-        target.clone()
+        zone
     };
     if crate::date_input::standard_fixed(target) {
         let fields = if target.is(utc) {
@@ -367,13 +371,13 @@ pub(super) fn _pydt_fromtimestamp<'py>(
                 })?;
             checked_fields(us + i128::from(offset))?
         };
-        return instant_result(class, fields, &zone, false);
+        return instant_result(class, fields, zone, false);
     }
     if super::is_exact_zoneinfo(target) {
         let carrier = super::timezone::wall_carrier(py, utc_fields, target)?;
         let local = target.call_method1("fromutc", (carrier,))?;
         let local = local.cast::<PyDateTime>()?;
-        return instant_result(class, parts(local), &zone, local.get_fold());
+        return instant_result(class, parts(local), zone, local.get_fold());
     }
     let carrier = super::timezone::wall_carrier(py, utc_fields, utc.as_any())?;
     super::timezone::_pydt_convert(&carrier, target, None, false, false, Some(class))?

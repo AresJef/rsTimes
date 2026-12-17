@@ -2,7 +2,10 @@
 from datetime import datetime, timedelta, timezone, tzinfo
 from decimal import Decimal
 from fractions import Fraction
+import os
 import random
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -217,3 +220,84 @@ def test_selector_iteration_failure_is_original():
         Pldt([0, 1]).is_month(Names())
     assert caught.value is error
     assert "month[1]" in " ".join(error.__notes__)
+
+
+@pytest.mark.parametrize("initial", ["UTC", "rsTimes/AbsentLocal"])
+def test_invalid_timestamp_does_not_choose_local_zone(initial):
+    pytest.importorskip("pandas")
+    pytest.importorskip("polars")
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", __file__],
+        env={**os.environ, "TZ": initial}, capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def _check_first_local_use():
+    from rstimes import Pddt, Pldt, _native
+    import rstimes.pydt as module
+
+    calls = []
+    resolve = module._local_timezone
+
+    def traced_local():
+        calls.append("local")
+        return resolve()
+
+    module._local_timezone = traced_local
+    failure = LookupError("numeric callback")
+
+    class BadIndex:
+        def __index__(self):
+            calls.append("index")
+            raise failure
+
+    class BadFloat:
+        def __float__(self):
+            calls.append("float")
+            raise failure
+
+    assert _native._local_timezone_identity() is None
+    for value, expected in (
+        (True, TypeError), (np.bool_(True), TypeError), (None, TypeError),
+        ("bad", TypeError), (b"1", TypeError), (bytearray(b"1"), TypeError),
+        (memoryview(b"123.5"), TypeError), (float("nan"), ValueError),
+        (float("inf"), OverflowError), (-float("inf"), OverflowError),
+        (253402300800, OverflowError), (-62135596801, OverflowError),
+        (253402300800.0, OverflowError), (-62135596801.0, OverflowError),
+        (2**126, OverflowError), (1e300, OverflowError),
+    ):
+        with pytest.raises(expected):
+            Pydt.fromtimestamp(value)
+        assert _native._local_timezone_identity() is None
+    assert not calls
+    for value in (BadIndex(), BadFloat()):
+        with pytest.raises(LookupError) as caught:
+            Pydt.fromtimestamp(value)
+        assert caught.value is failure
+        assert _native._local_timezone_identity() is None
+    assert calls == ["index", "float"]
+
+    if os.environ["TZ"] == "rsTimes/AbsentLocal":
+        with pytest.raises(ValueError, match="AbsentLocal"):
+            Pydt.fromtimestamp(0)
+        assert calls.pop() == "local"
+        assert _native._local_timezone_identity() is None
+
+    os.environ["TZ"] = "Asia/Shanghai"
+    wall = datetime(1970, 1, 1)
+    assert Pddt([wall], unit="us").timestamp().tolist() == [-28800.0]
+    assert Pldt([wall], unit="us").timestamp().to_list() == [-28800.0]
+    assert _native._local_timezone_identity() == "Asia/Shanghai"
+
+    class Epoch:
+        def __index__(self):
+            calls.append("epoch")
+            return 0
+
+    assert Pydt.fromtimestamp(Epoch()) == datetime(1970, 1, 1, 8)
+    assert calls == ["index", "float", "epoch", "local"]
+
+
+if __name__ == "__main__":
+    _check_first_local_use()

@@ -719,10 +719,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-three-epoch-inputs
         """
         try:
-            zone = _timezone(tz)
-            if zone is None:
-                return _pydt_fromtimestamp(cls, ts, _local_timezone(), True)
-            return _pydt_fromtimestamp(cls, ts, zone, False)
+            return _pydt_fromtimestamp(cls, ts, _timezone(tz), _local_timezone)
         except Exception as error:
             _raise_argument_context(error, "Pydt.fromtimestamp", "arguments", None)
 
