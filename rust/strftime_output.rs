@@ -1,9 +1,11 @@
 //! Host adapters around the shared pure fractional output plan.
 use crate::parser::text::{CharacterRead, TextView};
-use crate::strftime_plan::{Plan, SystemFormat};
+use crate::strftime_plan::{Directives, Plan, SystemFormat};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyAny, PyDateTime, PyDict, PyList, PyString, PyTimeAccess, PyTzInfoAccess};
+use pyo3::types::{
+    PyAny, PyDateAccess, PyDateTime, PyDict, PyList, PyString, PyTimeAccess, PyTzInfoAccess,
+};
 
 static STANDARD: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(crate) fn standard(py: Python<'_>) -> PyResult<&Py<PyAny>> {
@@ -51,11 +53,19 @@ pub(crate) fn system_format<'py>(
     date: [i64; 3],
 ) -> PyResult<Bound<'py, PyAny>> {
     let [year, month, day] = date;
+    let iso = local_iso_year(year, month, day)?;
+    python_format(py, plan.system_format(nanos, digits, year, iso))
+}
+
+fn local_iso_year(year: i64, month: i64, day: i64) -> PyResult<i64> {
     let ordinal = crate::calendar::checked_ordinal(year, month, day)
         .map_err(crate::error_context::overflow)?;
-    let iso = crate::calendar_query::iso_at(year, ordinal)
-        .map_err(crate::error_context::calendar_query_error)?;
-    match plan.system_format(nanos, digits, year, iso[0]) {
+    Ok(crate::calendar_query::iso_at(year, ordinal)
+        .map_err(crate::error_context::calendar_query_error)?[0])
+}
+
+fn python_format(py: Python<'_>, format: SystemFormat) -> PyResult<Bound<'_, PyAny>> {
+    match format {
         SystemFormat::Utf8(text) => Ok(PyString::new(py, &text).into_any()),
         SystemFormat::Codepoints(points) => {
             crate::parser::text::unicode(py, &points).map(Bound::into_any)
@@ -69,6 +79,75 @@ fn has_surrogate(text: &Bound<'_, PyString>) -> bool {
         && (0..view.len()).any(|i| char::from_u32(CharacterRead::get(&view, i)).is_none())
 }
 
+fn format_ordinary<'py>(
+    value: &Bound<'py, PyDateTime>,
+    format: &Bound<'py, PyAny>,
+    points: impl Iterator<Item = u32> + Clone,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = value.py();
+    let directives = Directives::scan(points.clone()).map_err(crate::error_context::value_error)?;
+    let tz = value.get_tzinfo();
+    if directives.native
+        && tz.as_ref().is_none_or(|z| {
+            crate::date_input::standard_fixed(z) || crate::pydt::is_exact_zoneinfo(z)
+        })
+    {
+        let rendered = Plan::render_native_streaming(
+            points.clone(),
+            crate::pydt::parts(value),
+            6,
+            |code, out| {
+                if let Some(zone) = &tz {
+                    if code == b'z' {
+                        if let Some(us) = crate::epoch::offset_us(&crate::pydt::utc_offset(value)?)?
+                        {
+                            Plan::write_offset(out, us);
+                        }
+                    } else {
+                        let name = zone
+                            .call_method1("tzname", (value,))
+                            .map_err(crate::error_context::external)?;
+                        if !name.is_none() {
+                            let text = name.cast::<PyString>()?;
+                            if has_surrogate(text) {
+                                return Ok(false);
+                            }
+                            out.push_str(text.to_str()?);
+                        }
+                    }
+                }
+                Ok(true)
+            },
+            crate::error_context::value_error,
+        )?;
+        if let Some(text) = rendered {
+            return Ok(PyString::new(py, &text).into_any());
+        }
+    }
+    let prepared = if directives.rewrite {
+        let year = i64::from(value.get_year());
+        let iso_year = if directives.iso_year {
+            local_iso_year(
+                year,
+                i64::from(value.get_month()),
+                i64::from(value.get_day()),
+            )?
+        } else {
+            year
+        };
+        let adjusted =
+            Plan::system_format_points(points, value.get_microsecond() * 1000, 6, year, iso_year)
+                .map_err(crate::error_context::value_error)?;
+        python_format(py, adjusted)?
+    } else {
+        format.clone()
+    };
+    standard(py)?
+        .bind(py)
+        .call1((value, prepared))
+        .map_err(crate::error_context::external)
+}
+
 #[pyfunction]
 fn _pydt_strftime<'py>(
     value: &Bound<'py, PyDateTime>,
@@ -80,46 +159,12 @@ fn _pydt_strftime<'py>(
         && crate::pydt::is_exact(value)
         && let Ok(text) = format.cast::<PyString>()
     {
-        let tz = value.get_tzinfo();
-        if tz.as_ref().is_none_or(|z| {
-            crate::date_input::standard_fixed(z) || crate::pydt::is_exact_zoneinfo(z)
-        }) {
-            let view = TextView::new(text);
-            let wall = rstimes_core::civil::fields_nanos(crate::pydt::parts(value), 0)
-                .map_err(crate::error_context::overflow)?;
-            let rendered = Plan::render_native_streaming(
-                (0..view.len()).map(|i| CharacterRead::get(&view, i)),
-                wall,
-                6,
-                |code, out| {
-                    if let Some(zone) = &tz {
-                        if code == b'z' {
-                            if let Some(us) =
-                                crate::epoch::offset_us(&crate::pydt::utc_offset(value)?)?
-                            {
-                                Plan::write_offset(out, us);
-                            }
-                        } else {
-                            let name = zone
-                                .call_method1("tzname", (value,))
-                                .map_err(crate::error_context::external)?;
-                            if !name.is_none() {
-                                let text = name.cast::<PyString>()?;
-                                if has_surrogate(text) {
-                                    return Ok(false);
-                                }
-                                out.push_str(text.to_str()?);
-                            }
-                        }
-                    }
-                    Ok(true)
-                },
-                crate::error_context::value_error,
-            )?;
-            if let Some(text) = rendered {
-                return Ok(PyString::new(py, &text).into_any());
-            }
-        }
+        let view = TextView::new(text);
+        return format_ordinary(
+            value,
+            format,
+            (0..view.len()).map(|i| CharacterRead::get(&view, i)),
+        );
     }
     let context = _strftime_prepare(format)?;
     let tuple = value

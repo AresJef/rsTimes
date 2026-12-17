@@ -59,7 +59,7 @@ def test_single_calendar_protocol(mode, monkeypatch):
     ]:
         calls.clear()
         assert value.strftime(fmt) == expected
-        assert calls == [value]
+        assert len(calls) == 1 and calls[0] is value
 
     failure = LookupError("calendar")
 
@@ -70,6 +70,53 @@ def test_single_calendar_protocol(mode, monkeypatch):
     with pytest.raises(LookupError) as observed:
         value.strftime("%Y-%m-%d")
     assert observed.value is failure
+
+
+@pytest.mark.parametrize("year, month, day", [(1, 1, 1), (2024, 1, 1), (2024, 12, 30)])
+def test_mixed_calendar_and_iso_year(year, month, day):
+    plain = datetime(year, month, day)
+    value = Pydt(year, month, day)
+    iso = plain.isocalendar()
+    weekday = plain.strftime("%a")
+    assert value.strftime("%A") == plain.strftime("%A")
+    assert value.strftime("%Y-%m-%d %a") == f"{year:04}-{month:02}-{day:02} {weekday}"
+    assert value.strftime("%G-W%V %a") == f"{iso.year:04}-W{iso.week:02} {weekday}"
+    assert value.strftime("%%Y %%G %a") == f"%Y %G {weekday}"
+    assert value.strftime("\ud800%a %Y") == f"\ud800{weekday} {year:04}"
+
+
+def test_mixed_summer_zone_and_fraction():
+    zone = ZoneInfo("America/New_York")
+    value = Pydt(2024, 7, 1, 12, microsecond=123456, tzinfo=zone)
+    weekday = datetime(2024, 7, 1).strftime("%a")
+    assert value.strftime("%Y %a %z %Z %f%.3f%.0f") == f"2024 {weekday} -0400 EDT 123456.123"
+
+
+def test_mixed_zone_callbacks_use_original_receiver():
+    calls = []
+
+    class Spy(tzinfo):
+        def dst(self, dt):
+            calls.append(("dst", dt))
+            return timedelta(0)
+
+        def utcoffset(self, dt):
+            calls.append(("offset", dt))
+            return timedelta(hours=1)
+
+        def tzname(self, dt):
+            calls.append(("name", dt))
+            return "\ud800%Y"
+
+    value = Pydt(1, 1, 1, tzinfo=Spy())
+    weekday = datetime(1, 1, 1).strftime("%a")
+    calls.clear()
+    assert value.strftime("%Y %a") == f"0001 {weekday}"
+    assert len(calls) == 1 and calls[0][0] == "dst" and calls[0][1] is value
+    calls.clear()
+    assert value.strftime("%Y %a %z %Z %Z") == f"0001 {weekday} +0100 \ud800%Y \ud800%Y"
+    assert sorted(name for name, _ in calls) == ["dst", "name", "offset"]
+    assert all(receiver is value for _, receiver in calls)
 
 
 def test_dynamic_dst_and_stored_fraction():

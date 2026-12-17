@@ -2,7 +2,32 @@
 use crate::opcodes as op;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
-const FIELDS: &[u8] = b"YymdHIMSjwuUWGVzZ%";
+
+/// The plan decoder and both streaming passes recognize the same numeric fields.
+#[inline]
+fn native_field(code: u8) -> bool {
+    matches!(
+        code,
+        b'Y' | b'y'
+            | b'm'
+            | b'd'
+            | b'H'
+            | b'I'
+            | b'M'
+            | b'S'
+            | b'j'
+            | b'w'
+            | b'u'
+            | b'U'
+            | b'W'
+            | b'G'
+            | b'V'
+            | b'z'
+            | b'Z'
+            | b'%'
+    )
+}
+
 fn precision(chars: &mut impl Iterator<Item = u32>) -> Result<u8, &'static str> {
     match (
         chars
@@ -15,6 +40,85 @@ fn precision(chars: &mut impl Iterator<Item = u32>) -> Result<u8, &'static str> 
         _ => Err("fraction precision must use exactly %.0f through %.9f"),
     }
 }
+
+/// Columns already have a wall tick. A decomposed row need not convert its
+/// fields to a tick and immediately recover the same fields from that tick.
+#[derive(Clone, Copy)]
+enum LocalTime<'a> {
+    Wall(i128),
+    Parts(&'a [i64; 7]),
+}
+
+impl LocalTime<'_> {
+    #[inline]
+    fn fact<const Q: u8>(
+        self,
+        cache: &mut Option<crate::calendar_query::DayFactCache>,
+    ) -> Result<i64, crate::calendar_query::Error> {
+        use crate::calendar_query::{Error, date_fact, fact};
+        let fields = match self {
+            Self::Wall(wall) => return fact::<Q>(wall, None, cache),
+            Self::Parts(fields) => fields,
+        };
+        match Q {
+            op::QUERY_YEAR => Ok(fields[0]),
+            op::QUERY_MONTH => Ok(fields[1]),
+            op::QUERY_DAY => Ok(fields[2]),
+            op::QUERY_HOUR => Ok(fields[3]),
+            op::QUERY_MINUTE => Ok(fields[4]),
+            op::QUERY_SECOND => Ok(fields[5]),
+            _ => {
+                let ordinal = crate::calendar::checked_ordinal(fields[0], fields[1], fields[2])
+                    .map_err(Error::Capacity)?;
+                date_fact::<Q>(ordinal, None, cache)
+            }
+        }
+    }
+}
+
+/// Directive requirements for a single row, without allocating a node plan.
+pub struct Directives {
+    /// All fields can be rendered without a system formatter.
+    pub native: bool,
+    /// The system formatter needs a rewritten format.
+    pub rewrite: bool,
+    /// A bare ISO year must be expanded using the local date.
+    pub iso_year: bool,
+}
+
+impl Directives {
+    /// Classify escaped percents and precision syntax before rendering any fields.
+    pub fn scan(mut chars: impl Iterator<Item = u32>) -> Result<Self, &'static str> {
+        let mut result = Self {
+            native: true,
+            rewrite: false,
+            iso_year: false,
+        };
+        while let Some(point) = chars.next() {
+            if point != 37 {
+                if char::from_u32(point).is_none() {
+                    result.native = false;
+                }
+                continue;
+            }
+            match chars.next().and_then(|c| u8::try_from(c).ok()) {
+                Some(b'G') => {
+                    result.iso_year = true;
+                    result.rewrite = true;
+                }
+                Some(b'Y' | b'f') => result.rewrite = true,
+                Some(b'.') => {
+                    precision(&mut chars)?;
+                    result.rewrite = true;
+                }
+                Some(code) if native_field(code) => {}
+                _ => result.native = false,
+            }
+        }
+        Ok(result)
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 enum Node {
     Literal(String),
@@ -44,6 +148,13 @@ impl SystemFormat {
         match self {
             Self::Utf8(out) => out.push_str(value),
             Self::Codepoints(out) => out.extend(value.chars().map(u32::from)),
+        }
+    }
+    fn push_point(&mut self, point: u32) {
+        if let Some(c) = char::from_u32(point) {
+            self.push(c);
+        } else {
+            self.push_points(&[point]);
         }
     }
     fn push_points(&mut self, value: &[u32]) {
@@ -116,7 +227,7 @@ impl Plan {
                         dot: true,
                     });
                 }
-            } else if c <= 127 && FIELDS.contains(&(c as u8)) {
+            } else if c <= 127 && native_field(c as u8) {
                 nodes.push(Node::Field(c as u8));
             } else if let Some(c) = char::from_u32(c) {
                 nodes.push(Node::System(format!("%{c}")));
@@ -150,7 +261,7 @@ impl Plan {
                 Node::Fraction { digits, dot } if *digits > 9 || (*digits == 0 && *dot) => {
                     return Err("invalid fraction preparation".into());
                 }
-                Node::Field(code) if !FIELDS.contains(code) => {
+                Node::Field(code) if !native_field(*code) => {
                     return Err("invalid prepared numeric format".into());
                 }
                 _ => {}
@@ -213,6 +324,43 @@ impl Plan {
             width = usize::from(digits)
         );
     }
+    /// Expand a single system format without materializing a vector of nodes.
+    pub fn system_format_points(
+        mut chars: impl Iterator<Item = u32>,
+        nanos: u32,
+        default: u8,
+        year: i64,
+        iso_year: i64,
+    ) -> Result<SystemFormat, &'static str> {
+        let mut out = SystemFormat::Utf8(String::with_capacity(chars.size_hint().0 + 8));
+        while let Some(point) = chars.next() {
+            if point != 37 {
+                out.push_point(point);
+                continue;
+            }
+            let Some(code) = chars.next() else {
+                out.push('%');
+                break;
+            };
+            match u8::try_from(code) {
+                Ok(b'Y') => crate::format::temporal_output::write_signed_year(&mut out, year),
+                Ok(b'G') => crate::format::temporal_output::write_signed_year(&mut out, iso_year),
+                Ok(b'f') => Self::fraction(&mut out, nanos, 0, false, default),
+                Ok(b'.') => {
+                    let digits = precision(&mut chars)?;
+                    if digits != 0 {
+                        Self::fraction(&mut out, nanos, digits, true, default);
+                    }
+                }
+                _ => {
+                    out.push('%');
+                    out.push_point(code);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Prepare the adjusted format for the system formatter.
     #[inline]
     pub fn system_format(&self, nanos: u32, default: u8, year: i64, iso_year: i64) -> SystemFormat {
@@ -261,15 +409,16 @@ impl Plan {
             }
         }
     }
+    #[inline]
     fn field(
         code: u8,
-        wall: i128,
+        local: LocalTime<'_>,
         offset: Option<i64>,
         name: Option<&str>,
         out: &mut String,
         cache: &mut Option<crate::calendar_query::DayFactCache>,
     ) -> Result<(), crate::calendar_query::Error> {
-        use crate::calendar_query::{Error, fact};
+        use crate::calendar_query::Error;
         macro_rules! number {
             ($value:expr,$width:expr) => {{
                 crate::format::temporal_output::push_padded_digits::<$width>(out, ($value) as u64);
@@ -278,35 +427,29 @@ impl Plan {
         match code {
             b'Y' | b'G' => {
                 let value = if code == b'Y' {
-                    fact::<{ op::QUERY_YEAR }>(wall, None, cache)?
+                    local.fact::<{ op::QUERY_YEAR }>(cache)?
                 } else {
-                    fact::<{ op::QUERY_ISO_YEAR }>(wall, None, cache)?
+                    local.fact::<{ op::QUERY_ISO_YEAR }>(cache)?
                 };
                 crate::format::temporal_output::write_signed_year(out, value);
             }
-            b'y' => number!(
-                fact::<{ op::QUERY_YEAR }>(wall, None, cache)?.rem_euclid(100),
-                2
-            ),
-            b'm' => number!(fact::<{ op::QUERY_MONTH }>(wall, None, cache)?, 2),
-            b'd' => number!(fact::<{ op::QUERY_DAY }>(wall, None, cache)?, 2),
-            b'H' => number!(fact::<{ op::QUERY_HOUR }>(wall, None, cache)?, 2),
+            b'y' => number!(local.fact::<{ op::QUERY_YEAR }>(cache)?.rem_euclid(100), 2),
+            b'm' => number!(local.fact::<{ op::QUERY_MONTH }>(cache)?, 2),
+            b'd' => number!(local.fact::<{ op::QUERY_DAY }>(cache)?, 2),
+            b'H' => number!(local.fact::<{ op::QUERY_HOUR }>(cache)?, 2),
             b'I' => {
-                let hour = fact::<{ op::QUERY_HOUR }>(wall, None, cache)? % 12;
+                let hour = local.fact::<{ op::QUERY_HOUR }>(cache)? % 12;
                 number!(if hour == 0 { 12 } else { hour }, 2);
             }
-            b'M' => number!(fact::<{ op::QUERY_MINUTE }>(wall, None, cache)?, 2),
-            b'S' => number!(fact::<{ op::QUERY_SECOND }>(wall, None, cache)?, 2),
-            b'j' => number!(fact::<{ op::QUERY_DAY_OF_YEAR }>(wall, None, cache)?, 3),
-            b'w' => number!(
-                (fact::<{ op::QUERY_WEEKDAY }>(wall, None, cache)? + 1) % 7,
-                1
-            ),
-            b'u' => number!(fact::<{ op::QUERY_WEEKDAY }>(wall, None, cache)? + 1, 1),
-            b'V' => number!(fact::<{ op::QUERY_ISO_WEEK }>(wall, None, cache)?, 2),
+            b'M' => number!(local.fact::<{ op::QUERY_MINUTE }>(cache)?, 2),
+            b'S' => number!(local.fact::<{ op::QUERY_SECOND }>(cache)?, 2),
+            b'j' => number!(local.fact::<{ op::QUERY_DAY_OF_YEAR }>(cache)?, 3),
+            b'w' => number!((local.fact::<{ op::QUERY_WEEKDAY }>(cache)? + 1) % 7, 1),
+            b'u' => number!(local.fact::<{ op::QUERY_WEEKDAY }>(cache)? + 1, 1),
+            b'V' => number!(local.fact::<{ op::QUERY_ISO_WEEK }>(cache)?, 2),
             b'U' | b'W' => {
-                let yday = fact::<{ op::QUERY_DAY_OF_YEAR }>(wall, None, cache)?;
-                let wd = fact::<{ op::QUERY_WEEKDAY }>(wall, None, cache)?;
+                let yday = local.fact::<{ op::QUERY_DAY_OF_YEAR }>(cache)?;
+                let wd = local.fact::<{ op::QUERY_WEEKDAY }>(cache)?;
                 let wd = if code == b'U' { (wd + 1) % 7 } else { wd };
                 number!((yday + 6 - wd) / 7, 2);
             }
@@ -325,17 +468,19 @@ impl Plan {
         }
         Ok(())
     }
-    /// Stream a single row. A missing result requests the system adapter.
+    /// Stream validated local year, month, day, hour, minute, second and microsecond.
+    /// A missing result requests the system adapter.
     /// Zone text is requested only when the corresponding directive occurs.
     pub fn render_native_streaming<E>(
         mut chars: impl Iterator<Item = u32>,
-        wall: i128,
+        fields: [i64; 7],
         default: u8,
         mut zone: impl FnMut(u8, &mut String) -> Result<bool, E>,
         invalid: impl Fn(&'static str) -> E,
     ) -> Result<Option<String>, E> {
         let mut out = String::with_capacity(chars.size_hint().0);
         let mut cache = None;
+        let nanos = (fields[6] * 1000) as u32;
         while let Some(point) = chars.next() {
             if point != 37 {
                 let Some(c) = char::from_u32(point) else {
@@ -348,23 +493,11 @@ impl Plan {
                 return Ok(None);
             };
             match code {
-                b'f' => Self::fraction(
-                    &mut out,
-                    wall.rem_euclid(1_000_000_000) as u32,
-                    0,
-                    false,
-                    default,
-                ),
+                b'f' => Self::fraction(&mut out, nanos, 0, false, default),
                 b'.' => {
                     let digits = precision(&mut chars).map_err(&invalid)?;
                     if digits != 0 {
-                        Self::fraction(
-                            &mut out,
-                            wall.rem_euclid(1_000_000_000) as u32,
-                            digits,
-                            true,
-                            default,
-                        );
+                        Self::fraction(&mut out, nanos, digits, true, default);
                     }
                 }
                 b'z' | b'Z' => {
@@ -372,11 +505,18 @@ impl Plan {
                         return Ok(None);
                     }
                 }
-                c if FIELDS.contains(&c) => Self::field(c, wall, None, None, &mut out, &mut cache)
-                    .map_err(|e| match e {
-                        crate::calendar_query::Error::Capacity(m)
-                        | crate::calendar_query::Error::Internal(m) => invalid(m),
-                    })?,
+                c if native_field(c) => Self::field(
+                    c,
+                    LocalTime::Parts(&fields),
+                    None,
+                    None,
+                    &mut out,
+                    &mut cache,
+                )
+                .map_err(|e| match e {
+                    crate::calendar_query::Error::Capacity(m)
+                    | crate::calendar_query::Error::Internal(m) => invalid(m),
+                })?,
                 _ => return Ok(None),
             }
         }
@@ -452,7 +592,9 @@ impl Plan {
                 Node::System(_) | Node::Codepoints(_) => {
                     return Err(Error::Internal("system formats require the eager adapter"));
                 }
-                Node::Field(code) => Self::field(*code, wall, offset, name, out, &mut cache)?,
+                Node::Field(code) => {
+                    Self::field(*code, LocalTime::Wall(wall), offset, name, out, &mut cache)?
+                }
             }
         }
         Ok(())
