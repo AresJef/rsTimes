@@ -397,12 +397,18 @@ pub(crate) fn argument_text<'a>(
 }
 
 #[cold]
-fn invalid_unicode(text: &Bound<'_, pyo3::types::PyString>, parameter: &str) -> PyResult<PyErr> {
+pub(crate) fn unicode_preview(text: &Bound<'_, pyo3::types::PyString>) -> PyResult<String> {
     use crate::parser::text::{CharacterRead, TextView, unicode};
     let py = text.py();
     let view = TextView::new(text);
     let fragment = unicode(py, &CharacterRead::range(&view, 0, view.len().min(96)))?;
-    let preview = helper(py, 5)?.call1((fragment, view.len()))?;
+    helper(py, 5)?.call1((fragment, view.len()))?.extract()
+}
+
+#[cold]
+fn invalid_unicode(text: &Bound<'_, pyo3::types::PyString>, parameter: &str) -> PyResult<PyErr> {
+    let py = text.py();
+    let preview = unicode_preview(text)?;
     let error = value_error("contains an unpaired surrogate");
     let contextual =
         helper(py, 2)?.call1((error.value(py), "", parameter, py.None(), true, preview))?;

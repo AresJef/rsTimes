@@ -115,6 +115,10 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(calendar::_pydt_leaps, module)?)?;
     module.add_function(wrap_pyfunction!(state::_pydt_register, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_copy_datetime, module)?)?;
+    module.add_function(wrap_pyfunction!(epoch::_pydt_fromtimestamp, module)?)?;
+    module.add_function(wrap_pyfunction!(epoch::_pydt_utcfromtimestamp, module)?)?;
+    module.add_function(wrap_pyfunction!(epoch::_pydt_utcnow, module)?)?;
+    module.add_function(wrap_pyfunction!(epoch::_pydt_from_isoformat, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_from_instant, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_copy_date, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_combine, module)?)?;

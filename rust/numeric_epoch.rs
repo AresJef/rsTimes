@@ -102,3 +102,35 @@ pub(crate) fn timedelta_nanoseconds(value: &Bound<'_, PyDelta>) -> i128 {
     (i128::from(value.get_days()) * 86_400 + i128::from(value.get_seconds())) * 1_000_000_000
         + i128::from(value.get_microseconds()) * 1_000
 }
+
+/// Preserve exact integer seconds and separate them from binary rounding.
+pub(crate) enum ScalarSeconds {
+    Integer(i128),
+    Float(f64),
+}
+
+pub(crate) fn read_scalar_seconds(value: &Bound<'_, PyAny>) -> PyResult<ScalarSeconds> {
+    let invalid =
+        || crate::error_context::type_error("ts requires numeric seconds, excluding booleans");
+    if crate::numeric::is_bool(value)
+        || value.is_none()
+        || value.is_instance_of::<PyString>()
+        || value.is_instance_of::<PyBytes>()
+        || value.is_instance_of::<PyByteArray>()
+    {
+        return Err(invalid());
+    }
+    if crate::py_ffi::has_index(value) {
+        return crate::numeric::index_i128(value).map(ScalarSeconds::Integer);
+    }
+    if let Ok(number) = value.cast::<pyo3::types::PyFloat>() {
+        return Ok(ScalarSeconds::Float(number.value()));
+    }
+    if !crate::py_ffi::has_float(value) {
+        return Err(invalid());
+    }
+    value
+        .extract::<f64>()
+        .map(ScalarSeconds::Float)
+        .map_err(crate::error_context::external)
+}

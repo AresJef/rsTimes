@@ -61,6 +61,19 @@ impl TickScale {
     }
 }
 
+/// Scale the exact binary value once, rounding halfway cases to even microseconds.
+pub fn float_seconds_rounded_us(value: f64) -> Result<i128, FloatEpochError> {
+    crate::delta::fixed::BinaryTerm::scaled(value, 1_000_000)
+        .and_then(|term| term.rounded(0))
+        .map_err(|_| {
+            if value.is_nan() {
+                FloatEpochError::NaN
+            } else {
+                FloatEpochError::Capacity
+            }
+        })
+}
+
 /// Scalar epoch conversion has a distinct NaN rejection from date-missing input.
 #[derive(Clone, Copy, Debug)]
 pub enum FloatEpochError {

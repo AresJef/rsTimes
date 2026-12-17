@@ -49,13 +49,13 @@ pub(super) fn _pydt_name_matches(
     };
     // Extract the integer before reading the stored field, preserving __index__.
     let token = match token.cast::<pyo3::types::PyString>() {
-        Ok(text) => text.to_str()?,
+        Ok(text) => text,
         Err(_) => {
             let expected = token.extract::<Integer>()?;
             return Ok(actual() == expected.0);
         }
     };
-    let selected = lookup_selector(value.py(), token, weekday).map_err(|error| {
+    let selected = crate::date_input::lookup_selector_py(token, weekday).map_err(|error| {
         crate::error_context::location(
             value.py(),
             error,

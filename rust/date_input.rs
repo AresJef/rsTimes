@@ -63,6 +63,21 @@ pub(crate) use crate::py_ffi::has_index;
 
 use crate::py_ffi::has_float;
 
+/// Decode stored selector text before any automatic UTF-8 extraction.
+pub(crate) fn lookup_selector_py(text: &Bound<'_, PyString>, weekday: bool) -> PyResult<i32> {
+    // Leave the location unset until the caller knows the actual row.
+    match text.to_str() {
+        Ok(token) => crate::pydt::lookup_selector(text.py(), token, weekday),
+        Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(text.py()) => {
+            Err(crate::error_context::value_error(format!(
+                "name {} contains an unpaired surrogate",
+                crate::error_context::unicode_preview(text)?,
+            )))
+        }
+        Err(error) => Err(error),
+    }
+}
+
 impl ScalarClass {
     fn read(value: &Bound<'_, PyAny>) -> PyResult<Self> {
         if missing(value) {

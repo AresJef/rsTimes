@@ -72,17 +72,11 @@ def test_product_ready_real_boolean_is_still_not_epoch_seconds(entry,value):
 
 
 @pytest.mark.parametrize("value", (Decimal("1.5"),Fraction(3,2)))
-def test_product_ready_seconds_coercion_does_not_expand_timestamp_domain(value):
-    assert Pydt.fromseconds(value)==datetime(1970,1,1,0,0,1,500000)
-    for entry in ("fromtimestamp","utcfromtimestamp"):
-        # The mature datetime call remains this ABI's independent authority.
-        try:expected=datetime.fromtimestamp(value,timezone.utc)
-        except Exception as error:
-            with pytest.raises(type(error)):
-                Pydt.fromtimestamp(value,timezone.utc) if entry=="fromtimestamp" else Pydt.utcfromtimestamp(value)
-        else:
-            actual=Pydt.fromtimestamp(value,timezone.utc) if entry=="fromtimestamp" else Pydt.utcfromtimestamp(value)
-            assert actual==expected
+def test_numeric_factories_accept_real_seconds_protocols(value):
+    expected = datetime(1970, 1, 1, 0, 0, 1, 500000)
+    assert Pydt.fromseconds(value) == expected
+    assert Pydt.fromtimestamp(value, timezone.utc) == expected.replace(tzinfo=timezone.utc)
+    assert Pydt.utcfromtimestamp(value) == expected.replace(tzinfo=timezone.utc)
 
 
 @pytest.mark.parametrize("entry", ("fromseconds","fromtimestamp","utcfromtimestamp"))

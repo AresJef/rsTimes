@@ -25,6 +25,8 @@ impl std::fmt::Display for Error {
 pub struct NativeParsed {
     /// Parsed local nanoseconds since the epoch.
     pub nanos: i128,
+    /// A local 24:00 was carried into the following date.
+    pub end_of_day: bool,
     /// Source precision required to store the coordinate.
     pub unit: Unit,
     /// Optional signed offset in microseconds.
@@ -93,6 +95,7 @@ fn clock(
     position: &mut usize,
     precision: u32,
 ) -> Result<(i64, i64, usize), Error> {
+    let start = *position;
     let hour = digits(input, position, 2)?;
     let mut minute = 0;
     let mut second = 0;
@@ -111,9 +114,10 @@ fn clock(
             compact_seconds = true;
         }
     }
-    if hour > 23 || minute > 59 || second > 59 {
+    if hour > 24 || minute > 59 || second > 59 {
         return Err(invalid());
     }
+    let fields_len = *position - start;
     let seconds = (hour * 60 + minute) * 60 + second;
     let next = input.get(*position);
     let (part, count) = if matches!(next, 46 | 44) {
@@ -125,13 +129,41 @@ fn clock(
     } else {
         (0, 0)
     };
+    // Inspect even digits beyond retained precision before carrying midnight.
+    if hour == 24
+        && (fields_len < 4
+            || minute != 0
+            || second != 0
+            || (count != 0
+                && (fields_len < 6 || (*position - count..*position).any(|i| input.get(i) != 48))))
+    {
+        return Err(invalid());
+    }
     Ok((seconds, part, count))
 }
 
 /// Decode one complete ISO factory value into local native fields and timezone.
 pub fn read_native(input: &impl CharacterRead) -> Result<NativeParsed, Error> {
+    let parsed = read_native_with(input, true)?;
+    if parsed.end_of_day {
+        return Err(invalid());
+    }
+    Ok(parsed)
+}
+
+/// Decode ISO syntax, optionally giving complete extended years precedence.
+pub fn read_native_with(
+    input: &impl CharacterRead,
+    wide_year: bool,
+) -> Result<NativeParsed, Error> {
     let mut run = 0;
     let year = digits(input, &mut run, 4)?;
+    if !wide_year {
+        if year == 0 {
+            return Err(invalid());
+        }
+        return read_date(input, run, year);
+    }
     if !digit(input.get(run)) {
         return read_date(input, run, year);
     }
@@ -192,6 +224,11 @@ fn read_date(
         position += 1;
         let week = digits(input, &mut position, 2)?;
         return read_week(input, position, year, week, dashed);
+    }
+    // A second dash after MM rules out an ordinal date. Do not scan the
+    // month twice before decoding a delimited calendar date.
+    if dashed && input.get(position + 2) == 45 {
+        return read_calendar(input, position, year, true);
     }
     let remaining = (position..input.len())
         .take(4)
@@ -303,11 +340,13 @@ fn read_tail(
 ) -> Result<NativeParsed, Error> {
     let mut nanos = (i128::from(ordinal) - 719_163) * 86_400_000_000_000;
     let mut unit = Unit::Microsecond;
+    let mut end_of_day = false;
     let mut offset = None;
     if position < input.len() {
         // Exactly one separator code point; the view retains its input owner.
         position += 1;
         let (seconds, part, count) = clock(input, &mut position, 9)?;
+        end_of_day = seconds == 86_400;
         nanos += i128::from(seconds * 1_000_000_000 + part);
         if count > 6 {
             unit = Unit::Nanosecond;
@@ -321,6 +360,9 @@ fn read_tail(
                 let negative = input.get(position) == 45;
                 position += 1;
                 let (seconds, part, _) = clock(input, &mut position, 6)?;
+                if seconds >= 86_400 {
+                    return Err(invalid());
+                }
                 let value = seconds * 1_000_000 + part;
                 offset = Some(if negative { -value } else { value });
             }
@@ -332,6 +374,7 @@ fn read_tail(
     }
     Ok(NativeParsed {
         nanos,
+        end_of_day,
         unit,
         offset,
     })

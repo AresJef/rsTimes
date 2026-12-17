@@ -458,7 +458,7 @@
       "file": "src/rstimes/pydt.py",
       "line_at_review": 686,
       "symbol": "fromtimestamp",
-      "statement": "def fromtimestamp(cls, ts: int | float, tz: _dt.tzinfo | str | None=None) -> Self:",
+      "statement": "def fromtimestamp(cls, ts: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],

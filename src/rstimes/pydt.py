@@ -37,6 +37,7 @@ from ._native import (
     _pydt_copy_datetime,
     _pydt_copy_date,
     _pydt_from_instant,
+    _pydt_from_isoformat, _pydt_fromtimestamp, _pydt_utcfromtimestamp, _pydt_utcnow,
     _pydt_combine,
     _pydt_calendar_date,
     _pydt_repr_fields,
@@ -440,7 +441,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         """
         try:
             if cls is Pydt:
-                return cast("Self", _pydt_from_instant(datetime.now(timezone.utc)))
+                return _pydt_utcnow(cls)
             try:
                 return cls.fromdatetime(datetime.now(timezone.utc))
             except Exception as error:
@@ -683,7 +684,7 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.frommicroseconds", "arguments", None)
 
     @classmethod
-    def fromtimestamp(cls, ts: int | float, tz: _dt.tzinfo | str | None=None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY041; see tests/typing/pyright_exceptions.json.
+    def fromtimestamp(cls, ts: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY041; see tests/typing/pyright_exceptions.json.
         """Convert a POSIX timestamp (seconds since UTC epoch) to tz or naive local time.
 
         Unlike fromseconds, fromtimestamp interprets ts as a UTC instant and
@@ -691,7 +692,7 @@ class Pydt(_PydtBase, _CalendarMethods):
 
         Parameters
         ----------
-        ts : int | float
+        ts : SupportsFloat | SupportsIndex
             POSIX seconds since 1970-01-01T00:00:00Z. Booleans and strings are
             rejected.
         tz : datetime.tzinfo | str | None, default None
@@ -708,10 +709,9 @@ class Pydt(_PydtBase, _CalendarMethods):
         TypeError
             ts is a bool or not numeric, or tz has an unsupported type.
         ValueError
-            ts is NaN, the decoded year is outside 1..9999, or tz is invalid.
+            ts is NaN, tz is invalid or local timezone data is unavailable.
         OverflowError
-            ts is out of range for the platform timestamp conversion (exact
-            boundary is platform-dependent).
+            ts is infinite or the UTC or converted date falls outside years 1..9999.
 
         Examples
         --------
@@ -719,31 +719,20 @@ class Pydt(_PydtBase, _CalendarMethods):
         https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-three-epoch-inputs
         """
         try:
-            if issubclass(type(ts), _BOOL_TYPES):
-                raise _own_error(TypeError("must be numeric; boolean values are not accepted"), "ts", ts)
-            if cls is Pydt:
-                factory = datetime.fromtimestamp
-                zone = _timezone(tz)
-                if zone is None or type(zone) is timezone or type(zone) is ZoneInfo:
-                    return cast("Self", _pydt_from_instant(factory(ts, zone)))
-                return cast("Self", _pydt_convert(factory(ts, timezone.utc), zone, output_class=cls))
             zone = _timezone(tz)
-            if zone is None or type(zone) is timezone or type(zone) is ZoneInfo:
-                try:
-                    return cls.fromdatetime(datetime.fromtimestamp(ts, zone))
-                except Exception as error:
-                    raise _external_error(error)
-            return cast("Self", _pydt_convert(datetime.fromtimestamp(ts, timezone.utc), zone, output_class=cls))
+            if zone is None:
+                return _pydt_fromtimestamp(cls, ts, _local_timezone(), True)
+            return _pydt_fromtimestamp(cls, ts, zone, False)
         except Exception as error:
             _raise_argument_context(error, "Pydt.fromtimestamp", "arguments", None)
 
     @classmethod
-    def utcfromtimestamp(cls, ts: int | float) -> Self:
+    def utcfromtimestamp(cls, ts: SupportsFloat | SupportsIndex) -> Self:
         """Convert a POSIX timestamp to an aware UTC Pydt.
 
         Parameters
         ----------
-        ts : int | float
+        ts : SupportsFloat | SupportsIndex
             POSIX seconds since 1970-01-01T00:00:00Z. Booleans and strings are
             rejected.
 
@@ -757,20 +746,12 @@ class Pydt(_PydtBase, _CalendarMethods):
         TypeError
             ts is a bool or not numeric.
         ValueError
-            ts is NaN or the decoded year is outside 1..9999.
+            ts is NaN.
         OverflowError
-            ts is out of range for the platform timestamp conversion (exact
-            boundary is platform-dependent).
+            ts is infinite or the UTC or converted date falls outside years 1..9999.
         """
         try:
-            if issubclass(type(ts), _BOOL_TYPES):
-                raise _own_error(TypeError("must be numeric; boolean values are not accepted"), "ts", ts)
-            if cls is Pydt:
-                return cast("Self", _pydt_from_instant(datetime.fromtimestamp(ts, timezone.utc)))
-            try:
-                return cls.fromdatetime(datetime.fromtimestamp(ts, timezone.utc))
-            except Exception as error:
-                raise _external_error(error)
+            return _pydt_utcfromtimestamp(cls, ts)
         except Exception as error:
             _raise_argument_context(error, "Pydt.utcfromtimestamp", "arguments", None)
 
@@ -778,7 +759,9 @@ class Pydt(_PydtBase, _CalendarMethods):
     def fromisoformat(cls, dtstr: str) -> Self:
         """Parse an ISO 8601 date or datetime string into this Pydt class.
 
-        Accepts the same ISO 8601 forms as datetime.fromisoformat.
+        Accepts four-digit calendar, ordinal and week dates. Local 24:00
+        advances to midnight of the following day. Offsets must be strictly
+        less than one day in magnitude. Submicrosecond digits are truncated.
 
         Parameters
         ----------
@@ -803,12 +786,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-compact-iso-clock
         """
         try:
-            if cls is Pydt:
-                return cast("Self", _pydt_from_instant(datetime.fromisoformat(dtstr)))
-            try:
-                return cls.fromdatetime(datetime.fromisoformat(dtstr))
-            except Exception as error:
-                raise _external_error(error)
+            return _pydt_from_isoformat(cls, dtstr)
         except Exception as error:
             _raise_argument_context(error, "Pydt.fromisoformat", "arguments", None)
 

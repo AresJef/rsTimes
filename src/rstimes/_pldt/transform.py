@@ -67,9 +67,8 @@ def _component(value, entry, transform, field, parameter, names, *, eager=False)
         column = True
         if value.dtype.kind in "iu":
             value = pl.Series(parameter, value)
-        elif value.dtype.kind in "US" and names:
-            value = pl.Series(parameter, value)
-        elif value.dtype.kind != "O":
+        # Unicode names need the indexed object bridge before UTF-8 conversion.
+        elif value.dtype.kind != "O" and not (names and value.dtype.kind == "U"):
             raise _own_error(TypeError("requires integer fields, not Boolean or floating dtype"), parameter, value)
         source_type = type(value)
     if issubclass(source_type, pandas.column):

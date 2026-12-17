@@ -1,6 +1,6 @@
 //! Calendar target selection and field movement.
 
-use super::calendar::{_pydt_calendar, lookup_selector};
+use super::calendar::_pydt_calendar;
 use super::create::build_selected;
 use super::epoch::from_us;
 use super::fields::{_pydt_stored_timezone, parts};
@@ -226,10 +226,9 @@ fn selector(value: Option<&Bound<'_, PyAny>>, weekday: bool) -> PyResult<i64> {
         return Ok(-1);
     };
     let name = if weekday { "weekday" } else { "month" };
-    let n = if value.is_instance_of::<pyo3::types::PyString>() {
-        let text = value.extract::<&str>()?;
+    let n = if let Ok(text) = value.cast::<pyo3::types::PyString>() {
         i64::from(
-            lookup_selector(value.py(), text, weekday)
+            crate::date_input::lookup_selector_py(text, weekday)
                 .map_err(|error| crate::error_context::location(value.py(), error, "", name))?,
         )
     } else if crate::py_ffi::has_index(value) {

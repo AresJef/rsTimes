@@ -166,9 +166,8 @@ fn _pddt_component(
         } else if role.selector != Selector::Numeric
             && let Ok(text) = value.cast::<PyString>()
         {
-            let text = text.to_str().map_err(value_error)?;
             let selected =
-                crate::pydt::lookup_selector(py, text, role.selector == Selector::Weekday)
+                crate::date_input::lookup_selector_py(text, role.selector == Selector::Weekday)
                     .map_err(|error| match row {
                         Some(i) => {
                             crate::error_context::item(py, error, entry, parameter, i, None, false)
