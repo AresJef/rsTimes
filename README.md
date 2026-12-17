@@ -4,6 +4,8 @@ rsTimes helps you work with calendar dates in Python, pandas, and Polars. Add a 
 
 ## Install
 
+If you use Python 3.12, pin `rsTimes==1.1.1` or upgrade to Python 3.13 or later before installing a newer release.
+
 ```sh
 python -m pip install rsTimes
 ```
@@ -37,6 +39,6 @@ print(renewal)
 
 **Upgrading to 1.1.2?** `Pldt` pickle restoration moved from `rstimes._pldt_state.restore` to `rstimes.pldt._restore_pldt`, so 1.1.2 cannot deserialize `Pldt` pickles written by 1.1.1—export them in 1.1.1 and re-pickle in 1.1.2. If you are upgrading from 1.1.0, update any declared `isocalendar()` schema so `year` is `Int64` while `week` and `day` stay `UInt32`.
 
-Wheels are available for 64-bit CPython 3.12–3.15 on macOS, Windows, and Linux, including free-threaded 3.14t and 3.15t builds (which require compatible upstream dependencies). rsTimes is MIT-licensed.
+Wheels are available for 64-bit CPython 3.13–3.15 on macOS, Windows, and Linux, including free-threaded 3.14t and 3.15t builds (which require compatible upstream dependencies). rsTimes is MIT-licensed.
 
 [Developer documentation](https://aresjef.github.io/rsTimes/1.1.2/index.html) · [Getting started](https://aresjef.github.io/rsTimes/1.1.2/getting-started/index.html) · [Migration guide](https://aresjef.github.io/rsTimes/1.1.2/compatibility/migration.html) · [Release notes (1.1.2)](https://github.com/AresJef/rsTimes/blob/v1.1.2/docs/releases/v1.1.2.md) · [Free-threaded setup](https://aresjef.github.io/rsTimes/1.1.2/compatibility/free-threaded.html) · [Type checking](https://aresjef.github.io/rsTimes/1.1.2/compatibility/type-checking.html) · [Report an issue](https://github.com/AresJef/rsTimes/issues)
