@@ -252,11 +252,23 @@ fn _pddt_strftime<'py>(
                 .filter(|v| !v.is_none())
                 .map(|v| v.cast::<PyString>())
                 .transpose()?;
-            if native && !name.is_some_and(has_surrogate) {
+            if native {
+                let offset = (!zone.is_none()).then_some(offset);
+                if let Some(label) = name.filter(|s| has_surrogate(s)) {
+                    let view = TextView::new(label);
+                    let points: Vec<_> = (0..view.len())
+                        .map(|i| CharacterRead::get(&view, i))
+                        .collect();
+                    let rendered = plan
+                        .render_with_name_points(wall, digits, offset, &points)
+                        .map_err(crate::error_context::calendar_query_error)?;
+                    surrogate = true;
+                    return out.append(crate::parser::text::unicode(py, &rendered)?);
+                }
                 plan.render_into(
                     wall,
                     digits,
-                    (!zone.is_none()).then_some(offset),
+                    offset,
                     name.map(|s| s.to_str()).transpose()?,
                     &mut text,
                 )
@@ -265,8 +277,7 @@ fn _pddt_strftime<'py>(
             }
             let local = match carrier {
                 Some(local) => local,
-                None if fixed.is_some() => fixed_carrier(py, wall, zone)?,
-                None => crate::host_zone::utc_local(ns, zone)?.0,
+                None => fixed_carrier(py, wall, zone)?,
             };
             let [y, m, d, ..] = crate::pydt::parts(&local);
             let format = system_format(

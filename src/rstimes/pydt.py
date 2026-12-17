@@ -3514,24 +3514,32 @@ _pydt_register(Pydt, _timezone)
 _DEFAULT_TIMETUPLE = Pydt.timetuple
 
 
-class _FormatCarrier(datetime):
-    """Let datetime expand timezone directives against the original receiver."""
+class _FormatZone(_dt.tzinfo):
+    """Route datetime's lazy zone queries to the original receiver."""
 
-    source: datetime
+    def __init__(self, zone: _dt.tzinfo, source: datetime) -> None:
+        self.zone = zone
+        self.source = source
+
+    def utcoffset(self, dt: datetime | None) -> _dt.timedelta | None:
+        return self.zone.utcoffset(self.source)
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        return self.zone.tzname(self.source)
+
+
+class _FormatCarrier(datetime):
+    """Supply the same calendar tuple that was used to expand bare years."""
+
     calendar_tuple: _struct_time
 
     def timetuple(self) -> _struct_time:
         return self.calendar_tuple
 
-    def utcoffset(self) -> _dt.timedelta | None:
-        return self.source.utcoffset()
-
-    def tzname(self) -> str | None:
-        return self.source.tzname()
-
 
 def _format_tuple(value: datetime, calendar_tuple: _struct_time, fmt: str) -> str:
-    carrier = _FormatCarrier(2000, 1, 1, tzinfo=_pydt_stored_timezone(value))
-    carrier.source = value
+    zone = _pydt_stored_timezone(value)
+    proxy = None if zone is None else _FormatZone(zone, value)
+    carrier = _FormatCarrier(2000, 1, 1, tzinfo=proxy)
     carrier.calendar_tuple = calendar_tuple
     return carrier.strftime(fmt)

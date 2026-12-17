@@ -255,3 +255,140 @@ def test_native_fixed_batch_reuses_only_day_invariants():
             for tick in ticks[:6]
         ]
         assert [None if pd.isna(item) else item for item in actual] == expected * 3000
+
+
+@pytest.mark.parametrize("mode", ["exact", "child", "instance"])
+@pytest.mark.parametrize("month,day,fold", [(1, 1, 0), (7, 1, 0), (11, 3, 0), (11, 3, 1)])
+def test_fallback_zone_uses_source_instant(mode, month, day, fold):
+    class Child(Pydt):
+        pass
+
+    zone = ZoneInfo("America/New_York")
+    cls = Child if mode == "child" else Pydt
+    value = cls(2024, month, day, 1, 30, tzinfo=zone, fold=fold)
+    reference = datetime(2024, month, day, 1, 30, tzinfo=zone, fold=fold)
+    if mode == "instance":
+        value.__dict__["timetuple"] = reference.timetuple
+    for fmt in ("%A %Y %z %Z", "%z %Z %Y", "%Z %:z %z %Z"):
+        assert value.strftime(fmt) == reference.strftime(fmt)
+
+
+def test_fallback_calendar_and_zone_have_independent_receivers():
+    calls = []
+
+    class IdentityZone(tzinfo):
+        def utcoffset(self, dt):
+            calls.append(("offset", dt))
+            return timedelta(hours=dt.month)
+
+        def tzname(self, dt):
+            calls.append(("name", dt))
+            return f"{dt.year}%Y\ud800"
+
+        def dst(self, dt):
+            return timedelta(0)
+
+    class Child(Pydt):
+        def timetuple(self):
+            calls.append(("calendar", self))
+            return datetime(2023, 12, 31).timetuple()
+
+        def utcoffset(self):
+            raise AssertionError("datetime.strftime queries the stored zone")
+
+        def tzname(self):
+            raise AssertionError("datetime.strftime queries the stored zone")
+
+    for zone in (IdentityZone(), None):
+        value = Child(2024, 7, 1, microsecond=5, tzinfo=zone)
+        calls.clear()
+        expected = "2023 2023 000005 "
+        if zone is not None:
+            expected += "+0700|2024%Y\ud800|+0700|2024%Y\ud800"
+        else:
+            expected += "|||"
+        assert value.strftime("%Y %G %f %z|%Z|%z|%Z") == expected
+        assert [item[0] for item in calls] == (
+            ["calendar", "offset", "name"] if zone is not None else ["calendar"]
+        )
+        assert all(receiver is value for _, receiver in calls)
+
+
+@pytest.mark.parametrize("directive", ["%Z", "%z"])
+def test_fallback_zone_callbacks_are_lazy_and_preserve_exception(directive):
+    failure = LookupError(directive)
+    calls = []
+
+    class Spy(tzinfo):
+        def dst(self, dt):
+            calls.append("dst")
+            return timedelta(0)
+
+        def utcoffset(self, dt):
+            calls.append("%z")
+            raise failure
+
+        def tzname(self, dt):
+            calls.append("%Z")
+            raise failure
+
+    value = Pydt(2024, 7, 1, tzinfo=Spy())
+    calls.clear()
+    assert value.strftime("%Y %%z %%Z") == "2024 %z %Z"
+    assert calls == ["dst"]
+    calls.clear()
+    with pytest.raises(LookupError) as observed:
+        value.strftime("%A " + directive)
+    assert observed.value is failure
+    assert calls == ["dst", directive]
+
+
+def test_fallback_percent_surrogate_and_format_dispatch():
+    value = Pydt(2024, 7, 1, tzinfo=timezone(timedelta(0), "%Z\ud800%Y"))
+    assert value.strftime("%Y|%Z|%%Z") == "2024|%Z\ud800%Y|%Z"
+
+    class Child(Pydt):
+        def strftime(self, format):
+            return "called " + format
+
+    assert format(Child(2024, 7, 1), "%Z") == "called %Z"
+
+
+@pytest.mark.parametrize("year", ["-0001", "0000", "10000"])
+def test_surrogate_zone_name_does_not_limit_native_years(year):
+    import pandas as pd
+    from rstimes import Pddt
+
+    label = "东%Y\ud800%Z\0"
+    zone = timezone(timedelta(0), label)
+    tick = int(np.datetime64(year + "-01-01T00:00:00.123456", "us").astype("int64"))
+    column = Pddt([tick, None], unit="us", tz=zone)
+    result = column.strftime("%Z%Z|%%Z|%Y|%f|%z|%Z")
+    assert result[0] == label * 2 + "|%Z|" + year + "|123456|+0000|" + label
+    assert result.dtype == object and pd.isna(result[1])
+    assert column.strftime("%Z")[0] == label
+    assert column.strftime("%%Z").dtype == pd.DatetimeIndex([]).strftime("%Y").dtype
+    with pytest.raises(OverflowError):
+        column.strftime("%A %Z")
+
+
+def test_dynamic_zone_reuses_one_name_per_valid_row():
+    import pandas as pd
+    from rstimes import Pddt
+
+    calls = []
+
+    class Live(ZoneInfo):
+        def tzname(self, dt):
+            calls.append(dt.microsecond)
+            return "\ud800%Z" if len(calls) == 1 else "second%Y"
+
+    column = Pddt([1, None, 2], unit="us", tz=Live("UTC"))
+    calls.clear()
+    assert column.strftime("%%Z")[0] == "%Z"
+    assert not calls
+    result = column.strftime("%Z|%f|%Z")
+    assert calls == [1, 2]
+    assert result.dtype == object and pd.isna(result[1])
+    assert result[0] == "\ud800%Z|000001|\ud800%Z"
+    assert result[2] == "second%Y|000002|second%Y"

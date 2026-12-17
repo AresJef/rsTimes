@@ -404,9 +404,42 @@ impl Plan {
         name: Option<&str>,
         out: &mut String,
     ) -> Result<(), crate::calendar_query::Error> {
+        Self::render_nodes(&self.nodes, wall, default, offset, name, out)
+    }
+
+    /// Insert a non-UTF-8 zone label verbatim, keeping numeric fields on the native path.
+    pub fn render_with_name_points(
+        &self,
+        wall: i128,
+        default: u8,
+        offset: Option<i64>,
+        name: &[u32],
+    ) -> Result<Vec<u32>, crate::calendar_query::Error> {
+        let mut points = Vec::new();
+        let mut text = String::new();
+        let segments = self.nodes.split(|node| matches!(node, Node::Field(b'Z')));
+        for (index, segment) in segments.enumerate() {
+            if index != 0 {
+                points.extend_from_slice(name);
+            }
+            text.clear();
+            Self::render_nodes(segment, wall, default, offset, None, &mut text)?;
+            points.extend(text.chars().map(u32::from));
+        }
+        Ok(points)
+    }
+
+    fn render_nodes(
+        nodes: &[Node],
+        wall: i128,
+        default: u8,
+        offset: Option<i64>,
+        name: Option<&str>,
+        out: &mut String,
+    ) -> Result<(), crate::calendar_query::Error> {
         use crate::calendar_query::Error;
         let mut cache = None;
-        for node in &self.nodes {
+        for node in nodes {
             match node {
                 Node::Literal(text) => out.push_str(text),
                 Node::Fraction { digits, dot } => Self::fraction(
