@@ -13,7 +13,7 @@
 | Parser／Configs、default、文本与格式工厂 | P04–P08、P10、P16、P17 | D01–D04、D01.O1–O4、E01–E05、N01。Expr 创建时固定配置，eager 保留活回调。独立整数/浮点文本另读 [NumericParsing.md](../NumericParsing.md)。 |
 | strptime、date_range、时区与 Snap | P08–P10、P13、P17 | C、D04、E01–E05、H01–H06、I01–I03。明确原生与委托边界；H01 按 Polars 的时区字符串规则交付。 |
 | 日历字段、周期移动、加减与 Delta | P03–P05、P11、P12、P17 | F01–F04、G01–G03、H01–H06、I01–I03。字段替换走 `.pddt.replace`／`.pldt.replace`，宿主 replace 保持原义。Delta ns 按 G01.N、GN01–GN13（尤其 GN03–GN05、GN10）；U1 逐字段合并、U2 NumPy 左侧、U3 真实回调。 |
-| 日期查询、diff、语言与输出 | P05、P14、P15 | J01–J04、K01–K04。自 1.1.1 起，Pddt／Pldt／Series.pldt／Expr.pldt 的 `isocalendar()` 年份按 [isocalendar-year-int64-20261123.md](isocalendar-year-int64-20261123.md) 返回 `Int64`，`week`/`day` 返回 `UInt32`。格式输出的 `%f`、`%.[1-9]f`、`%.0f` 按 K03 与各类已批准精度。 |
+| 日期查询、diff、语言与输出 | P05、P14、P15 | J01–J04、K01–K04。自 1.1.1 起，Pddt／Pldt／Series.pldt／Expr.pldt 的 `isocalendar()` 年份按 [isocalendar-year-int64-20261123.md](isocalendar-year-int64-20261123.md) 返回 `Int64`，`week`/`day` 返回 `UInt32`。格式输出的 `%f`、`%.[1-9]f`、`%.0f` 按 K03 与各类已批准精度；1.2.0 候选线中三类 `strftime` 4 位补零、负年与 `toseconds` 精确舍入等覆盖项见 [shared-native-wave-a-20261217.md](shared-native-wave-a-20261217.md)。 |
 | 结果、频率、子类、复制和 pickle | P16、P17 | L01–L04、M01–M04、G03。核宿主容器、元数据和真实回调，区分非 elementwise 伴随列、聚合标量和惰性 schema。 |
 | 错误、文案、验证与发行 | P18、E01–E32 | N01–N04。严格成绩按实际工件归属，权限与预算按当轮明确授权。 |
 
@@ -124,7 +124,7 @@
 ### C18 时区服务及附加/转换/去除
 
 - **C18.1** 标准 UTC/`timezone`/`ZoneInfo`/IANA 字符串及受支持自定义 `tzinfo` 按既定规则；真实 pytz 只取有效地区名到 `ZoneInfo`，无效名报错，不强依赖 pytz、不猜固定偏移。自定义 `tzinfo` 无法形成 pandas 列时明确错误。Pldt、Series.pldt 和 Expr.pldt 的输出目标只接受 IANA `str`、偏移可编码的内建 `datetime.timezone` 或精确类型的具名 `ZoneInfo`。拒绝 `ZoneInfo` 子类和 `ZoneInfo.from_file` 目标。已有 aware 来源仍按真实来源协议处理。
-- **C18.2** `local` 首次实际需要时发现并缓存成功 `ZoneInfo`，失败不回退 UTC；不导入即探测系统。
+- **C18.2** `local` 首次实际需要时发现并缓存成功 `ZoneInfo`，失败不回退 UTC；不导入即探测系统。（1.2.0 候选线 `E-02` 仅针对本地名明确为 `"UTC"`/`"Etc/UTC"` 且因缺 `tzdata` 触发 `ZoneInfoNotFoundError` 时兜底 `timezone.utc`，详见 [shared-native-wave-a-20261217.md](shared-native-wave-a-20261217.md)。）
 - **C18.3** aware 有效时间点按真实时刻转换，naive 按明确来源/目标本地化；混合来源需要 tz 就明确给，不猜第一行/退 object；带区数组 UTC 刻度不能当本地 YMD。
 - **C18.4** `tz_localize(None)` 去区保钟表；`tz_convert(None)` 先 UTC 去区且须 aware；`astimezone(None)` 为 local；`tz_switch(None)` 按既定保钟表去区，naive 来源转非空目标须 `base_tz`，`naive=True` 在完成转换后保目标钟表。`None` 逐入口解释。
 

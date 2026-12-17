@@ -434,6 +434,9 @@ class _OutputMethods:
     def isoformat(self, sep: str='T', timespec: str='auto') -> pl.Series | pl.Expr:
         """Return ISO strings with explicit precision and colon-separated offsets.
 
+        Years are zero-padded to at least four digits, including negative years
+        (for example, '-0001-01-01T00:00:00').
+
         Parameters
         ----------
         sep : str
@@ -479,9 +482,11 @@ class _OutputMethods:
         Parameters
         ----------
         format : str
-            Shared strftime format. %f emits 9 digits for ns and 6 for ms/us; %.1f through %.9f emit a dot
+            Shared strftime format. Bare %Y and %G are zero-padded to at least four digits across both
+            native and eager system-fallback paths, including negative years (for example, '-0001').
+            %f emits 9 digits for ns and 6 for ms/us; %.1f through %.9f emit a dot
             plus that many truncated/padded digits, and %.0f is empty. System-locale/platform directives
-            are eager-only; numeric directives remain native in Expr.
+            are eager-only (requiring years 1 through 9999); numeric directives remain native in Expr.
 
         Returns
         -------
@@ -543,6 +548,9 @@ class _OutputMethods:
 
     def ctime(self) -> pl.Series | pl.Expr:
         """Return English ctime strings, independent of the process locale.
+
+        Years are zero-padded to at least four digits, including negative years
+        (for example, '-0001').
 
         Returns
         -------

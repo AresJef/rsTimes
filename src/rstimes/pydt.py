@@ -688,16 +688,21 @@ class Pydt(_PydtBase, _CalendarMethods):
         """Convert a POSIX timestamp (seconds since UTC epoch) to tz or naive local time.
 
         Unlike fromseconds, fromtimestamp interprets ts as a UTC instant and
-        converts it into tz (or the host local timezone when tz is None).
+        converts it into tz (or the process local timezone via the shared local
+        timezone service when tz is None), without relying on OS CRT timestamp
+        limits.
 
         Parameters
         ----------
-        ts : SupportsFloat | SupportsIndex
-            POSIX seconds since 1970-01-01T00:00:00Z. Booleans and strings are
-            rejected.
+        ts : int | float
+            POSIX seconds since 1970-01-01T00:00:00Z, rounded once to the
+            nearest microsecond (ties to even). Also accepts real numeric
+            objects implementing __index__ or __float__ (such as Decimal or
+            Fraction). Booleans and strings are rejected.
         tz : datetime.tzinfo | str | None, default None
-            Target timezone object or IANA name. None returns the host local
-            wall clock without a timezone attached.
+            Target timezone object or IANA name. None converts through the
+            process local timezone (resolved after ts is validated) and returns
+            a naive wall clock.
 
         Returns
         -------
@@ -709,7 +714,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         TypeError
             ts is a bool or not numeric, or tz has an unsupported type.
         ValueError
-            ts is NaN, tz is invalid or local timezone data is unavailable.
+            ts is NaN, tz is invalid, or local timezone data is unavailable.
         OverflowError
             ts is infinite or the UTC or converted date falls outside years 1..9999.
 
@@ -725,13 +730,15 @@ class Pydt(_PydtBase, _CalendarMethods):
 
     @classmethod
     def utcfromtimestamp(cls, ts: SupportsFloat | SupportsIndex) -> Self:
-        """Convert a POSIX timestamp to an aware UTC Pydt.
+        """Convert a POSIX timestamp to an aware UTC Pydt without relying on OS CRT limits.
 
         Parameters
         ----------
-        ts : SupportsFloat | SupportsIndex
-            POSIX seconds since 1970-01-01T00:00:00Z. Booleans and strings are
-            rejected.
+        ts : int | float
+            POSIX seconds since 1970-01-01T00:00:00Z, rounded once to the
+            nearest microsecond (ties to even). Also accepts real numeric
+            objects implementing __index__ or __float__ (such as Decimal or
+            Fraction). Booleans and strings are rejected.
 
         Returns
         -------
@@ -745,7 +752,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         ValueError
             ts is NaN.
         OverflowError
-            ts is infinite or the UTC or converted date falls outside years 1..9999.
+            ts is infinite or the UTC date falls outside years 1..9999.
         """
         try:
             return _pydt_utcfromtimestamp(cls, ts)
@@ -756,7 +763,9 @@ class Pydt(_PydtBase, _CalendarMethods):
     def fromisoformat(cls, dtstr: str) -> Self:
         """Parse an ISO 8601 date or datetime string into this Pydt class.
 
-        Accepts four-digit calendar, ordinal and week dates. Local 24:00
+        Uses the shared native ISO parser restricted to years 1..9999,
+        accepting basic and extended calendar, ordinal (YYYY-DDD / YYYYDDD),
+        and week dates (including mixed basic/extended week forms). Local 24:00
         advances to midnight of the following day. Offsets must be strictly
         less than one day in magnitude. Submicrosecond digits are truncated.
 
@@ -1231,6 +1240,9 @@ class Pydt(_PydtBase, _CalendarMethods):
     def toseconds(self, utc: bool | np.bool_=False) -> float:
         """Return floating-point seconds since 1970-01-01T00:00:00, including microseconds.
 
+        Rounded once from exact integer microseconds to the nearest IEEE-754
+        float64 value, matching Pddt.toseconds and Pldt.toseconds.
+
         Parameters
         ----------
         utc : bool, default False
@@ -1242,7 +1254,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         float
-            Signed seconds since 1970-01-01T00:00:00 as a float.
+            Correctly rounded signed seconds since 1970-01-01T00:00:00.
 
         Raises
         ------
@@ -2291,7 +2303,9 @@ class Pydt(_PydtBase, _CalendarMethods):
             unit is empty or unrecognized, or the entire period is skipped in a
             regional timezone.
         OverflowError
-            The target weekday or period boundary falls outside years 1..9999.
+            The requested start boundary falls outside years 1..9999. An
+            out-of-range opposite end (such as the Sunday of 9999-12-27's week)
+            does not cause to_start_of to fail.
 
         Examples
         --------
@@ -2311,7 +2325,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         """Return True if this datetime is the first existing local instant of unit.
 
         Always returns True for the native microsecond unit 'us' (and its 'ns'
-        alias).
+        alias). Only the requested start boundary needs to lie in years
+        1..9999.
 
         Parameters
         ----------
@@ -3311,11 +3326,12 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.__repr__", "arguments", None)
 
     def strftime(self, format: str) -> str:
-        """Format with standard strftime directives plus %.0f through %.9f fractional seconds.
+        """Format with shared strftime directives plus %.0f through %.9f fractional seconds.
 
-        %f emits six microsecond digits. %.1f through %.9f emit a decimal dot
-        followed by that many fractional digits (truncating below 6 or
-        zero-padding beyond 6); %.0f emits nothing.
+        Bare %Y and %G are zero-padded to at least four digits on every
+        platform (for example, '0001'). %f emits six microsecond digits; %.1f
+        through %.9f emit a decimal dot followed by that many fractional digits
+        (truncating below 6 or zero-padding beyond 6); %.0f emits nothing.
 
         Parameters
         ----------

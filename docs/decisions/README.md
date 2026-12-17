@@ -9,11 +9,12 @@
 | 产品要求与验收标准（R01–R18） | [requirements.md](requirements.md) |
 | 逐条核心断言与实现底线（C01–C26） | [core-assertions.md](core-assertions.md) |
 | 补充决定：`isocalendar()` 年份使用 `Int64` | [isocalendar-year-int64-20261123.md](isocalendar-year-int64-20261123.md) |
+| 补充决定：1.2.0 Wave A 跨端共享收口与原生直出 | [shared-native-wave-a-20261217.md](shared-native-wave-a-20261217.md) |
 | 数值文本解析规范 | [NumericParsing.md](../NumericParsing.md) |
 
 ## 冻结基石决定档案（2026-10/11）
 
-以下原件按批准时的编号追溯行为，未被覆盖的条款继续适用。后续决定仅覆盖明示范围，例如 ISO 年份决定仅替代 P14.2、J04 和 PR-040 中相关容量与类型限制。
+以下原件按批准时的编号追溯行为，未被覆盖的条款继续适用。后续决定仅覆盖明示范围，例如 ISO 年份决定仅替代 P14.2、J04 和 PR-040 中相关容量与类型限制；[1.2.0 Wave A 决定](shared-native-wave-a-20261217.md) 仅替代所列 K03.1、ICR-002、E05 与 C18.2 对应子范围。
 历史版本、施工安排和代码布局限于当时项目。现行模块查[架构](../architecture.md)，依赖与发行范围核对[构建声明](../../pyproject.toml)、[矩阵](../../.github/native-matrix.json)和[发行程序](../RELEASING.md)。
 
 | 主题 | 原件 |

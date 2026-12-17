@@ -2553,6 +2553,9 @@ class Pldt(pl.Series):
     def isoformat(self, sep: str='T', timespec: str='auto') -> pl.Series:
         """Return ISO strings with explicit precision and colon-separated offsets.
 
+        Years are zero-padded to at least four digits, including negative years
+        (for example, '-0001-01-01T00:00:00').
+
         Parameters
         ----------
         sep : str
@@ -2587,9 +2590,11 @@ class Pldt(pl.Series):
         Parameters
         ----------
         format : str
-            Shared strftime format. %f emits 9 digits for ns and 6 for ms/us; %.1f through %.9f emit a dot
+            Shared strftime format. Bare %Y and %G are zero-padded to at least four digits across both
+            native and eager system-fallback paths, including negative years (for example, '-0001').
+            %f emits 9 digits for ns and 6 for ms/us; %.1f through %.9f emit a dot
             plus that many truncated/padded digits, and %.0f is empty. System-locale/platform directives
-            are eager-only; numeric directives remain native in Expr.
+            are eager-only (requiring years 1 through 9999); numeric directives remain native in Expr.
 
         Returns
         -------
@@ -2619,6 +2624,9 @@ class Pldt(pl.Series):
 
     def ctime(self) -> pl.Series:
         """Return English ctime strings, independent of the process locale.
+
+        Years are zero-padded to at least four digits, including negative years
+        (for example, '-0001').
 
         Returns
         -------
@@ -3507,7 +3515,9 @@ class Pldt(pl.Series):
             native target's capacity, not missing or skip sentinels.
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
-            cannot also supply size.
+            cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
+            still validated, and an empty column is returned without evaluating wide scalar values against
+            ordinal limits.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -3565,7 +3575,9 @@ class Pldt(pl.Series):
             explicit missing component makes a missing row.
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
-            cannot also supply size.
+            cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
+            still validated, and an empty column is returned without evaluating wide scalar years against
+            ordinal limits.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -3624,7 +3636,9 @@ class Pldt(pl.Series):
             last day. An explicit missing component makes a missing row.
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
-            cannot also supply size.
+            cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
+            still validated, and an empty column is returned without evaluating wide scalar years against
+            ordinal limits.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -6963,6 +6977,9 @@ class _SeriesNamespace(Generic[_PldtT]):
     def isoformat(self, sep: str='T', timespec: str='auto') -> pl.Series:
         """Return ISO strings with explicit precision and colon-separated offsets.
 
+        Years are zero-padded to at least four digits, including negative years
+        (for example, '-0001-01-01T00:00:00').
+
         Parameters
         ----------
         sep : str
@@ -6997,9 +7014,11 @@ class _SeriesNamespace(Generic[_PldtT]):
         Parameters
         ----------
         format : str
-            Shared strftime format. %f emits 9 digits for ns and 6 for ms/us; %.1f through %.9f emit a dot
+            Shared strftime format. Bare %Y and %G are zero-padded to at least four digits across both
+            native and eager system-fallback paths, including negative years (for example, '-0001').
+            %f emits 9 digits for ns and 6 for ms/us; %.1f through %.9f emit a dot
             plus that many truncated/padded digits, and %.0f is empty. System-locale/platform directives
-            are eager-only; numeric directives remain native in Expr.
+            are eager-only (requiring years 1 through 9999); numeric directives remain native in Expr.
 
         Returns
         -------
@@ -7032,6 +7051,9 @@ class _SeriesNamespace(Generic[_PldtT]):
 
     def ctime(self) -> pl.Series:
         """Return English ctime strings, independent of the process locale.
+
+        Years are zero-padded to at least four digits, including negative years
+        (for example, '-0001').
 
         Returns
         -------
@@ -11202,6 +11224,9 @@ class _ExprNamespace:
     def isoformat(self, sep: str='T', timespec: str='auto') -> pl.Expr:
         """Return ISO strings with explicit precision and colon-separated offsets.
 
+        Years are zero-padded to at least four digits, including negative years
+        (for example, '-0001-01-01T00:00:00').
+
         Parameters
         ----------
         sep : str
@@ -11240,9 +11265,11 @@ class _ExprNamespace:
         Parameters
         ----------
         format : str
-            Shared strftime format. %f emits 9 digits for ns and 6 for ms/us; %.1f through %.9f emit a dot
+            Shared strftime format. Bare %Y and %G are zero-padded to at least four digits across both
+            native and eager system-fallback paths, including negative years (for example, '-0001').
+            %f emits 9 digits for ns and 6 for ms/us; %.1f through %.9f emit a dot
             plus that many truncated/padded digits, and %.0f is empty. System-locale/platform directives
-            are eager-only; numeric directives remain native in Expr.
+            are eager-only (requiring years 1 through 9999); numeric directives remain native in Expr.
 
         Returns
         -------
@@ -11280,6 +11307,9 @@ class _ExprNamespace:
 
     def ctime(self) -> pl.Expr:
         """Return English ctime strings, independent of the process locale.
+
+        Years are zero-padded to at least four digits, including negative years
+        (for example, '-0001').
 
         Returns
         -------

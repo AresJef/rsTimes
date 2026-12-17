@@ -39,11 +39,11 @@
 
 | 问题或能力域 | 首查共享处 | 必须保留的差异与配对 |
 | --- | --- | --- |
-| 单位、有效位、批量配对 | `epoch`、`precision`、`batch_shape`、[range_generate](../crates/rstimes-core/src/range_generate.rs) | `physical_range` 的下限由调用端传入。[Pddt](../rust/pddt/range.rs) 为 NaT 留出 MIN，从 MIN+1 开始。[Pldt](../rust/pldt/range.rs) 以独立有效位保留 MIN。 |
-| 日历、周期、时区、序列 | `calendar`、`calendar_query`、`civil`、`period`、`range_calendar`、`range_generate`、[zone](../crates/rstimes-core/src/zone/regional.rs) | 共用 DST 候选、周期边界和 snap。宿主保留真实时区回调，worker 使用原生区域规则，分别核容器容量。 |
-| 文本、数值解析与格式化 | [parser](../crates/rstimes-core/src/parser/)、[宿主解析](../rust/parser/)、[数值规则](NumericParsing.md) | [formatting.py](../src/rstimes/_core/formatting.py) 仅准备 strptime 输入。strftime 输出查 [format](../crates/rstimes-core/src/format/) 和 [strftime_output](../rust/strftime_output.rs)。降级保留首次 default 准备结果与失败阶段。 |
-| 真实协议、缓存、懒加载 | `_core/optional.py`、`_core/localization.py`、`rust/{interop,python_cache,host_zone,localization}.rs` | 区分主动请求与被动识别。锁外准备可重入对象，按 C05.2 保留告警升错后的重试。 |
-| 批量缓冲、Expr、错误 | [error](../crates/rstimes-core/src/error.rs)、[Polars 内核](../crates/rstimes-polars/src/)、[error_context](../rust/error_context.rs) | 同步核对下方 ISO 缓冲和插件版本。区分创建、推 schema 与物化错误，保留可靠位置。 |
+| 单位、有效位、批量配对 | `epoch`、`precision`、`batch_shape`、[range_generate](../crates/rstimes-core/src/range_generate.rs)（含 `endpoint` 端点坐标与请求单位校验） | `physical_range` 的下限由调用端传入。[Pddt](../rust/pddt/range.rs) 为 NaT 留出 MIN，从 MIN+1 开始；[Pldt](../rust/pldt/range.rs) 以独立有效位保留 MIN。`precision` 同时提供二进制浮点到微秒的单次精确舍入。 |
+| 日历、周期、时区、序列 | `calendar`、[calendar_query](../crates/rstimes-core/src/calendar_query.rs)（含 `is_whole_second_invariant`）、[civil](../crates/rstimes-core/src/civil.rs)（微秒/字段拆装与整小时固定步长快路）、[period](../crates/rstimes-core/src/period.rs)（`round_up` 半偶数进位、整秒不变/无操作判定与宽边界）、[boundary_count](../crates/rstimes-core/src/boundary_count.rs)（`diff` 词表单一事实源）、`range_calendar`、`range_generate`、[zone](../crates/rstimes-core/src/zone/regional.rs) | 共用 DST 候选、周期边界、整秒不变与 snap。宿主经 `date_input::whole_second_zone` 仅放行精确标准时区并保留真实时区回调；worker 使用原生区域规则，分别核容器容量。 |
+| 文本、数值解析与格式化 | [parser](../crates/rstimes-core/src/parser/)（含 [iso_factory](../crates/rstimes-core/src/parser/iso_factory.rs) 标量/列共享严格 ISO 与 [formatted](../crates/rstimes-core/src/parser/formatted.rs) 去重数值指令表）、[宿主解析](../rust/parser/)、`rust/numeric_epoch.rs`、[数值规则](NumericParsing.md) | [formatting.py](../src/rstimes/_core/formatting.py) 仅准备 strptime 输入。strftime 与文本/浮点秒输出查 [strftime_plan](../crates/rstimes-core/src/format/strftime_plan.rs)（单遍流式原生渲染与系统回退预展开）、[temporal_output](../crates/rstimes-core/src/format/temporal_output.rs)（单次精确 `seconds_float`、`write_signed_year` 与缓冲复用 `ctime_text`）及 [strftime_output](../rust/strftime_output.rs)。降级保留首次 default 准备结果与失败阶段。 |
+| 真实协议、缓存、懒加载 | `_core/optional.py`、`_core/localization.py`、`rust/{interop,python_cache,host_zone,localization}.rs` | 区分主动请求与被动识别。锁外准备可重入对象，按 C05.2 保留告警升错后的重试。孤立代理选择器/单位经 `date_input` 走安全预览 `ValueError`。 |
+| 批量缓冲、Expr、错误 | [error](../crates/rstimes-core/src/error.rs)、[Polars 内核](../crates/rstimes-polars/src/)、[error_context](../rust/error_context.rs) | 同步核对下方 ISO 表、17B/行 `timedf` 与插件版本。Pddt 统一 `InputBytes` 直读与无 GIL 批写；Pldt eager 查询/日历分量/时区/标量广播/`pl.Null`/带 `default` 字符串走单次提取直出，Expr worker 独立解码线协议、零 Python 接触。 |
 | Delta 纳秒值与三种载体 | [CanonicalRecord](../crates/rstimes-core/src/delta/value.rs)、[宿主 Delta](../rust/delta/)、[Polars 打包](../rust/pldt/arithmetic.rs) | 共用 17 字段顺序与范围，各入口独立校验载体，见下方 C22.2 对照。 |
 | 状态、复制、子类协议 | [Python 协议](../src/rstimes/_core/protocol.py)、`rust/{protocol,state}.rs`、`_pddt/state.py` 与 `_pldt/state.py` | 区分新日期构造和恢复。深复制保留 memo 图关系，核心载荷与业务状态分开。 |
 | 时间字段变换与比较 | [date_transform::roles](../crates/rstimes-core/src/date_transform.rs)、`rust/{date_input,date_parts,temporal_operand,temporal_target,pydt_compare}.rs`、`_core/pydt_calendar.py` | 共享分量角色与顺序，保留各端目标资格、精度和反向比较协议。 |
@@ -53,6 +53,9 @@
 - **ISO 表**　[queries.rs](../rust/pddt/queries.rs) 按列写入本机字节序的年、周、星期。
   [ops.py](../src/rstimes/_pddt/ops.py) 按每元素 8/4/4 字节解包，长度为 n 时三列偏移为 0、8n、12n。
   同时核对[字段类型与缺失](decisions/isocalendar-year-int64-20261123.md)。
+- **`timedf` / `utctimedf` 列式缓冲**　[exports.rs](../rust/pddt/exports.rs) 按列式 17 字节/行写入九个紧凑字段（`Int64` 年 8B、6 个 `Int8` 字段各 1B、`Int16` 年内日 2B、`Int8` `tm_isdst` 1B，带同日缓存）并另传可选缺失掩码；[ops.py](../src/rstimes/_pddt/ops.py) 按 `_TM_KEYS`/`_TM_DTYPES` 与偏移逐列解包为可空 `IntegerArray`。
+- **各端出口直出边界**　Pddt 全链路统一消费不可变快照 `InputBytes`（已移除旧 `pack_ticks`），固定区原生 `strftime` 经 [rust/pddt/strftime.rs](../rust/pddt/strftime.rs) 释 GIL 写入共享 UTF-8 缓冲，固定时长/日期相减经 [operands.rs](../rust/pddt/operands.rs) 无 GIL 直写原生刻度，Polars `Duration` 操作数直接跨 Arrow 读取（无 `to_numpy()` 中转）。Pldt eager 路径直接消费已校验目标列、日历分量、已准备时区、`pl.Null` 列与带 `default` 单次提取结果，并在跨 Arrow C schema 导出前守卫嵌套类型与含 NUL 字段名；Expr worker 始终独立解码线协议，严禁接触 Python 对象。
+- **`diff` 词表导出**　[boundary_count.rs](../crates/rstimes-core/src/boundary_count.rs) 定义 `Bucket::SPELLINGS` 与 `Inclusive::SPELLINGS`，由 [rust/lib.rs](../rust/lib.rs) 导出为 `_DIFF_UNITS` / `_DIFF_INCLUSIVE` 供创建期校验共用。
 - **Transform 插件**　[Python 版本常量](../src/rstimes/_pldt/__init__.py) `_WIRE_VERSION` 必须与 [Rust 常量](../crates/rstimes-polars/src/wire.rs) `wire::VERSION` 同步。
   [transform.py](../src/rstimes/_pldt/transform.py) 在 Expr 分支把前者写入 kwargs 的 `version`，注册 `pldt_transform`。
   [原生 operations.rs](../crates/rstimes-polars/src/operations.rs) 在推断 schema 的 `output_field` 和执行的 `pldt_transform` 分别核对后者。

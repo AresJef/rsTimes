@@ -910,7 +910,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             native target's capacity, not missing or skip sentinels.
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
-            cannot also supply size.
+            cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
+            still validated, and an empty column is returned without evaluating wide scalar values against
+            ordinal limits.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -969,7 +971,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             explicit missing component makes a missing row.
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
-            cannot also supply size.
+            cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
+            still validated, and an empty column is returned without evaluating wide scalar years against
+            ordinal limits.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -1029,7 +1033,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             last day. An explicit missing component makes a missing row.
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
-            cannot also supply size.
+            cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
+            still validated, and an empty column is returned without evaluating wide scalar years against
+            ordinal limits.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo

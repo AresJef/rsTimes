@@ -2831,6 +2831,8 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Dates with trimmed fractional digits, or the unchanged original.
+            Exact standard ZoneInfo time zones stay whole-second invariant and
+            support wide years beyond 1..9999.
 
         Examples
         --------
@@ -3088,6 +3090,8 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+            Exact standard ZoneInfo time zones stay whole-second invariant and
+            support wide years beyond 1..9999.
         """
         return _calendar_query(self, _op.QUERY_MILLISECOND, 'Pddt.millisecond')
 
@@ -3457,7 +3461,9 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Date strings retaining nanoseconds and complete colon-separated
-            timezone offsets. Missing dates give missing strings.
+            timezone offsets. Years are zero-padded to at least four digits,
+            including negative years (for example, '-0001-01-01T00:00:00').
+            Missing dates give missing strings.
 
         Examples
         --------
@@ -3474,21 +3480,26 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error,"Pddt.isoformat","options",(sep,timespec))
 
     def strftime(self, format: str) -> pd.Index:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY010; see tests/typing/pyright_exceptions.json.
-        """Format with complete system rules and exact fractional directives.
+        """Format with shared native directives, exact fractional seconds, and platform locale rules.
 
         Parameters
         ----------
         format : str
-            An empty string is valid. %f uses nine digits for ns and six
-            for s/ms/us. %.0f emits nothing; %.1f through %.9f
-            include a dot and truncate or right-pad without changing dates.
-            Remaining directives retain pandas' system/platform behavior.
+            An empty string is valid. Bare %Y and %G are zero-padded to at
+            least four digits on every platform, including negative years (for
+            example, '-0001'). %f uses nine digits for ns and six for s/ms/us.
+            %.0f emits nothing; %.1f through %.9f include a dot and truncate or
+            right-pad without changing dates. Native numeric, ISO, and timezone
+            directives work across wide years; locale or platform-modifier
+            directives require years 1 through 9999.
 
         Returns
         -------
         pandas.Index
-            Strings with the source name and missing positions. System
-            directives and their wide-year limits depend on the platform.
+            Strings with the source name and NaN at missing positions. The
+            output dtype matches pandas' current DatetimeIndex.strftime dtype
+            (StringDtype on pandas 3.x, object on pandas 2.x), falling back to
+            object only when formatted text contains lone Unicode surrogates.
 
         Examples
         --------
@@ -3577,7 +3588,10 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         pandas.Index
-            Day numbers are space-padded, for example Tue Oct  1 08:19:05 2024. Fractions and timezone text are omitted; dates are unchanged.
+            Day numbers are space-padded and years are zero-padded to at least
+            four digits, including negative years (for example, Tue Oct  1
+            08:19:05 2024 or '-0001'). Fractions and timezone text are omitted;
+            dates are unchanged.
         """
         return _object_export(self, _OBJECT_CTIME, 'Pddt.ctime')
 
