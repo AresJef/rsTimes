@@ -837,7 +837,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-datetime-source-zone
         """
         return _date_factory(cls, dt, "datetime", size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -895,7 +895,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-numpy-date-input
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-numpy-date-input
         """
         return _date_factory(cls, dt64, "numpy", size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1136,7 +1136,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#pldt-combine-precise-clock
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#pldt-combine-precise-clock
         """
         return _combine_factory(cls, date, time, size=size, tz=tz, unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1194,7 +1194,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-iso-text
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-iso-text
         """
         return _iso_factory(cls, dtstr, size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1363,7 +1363,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "localize", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -1398,7 +1398,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "convert", tz)
 
@@ -1441,7 +1441,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "astimezone", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -1490,7 +1490,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "switch", targ_tz, base_tz, naive, ambiguous, nonexistent)
 
@@ -1638,7 +1638,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#pldt-numpy-explicit-nat-collision
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-numpy-explicit-nat-collision
         """
         allow = _bool_option(allow_nat_collision, "Pldt.to_numpy", "allow_nat_collision")
         source = _plain_series(self)
@@ -1673,7 +1673,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#pldt-arrow-valid-endpoint-roundtrip
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-arrow-valid-endpoint-roundtrip
         """
         allow = _bool_option(allow_nat_collision, "Pldt.to_pandas", "allow_nat_collision")
         source = _plain_series(self)
@@ -1808,7 +1808,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#reader-pldt-numpy-temporal-arithmetic
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#reader-pldt-numpy-temporal-arithmetic
         """
         if method == "__call__" and len(inputs) == 2 and not kwargs and ufunc in (np.add, np.subtract):
             left, right = inputs

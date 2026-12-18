@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "rsTimes"
-version = "1.1.2"
+version = "1.2.0"
 description = "Calendar arithmetic, date parsing, and datetime tools for Python, pandas, and Polars"
 readme = "README.md"
 license = "MIT"

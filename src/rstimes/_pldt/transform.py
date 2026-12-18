@@ -352,13 +352,13 @@ class _TransformMethods:
         --------
 
         For Expr.pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-and-fields
 
         For Series.pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-and-fields
 
         For Pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-and-fields
         """
         return _date_operation(self, "adjust", (year, month, day, hour, minute, second, microsecond, nanosecond), "to_datetime")
 
@@ -1165,13 +1165,13 @@ class _TransformMethods:
         --------
 
         For Expr.pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-and-fields
 
         For Series.pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-and-fields
 
         For Pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-and-fields
         """
         return _date_operation(self, "month", (1, day), "to_next_month")
 

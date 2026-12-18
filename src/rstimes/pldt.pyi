@@ -177,7 +177,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-and-fields
         """
         ...
 
@@ -775,7 +775,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-and-fields
         """
         ...
 
@@ -1238,7 +1238,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         ...
 
@@ -1270,7 +1270,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         ...
 
@@ -1305,7 +1305,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         ...
 
@@ -1367,7 +1367,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         ...
 
@@ -1399,7 +1399,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         ...
 
@@ -1434,7 +1434,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
         ...
 
@@ -1562,7 +1562,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-second-grid
         """
         ...
 
@@ -2327,7 +2327,7 @@ class Pldt(pl.Series):
 
         Notes
         -----
-        Read the Pldt example at https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#pldt-extract-iso-week-struct
+        Read the Pldt example at https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#pldt-extract-iso-week-struct
 
         Examples
         --------
@@ -3443,7 +3443,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-datetime-source-zone
         """
         ...
 
@@ -3500,7 +3500,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-numpy-date-input
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-numpy-date-input
         """
         ...
 
@@ -3737,7 +3737,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#pldt-combine-precise-clock
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#pldt-combine-precise-clock
         """
         ...
 
@@ -3794,7 +3794,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-iso-text
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-iso-text
         """
         ...
 
@@ -3958,7 +3958,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         ...
 
@@ -3993,7 +3993,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         ...
 
@@ -4036,7 +4036,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         ...
 
@@ -4085,7 +4085,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         ...
 
@@ -4230,7 +4230,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#pldt-numpy-explicit-nat-collision
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-numpy-explicit-nat-collision
         """
         ...
 
@@ -4263,7 +4263,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#pldt-arrow-valid-endpoint-roundtrip
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-arrow-valid-endpoint-roundtrip
         """
         ...
 
@@ -4330,7 +4330,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#reader-pldt-numpy-temporal-arithmetic
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#reader-pldt-numpy-temporal-arithmetic
         """
         ...
 
@@ -4507,7 +4507,7 @@ class Pldt(pl.Series):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#ref-pldt-native-registered-accessor
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#ref-pldt-native-registered-accessor
         """
         ...
 
@@ -4533,7 +4533,7 @@ class _SeriesNamespace(Generic[_PldtT]):
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#pldt-parse-event-series
+    https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#pldt-parse-event-series
     """
 
     def to_datetime(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None) -> _PldtT:
@@ -4588,7 +4588,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-and-fields
         """
         ...
 
@@ -5186,7 +5186,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-and-fields
         """
         ...
 
@@ -5653,7 +5653,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
         """
         ...
 
@@ -5685,7 +5685,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
         """
         ...
 
@@ -5720,7 +5720,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
         """
         ...
 
@@ -5782,7 +5782,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
         """
         ...
 
@@ -5814,7 +5814,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
         """
         ...
 
@@ -5849,7 +5849,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
         """
         ...
 
@@ -5979,7 +5979,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid
         """
         ...
 
@@ -6744,7 +6744,7 @@ class _SeriesNamespace(Generic[_PldtT]):
 
         Notes
         -----
-        Read the Series example at https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#pldt-series-isocalendar
+        Read the Series example at https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-series-isocalendar
 
         Examples
         --------
@@ -7323,7 +7323,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid
         """
         ...
 
@@ -7355,7 +7355,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid
         """
         ...
 
@@ -7387,7 +7387,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid
         """
         ...
 
@@ -7469,7 +7469,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-subtract-delta
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-subtract-delta
         """
         ...
 
@@ -7613,7 +7613,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-series-iso-text
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-iso-text
         """
         ...
 
@@ -7666,7 +7666,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-series-combine-clock
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-combine-clock
         """
         ...
 
@@ -8203,7 +8203,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-series-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-datetime-source-zone
         """
         ...
 
@@ -8281,7 +8281,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         ...
 
@@ -8316,7 +8316,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         ...
 
@@ -8359,7 +8359,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         ...
 
@@ -8408,7 +8408,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         ...
 
@@ -8434,7 +8434,7 @@ class _ExprNamespace:
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.2/guides/expressions.html#getting-started-polars-parse-null
+    https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#getting-started-polars-parse-null
     """
 
     def to_datetime(self, year: _ExprOptionalField=None, month: _ExprOptionalField=None, day: _ExprOptionalField=None, hour: _ExprOptionalField=None, minute: _ExprOptionalField=None, second: _ExprOptionalField=None, microsecond: _ExprOptionalField=None, nanosecond: _ExprOptionalField=None) -> pl.Expr:
@@ -8497,7 +8497,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-and-fields
         """
         ...
 
@@ -9223,7 +9223,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-and-fields
         """
         ...
 
@@ -9744,7 +9744,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
         """
         ...
 
@@ -9781,7 +9781,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
         """
         ...
 
@@ -9820,7 +9820,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
         """
         ...
 
@@ -9891,7 +9891,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
         """
         ...
 
@@ -9928,7 +9928,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
         """
         ...
 
@@ -9967,7 +9967,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
         """
         ...
 
@@ -10109,7 +10109,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid
         """
         ...
 
@@ -10961,7 +10961,7 @@ class _ExprNamespace:
 
         Notes
         -----
-        Read the query example at https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#expr-iso-field-structure
+        Read the query example at https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#expr-iso-field-structure
 
         Examples
         --------
@@ -11513,7 +11513,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid
         """
         ...
 
@@ -11557,7 +11557,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid
         """
         ...
 
@@ -11601,7 +11601,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid
         """
         ...
 
@@ -11644,7 +11644,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#expr-apply-concrete-delta
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#expr-apply-concrete-delta
         """
         ...
 
@@ -11687,7 +11687,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-subtract-delta
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-subtract-delta
         """
         ...
 
@@ -11847,7 +11847,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions.html#reader-expr-iso-text
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-iso-text
         """
         ...
 
@@ -11916,7 +11916,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions.html#reader-expr-combine-clock
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-combine-clock
         """
         ...
 
@@ -12585,7 +12585,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions.html#reader-expr-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-datetime-source-zone
         """
         ...
 
@@ -12688,7 +12688,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         ...
 
@@ -12735,7 +12735,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         ...
 
@@ -12791,7 +12791,7 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         ...
 
@@ -12854,6 +12854,6 @@ class _ExprNamespace:
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         ...

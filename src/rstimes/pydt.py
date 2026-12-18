@@ -368,7 +368,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-and-fields
         """
         try:
             return _parse(dtobj, default, yearfirst, dayfirst, ignoretz, isoformat,
@@ -721,7 +721,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-three-epoch-inputs
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-three-epoch-inputs
         """
         try:
             return _pydt_fromtimestamp(cls, ts, _timezone(tz), _local_timezone)
@@ -790,7 +790,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-compact-iso-clock
+        https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-compact-iso-clock
         """
         try:
             return _pydt_from_isoformat(cls, dtstr)
@@ -941,7 +941,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-datetime-source-zone
         """
         try:
             kind = type(dt)
@@ -1087,7 +1087,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#pydt-read-negative-numpy-tick
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#pydt-read-negative-numpy-tick
         """
         try:
             if tz is None:
@@ -1130,7 +1130,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-explicit-format-fraction
+        https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-explicit-format-fraction
         """
         try:
             return _pydt_strptime(cls, dtstr, _prepare_format(fmt), cfg)
@@ -1791,7 +1791,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-and-fields
         """
         try:
             return _pydt_shift(self, 1, 0, None, day)
@@ -2175,7 +2175,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         try:
             return _pydt_boundary(self, unit, False, False)
@@ -2207,7 +2207,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         try:
             return _pydt_is_boundary(self, unit, False, False)
@@ -2243,7 +2243,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         try:
             return _pydt_boundary(self, unit, True, False)
@@ -2351,7 +2351,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         try:
             return _pydt_is_boundary(self, unit, False, True)
@@ -2390,7 +2390,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         try:
             return _pydt_boundary(self, unit, True, True)
@@ -2458,7 +2458,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
         """
         try:
             return _pydt_round(self, freq, _op.ROUNDING_NEAREST)
@@ -2493,7 +2493,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
         """
         try:
             return _pydt_round(self, freq, _op.ROUNDING_CEIL)
@@ -2528,7 +2528,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
         """
         try:
             return _pydt_round(self, freq, _op.ROUNDING_FLOOR)
@@ -2606,7 +2606,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
         """
         try:
             return _pydt_fsp(self, precision)
@@ -2739,7 +2739,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         try:
             target = _local_timezone() if tz is None else _timezone(tz)
@@ -2786,7 +2786,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         try:
             if tz is None:
@@ -2837,7 +2837,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         try:
             try:
@@ -2898,7 +2898,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         try:
             if type(naive) is not bool:
@@ -3070,7 +3070,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#pydt-count-crossed-midnights
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#pydt-count-crossed-midnights
         """
         try:
             try:

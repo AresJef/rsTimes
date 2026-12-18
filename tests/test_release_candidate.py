@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import sys
 from textwrap import dedent
+import tomllib
 from urllib.error import HTTPError
 import urllib.request
 
@@ -24,7 +25,7 @@ finally:
 
 
 HISTORICAL = ROOT / "docs/releases/1.1.1/records/performance-contract.json"
-VERSION = "1.1.2"
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 
 
 def current_contract():

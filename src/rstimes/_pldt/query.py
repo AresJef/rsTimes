@@ -1149,7 +1149,7 @@ class _QueryMethods:
         >>> print(dates.isocalendar().to_list())
         [{'year': -1, 'week': 52, 'day': 6}, None]
 
-        Read the example at https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#pldt-extract-iso-week-struct
+        Read the example at https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#pldt-extract-iso-week-struct
 
         On a native Polars Series
 
@@ -1159,7 +1159,7 @@ class _QueryMethods:
         >>> print(source.pldt.isocalendar().to_list())
         [{'year': 2020, 'week': 53, 'day': 5}, None]
 
-        Read the example at https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#pldt-series-isocalendar
+        Read the example at https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-series-isocalendar
 
         In a Polars query
 
@@ -1171,7 +1171,7 @@ class _QueryMethods:
         >>> print(frame.lazy().select(expr).collect()["event"].to_list())
         [{'year': 2020, 'week': 53, 'day': 5}, None]
 
-        Read the example at https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#expr-iso-field-structure
+        Read the example at https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#expr-iso-field-structure
         """
         return _query_operation(self, _op.QUERY_ISO_CALENDAR, "isocalendar")
 

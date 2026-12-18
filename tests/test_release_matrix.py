@@ -250,9 +250,10 @@ def test_complete_derives_count_and_rejects_old_override(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", args + ["--wheels", "48"])
     with pytest.raises(AssertionError, match="Expected 40 wheels, requested 48"):
         manifest.main()
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     tags = {}
     for row in wheel_rows():
-        path = tmp_path / f"rstimes-1.1.2-{row['tags'][0]}.whl"
+        path = tmp_path / f"rstimes-{version}-{row['tags'][0]}.whl"
         path.touch()
         tags[path] = dict(row, filename=path.name, sha256="0" * 64)
     monkeypatch.setattr(sys, "argv", args)

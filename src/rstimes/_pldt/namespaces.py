@@ -78,7 +78,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
     ['2024-02-29T00:00:00', None]
 
     For Pldt(...).pldt, see
-    https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#ref-pldt-native-registered-accessor
+    https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#ref-pldt-native-registered-accessor
 
     For snap, a repeated calendar start (D, W, M, Q, Y) uses its first
     occurrence (fold=0), including midnight in America/Havana. Clock
@@ -163,7 +163,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.round, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid
         """
         return _period_operation(self, "round", None, freq, 0, False, "pldt.round")
 
@@ -196,7 +196,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.ceil, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid
         """
         return _period_operation(self, "round", None, freq, 1, False, "pldt.ceil")
 
@@ -229,7 +229,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.floor, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid
         """
         return _period_operation(self, "round", None, freq, 2, False, "pldt.floor")
 
@@ -312,7 +312,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.sub_delta, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-subtract-delta
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-subtract-delta
         """
         return _binary_eager(self, delta, subtract=True, named=True)
 
@@ -458,7 +458,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.fromisoformat, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-series-iso-text
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-iso-text
         """
         cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         return _iso_factory(cls, self._series, tz=tz, unit=unit, name=name,
@@ -514,7 +514,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.combine, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-series-combine-clock
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-combine-clock
         """
         cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         return _combine_factory(cls, self._series, time, tz=tz, unit=unit, name=name,
@@ -1070,7 +1070,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.fromdatetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-series-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-datetime-source-zone
         """
         return _date_factory((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, "datetime", tz=tz, unit=unit, name=name,
                                   ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1150,7 +1150,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.tz_localize, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         return cast(Pldt, _tz_eager(self._series, "localize", tz, ambiguous=ambiguous, nonexistent=nonexistent))
 
@@ -1186,7 +1186,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.tz_convert, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         return cast(Pldt, _tz_eager(self._series, "convert", tz))
 
@@ -1230,7 +1230,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.astimezone, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         return cast(Pldt, _tz_eager(self._series, "astimezone", tz, ambiguous=ambiguous, nonexistent=nonexistent))
 
@@ -1280,7 +1280,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         --------
 
         For Series.pldt.tz_switch, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-series-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices
         """
         return cast(Pldt, _tz_eager(self._series, "switch", targ_tz, base_tz, naive, ambiguous, nonexistent))
 
@@ -1402,7 +1402,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.round, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid
         """
         return _period_operation(self, "round", None, freq, 0, False, "pldt.round")
 
@@ -1447,7 +1447,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.ceil, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid
         """
         return _period_operation(self, "round", None, freq, 1, False, "pldt.ceil")
 
@@ -1492,7 +1492,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.floor, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid
         """
         return _period_operation(self, "round", None, freq, 2, False, "pldt.floor")
 
@@ -1536,7 +1536,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.add_delta, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#expr-apply-concrete-delta
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#expr-apply-concrete-delta
         """
         return _delta_expression(self._expr, delta, False)
 
@@ -1580,7 +1580,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.sub_delta, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-subtract-delta
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-subtract-delta
         """
         return _delta_expression(self._expr, delta, True)
 
@@ -1742,7 +1742,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.fromisoformat, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions.html#reader-expr-iso-text
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-iso-text
         """
         return _iso_expression(self._expr, tz=tz, unit=unit, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -1812,7 +1812,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.combine, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions.html#reader-expr-combine-clock
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-combine-clock
         """
         return _combine_expression(self._expr, time, tz=tz, unit=unit,
                                     ambiguous=ambiguous, nonexistent=nonexistent)
@@ -2491,7 +2491,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.fromdatetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions.html#reader-expr-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-datetime-source-zone
         """
         return _date_expression(self._expr, "datetime", tz=tz, unit=unit,
                                   ambiguous=ambiguous, nonexistent=nonexistent)
@@ -2603,7 +2603,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.tz_localize, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "localize", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -2651,7 +2651,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.tz_convert, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "convert", tz)
 
@@ -2708,7 +2708,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.astimezone, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "astimezone", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -2772,6 +2772,6 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         --------
 
         For Expr.pldt.tz_switch, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-timezones-output.html#reader-expr-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices
         """
         return _tz_expr(self._expr, "switch", targ_tz, base_tz, naive, ambiguous, nonexistent)
