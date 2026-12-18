@@ -503,3 +503,38 @@ def test_diff_nested_validation_order(field):
         with pytest.raises(ParseError, match="no date/time fields"):
             source.pldt.diff("invalid", "D")
     assert nested._s is before and nested.to_list() == [{field: 1}]
+
+
+@pytest.mark.parametrize("name", ["d", "d\0x"])
+def test_as_unit_receiver_boundaries(name):
+    class Dates(Pldt):
+        def __init__(self, data):
+            assert data.name == name
+            super().__init__(data)
+
+    class RejectedDates(Pldt):
+        @property
+        def dtype(self):
+            return pl.Int64
+
+    class MaskedSeries(pl.Series):
+        @property
+        def dtype(self):
+            return pl.Datetime("us")
+
+    column = pl.Series(name, [1, None], dtype=pl.Datetime("us"))
+    for source, expected in ((Pldt(column), Pldt), (Dates(column), Dates), (column, Pldt)):
+        before = source._s
+        result = source.pldt.as_unit("ns") if source is column else source.as_unit("ns")
+        assert type(result) is expected and result.name == name
+        assert result.dtype == pl.Datetime("ns")
+        assert result.to_physical().to_list() == [1000, None]
+        assert source._s is before and source.name == name
+        assert source.to_physical().to_list() == [1, None]
+
+    with pytest.raises(TypeError, match="as_unit requires a Date/Datetime source"):
+        RejectedDates(column).as_unit("invalid")
+    for invalid in (pl.Series(name, [1]), pl.Series(name, [{"x\0y": 1}]),
+                    MaskedSeries(name, [{"x\0y": 1}])):
+        with pytest.raises(TypeError, match="as_unit requires a Date/Datetime source"):
+            invalid.pldt.as_unit("ns")

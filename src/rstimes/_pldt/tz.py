@@ -27,7 +27,7 @@ from .._core.localization import (
     named_timezone as _named_zone, resolve_timezone,
 )
 from .._core.polars_interop import plain_series as _plain_series
-from .state import _arrow_input, _arrow_result
+from .state import _arrow_input, _arrow_result, _date_input
 from .._core.types import is_text
 from .._native import (
     _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
@@ -115,8 +115,11 @@ def prepare_timezone(value, parameter: str | None="tz"):
 
 
 def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _SeriesT:
+    kind = type(source)
+    # Only the concrete Pldt guarantees Datetime at construction and extraction.
+    exact = kind is _bindings.public
     try:
-        if source.dtype.base_type() not in (pl.Date, pl.Datetime):
+        if not exact and source.dtype.base_type() not in (pl.Date, pl.Datetime):
             raise _own_error(TypeError("as_unit requires a Date/Datetime source"), "data", source)
     except Exception as error:
         _raise_argument_context(error, entry, "data", source)
@@ -128,15 +131,24 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
         round_ok = _bool_option(round_ok, entry, "round_ok")
     except Exception as error:
         _raise_argument_context(error, entry, "round_ok", round_ok)
-    target = type(source) if isinstance(source, _bindings.public) else _bindings.public
-    native_target = _bindings.public if target is _bindings.public else pl.Series
+    target = _bindings.public
+    native_target = target
     try:
-        receiver = source if type(source) in (pl.Series, _bindings.public) else _plain_series(source)
-        carrier = _arrow_input(receiver)
+        if exact or kind is pl.Series:
+            receiver = source
+            carrier = _arrow_input(receiver)
+        else:
+            receiver = _plain_series(source)
+            # A subclass can mask nested fields behind an overridden dtype.
+            carrier = _date_input(receiver, source)
+            if isinstance(source, _bindings.public):
+                target = kind
+                native_target = pl.Series
         result = _pldt_as_unit(carrier, native_target, unit, round_ok, entry=entry)
     except Exception as error:
         _raise_argument_context(error, entry, "data", source)
-    result = _arrow_result(receiver, carrier, result)
+    if carrier is not receiver:
+        result = _arrow_result(receiver, carrier, result)
     return cast(_SeriesT, result if target is _bindings.public else target(result))
 
 def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, expression):
@@ -173,9 +185,10 @@ def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=Fal
             policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
         receiver = _plain_series(source)
         dtype = receiver.dtype
-        if dtype.base_type() not in (pl.Date, pl.Datetime):
+        base_type = dtype.base_type()
+        if base_type not in (pl.Date, pl.Datetime):
             raise _own_error(TypeError("source must be a Date/Datetime column"), "data", source)
-        source_aware = dtype.base_type() == pl.Datetime and cast(pl.Datetime, dtype).time_zone is not None
+        source_aware = base_type == pl.Datetime and cast(pl.Datetime, dtype).time_zone is not None
         target = prepare_timezone(_local_zone() if operation == "astimezone" and tz is None else tz,
                                "targ_tz" if operation == "switch" else "tz")
         base = None
@@ -187,7 +200,8 @@ def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=Fal
         carrier = _arrow_input(receiver)
         output = _bindings.public if cls is _bindings.public else pl.Series
         result = _pldt_timezone(carrier, output, operation, target, base, policy, naive)
-        result = _arrow_result(receiver, carrier, result)
+        if carrier is not receiver:
+            result = _arrow_result(receiver, carrier, result)
         return cast(_SeriesT, result if cls is _bindings.public else cls(result))
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
