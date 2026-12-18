@@ -40,7 +40,7 @@
 ### 7. `Pydt.fromisoformat` 收口至共享原生 `iso_factory`
 
 - 三类共用 `rstimes-core/src/parser/iso_factory`（`Pydt` 以 `wide_year=false` 保持 `1..=9999` 四位年与微秒截断容量，读取 `PyString` 底层存储并支持 `\0` / 孤立代理单字符分隔符）。
-- 统一接受标准 ISO 序数日（`YYYY-DDD` / `YYYYDDD`）、混合基本/扩展周格式（如 `"2024W01-1"`）与跨 CPython 3.13–3.15 一致的本地日末 `24:00[:00[.0+]]`（进位次日零点并校验年份上限，拒绝 `24:01` 与 `±24:00` 偏移）；列端 `Pddt.fromisoformat` / `Pldt.fromisoformat` 继续按既有严格契约拒绝 `24:00`。
+- 统一接受标准 ISO 序数日（`YYYY-DDD` / `YYYYDDD`）、混合基本/扩展周格式（如 `"2024W01-1"`）与跨 CPython 3.13–3.15 一致的本地日末 `24[:00[:00[.0+]]]`。仅写小时的 `"2024-02-29T24"`、`"20240229T24Z"`、`"2024-02-29T24+05:00"` 均进位至次日本地零点。进位前后年份均须在 `1..9999`，拒绝 `"0000-12-31T24:00"`、`"9999-12-31T24"`、`24.0`、`24:01` 与 `±24:00` 偏移。列端 `Pddt.fromisoformat` / `Pldt.fromisoformat` 继续拒绝所有日末标记。
 - `Pydt` 子类继续通过 `cls.fromdatetime(carrier)` 构造，不丢失子类钩子。
 
 ### 8. `Pydt.fromtimestamp` / `Pydt.utcfromtimestamp` 脱离 OS CRT 与本地区 UTC 兜底（含 `E-02`）
@@ -52,7 +52,7 @@
 
 ### 9. 孤立代理字符错误契约（`W-10`/`E-01`）与 `Pydt.utcnow()` 原生时钟直出
 
-- **孤立代理诊断统一（`W-10` + `E-01`）**：月份/星期选择器（`is_month`/`is_weekday`/`to_year`/`to_weekday` 等，含 `Pldt` 序列与 NumPy `U` 数组）以及周期/Snap 单位入口（`to_start_of`..`is_last_of`、`snap` 与 `round`/`ceil`/`floor` 的 `freq`）遇到含孤立代理码点（如 `"\ud800"`）的字符串时，直接经底层码点安全预览，统一报带入口名、参数标签、位置索引与有界转义预览的普通 `ValueError`（不再抛出 `UnicodeEncodeError`，且不调用用户 `__repr__`）。
+- **孤立代理诊断统一（`W-10` + `E-01`）**：月份/星期选择器（`is_month`/`is_weekday`/`to_year`/`to_weekday` 等，含 `Pldt` 序列与 NumPy `U` 数组）以及周期/Snap 单位入口（`to_start_of`..`is_last_of`、`snap` 与 `round`/`ceil`/`floor` 的 `freq`）遇到孤立代理码点时，抛出带入口名、参数标签与适用位置索引的普通 `ValueError`。普通 `str` 与 NumPy `U` 数组元素使用有界转义预览（如 `\ud800`）。`Pldt` 的 `freq` 若为 `str` 子类（如 `Hostile(str)`），仅预览安全类型名（如 `freq=<Hostile>`）。两种预览均不调用用户 `__repr__`。
 - **精确 `Pydt.utcnow()` 原生时钟直出（`W-11`）**：精确 `Pydt.utcnow()` 直接调用共享 `clock::system_nanos`（欧氏向下取微秒）并单次分配带 `timezone.utc` 的 `Pydt`；`Pydt` 子类仍走 `cls.fromdatetime(datetime.now(timezone.utc))`。
 
 ## 二、覆盖范围
@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | [K03.1 第 4、7 条](../PLDT与Delta纳秒升级最终讨论决定-20261030.md#pldt-k03) | 保留 `Pydt`/`Pddt` 旧年份填充平台差异，不自动改写非小数年份行为 | 三类 `strftime` 裸 `%Y`/`%G` 在原生轨与系统回退轨统一全平台 ≥4 位补零（含负年 `"-0001"`） |
 | [ICR-002](requirements.md) | `Pddt.strftime` 修改路径返回 `dtype=object`，未修改路径委托 `pd.DatetimeIndex.strftime` | `Pddt.strftime` 统一走共享原生/回退计划，返回 `dtype` 动态跟随宿主 `pd.DatetimeIndex([]).strftime("%Y").dtype`，仅输出含孤立代理时回退 `object` |
-| [E05](../PLDT与Delta纳秒升级最终讨论决定-20261030.md#pldt-e05) | `Pydt.fromisoformat` 委托 CPython `datetime.fromisoformat`，仅列端扩展序数日 | `Pydt.fromisoformat` 收口至共享 `iso_factory`（`wide_year=false`），接受序数日、混合周格式与跨 3.13–3.15 日末 `24:00`；列端维持严拒 `24:00` |
+| [E05](../PLDT与Delta纳秒升级最终讨论决定-20261030.md#pldt-e05) | `Pydt.fromisoformat` 委托 CPython `datetime.fromisoformat`，仅列端扩展序数日 | `Pydt.fromisoformat` 收口至共享 `iso_factory`（`wide_year=false`），接受序数日、混合周格式与跨 3.13–3.15 本地日末 `24[:00[:00[.0+]]]`（含短式 `T24`）；列端严拒所有日末标记 |
 | [C18.2](core-assertions.md) | `local` 缺数据时一律不回退 UTC | 仅在 `E-02` 场景（本地名明确为 `"UTC"`/`"Etc/UTC"` 且因缺 `tzdata` 触发 `ZoneInfoNotFoundError`）兜底 `timezone.utc`；其余地区名缺库或无效继续报 `ValueError` |
 
 未被上表点名的既有条款继续适用，包括：K03.1 的 `%f`/`%.0f`–`%.9f` 精度与 `Expr` 拒绝系统 locale、E05 的列端严拒 `24:00` 与 `date_range` 边界、C18.1 的 `ZoneInfo` 子类与 `from_file` 目标限制，以及 C02/C07/C10/C21/C22 的容器、协议与状态边界。
@@ -78,5 +78,5 @@
 | `toseconds` 单次精确舍入 | `ticks ∈ {±5, ±(2^53-1), ±2^53, ±(2^53+1)}` 覆盖 `s/ms/us/ns` | `float(v).hex() == float(Fraction(tick, denominator)).hex()`；`|us| <= 2^33 * 1_000_000` 内 `Pydt.toseconds(utc=True)` 与 `utcfromtimestamp` 无损往返 |
 | 整秒不变与回拨保护 | `Asia/Shanghai` 年份 `12000` 的 `Pddt`（含 `ZoneInfo.from_file`）与 `America/New_York` `2024-11-03 05:59:59.6Z` | 宽年 `floor("ms")`/`fsp(3)`/`millisecond`/`add(0)` 成功且长列释 GIL；回拨 `.ceil("s")`/`.round("s")` 得 `07:00 UTC`，`.snap("s")` 得 `06:00 UTC (fold=1)`；`ZoneInfo` 子类与非整秒固定偏移仍走回调/原偏移 |
 | 地区周边界与 `size=0` | `Pydt(9999, 12, 27, tzinfo="America/New_York")`；`Pldt.fromdayofyear(2**63-1, 1, size=0)` | `to_start_of("W") == self`、`is_start_of("W") is True`、`is_end_of("W") is False`、`to_end_of("W")` 报 `OverflowError`；`size=0` 返回空列且 `day=0` / `ambiguous=[True]` 仍先报错 |
-| `fromisoformat` / `fromtimestamp` / `E-02` | `Pydt.fromisoformat("2024-002")`、`"2024-02-29T24:00"`；`Pydt.fromtimestamp(Decimal("1.25"), timezone.utc)`、`memoryview(b"123.5")`、`253402300800`；`TZ=UTC` 缺 `tzdata` | 标量接受序数日与日末 `24:00`（列端拒 `24:00`）；`fromtimestamp` 接受数值协议、拒 `memoryview`、越界报 `OverflowError`、非法输入不触发本地时区发现；`TZ=UTC` 缺库返回 `timezone.utc`，无效名仍报 `ValueError` |
-| 孤立代理与 `utcnow` | 含 `"\ud800"` 的 `month`/`weekday`/`unit`/`freq`（含 `Hostile(str)` 与 NumPy `U`）；`Pydt.utcnow()` 与子类 `Child.utcnow()` | 抛普通 `ValueError`（`not isinstance(err, UnicodeEncodeError)`），带入口、参数名、位置与有界 `\ud800` 预览且不调 `__repr__`；精确 `Pydt.utcnow()` 返回 UTC `Pydt`，子类经 `cls.fromdatetime` |
+| `fromisoformat` / `fromtimestamp` / `E-02` | `Pydt.fromisoformat("2024-002")`、`"2024-02-29T24"`、`"20240229T24Z"`、`"2024-02-29T24+05:00"`；`Pydt.fromtimestamp(Decimal("1.25"), timezone.utc)`、`memoryview(b"123.5")`、`253402300800`；`TZ=UTC` 缺 `tzdata` | 标量接受序数日与跨 3.13–3.15 本地日末 `24[:00[:00[.0+]]]`（列端拒绝所有日末标记）；`fromtimestamp` 接受数值协议、拒 `memoryview`、越界报 `OverflowError`、非法输入不触发本地时区发现；`TZ=UTC` 缺库返回 `timezone.utc`，无效名仍报 `ValueError` |
+| 孤立代理与 `utcnow` | 含 `"\ud800"` 的 `month`/`weekday`/`unit`/`freq`（含 `Hostile(str)` 与 NumPy `U`）；`Pydt.utcnow()` 与子类 `Child.utcnow()` | 抛普通 `ValueError`（`not isinstance(err, UnicodeEncodeError)`），带入口、参数名、适用位置；普通 `str` 与 NumPy `U` 元素显示有界 `\ud800` 转义预览，`Pldt` 的 `freq` 字符串子类仅显示安全类型名（`freq=<Hostile>`），均不调 `__repr__`；精确 `Pydt.utcnow()` 返回 UTC `Pydt`，子类经 `cls.fromdatetime` |
