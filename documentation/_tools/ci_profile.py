@@ -20,7 +20,7 @@ projections = {'core': 'core', 'polars-only': 'polars-only',
                    'current': 'current',
                    'optional-exports': 'current',
                    'nogil314': 'nogil314', 'nogil315': 'nogil315',
-                   'inventory312': '312', 'inventory314': '314', 'inventory315': '315'}
+                   'inventory314': '314', 'inventory315': '315'}
 
 
 def main():
@@ -33,7 +33,7 @@ def main():
     args = parser.parse_args()
     inventory_only = args.profile.startswith('inventory')
     profiles = json.loads((DOC / '_data/profiles.json').read_text())['profiles']
-    if args.profile not in profiles and args.profile not in ('inventory312', 'inventory314', 'inventory315'):
+    if args.profile not in profiles and args.profile not in ('inventory314', 'inventory315'):
         parser.error('Unknown documentation profile')
     official = args.release_source.resolve() if args.release_source else None
     candidate = args.candidate_distributions.resolve() if args.candidate_distributions else None

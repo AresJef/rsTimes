@@ -15,6 +15,17 @@ BASE = 'https://aresjef.github.io/rsTimes/'
 PREFIX = '/rsTimes/'
 
 
+def load_deeplink_contract(target):
+    version = target["version"]
+    path = DOC / f"_data/deeplink-{version}-contract.json"
+    if not path.is_file():
+        raise ValueError(f"Missing deep link contract for {version}: {path}")
+    contract = json.loads(path.read_bytes())
+    if contract["version"] != version:
+        raise ValueError(f"Deep link contract version differs from {version}: {path}")
+    return contract
+
+
 class Document(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -337,7 +348,7 @@ def main():
             if load(full / "regional.json")["status"] != "pass":
                 raise ValueError("Regional checks failed")
             validate(load(full / "deeplinks.json"), identity,
-                     load(DOC / "_data/deeplink-1.1.2-contract.json"), documents,
+                     load_deeplink_contract(target), documents,
                      load(args.site / target["version"] / "verification/receivers.json")["cases"])
         except (OSError, ValueError, KeyError) as error:
             problems.append(f"Invalid full wheel evidence: {error}")

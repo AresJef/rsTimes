@@ -28,7 +28,7 @@ def main():
     parser.add_argument('--run-attempt', required=True)
     args = parser.parse_args()
     profiles = set(json.loads((DOC / '_data/profiles.json').read_text())['profiles'])
-    expected = profiles | {'inventory312', 'inventory314', 'inventory315'}
+    expected = profiles | {'inventory314', 'inventory315'}
     found, producers = {}, []
     for context_file in sorted(args.input.rglob('context.json')):
         context = json.loads(context_file.read_text())
