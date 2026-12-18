@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from .._core import opcodes as _op
 from polars.plugins import register_plugin_function
 from typing import TYPE_CHECKING, Literal, SupportsIndex, overload
 from . import _PLUGIN_PATH, _PldtT, _bindings, pl
 from .._core.polars_interop import plain_series as _plain_series
+from .state import _arrow_result, _date_input
 from .._core.types import is_text
 from .._native import _integer_arg, _pldt_frequency, _pldt_period, _pldt_period_prepare
 from ..errors import _own_error, _raise_argument_context
@@ -61,7 +63,10 @@ def _period_operation(owner, kind, token, value, mode, query, method):
                 if delegated or plan is None:
                     raise _own_error(ValueError("requires a positive fixed frequency"), "freq", value)
             else:
-                plan = _pldt_frequency(value)
+                try:
+                    plan = _pldt_frequency(value)
+                except ValueError as error:
+                    _raise_argument_context(error, entry, "freq", value)
             step = None if plan is None else plan.rounding_step
             if step is None or step <= 0:
                 raise _own_error(ValueError("requires a positive fixed frequency such as '15min', 'h' or 'D'"), "freq", value)
@@ -73,7 +78,9 @@ def _period_operation(owner, kind, token, value, mode, query, method):
         actual = owner._series if isinstance(owner, _bindings.series) else owner
         cls = type(actual) if isinstance(actual, _bindings.public) else _bindings.public
         target = pl.Series if query or cls is not _bindings.public else _bindings.public
-        result = _pldt_period(_plain_series(actual), context, target)
+        source = _plain_series(actual)
+        carrier = _date_input(source, actual)
+        result = _arrow_result(source, carrier, _pldt_period(carrier, context, target))
         return result if query or cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
@@ -126,15 +133,15 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.to_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.to_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
-        return _period_operation(self, "boundary", unit, 0, 0, False, "to_first_of")
+        return _period_operation(self, "boundary", unit, 0, _op.BOUNDARY_FIRST, False, "to_first_of")
 
     def is_first_of(self, unit: str) -> pl.Series | pl.Expr:
         """Test whether each date falls on the first calendar day of the selected period.
@@ -177,15 +184,15 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.is_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.is_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.is_first_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
-        return _period_operation(self, "boundary", unit, 0, 0, True, "is_first_of")
+        return _period_operation(self, "boundary", unit, 0, _op.BOUNDARY_FIRST, True, "is_first_of")
 
     def to_last_of(self, unit: str) -> Pldt | pl.Expr:
         """Move to the last calendar day of the selected period, keeping the time of day.
@@ -233,15 +240,15 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_last_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.to_last_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.to_last_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
-        return _period_operation(self, "boundary", unit, 0, 1, False, "to_last_of")
+        return _period_operation(self, "boundary", unit, 0, _op.BOUNDARY_LAST, False, "to_last_of")
 
     def is_last_of(self, unit: str) -> pl.Series | pl.Expr:
         """Test whether each date falls on the last calendar day of the selected period.
@@ -280,7 +287,7 @@ class _PeriodMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _period_operation(self, "boundary", unit, 0, 1, True, "is_last_of")
+        return _period_operation(self, "boundary", unit, 0, _op.BOUNDARY_LAST, True, "is_last_of")
 
     def to_start_of(self, unit: str) -> Pldt | pl.Expr:
         """Move to the first valid instant of the selected period.
@@ -328,15 +335,15 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.to_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.to_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
-        return _period_operation(self, "boundary", unit, 0, 2, False, "to_start_of")
+        return _period_operation(self, "boundary", unit, 0, _op.BOUNDARY_START, False, "to_start_of")
 
     def is_start_of(self, unit: str) -> pl.Series | pl.Expr:
         """Test whether each time equals the first valid instant of the selected period.
@@ -379,15 +386,15 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.is_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.is_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.is_start_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
-        return _period_operation(self, "boundary", unit, 0, 2, True, "is_start_of")
+        return _period_operation(self, "boundary", unit, 0, _op.BOUNDARY_START, True, "is_start_of")
 
     def to_end_of(self, unit: str) -> Pldt | pl.Expr:
         """Move to the last valid instant of the selected period in the current unit.
@@ -435,15 +442,15 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.to_end_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries
 
         For Series.pldt.to_end_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries
 
         For Pldt.to_end_of, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries
         """
-        return _period_operation(self, "boundary", unit, 0, 3, False, "to_end_of")
+        return _period_operation(self, "boundary", unit, 0, _op.BOUNDARY_END, False, "to_end_of")
 
     def is_end_of(self, unit: str) -> pl.Series | pl.Expr:
         """Test whether each time equals the last valid instant in the current unit.
@@ -482,7 +489,7 @@ class _PeriodMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _period_operation(self, "boundary", unit, 0, 3, True, "is_end_of")
+        return _period_operation(self, "boundary", unit, 0, _op.BOUNDARY_END, True, "is_end_of")
 
     def normalize(self) -> Pldt | pl.Expr:
         """Return the real start of this local day, staying within the day.
@@ -513,7 +520,7 @@ class _PeriodMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _period_operation(self, "boundary", "D", 0, 2, False, "normalize")
+        return _period_operation(self, "boundary", "D", 0, _op.BOUNDARY_START, False, "normalize")
 
     def snap(self, unit: str='s') -> Pldt | pl.Expr:
         """Select the nearest real period start; equal distances select later.
@@ -631,12 +638,12 @@ class _PeriodMethods:
         --------
 
         For Expr.pldt.fsp, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid
 
         For Series.pldt.fsp, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid
 
         For Pldt.fsp, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-second-grid
         """
         return _period_operation(self, "fsp", None, precision, 0, False, "fsp")

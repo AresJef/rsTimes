@@ -432,3 +432,26 @@ def test_pldt_range_retains_literal_unit_for_wide_fixed_frequency():
     explicit = Pldt.date_range(**args, unit="us")
     assert explicit.dtype == pl.Datetime("us")
     assert ticks(explicit) == [16725225600000000, 25948597636854776]
+
+
+@pytest.mark.parametrize("start,end", [(-(2**63), 2**63 - 1), (2**63 - 1, -(2**63))])
+def test_three_point_linspace_carry_across_signed_limit(start, end):
+    result = Pldt.date_range(start, end=end, periods=3, unit="ns")
+    assert ticks(result) == [start, -1, end]
+    assert result.null_count() == 0
+
+
+@pytest.mark.parametrize("zone", ["Etc/GMT+4", "Etc/GMT-3", "Asia/Kathmandu"])
+def test_fixed_elapsed_steps_keep_non_utc_instants(zone):
+    result = Pldt.date_range(10, end=0, freq="-3ns", unit="ns", tz=zone, inclusive="neither")
+    assert ticks(result) == [7, 4, 1]
+    assert result.dtype == pl.Datetime("ns", zone)
+
+
+@pytest.mark.parametrize("start,expected", [
+    ("1000-01-05", ["1000-01-31", "1000-02-28", "1000-03-31"]),
+    ("9999-11-01", ["9999-11-30", "9999-12-31", "10000-01-31"]),
+])
+def test_month_end_beyond_narrow_calendar(start, expected):
+    result = Pldt.date_range(start, periods=3, freq="ME", unit="us")
+    assert ticks(result) == [tick(day) for day in expected]

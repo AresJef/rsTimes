@@ -49,7 +49,8 @@ const fn bounded(parameter: &'static str, low: i64, high: i64) -> Role {
     }
 }
 
-const FIELDS: &[Role] = &[
+/// Ordered roles for field replacement and adjustment.
+pub const FIELDS: &[Role] = &[
     Role {
         optional: true,
         ..required("year")
@@ -76,7 +77,26 @@ const INCREMENTS: &[Role] = &[
     required("nanoseconds"),
 ];
 const OFFSET: Role = required("offset");
-const DAY: Role = bounded("day", 1, 31);
+const DAY: Role = FIELDS[2];
+/// Month position within a quarter.
+pub const QUARTER_MONTH: Role = bounded("month", 1, 3);
+/// Monday-based weekday selector.
+pub const WEEKDAY: Role = Role {
+    selector: Selector::Weekday,
+    ..bounded("weekday", 0, 6)
+};
+
+/// Resolve a one-based month in the source quarter.
+#[inline]
+pub fn quarter_month(month: i64, part: i64) -> i64 {
+    (month - 1) / 3 * 3 + part
+}
+
+/// Signed displacement within the current Monday-based week.
+#[inline]
+pub fn weekday_shift(current: i64, target: i64) -> i64 {
+    target - current
+}
 
 /// Look up the ordered component roles of a transform.
 pub const fn roles(kind: &str) -> Option<&'static [Role]> {
@@ -89,25 +109,15 @@ pub const fn roles(kind: &str) -> Option<&'static [Role]> {
                     OFFSET,
                     Role {
                         selector: Selector::Month,
-                        ..bounded("month", 1, 12)
+                        ..FIELDS[1]
                     },
                     DAY,
                 ]
             }
         }
-        b"quarter" => const { &[OFFSET, bounded("month", 1, 3), DAY] },
+        b"quarter" => const { &[OFFSET, QUARTER_MONTH, DAY] },
         b"month" => const { &[OFFSET, DAY] },
-        b"weekday" => {
-            const {
-                &[
-                    OFFSET,
-                    Role {
-                        selector: Selector::Weekday,
-                        ..bounded("weekday", 0, 6)
-                    },
-                ]
-            }
-        }
+        b"weekday" => const { &[OFFSET, WEEKDAY] },
         b"day" => const { &[OFFSET] },
         b"is_year" => const { &[required("year")] },
         b"is_quarter" => const { &[required("quarter")] },
@@ -234,6 +244,53 @@ pub fn short_wall_shift(
     (-27..=27).contains(&days).then_some(days * NS_DAY + clock)
 }
 
+/// Convert a short wall displacement and fixed UTC offsets (all in nanos)
+/// to an exact signed tick displacement. Fall back to wide arithmetic if
+/// the displacement itself does not fit: the final instant may still fit.
+/// The caller supplies the positive tick size of the selected epoch unit.
+pub fn fixed_tick_shift(
+    delta_ns: i128,
+    source_ns: i128,
+    output_ns: i128,
+    tick_ns: i128,
+) -> Option<i64> {
+    let total = delta_ns.checked_add(source_ns)?.checked_sub(output_ns)?;
+    crate::precision::epoch_tick(total, tick_ns, false).ok()
+}
+
+/// Prepare a per-call calendar move for naive or fixed-offset inputs only.
+/// The getter must distinguish a column (None) from an omitted scalar
+/// (Some(None)). Reuse the translation only within the source local day,
+/// even when the clock increment carries the result into another day.
+pub fn fixed_day_move(
+    kind: &str,
+    increment: Option<&Increment>,
+    scalar: impl Fn(usize) -> Option<Option<i64>>,
+) -> Option<impl FnMut(i128) -> Result<i128, Error>> {
+    if !(increment.is_some_and(Increment::shifts_months)
+        || matches!(kind, "year" | "quarter" | "month" | "weekday"))
+        || !(0..roles(kind)?.len()).all(|i| scalar(i).is_some())
+    {
+        return None;
+    }
+    let mut previous = None;
+    Some(move |wall| {
+        if let Some((begin, end, delta)) = previous
+            && begin <= wall
+            && wall < end
+        {
+            // The cached target is an i64 ordinal in nanos plus at most
+            // i64 hours and smaller components (< 10^33 ns in total).
+            // Within one source day the result differs by less than NS_DAY.
+            return Ok(wall + delta);
+        }
+        let (target, clock) = moved_wall(wall, kind, increment, |i| scalar(i).flatten())?;
+        let begin = wall - clock;
+        previous = Some((begin, begin + NS_DAY, target - wall));
+        Ok(target)
+    })
+}
+
 /// A source in either host is at most an i64 second coordinate with a
 /// subday offset. A short shift preserves the old intermediate day capacity.
 #[inline(always)]
@@ -302,7 +359,7 @@ pub fn moved_wall(
                 offset * 3,
                 0,
                 0,
-                get(1).map(|v| (date[1] - 1) / 3 * 3 + v),
+                get(1).map(|v| quarter_month(date[1], v)),
                 get(2),
             ),
             "month" => (offset, 0, 0, None, get(1)),
@@ -311,7 +368,10 @@ pub fn moved_wall(
                     .map_err(Error::Capacity)?;
                 (
                     0,
-                    offset * 7 + get(1).map_or(0, |v| i128::from(v - (ordinal - 1).rem_euclid(7))),
+                    offset * 7
+                        + get(1).map_or(0, |v| {
+                            i128::from(weekday_shift((ordinal - 1).rem_euclid(7), v))
+                        }),
                     0,
                     None,
                     None,
@@ -331,6 +391,16 @@ pub fn moved_wall(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tick_shift_checks_only_the_combined_displacement() {
+        use super::fixed_tick_shift;
+        assert_eq!(fixed_tick_shift(999_000, 2_000, 1_000, 1_000_000), Some(1));
+        assert_eq!(fixed_tick_shift(-1, 0, 0, 1_000), None);
+        let wide = i128::from(i64::MAX) + 1;
+        assert_eq!(fixed_tick_shift(wide, 0, 0, 1), None);
+        assert_eq!(fixed_tick_shift(wide, 0, 1, 1), Some(i64::MAX));
+    }
+
     #[test]
     fn local_field_math_is_native_and_keeps_exact_nanoseconds() {
         std::thread::spawn(|| {

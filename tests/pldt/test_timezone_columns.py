@@ -259,3 +259,78 @@ def test_replace_owns_static_zone_and_mask_across_executions():
         assert ticks(result["time"]) == expected
     grouped = pl.concat([frame, frame]).with_columns(group=pl.Series([0] * 3 + [1] * 3))
     assert ticks(grouped.select(expr.over("group"))["time"]) == expected * 2
+
+
+def test_convert_reuses_frozen_strict_policy_and_preserves_subclass(monkeypatch):
+    import rstimes._pldt.tz as tz
+
+    class Derived(Pldt):
+        calls = 0
+
+        def __init__(self, data, **kwargs):
+            Derived.calls += 1
+            super().__init__(data, **kwargs)
+
+    values = [-(2**63), None, 0]
+    source = Derived(pl.Series("time", values, dtype=pl.Datetime("ns", "UTC")))
+    policies = []
+    convert = tz._pldt_timezone
+
+    def observe(*args):
+        policies.append(args[5])
+        return convert(*args)
+
+    monkeypatch.setattr(tz, "_pldt_timezone", observe)
+    for zone in ("America/New_York", None):
+        result = source.tz_convert(zone)
+        assert type(result) is Derived and result.name == "time"
+        assert result.dtype == pl.Datetime("ns", zone)
+        assert ticks(result) == values
+    assert Derived.calls == 3
+    assert policies[0] is policies[1]
+    assert policies[0].plugin_kwargs() == _native._pldt_policies("raise", "raise").plugin_kwargs()
+    with pytest.raises(AttributeError):
+        policies[0].infers = True
+    assert ticks(source) == values
+
+
+@pytest.mark.parametrize("dtype", [pl.Date, pl.Datetime("ns")])
+def test_convert_rejects_naive_sources_before_metadata_change(dtype):
+    source = pl.Series("time", [None], dtype=dtype)
+    for zone in ("UTC", None):
+        with pytest.raises(TypeError, match="naive"):
+            source.pldt.tz_convert(zone)
+
+
+def test_convert_preserves_subclass_constructor_error():
+    error = RuntimeError("business constructor failed")
+
+    class Derived(Pldt):
+        def __init__(self, data, **kwargs):
+            if data.dtype == pl.Datetime("ns", "Asia/Shanghai"):
+                raise error
+            super().__init__(data, **kwargs)
+
+    source = Derived(pl.Series("time", [0], dtype=pl.Datetime("ns", "UTC")))
+    with pytest.raises(RuntimeError) as caught:
+        source.tz_convert("Asia/Shanghai")
+    assert caught.value is error
+
+
+def test_convert_keeps_real_source_offset_and_rejects_custom_target():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    calls = []
+
+    class BusinessZone(ZoneInfo):
+        def utcoffset(self, value):
+            calls.append(value)
+            return timedelta(hours=2)
+
+    zone = BusinessZone("UTC")
+    source = Pldt([datetime(1970, 1, 1, 2, tzinfo=zone)], tz="UTC", unit="ns")
+    assert calls
+    assert ticks(source.tz_convert("America/New_York")) == [0]
+    with pytest.raises(ValueError, match="custom target"):
+        source.tz_convert(zone)

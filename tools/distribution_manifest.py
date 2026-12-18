@@ -4,11 +4,15 @@ This project-specific check reads archives without executing them. The release
 jobs consume its SHA256 manifest and the same wheel/sdist files, without rebuild.
 """
 import argparse
+import base64
+import csv
 from email.parser import BytesParser
 import hashlib
+import io
 import itertools
 import json
 from pathlib import Path, PurePosixPath
+import re
 import subprocess
 import tarfile
 import tomllib
@@ -31,7 +35,7 @@ PLATFORM_IDS = {
 
 
 def release_matrix(profile="full"):
-    """Select the approved32 ordinary plus16t ABI positions, or eight pilots."""
+    """Select the approved native ABI positions, or eight pilots."""
     if not __debug__:
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     return _release_matrix(profile, (ROOT / MATRIX_FILE).read_bytes())
@@ -39,7 +43,7 @@ def release_matrix(profile="full"):
 
 def _release_matrix(profile, source):
     config = json.loads(source.decode("utf-8"))
-    if [row["minor"] for row in config["pythons"]] != ["3.12", "3.13", "3.14", "3.15"]:
+    if [row["minor"] for row in config["pythons"]] != ["3.13", "3.14", "3.15"]:
         raise AssertionError()
     if [row["minor"] for row in config["free_threaded_pythons"]] != ["3.14", "3.15"]:
         raise AssertionError()
@@ -53,6 +57,8 @@ def _release_matrix(profile, source):
     for free_threaded, definitions in ((False, config["pythons"]),
                                        (True, config["free_threaded_pythons"])):
         for definition in definitions:
+            if not re.fullmatch(re.escape(definition["minor"]) + r"\.[0-9]+", definition["version"]):
+                raise AssertionError(f"Python patch version does not match minor: {definition}")
             py = dict(definition, free_threaded=free_threaded)
             py["label"] = py["minor"] + ("t" if free_threaded else "")
             py["interpreter_tag"] = "cp" + py["minor"].replace(".", "")
@@ -166,10 +172,11 @@ def archive_paths(names):
     if not __debug__:
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     forbidden = {".git", ".local", ".venv", "target", "__pycache__", "experimental", "experiental",
+                 "dist", "build", ".pytest_cache", ".delta-oracle", "htmlcov",
                  "tests", "docs", "tools", "tasks", "evidence", "reference", "benchmarks"}
     for name in names:
         parts = PurePosixPath(name).parts
-        if name.startswith("/") or ".." in parts:
+        if name.startswith("/") or "\\" in name or ".." in parts or re.match(r"^[A-Za-z]:", name):
             raise AssertionError(name)
         if forbidden.intersection(parts):
             raise AssertionError(name)
@@ -177,6 +184,43 @@ def archive_paths(names):
             raise AssertionError(name)
         if any(part == ".env" or part.startswith(".env.") for part in parts):
             raise AssertionError(name)
+
+
+def _check_metadata(metadata, project):
+    for field in ("Name", "Version", "Requires-Python"):
+        if len(metadata.get_all(field, [])) != 1:
+            raise AssertionError(f"Expected exactly one {field} header")
+    if canonicalize_name(metadata["Name"]) != "rstimes":
+        raise AssertionError("Unexpected distribution Name")
+    if metadata["Version"] != project["version"]:
+        raise AssertionError("Unexpected distribution Version")
+    if project["requires-python"] != ">=3.13" or metadata["Requires-Python"] != project["requires-python"]:
+        raise AssertionError("Unexpected Requires-Python")
+    classifiers = set(metadata.get_all("Classifier", []))
+    prefix = "Programming Language :: Python :: "
+    required = {prefix + minor for minor in ("3.13", "3.14", "3.15")}
+    if classifiers != set(project["classifiers"]) or not required <= classifiers or prefix + "3.12" in classifiers:
+        raise AssertionError("Unexpected Classifier set")
+
+
+def _check_record(archive, record, members):
+    remaining = members.copy()
+    with archive.open(record) as stream, io.TextIOWrapper(stream, encoding="utf-8", newline="") as text:
+        for row in csv.reader(text, strict=True):
+            if len(row) != 3 or row[0] not in remaining:
+                raise AssertionError(f"Invalid or duplicate RECORD row: {row}")
+            name, digest, size = row
+            remaining.remove(name)
+            if name == record:
+                if digest or size:
+                    raise AssertionError("RECORD must have empty hash and size for itself")
+                continue
+            data = archive.read(name)
+            checksum = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode("ascii")
+            if digest != "sha256=" + checksum or size != str(len(data)):
+                raise AssertionError(f"RECORD hash or size mismatch: {name}")
+    if remaining:
+        raise AssertionError(f"Missing RECORD rows: {sorted(remaining)}")
 
 
 def check_wheel(path, expected_version, *, matrix=None):
@@ -189,22 +233,29 @@ def check_wheel(path, expected_version, *, matrix=None):
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         archive_paths(names)
-        metadata_path, = [name for name in names if name.endswith(".dist-info/METADATA")]
-        metadata_bytes = archive.read(metadata_path)
+        members = set(names)
+        if len(members) != len(names):
+            raise AssertionError("Duplicate ZIP member")
+        prefix = f"rstimes-{expected_version}.dist-info/"
+        for filename in ("METADATA", "WHEEL", "RECORD"):
+            if [item for item in names if item.endswith(".dist-info/" + filename)] != [prefix + filename]:
+                raise AssertionError(f"Expected exactly one {prefix}{filename}")
+        metadata_bytes = archive.read(prefix + "METADATA")
         metadata = BytesParser().parsebytes(metadata_bytes)
-        if canonicalize_name(metadata["Name"]) != "rstimes":
-            raise AssertionError()
-        if Version(metadata["Version"]) != expected_version:
-            raise AssertionError()
-        if metadata["Requires-Python"] != ">=3.12":
-            raise AssertionError()
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        if Version(project["version"]) != expected_version:
+            raise AssertionError(path.name)
+        _check_metadata(metadata, project)
+        wheel = BytesParser().parsebytes(archive.read(prefix + "WHEEL"))
+        if set(wheel.get_all("Tag", [])) != set(map(str, tags)):
+            raise AssertionError(f"WHEEL Tag mismatch: {path.name}")
+        validate_matrix([{"tags": sorted(map(str, tags))}], matrix=matrix)
+        _check_record(archive, prefix + "RECORD", members)
         description = metadata_bytes.replace(b"\r\n", b"\n").split(b"\n\n", 1)[1].decode("utf-8")
         if description.strip() != (ROOT / "README.md").read_text(encoding='utf-8').strip():
             raise AssertionError()
-        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding='utf-8'))["project"]
         validate_requirements(project, metadata, matrix=matrix)
         package = ROOT / "src/rstimes"
-        members = set(names)
         for source in python_payload(package):
             name = "rstimes/" + source.relative_to(package).as_posix()
             if not (name in members and archive.read(name) == source.read_bytes()):
@@ -244,6 +295,16 @@ def check_sdist(path, sources):
             with stream:
                 if stream.read() != source.read_bytes():
                     raise AssertionError(name)
+        info = prefix + "/PKG-INFO"
+        if names.count(info) != 1 or not archive.getmember(info).isfile():
+            raise AssertionError(f"Expected exactly one regular {info}")
+        stream = archive.extractfile(info)
+        if stream is None:
+            raise AssertionError(info)
+        with stream:
+            metadata = BytesParser().parsebytes(stream.read())
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        _check_metadata(metadata, project)
     return {"filename": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "size": path.stat().st_size, "production_inputs_checked": len(sources)}
 
@@ -259,8 +320,8 @@ def _matrix_indexes(matrix):
     rows = matrix["include"]
     allowed = {(row["python"]["interpreter_tag"], row["python"]["abi_tag"])
                for row in rows}
-    platforms = [row["platform"] for row in rows if row["python"]["minor"] == "3.13"]
-    return allowed, platforms
+    platforms = {row["platform"]["id"]: row["platform"] for row in rows}
+    return allowed, platforms.values()
 
 
 def _matrix_key(tag, allowed, platforms):
@@ -286,17 +347,18 @@ def validate_matrix(wheel_rows, complete=False, *, matrix=None):
     if matrix is None:
         matrix = release_matrix()
     allowed, platforms = _matrix_indexes(matrix)
+    expected = {(row["python"]["abi_tag"], row["platform"]["id"])
+                for row in matrix["include"]}
     actual = []
     for wheel in wheel_rows:
         keys = {_matrix_key(tag, allowed, platforms) for tag in wheel["tags"]}
-        key, = keys
-        actual.append(key)
+        if len(keys) != 1 or not keys <= expected:
+            raise AssertionError(f"Unapproved native matrix position: {wheel['tags']}")
+        actual.append(keys.pop())
     if len(actual) != len(set(actual)):
         raise AssertionError("Duplicate native matrix position")
     if complete or len(actual) != 1:
-        expected = {(row["python"]["abi_tag"], row["platform"]["id"])
-                    for row in matrix["include"]}
-        if not (len(actual) == 48 and set(actual) == expected):
+        if not (len(actual) == len(expected) and set(actual) == expected):
             raise AssertionError((actual, expected))
 
 
@@ -319,7 +381,7 @@ def validate_cargo_versions(root, version):
 
 
 def main():
-    """Validate a job's files, the complete48-wheel bundle, or emit its CI matrix."""
+    """Validate a job's files, the complete bundle, or emit its CI matrix."""
     if not __debug__:
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__)
@@ -333,12 +395,22 @@ def main():
     if args.print_matrix:
         print(json.dumps(release_matrix(args.print_matrix), separators=(",", ":")))
         return
-    if any(value is None for value in (args.directory, args.wheels, args.sdists, args.output)):
-        parser.error("--directory, --wheels, --sdists and --output are required for archive verification")
+    if any(value is None for value in (args.directory, args.sdists, args.output)):
+        parser.error("--directory, --sdists and --output are required for archive verification")
+    if args.wheels is None and not args.complete:
+        parser.error("--wheels is required without --complete")
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding='utf-8'))["project"]
     version = Version(project["version"])
     cargo_versions = validate_cargo_versions(ROOT, version)
     cargo_version = cargo_versions.pop("rstimes")
+    matrix_path = ROOT / MATRIX_FILE
+    matrix_source = matrix_path.read_bytes()
+    matrix = _release_matrix("full", matrix_source)
+    if args.complete:
+        count = len(matrix["include"])
+        if args.wheels is not None and args.wheels != count:
+            raise AssertionError(f"Expected {count} wheels, requested {args.wheels}")
+        args.wheels = count
     wheels = sorted(args.directory.glob("*.whl"))
     sdists = sorted(args.directory.glob("*.tar.gz"))
     if not (len(wheels) == args.wheels and len(sdists) == args.sdists):
@@ -349,9 +421,6 @@ def main():
     if set(args.directory.iterdir()) != set(wheels + sdists):
         raise AssertionError("Unexpected file in upload directory")
     sources = production_files()
-    matrix_path = ROOT / MATRIX_FILE
-    matrix_source = matrix_path.read_bytes()
-    matrix = _release_matrix("full", matrix_source)
     wheel_rows = [check_wheel(path, version, matrix=matrix) for path in wheels]
     validate_matrix(wheel_rows, args.complete, matrix=matrix)
     result = {"version": str(version), "cargo_version": cargo_version,

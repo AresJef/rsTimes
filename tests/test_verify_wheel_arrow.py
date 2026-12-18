@@ -1,6 +1,9 @@
 """Keep the optional PyArrow lane complete without importing PyArrow."""
 import ast
 import importlib.util
+import subprocess
+import sys
+import sysconfig
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -26,7 +29,7 @@ verify = load_tool("verify_wheel")
 @pytest.mark.parametrize("mode", ["full", "pilot", "sdist", "public"])
 def test_arrow_lane_selection(mode):
     rows = load_tool("distribution_manifest").release_matrix()["include"]
-    assert len(rows) == 48
+    assert len(rows) == 40
     selected = []
     for row in rows:
         python = row["python"]
@@ -127,3 +130,24 @@ def test_empty_suite(tmp_path, suite):
     suite[0].set("tests", "0")
     with pytest.raises(AssertionError):
         check_report(tmp_path, suite)
+
+
+@pytest.mark.parametrize("mode", ["pilot", "full", "sdist", "public"])
+@pytest.mark.parametrize("case,reason", [
+    ("old", "expected Python >= 3.13"), ("host", "platform ID differs from host OS"),
+    ("unknown", "approved matrix position"), ("abi", "interpreter ABI differs"),
+])
+def test_invalid_lane_stops_before_evidence(tmp_path, mode, case, reason):
+    evidence = tmp_path / "evidence"
+    platform = "windows-x86_64" if sys.platform != "win32" else "linux-x86_64"
+    minor = f"{sys.version_info.major}.{sys.version_info.minor}"
+    free = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+    command = [sys.executable, "-I", "-B", "-S", verify.__file__, "--mode", mode,
+               "--python-minor", "3.12" if case == "old" else minor,
+               "--platform-id", "unknown" if case == "unknown" else platform,
+               "--evidence", str(evidence)]
+    if free != (case == "abi"):
+        command.append("--free-threaded")
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode != 0 and reason in result.stderr, result.stderr
+    assert not evidence.exists()

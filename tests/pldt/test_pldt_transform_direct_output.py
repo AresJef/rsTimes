@@ -152,3 +152,84 @@ def test_coarse_encoding_keeps_exact_cross_field_cancellation_and_validity(unit)
     assert result.to_physical().to_list() == ticks
     assert result.is_null().to_list() == [False, True, False, False]
     assert result.dtype == source.dtype and result.name == "events"
+
+
+def check_transform_hosts(source, method, changes, expected, dtype):
+    frame = pl.DataFrame(source)
+    expr = getattr(pl.col("events").pldt, method)(**changes)
+    plan = frame.lazy().select(expr)
+    assert plan.collect_schema() == pl.Schema({"events": dtype})
+    before = source.to_physical().to_list()
+    for result in (
+        getattr(source.pldt, method)(**changes),
+        frame.select(expr)["events"],
+        plan.collect()["events"],
+        plan.collect(engine="streaming")["events"],
+    ):
+        assert result.name == "events" and result.dtype == dtype
+        assert result.to_physical().to_list() == expected
+        assert result.is_null().to_list() == [value is None for value in expected]
+    assert source.to_physical().to_list() == before
+
+
+def test_scalar_month_move_keys_the_cache_by_local_day_in_fixed_zone():
+    # UTC+8 places the first two valid instants on Jan 31 and the last on Jan 30.
+    dates = np.array(["2024-01-30T16:30", "2024-01-31T15:30",
+                      "2024-01-30T15:59:59.999999"], dtype="datetime64[us]")
+    expected = np.array(["2024-02-28T18:30", "2024-02-29T17:30",
+                         "2024-02-29T17:59:59.999999"], dtype=dates.dtype).view("i8").tolist()
+    ticks = dates.view("i8").tolist()
+    dtype = pl.Datetime("us", "Etc/GMT-8")
+    source = pl.Series("events", [ticks[0], None, *ticks[1:]], dtype=pl.Int64).cast(dtype)
+    check_transform_hosts(source, "add", {"months": 1, "hours": 2},
+                          [expected[0], None, *expected[1:]], dtype)
+
+
+def test_regional_noon_move_takes_23_and_25_hours():
+    dates = np.array(["2024-03-09T17:00", "2024-11-02T16:00"], dtype="datetime64[ms]")
+    expected = np.array(["2024-03-10T16:00", "2024-11-03T17:00"], dtype=dates.dtype)
+    dtype = pl.Datetime("ms", "America/New_York")
+    source = pl.Series("events", dates.view("i8")).cast(dtype)
+    check_transform_hosts(source, "add", {"days": 1}, expected.view("i8").tolist(), dtype)
+
+
+@pytest.mark.parametrize("unit,field", [("ms", "milliseconds"), ("us", "microseconds"),
+                                         ("ns", "nanoseconds")])
+def test_scalar_sub_can_produce_a_valid_minimum(unit, field):
+    dtype = pl.Datetime(unit, "Etc/GMT-8")
+    source = pl.Series("events", [-1, None, -(1 << 63) + 1], dtype=pl.Int64).cast(dtype)
+    check_transform_hosts(source, "sub", {field: 1}, [-2, None, -(1 << 63)], dtype)
+
+
+def test_short_date_shift_and_datetime_field_replacement():
+    dates = pl.Series("events", [-1, None, 0], dtype=pl.Int32).cast(pl.Date)
+    check_transform_hosts(dates, "add", {"milliseconds": 1},
+                          [-86_399_999, None, 1], pl.Datetime("ms"))
+    dtype = pl.Datetime("ns")
+    source = pl.Series("events", [-1, None, 0], dtype=pl.Int64).cast(dtype)
+    check_transform_hosts(source, "replace", {"second": 1},
+                          [-58_000_000_001, None, 1_000_000_000], dtype)
+    check_transform_hosts(source.head(1), "sub", {"nanoseconds": -(1 << 63)},
+                          [(1 << 63) - 1], dtype)
+
+
+def test_expr_later_transform_error_precedes_earlier_output_overflow():
+    source = pl.Series("events", [(1 << 63) - 1, 0], dtype=pl.Int64).cast(pl.Datetime("ns"))
+    frame = pl.DataFrame(source)
+    expr = pl.col("events").pldt.add(days=[1, 0], years=[0, (1 << 63) - 1])
+    plan = frame.lazy().select(expr)
+    assert plan.collect_schema() == frame.schema
+    for evaluate in (lambda: frame.select(expr), plan.collect,
+                     lambda: plan.collect(engine="streaming")):
+        with pytest.raises(pl.exceptions.ComputeError,
+                           match=r"batch item 1.*integer overflow in Delta date arithmetic"):
+            evaluate()
+    assert source.to_physical().to_list() == [(1 << 63) - 1, 0]
+
+
+def test_regional_month_move_recomputes_each_side_of_same_day_spring_gap():
+    dates = np.array(["2024-03-10T06:30", "2024-03-10T07:30"], dtype="datetime64[ms]")
+    expected = np.array(["2024-04-10T05:30", "2024-04-10T07:30"], dtype=dates.dtype)
+    dtype = pl.Datetime("ms", "America/New_York")
+    source = pl.Series("events", dates.view("i8")).cast(dtype)
+    check_transform_hosts(source, "add", {"months": 1}, expected.view("i8").tolist(), dtype)

@@ -7,7 +7,7 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize("first", ("Asia/Shanghai","UTC"))
+@pytest.mark.parametrize("first", ("Asia/Shanghai","UTC","Etc/UTC"))
 @pytest.mark.parametrize("mode", ("host_first","native_first","expression_first",
     "retry_host","retry_native","host_validation_precedes_publication",
     "native_success_host_unavailable","host_success_native_unavailable",

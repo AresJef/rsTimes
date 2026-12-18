@@ -1,14 +1,11 @@
-//! Rust/PyO3 implementation of rstimes calendar deltas.
+//! Thin PyO3 host extension built on `rstimes-core` and `rstimes-polars`.
 //!
-//! Python consumers import rstimes.Delta or rstimes.delta.Delta. This crate is an
-//! implementation library, not a separately supported public Rust API. Private
-//! modules separate checked calendar arithmetic, Python object conversion,
-//! versioned state and the CPython descriptor boundary.
+//! The host adapts Python inputs, results and exceptions for Delta, Parser,
+//! Configs, Pydt, Pddt and Pldt. It also exports Polars Expr plugins whose
+//! workers operate on native data without calling Python.
 //!
-//! Calendar behavior follows this package's approved contracts, derived from
-//! the frozen cyTimes 3.1.0 reference with explicit safety and behavior changes. The
-//! targets ordinary 64-bit CPython 3.12 through 3.15 and the free-threaded
-//! 3.14/3.15 ABIs from this same source.
+//! Targets 64-bit CPython 3.13 through 3.15 and free-threaded CPython 3.14t
+//! and 3.15t. The Rust implementation is internal to the Python package.
 
 #![deny(missing_docs)]
 
@@ -17,47 +14,67 @@ compile_error!(
     "rsTimes requires a 64-bit Python interpreter and target; 32-bit builds are unsupported."
 );
 
+#[cfg(not(Py_3_13))]
+compile_error!("rsTimes requires 64-bit CPython 3.13 or later.");
+
+#[cfg(all(Py_GIL_DISABLED, not(Py_3_14)))]
+compile_error!(
+    "rsTimes requires free-threaded CPython 3.14t or later. Experimental 3.13t is unsupported."
+);
+
+#[cfg(any(PyPy, GraalPy, RustPython, Py_LIMITED_API))]
+compile_error!("rsTimes requires a version-specific CPython ABI without the limited API.");
+
 use pyo3::prelude::*;
+
+// Shared kernel imports
 use rstimes_core::batch_shape;
 use rstimes_core::boundary_count;
-mod bulk;
 use rstimes_core::calendar;
 use rstimes_core::calendar_query;
 use rstimes_core::civil;
+use rstimes_core::date_transform;
+use rstimes_core::format::strftime_plan;
+use rstimes_core::format::temporal_output;
+use rstimes_core::opcodes;
+use rstimes_core::period;
+use rstimes_core::precision;
+use rstimes_core::range_generate;
+use rstimes_core::temporal_operand::TemporalOperand;
 use rstimes_core::zone::clock;
+use rstimes_core::zone::local_infer;
+use rstimes_core::zone::temporal_zone;
+
+// Shared host bridges
+mod bulk;
 mod date_input;
 mod date_parts;
-use rstimes_core::date_transform;
-mod delta;
 mod epoch;
 mod error_context;
 mod host_zone;
 mod interop;
-use rstimes_core::zone::local_infer;
 mod localization;
 mod numeric;
 mod numeric_epoch;
 mod numpy_scalar;
-mod parser;
-mod pddt;
-use rstimes_core::period;
-mod pldt;
-use rstimes_core::precision;
 mod protocol;
+mod py_ffi;
 mod py_serde;
-mod pydt;
-mod pydt_compare;
 mod python_cache;
 mod range_calendar;
 mod range_frequency;
-use rstimes_core::range_generate;
 mod state;
 mod strftime_output;
-use rstimes_core::format::strftime_plan;
 mod temporal_operand;
-use rstimes_core::format::temporal_output;
 mod temporal_target;
-use rstimes_core::zone::temporal_zone;
+
+// Public entry adapters
+mod delta;
+mod parser;
+mod pddt;
+mod pldt;
+mod pydt;
+mod pydt_compare;
 
 /// Report whether this extension was compiled without debug assertions.
 ///
@@ -73,12 +90,20 @@ fn _free_threaded_build() -> bool {
     cfg!(Py_GIL_DISABLED)
 }
 
-/// Register Delta and diagnostic helpers in the rstimes native module.
+/// Register native types, Python adapters and build diagnostics for rsTimes.
 ///
 /// # Errors
 /// Propagates type registration and descriptor installation errors.
 #[pymodule(gil_used = false)]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add(
+        "_DIFF_UNITS",
+        pyo3::types::PyTuple::new(module.py(), boundary_count::Bucket::SPELLINGS)?,
+    )?;
+    module.add(
+        "_DIFF_INCLUSIVE",
+        pyo3::types::PyTuple::new(module.py(), boundary_count::Inclusive::SPELLINGS)?,
+    )?;
     delta::configure_names(module.py());
     module.add_class::<delta::Delta>()?;
     numeric::configure(module)?;

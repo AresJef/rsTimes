@@ -4,10 +4,11 @@ use super::buffer::{InputBytes, run_native};
 use super::common::{NS_DAY, try_missing_mask};
 use crate::epoch::{Unit, Zone};
 use crate::error_context::calendar_query_error;
+use crate::opcodes as op;
 use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyBytes};
 
-use crate::calendar_query::{Error, fact, iso_at};
+use crate::calendar_query::{Error, LocalDay, fact, iso_at};
 
 type Output<'py> = (Bound<'py, PyBytes>, Option<Bound<'py, PyBytes>>);
 fn loop_query<'py, const Q: u8>(
@@ -18,9 +19,54 @@ fn loop_query<'py, const Q: u8>(
     target: Option<&Integers>,
     entry: &str,
 ) -> PyResult<Output<'py>> {
-    let boolean = (100..200).contains(&Q);
+    let boolean = (op::QUERY_IS_YEAR..op::QUERY_INDEX_YEAR).contains(&Q);
     let count = data.len() / 8;
-    let fixed = if Q == 107 || Q == 108 {
+    if Q == op::QUERY_IS_PAST || Q == op::QUERY_IS_FUTURE {
+        let bytes = PyBytes::new_with(py, count, |out| {
+            let ticks = data.as_chunks::<8>().0;
+            let Some(first) = run_native(py, data.len(), || {
+                ticks
+                    .iter()
+                    .position(|raw| i64::from_ne_bytes(*raw) != i64::MIN)
+            }) else {
+                return Ok(());
+            };
+            let utc = crate::clock::system_nanos(std::time::SystemTime::now());
+            let now = if zone.is_some() {
+                utc
+            } else {
+                (|| {
+                    let local = super::common::local_zone(py)?;
+                    let fixed =
+                        super::common::fixed_offset(py, &Zone::Object(local.clone().unbind()))?;
+                    super::zones::utc_wall(utc, &local, fixed)
+                })()
+                .map_err(|error| {
+                    crate::error_context::item(py, error, entry, "result", first, None, false)
+                })?
+            };
+            run_native(py, data.len(), || {
+                for (raw, cell) in ticks[first..].iter().zip(&mut out[first..]) {
+                    let tick = i64::from_ne_bytes(*raw);
+                    let source = i128::from(tick) * unit.nanos();
+                    *cell = u8::from(
+                        tick != i64::MIN
+                            && if Q == op::QUERY_IS_PAST {
+                                source < now
+                            } else {
+                                source > now
+                            },
+                    );
+                }
+            });
+            Ok(())
+        })?;
+        return Ok((bytes, None));
+    }
+    let fixed = if crate::calendar_query::is_whole_second_invariant(Q)
+        && let Some(zone) = zone
+        && crate::date_input::whole_second_zone(py, zone)?
+    {
         Some(0)
     } else {
         super::common::fixed_offset(
@@ -33,8 +79,12 @@ fn loop_query<'py, const Q: u8>(
         .checked_mul(width)
         .ok_or_else(|| crate::error_context::overflow("query result is too large"))?;
     if let Some(offset) = fixed
-        && !matches!(Q, 12 | 106..=108)
+        && !matches!(
+            Q,
+            op::QUERY_UTC_OFFSET | op::QUERY_IS_DST..=op::QUERY_IS_FUTURE
+        )
     {
+        let local = LocalDay::new(unit, offset);
         let target = target.map(|target| &target.0);
         let mut mask = None;
         let bytes = PyBytes::new_with(py, size, |out| {
@@ -56,8 +106,8 @@ fn loop_query<'py, const Q: u8>(
                         }
                         continue;
                     }
-                    let wall = i128::from(tick) * unit.nanos() + i128::from(offset) * 1000;
-                    let value = fact::<Q>(wall, selected, &mut cached)
+                    let value = local
+                        .fact::<Q>(tick, selected, &mut cached)
                         .map_err(|error| QueryError::Calendar(row, error))?;
                     write_query_cell(cell, value, boolean);
                 }
@@ -68,7 +118,6 @@ fn loop_query<'py, const Q: u8>(
         return Ok((bytes, mask.map(|values| PyBytes::new(py, &values))));
     }
     let mut mask: Option<Vec<u8>> = None;
-    let mut now = None;
     let mut fixed_dst = None;
     let mut cached = None;
     // PyBytes::new_with zero-initializes and publishes only after this closure succeeds.
@@ -95,35 +144,10 @@ fn loop_query<'py, const Q: u8>(
                     return Ok(());
                 }
                 let source = i128::from(ticks) * unit.nanos();
-                if Q == 107 || Q == 108 {
-                    let current = if let Some(current) = now {
-                        current
-                    } else {
-                        let utc = crate::clock::system_nanos(std::time::SystemTime::now());
-                        let current = if zone.is_some() {
-                            utc
-                        } else {
-                            let local = super::common::local_zone(py)?;
-                            let fixed = super::common::fixed_offset(
-                                py,
-                                &Zone::Object(local.clone().unbind()),
-                            )?;
-                            super::zones::utc_wall(utc, &local, fixed)?
-                        };
-                        now = Some(current);
-                        current
-                    };
-                    cell[0] = u8::from(if Q == 107 {
-                        source < current
-                    } else {
-                        source > current
-                    });
-                    return Ok(());
-                }
-                if Q == 12 || Q == 106 {
+                if Q == op::QUERY_UTC_OFFSET || Q == op::QUERY_IS_DST {
                     let value = if let Some(zone) = zone {
                         if let Some(offset) = fixed {
-                            if Q == 12 {
+                            if Q == op::QUERY_UTC_OFFSET {
                                 Some(offset)
                             } else {
                                 if fixed_dst.is_none() {
@@ -137,7 +161,7 @@ fn loop_query<'py, const Q: u8>(
                             }
                         } else {
                             let (local, offset, _) = super::zones::utc_local(source, zone)?;
-                            if Q == 12 {
+                            if Q == op::QUERY_UTC_OFFSET {
                                 Some(offset)
                             } else {
                                 Some(crate::host_zone::daylight_marker(
@@ -150,7 +174,7 @@ fn loop_query<'py, const Q: u8>(
                     } else {
                         None
                     };
-                    if Q == 106 {
+                    if Q == op::QUERY_IS_DST {
                         cell[0] = u8::from(value.is_some_and(|v| v > 0));
                     } else {
                         cell.copy_from_slice(
@@ -232,9 +256,7 @@ fn write_query_cell(cell: &mut [u8], value: i64, boolean: bool) {
     }
 }
 
-fn iso_fields(wall: i128, cached: &mut Option<(i64, [i64; 3])>) -> Result<[i64; 3], Error> {
-    let day = i64::try_from(wall.div_euclid(NS_DAY) + 719_163)
-        .map_err(|_| Error::Capacity("calendar day overflow"))?;
+fn iso_fields(day: i64, cached: &mut Option<(i64, [i64; 3])>) -> Result<[i64; 3], Error> {
     if let Some((previous, fields)) = cached
         && *previous == day
     {
@@ -250,9 +272,8 @@ fn iso_fields(wall: i128, cached: &mut Option<(i64, [i64; 3])>) -> Result<[i64; 
 fn fill_iso<E>(
     data: &[u8],
     output: &mut [u8],
-    unit: Unit,
     mask: &mut Option<Vec<u8>>,
-    mut wall: impl FnMut(i128, usize) -> Result<i128, E>,
+    mut ordinal: impl FnMut(i64, usize) -> Result<i64, E>,
     error: impl Fn(QueryError) -> E,
 ) -> Result<(), E> {
     let count = data.len() / 8;
@@ -268,7 +289,7 @@ fn fill_iso<E>(
             try_missing_mask(mask, count, row).map_err(|_| error(QueryError::Memory(row)))?;
             continue;
         }
-        let local = wall(i128::from(tick) * unit.nanos(), row)?;
+        let local = ordinal(tick, row)?;
         let [year, week, day] = iso_fields(local, &mut cached)
             .map_err(|cause| error(QueryError::Calendar(row, cause)))?;
         years[row] = year.to_ne_bytes();
@@ -296,13 +317,13 @@ fn iso_table<'py>(
     let mut mask = None;
     let packed = PyBytes::new_with(py, size, |out| {
         if let Some(offset) = fixed {
+            let local = LocalDay::new(unit, offset);
             run_native(py, data.len(), || {
                 fill_iso(
                     data,
                     out,
-                    unit,
                     &mut mask,
-                    |nanos, _| Ok(nanos + i128::from(offset) * 1000),
+                    |tick, _| Ok(local.ordinal(tick)),
                     |error| error,
                 )
             })
@@ -314,14 +335,18 @@ fn iso_table<'py>(
             fill_iso(
                 data,
                 out,
-                unit,
                 &mut mask,
-                |nanos, row| {
+                |tick, row| {
+                    let nanos = i128::from(tick) * unit.nanos();
                     let result = zone
                         .ok_or_else(|| crate::error_context::runtime("missing ISO region"))
                         .and_then(|zone| super::zones::utc_wall(nanos, zone, None));
-                    result.map_err(|error| {
+                    let wall = result.map_err(|error| {
                         crate::error_context::item(py, error, entry, "result", row, None, false)
+                    })?;
+                    i64::try_from(wall.div_euclid(NS_DAY) + 719_163).map_err(|_| {
+                        QueryError::Calendar(row, Error::Capacity("calendar day overflow"))
+                            .attached(py, entry)
                     })
                 },
                 |error| match error {
@@ -333,36 +358,65 @@ fn iso_table<'py>(
     })?;
     Ok((packed, mask.map(|m| PyBytes::new(py, &m))))
 }
-fn dense_years<'py>(
+fn index_years<'py>(
     py: Python<'py>,
     ticks: &[[u8; 8]],
     unit: Unit,
     entry: &str,
-) -> PyResult<Option<Bound<'py, PyByteArray>>> {
+) -> PyResult<Bound<'py, PyAny>> {
     let mut cached = None;
-    let scale = unit.nanos();
-    let mut dense = true;
+    let local = LocalDay::new(unit, 0);
+    let mut floating = None;
     let years = PyByteArray::new_with(py, ticks.len() * 4, |out| {
         let fill = || {
             for (i, (tick, out)) in ticks.iter().zip(out.as_chunks_mut::<4>().0).enumerate() {
                 let tick = i64::from_ne_bytes(*tick);
                 if tick == i64::MIN {
-                    // Missing years need the general mask and float64 result.
-                    dense = false;
-                    break;
+                    return Ok(Some(i));
                 }
-                let wall = i128::from(tick) * scale;
-                let year = fact::<200>(wall, None, &mut cached)
+                let year = local
+                    .fact::<{ op::QUERY_INDEX_YEAR }>(tick, None, &mut cached)
                     .map_err(|error| QueryError::Calendar(i, error))?;
                 // At most i64 milliseconds from the epoch. An i32 year fits.
                 *out = (year as i32).to_ne_bytes();
             }
-            Ok(())
+            Ok(None)
         };
-        run_native(py, std::mem::size_of_val(ticks), fill)
+        let Some(first) = run_native(py, std::mem::size_of_val(ticks), fill)
+            .map_err(|error: QueryError| error.attached(py, entry))?
+        else {
+            return Ok(());
+        };
+        // The private int32 allocation is still borrowed by this initializer.
+        // Widen its completed prefix once and resume at the first missing row.
+        floating = Some(PyByteArray::new_with(py, ticks.len() * 8, |result| {
+            run_native(py, std::mem::size_of_val(ticks), || {
+                let (prefix, suffix) = result.as_chunks_mut::<8>().0.split_at_mut(first);
+                for (slot, raw) in prefix.iter_mut().zip(out.as_chunks::<4>().0) {
+                    *slot = f64::from(i32::from_ne_bytes(*raw)).to_ne_bytes();
+                }
+                for (i, (slot, raw)) in suffix.iter_mut().zip(&ticks[first..]).enumerate() {
+                    let tick = i64::from_ne_bytes(*raw);
+                    let year = if tick == i64::MIN {
+                        f64::NAN
+                    } else {
+                        local
+                            .fact::<{ op::QUERY_INDEX_YEAR }>(tick, None, &mut cached)
+                            .map_err(|error| QueryError::Calendar(first + i, error))?
+                            as f64
+                    };
+                    *slot = year.to_ne_bytes();
+                }
+                Ok(())
+            })
             .map_err(|error: QueryError| error.attached(py, entry))
+        })?);
+        Ok(())
     })?;
-    Ok(dense.then_some(years))
+    match floating {
+        Some(values) => Ok((values, "float64").into_pyobject(py)?.into_any()),
+        None => Ok(years.into_any()),
+    }
 }
 
 #[pyfunction]
@@ -382,7 +436,7 @@ fn _pddt_query<'py>(
     }
     let unit = crate::epoch::parse_unit(unit)?;
     let zone = zone.filter(|v| !v.is_none());
-    if query == 201 {
+    if query == op::QUERY_ISO_CALENDAR {
         let (data, mask) = iso_table(py, data, unit, zone, entry)?;
         return Ok((data.into_any(), mask));
     }
@@ -395,20 +449,48 @@ fn _pddt_query<'py>(
     }
     let target = target.as_deref();
     let ticks = data.as_chunks::<8>().0;
-    if query == 200
+    if query == op::QUERY_INDEX_YEAR
         && target.is_none()
         && !matches!(unit, Unit::Second)
         && super::common::fixed_offset(
             py,
             &zone.map_or(Zone::Naive, |z| Zone::Object(z.clone().unbind())),
         )? == Some(0)
-        && let Some(years) = dense_years(py, ticks, unit, entry)?
     {
-        return Ok((years.into_any(), None));
+        return Ok((index_years(py, ticks, unit, entry)?, None));
     }
-    macro_rules! dispatch {($($id:literal),*)=>{match query {$($id=>loop_query::<$id>(py,data,unit,zone,target,entry),)*_=>Err(crate::error_context::runtime("unknown native query"))}};}
+    macro_rules! dispatch {
+        ($($id:path),*) => {
+            match query {
+                $($id => loop_query::<{ $id }>(py, data, unit, zone, target, entry),)*
+                _ => Err(crate::error_context::runtime("unknown native query")),
+            }
+        };
+    }
     let (bytes, mask) = dispatch!(
-        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 100, 101, 102, 103, 104, 105, 106, 107, 108, 200
+        op::QUERY_ISO_YEAR,
+        op::QUERY_ISO_WEEK,
+        op::QUERY_ISO_WEEKDAY,
+        op::QUERY_DAYS_IN_YEAR,
+        op::QUERY_DAYS_BEFORE_YEAR,
+        op::QUERY_DAYS_IN_QUARTER,
+        op::QUERY_DAYS_BEFORE_QUARTER,
+        op::QUERY_DAY_OF_QUARTER,
+        op::QUERY_DAYS_BEFORE_MONTH,
+        op::QUERY_DAY_OF_MONTH,
+        op::QUERY_MILLISECOND,
+        op::QUERY_LEAP_BETWEEN,
+        op::QUERY_UTC_OFFSET,
+        op::QUERY_IS_YEAR,
+        op::QUERY_IS_QUARTER,
+        op::QUERY_IS_MONTH,
+        op::QUERY_IS_WEEKDAY,
+        op::QUERY_IS_DAY,
+        op::QUERY_IS_LONG_YEAR,
+        op::QUERY_IS_DST,
+        op::QUERY_IS_PAST,
+        op::QUERY_IS_FUTURE,
+        op::QUERY_INDEX_YEAR
     )?;
     Ok((bytes.into_any(), mask))
 }

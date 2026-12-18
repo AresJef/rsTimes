@@ -629,6 +629,116 @@ def _expr_boundaries(root_tokens):
             yield from visit_entries(module, file, imports, functions)
 
 
+def _python_cfgs(tokens):
+    groups = _rust_groups(tokens)
+    for index, token in enumerate(tokens):
+        token = token.removeprefix("r#")
+        if token not in ("cfg", "cfg_attr"):
+            continue
+        if token == "cfg" and index + 2 in groups and tokens[index + 1] == "!":
+            opening = index + 2
+        elif index and tokens[index - 1] in ("[", ",") and index + 1 in groups:
+            opening = index + 1
+        else:
+            continue
+        condition = next(_split_rust(tokens[opening + 1:groups[opening]], ","))
+        for name in condition:
+            name = name.removeprefix("r#")
+            if name.startswith("Py_"):
+                yield name
+
+
+def _adapter_violations(tokens):
+    for index, token in enumerate(tokens):
+        token = token.removeprefix("r#")
+        if token == "PyListObject":
+            yield token
+        if token != "get_or_try_init":
+            continue
+        cursor = index + 1
+        if tokens[cursor:cursor + 2] == ["::", "<"]:
+            # Skip nested type arguments, ignoring comparisons in const blocks and ->.
+            groups = _rust_groups(tokens)
+            cursor += 2
+            depth = 1
+            while cursor < len(tokens) and depth:
+                if tokens[cursor] == "<":
+                    depth += 1
+                elif tokens[cursor] == ">" and tokens[cursor - 1] != "-":
+                    depth -= 1
+                cursor = groups.get(cursor, cursor) + 1
+        if tokens[cursor:cursor + 1] == ["("]:
+            yield "get_or_try_init"
+
+
+def test_rust_boundary_tokens(tmp_path):
+    path = tmp_path / "sample.rs"
+    path.write_text('''// #[cfg(Py_DEBUG)] PyListObject
+        /* cfg!(Py_DEBUG) */ let s = r#"PyListObject get_or_try_init( cfg!(Py_DEBUG)"#;
+        // lock.get_or_try_init::<_, PyErr>(f)
+        /* lock.get_or_try_init::<Py<PyModule>, PyErr>(f) */
+        let text = "get_or_try_init::<_, PyErr>(";
+        let raw = r#"get_or_try_init::<Py<PyModule>, PyErr>("#;
+        let method = PyOnceLock::get_or_try_init::<_, PyErr>;
+        task.run::<Py<PyModule>>(); lock.get_or_try_init_other::<_, PyErr>();
+        cfg != other; self.cfg != other.cfg; assert!(cfg != 0); stringify!(cfg!);
+        macro_rules! yes { (cfg ! unix) => { true } }
+        #[cfg_attr(unix, allow(Py_name))] fn ok() { task.run(); obj.cfg(Py_value); }
+    ''', encoding="utf-8")
+    tokens = _rust_tokens(path)
+    assert not list(_python_cfgs(tokens))
+    assert not list(_adapter_violations(tokens))
+    path.write_text("""#[cfg(Py_GIL_DISABLED)] #[cfg_attr(not(Py_3_13), inline)]
+        fn f() { cfg!(Py_LIMITED_API); lock.get_or_try_init /* gap */ (f); }
+        type List = ffi::PyListObject;
+    """, encoding="utf-8")
+    tokens = _rust_tokens(path)
+    assert list(_python_cfgs(tokens)) == ["Py_GIL_DISABLED", "Py_3_13", "Py_LIMITED_API"]
+    assert list(_adapter_violations(tokens)) == ["get_or_try_init", "PyListObject"]
+
+    path.write_text("""#[cfg(r#Py_GIL_DISABLED)] #[r#cfg_attr(r#Py_DEBUG, inline)]
+        fn f() { cfg!(r#Py_3_15); r#cfg![Py_A]; cfg!{Py_B} ::core::cfg!(Py_C); }
+        type List = ::pyo3::ffi::r#PyListObject;
+    """, encoding="utf-8")
+    tokens = _rust_tokens(path)
+    assert list(_python_cfgs(tokens)) == ["Py_GIL_DISABLED", "Py_DEBUG", "Py_3_15", "Py_A", "Py_B", "Py_C"]
+    assert list(_adapter_violations(tokens)) == ["PyListObject"]
+
+    for call in (
+        "lock.get_or_try_init(py, f)",
+        "MODULE.get_or_try_init::<_, PyErr>(py, f)",
+        "lock.get_or_try_init /* gap */ ::\n<Py<PyModule>, PyErr> /* gap */ (py, f)",
+        "PyOnceLock::get_or_try_init(&MODULE, py, f)",
+        "PyOnceLock::get_or_try_init::<_, PyErr>(&MODULE, py, f)",
+        "lock.r#get_or_try_init::<fn() -> Result<T, E>, E>(py, f)",
+    ):
+        path.write_text(call, encoding="utf-8")
+        assert list(_adapter_violations(_rust_tokens(path))) == ["get_or_try_init"], call
+
+
+def _production_json_violations(root, members):
+    for path, member in members.items():
+        if member["name"] in _ISOLATED_CRATES:
+            for dep in member["dependencies"]:
+                if dep["kind"] is None and dep["name"] == "serde_json":
+                    yield f"{path.relative_to(root).as_posix()} depends on serde_json in production"
+
+
+@pytest.mark.parametrize("crate", _ISOLATED_CRATES)
+def test_isolated_crates_reject_production_serde_json(tmp_path, crate):
+    (tmp_path / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*"]\n', encoding="utf-8")
+    manifest = tmp_path / "crates" / crate / "Cargo.toml"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(f'[package]\nname = "{crate}"\n[dev-dependencies]\nserde_json = "=1.0.154"\n', encoding="utf-8")
+    assert not list(_production_json_violations(tmp_path, _workspace_packages_from_manifests(tmp_path)))
+    with manifest.open("a", encoding="utf-8") as stream:
+        stream.write('[dependencies]\nserde_json = "=1.0.154"\n')
+    members = _workspace_packages_from_manifests(tmp_path)
+    assert list(_production_json_violations(tmp_path, members)) == [
+        f"crates/{crate}/Cargo.toml depends on serde_json in production"
+    ]
+
+
 def test_w1_01_workspace_zero_pyo3_isolation():
     root_manifest = ROOT / "Cargo.toml"
     manifest = tomllib.loads(root_manifest.read_text(encoding="utf-8"))
@@ -643,7 +753,7 @@ def test_w1_01_workspace_zero_pyo3_isolation():
         path = ROOT / "crates" / crate / "Cargo.toml"
         member = members.get(path.resolve())
         if member is None or member["name"] != crate:
-            violations.append(f"{path.relative_to(ROOT)} is not a workspace member named {crate}")
+            violations.append(f"{path.relative_to(ROOT).as_posix()} is not a workspace member named {crate}")
         if root_package is not None and not any(
             dep["kind"] is None and dep["name"] == crate and dep.get("path")
             and Path(dep["path"]).resolve() == path.parent.resolve()
@@ -667,6 +777,7 @@ def test_w1_01_workspace_zero_pyo3_isolation():
             for key, features in member["features"].items():
                 for feature in sorted(_python_features(features)):
                     violations.append(f"{relative} enables Python feature {feature} in [features].{key}")
+    violations.extend(_production_json_violations(ROOT, members))
     violations.extend(_workspace_lock_violations(ROOT, members))
     violations.extend(_verify_cargo_workspace(ROOT, members))
 
@@ -687,15 +798,16 @@ def test_w1_01_workspace_zero_pyo3_isolation():
 
     for crate in ("rstimes-core", "rstimes-polars"):
         source = Path("crates") / crate / "src"
-        files = sorted((ROOT / source).rglob("*.rs"))
-        if not files:
+        if not any((ROOT / source).rglob("*.rs")):
             violations.append(f"{source} has no Rust source files")
-        for path in files:
-            tokens = _rust_tokens(path)
-            for use in _python_boundary_uses(tokens, _rust_imports(tokens)):
-                violations.append(f"{path.relative_to(ROOT)} uses {use}")
+    for path in sorted((ROOT / "crates").rglob("*.rs")):
+        tokens = _rust_tokens(path)
+        for use in _python_boundary_uses(tokens, _rust_imports(tokens)):
+            violations.append(f"{path.relative_to(ROOT).as_posix()} uses {use}")
+        violations.extend(f"{path.relative_to(ROOT).as_posix()} uses cfg {name}" for name in _python_cfgs(tokens))
 
     for path, tokens in root_tokens.items():
+        violations.extend(f"{path} uses {name}" for name in _adapter_violations(tokens))
         if path == Path("rust/pldt.rs") or path.is_relative_to("rust/pldt"):
             for use in _python_boundary_uses(tokens, _rust_imports(tokens)):
                 if use != "error_context":
@@ -759,7 +871,7 @@ def test_w1_01_expr_diff_wide_numpy_overflow_no_python_attach(entry):
 @pytest.mark.parametrize("editing", [False, True], ids=["shared-read", "active-edit"])
 def test_w1_02_nogil_configs_concurrent_edit_strptime(entry, editing):
     free_threaded = _native._free_threaded_build()
-    assert getattr(sys, "_is_gil_enabled", lambda: True)() is not free_threaded
+    assert sys._is_gil_enabled() is not free_threaded
     cfg = Configs()
     cfg.add_month("harvest", 2)
     source = pl.Series("text", ["14 harvest 2024"], dtype=pl.String)
@@ -816,44 +928,79 @@ def test_w1_02_nogil_configs_concurrent_edit_strptime(entry, editing):
             assert parse() == [datetime(2024, 3, 14)]
 
 
+def _format_query(text, options):
+    frame = pl.LazyFrame({"text": pl.Series("text", text, dtype=pl.String)})
+
+    expr = register_plugin_function(
+        plugin_path=_PLUGIN_PATH,
+        function_name="pldt_parse",
+        args=[pl.col("text")],
+        kwargs=options,
+        is_elementwise=True,
+    )
+    return frame.select(expr)
+
+
 @pytest.mark.parametrize("text", [[], ["2024-01-02"]], ids=["empty-string-column", "matching-row"])
 @pytest.mark.parametrize("code", ["K", "\0"], ids=["unknown-directive", "nul-directive"])
 def test_w1_03_standalone_expr_format_payload_validation(text, code):
     compiled = _native._strptime_compile("%Y-%m-%d")
     kwargs = {"version": 1, "unit": "us", **_native._pldt_prepare_format(compiled).plugin_kwargs()}
-    frame = pl.LazyFrame({"text": pl.Series("text", text, dtype=pl.String)})
 
     def query(options):
-        expr = register_plugin_function(
-            plugin_path=_PLUGIN_PATH,
-            function_name="pldt_parse",
-            args=[pl.col("text")],
-            kwargs=options,
-            is_elementwise=True,
-        )
-        return frame.select(expr)
+        return _format_query(text, options)
 
     payload = kwargs["format"]
-    assert isinstance(payload, dict)
+    assert isinstance(payload, bytes) and payload.startswith(b"RSTF\x01")
     valid = query(kwargs)
     assert valid.collect_schema()["text"] == pl.Datetime("us")
     assert valid.collect()["text"].to_list() == [datetime(2024, 1, 2)] * len(text)
 
-    # A trailing field tests validation even when the preceding format matches.
-    field = {"Field": {"code": code, "system": False, "tail": 0}}
-    invalid_payload = {**payload, "steps": [*payload["steps"], field]}
-    invalid_options = {**kwargs, "format": invalid_payload}
+    # Append a field before the empty vocabulary, keeping the matching prefix.
+    count_pos = 10 + 4 * len("%Y-%m-%d")
+    assert int.from_bytes(payload[count_pos:count_pos + 4], "little") == 5
+    assert payload[-4:] == bytes(4)
+    bad = bytearray(payload)
+    bad[count_pos:count_pos + 4] = (6).to_bytes(4, "little")
+    bad[-4:-4] = bytes([2, ord(code), 0]) + bytes(4)
+    invalid_options = {**kwargs, "format": bytes(bad)}
     directive = r"\0" if code == "\0" else code
     format_error = re.escape(f"invalid prepared format: unsupported strptime directive %{directive}")
     for stage in ("collect_schema", "collect"):
         with pytest.raises(pl.exceptions.PolarsError, match=format_error) as error:
             getattr(query(invalid_options), stage)()
         assert "\0" not in str(error.value)
-    legacy = query({**kwargs, "format": json.dumps(payload).encode("utf-8")})
-    for stage in ("collect_schema", "collect"):
-        with pytest.raises(pl.exceptions.PolarsError, match="could not parse kwargs"):
-            getattr(legacy, stage)()
+    old = {"steps": [], "label": [], "locale": False, "system_words": {}}
+    for malformed in (old, list(payload), json.dumps(old).encode(), b"", payload[:-1], payload + b"x"):
+        diagnostic = "could not parse kwargs" if isinstance(malformed, (dict, list)) else "invalid prepared format"
+        for stage in ("collect_schema", "collect"):
+            with pytest.raises(pl.exceptions.PolarsError, match=diagnostic):
+                getattr(query({**kwargs, "format": malformed}), stage)()
+    assert query(kwargs).collect()["text"].to_list() == [datetime(2024, 1, 2)] * len(text)
 
+
+@pytest.mark.parametrize("text", [[], [None, None], ["11 PM"]], ids=["empty", "null", "pm"])
+def test_w1_03_standalone_expr_locale_word_domains(text):
+    compiled = _native._strptime_compile("%r", {"r": "%I %p"}, {"p": [("AM", 0), ("PM", 1)]})
+    kwargs = {"version": 1, "unit": "us", **_native._pldt_prepare_format(compiled).plugin_kwargs()}
+    payload = kwargs["format"]
+    # The final group contains two words with two lowercase code points each.
+    key = len(payload) - 8 - 2 * 20
+    assert payload[key:key + 4] == "p".encode("utf-32-le")
+    assert payload[-4:] == (1).to_bytes(4, "little")
+    for code, value in [("p", 2), ("p", -1), ("x", 1), ("Z", 1), ("a", 7), ("B", 0)]:
+        bad = bytearray(payload)
+        bad[key:key + 4] = code.encode("utf-32-le")
+        bad[-4:] = value.to_bytes(4, "little", signed=True)
+        for stage in ("collect_schema", "collect"):
+            query = _format_query(text, {**kwargs, "format": bytes(bad)})
+            with pytest.raises(pl.exceptions.PolarsError, match="invalid prepared format"):
+                getattr(query, stage)()
+
+    valid = _format_query(text, kwargs)
+    assert valid.collect_schema()["text"] == pl.Datetime("us")
+    expected = [None if item is None else datetime(1900, 1, 1, 23) for item in text]
+    assert valid.collect()["text"].to_list() == expected
 
 
 @pytest.mark.parametrize(

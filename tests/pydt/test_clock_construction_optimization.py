@@ -63,7 +63,7 @@ def test_seconds_preserve_python_float_rounding(fields, utc, zone):
     if utc and zone is not None:
         offset = zone.utcoffset(None)
         microseconds -= (offset.days * 86400 + offset.seconds) * 1000000
-    assert Pydt(*fields, tzinfo=zone).toseconds(utc) == microseconds * 1e-6
+    assert Pydt(*fields, tzinfo=zone).toseconds(utc) == microseconds / 1_000_000
 
 @pytest.mark.parametrize('fold', [0, 1])
 def test_astimezone_shared_conversion_keeps_repeated_time(fold):

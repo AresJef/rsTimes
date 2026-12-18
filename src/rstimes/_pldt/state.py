@@ -1,13 +1,13 @@
 """Versioned Pldt date cores and Python's actual business-state protocols.
 
-Only explicit copy/save operations enter here. Ordinary date kernels do not
+Ordinary date kernels reuse only the Arrow name helpers. They do not
 inspect business dictionaries, slots, reduction hooks or namespace caches.
 """
 
 from copy import copy, deepcopy
 from typing import TYPE_CHECKING
 
-from . import pl
+from . import _bindings, pl
 from .._native import _pldt_core, _pldt_copy_core
 from .._core.protocol import definition, copy_reduction, reconstruct_copy, NATIVE_COPY
 from .._core.protocol import apply_state, reduce_ex
@@ -88,16 +88,44 @@ def _shell(cls, carrier):
     return value
 
 
+def _arrow_input(source: pl.Series) -> pl.Series:
+    """Protect top-level C names. Callers must first exclude nested schemas."""
+    return source.rename("") if "\0" in source._s.name() else source
+
+
+def _date_input(source: pl.Series, original: object) -> pl.Series:
+    """Keep native validation order without exporting nested field names."""
+    # Only the concrete Pldt guarantees Datetime. Inspect the captured shell
+    # for arbitrary Series and subclasses, never a user-overridden dtype.
+    if type(original) is not _bindings.public and source.dtype.is_nested():
+        # Boolean is rejected in every date role, including diff targets.
+        # Preserve length so native shape checks and target parsing still run.
+        return pl.repeat(False, len(source), eager=True)
+    return _arrow_input(source)
+
+
+def _arrow_result(source, carrier, result):
+    """Restore only a temporarily hidden name, preserving the native result class."""
+    if carrier is not source:
+        return _named_result(source, result, source.name)
+    return result
+
+
 def _restore_copy(cls, source, deep, sorted):
     _class(cls)
-    carrier, flag = _pldt_copy_core(source, deep, sorted, pl.Series)
+    safe = _arrow_input(source)
+    carrier, flag = _pldt_copy_core(safe, deep, sorted, pl.Series)
+    carrier = _arrow_result(source, safe, carrier)
     return _shell(cls, _mark_sorted(carrier, flag))
 
 
 def recipe(value, restore):
     """Keep the independent-validity core separate from real user state."""
     column = plain_series(value)
-    core = _pldt_core(column, _sorted(column))
+    carrier = _arrow_input(column)
+    core = _pldt_core(carrier, _sorted(column))
+    if carrier is not column:
+        core = (*core[:4], column.name, core[5])
     try:
         state = value.__getstate__()
     except Exception as error:

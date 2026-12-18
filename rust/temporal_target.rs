@@ -17,7 +17,7 @@ pub(crate) fn read(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult
         ));
     }
     if let Ok(text) = value.cast::<PyString>() {
-        if crate::date_input::missing_text(text)? {
+        if crate::date_input::missing_text(text) {
             return Ok(None);
         }
         let p = crate::epoch::read(text.as_any(), opts)?;

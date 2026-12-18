@@ -2,7 +2,7 @@
 use super::common::{NS_DAY, Rows, broadcast_tick, finish};
 use crate::epoch::{self, Parsed, Unit, Zone};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyList, PyTuple};
 
 struct NumpyDate {
     ticks: i64,
@@ -26,14 +26,22 @@ impl NumpyDate {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DateKind {
+    Iso,
+    Numpy,
+    Date,
+    Datetime,
+}
+
 fn role(
     value: &Bound<'_, PyAny>,
-    kind: &str,
+    kind: DateKind,
     replace: bool,
     rows: &mut Rows,
     numpy: Option<NumpyDate>,
 ) -> PyResult<Option<(Parsed, bool)>> {
-    if kind == "iso" {
+    if kind == DateKind::Iso {
         if !value.is_instance_of::<pyo3::types::PyString>()
             && super::arguments::date_missing(value)?
         {
@@ -43,12 +51,12 @@ fn role(
             crate::error_context::type_error("fromisoformat requires ISO text values")
         })?;
         let view = crate::parser::text::TextView::new(text);
-        if view.len() <= 3 && crate::date_input::missing_text(text)? {
+        if view.len() <= 3 && crate::date_input::missing_text(text) {
             return Ok(None);
         }
         return crate::parser::iso_factory::read(&view).map(|p| Some((p, false)));
     }
-    if kind == "numpy" {
+    if kind == DateKind::Numpy {
         let source = if let Some(source) = numpy {
             source
         } else {
@@ -73,7 +81,7 @@ fn role(
     crate::date_input::named_date(
         value,
         match kind {
-            "date" => crate::date_input::DateSource::Date,
+            DateKind::Date => crate::date_input::DateSource::Date,
             _ => crate::date_input::DateSource::Datetime,
         },
         replace,
@@ -100,14 +108,20 @@ fn _pddt_date_objects<'py>(
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let mut rows = Rows::new(Unit::Second);
     let replace = target.is_some_and(|t| !t.is_none());
+    let kind = match kind {
+        "iso" => DateKind::Iso,
+        "numpy" => DateKind::Numpy,
+        "date" => DateKind::Date,
+        _ => DateKind::Datetime,
+    };
     let parameter = match kind {
-        "iso" => "dtstr",
-        "numpy" => "dt64",
+        DateKind::Iso => "dtstr",
+        DateKind::Numpy => "dt64",
         _ => "dt",
     };
     let (numpy, missing) = if column {
         (None, false)
-    } else if kind == "numpy" {
+    } else if kind == DateKind::Numpy {
         match crate::date_input::non_numpy_date_missing(data)? {
             Some(missing) => (None, missing),
             None => (NumpyDate::read(data)?, false),
@@ -125,13 +139,26 @@ fn _pddt_date_objects<'py>(
         })?;
         let parsed = role(data, kind, replace, &mut rows, numpy)
             .map_err(|e| crate::error_context::argument(py, e, entry, parameter, data))?;
-        rows.reserve(count)?;
+        Rows::check_capacity(count)?;
         if let Some((parsed, instant)) = parsed {
             rows.push(py, parsed, instant)?;
         } else {
             rows.missing();
         }
         rows.empty_zone = rows.sources[0].zone;
+        let fixed_source = match &rows.zones[rows.empty_zone] {
+            Zone::Naive | Zone::Offset(_) => true,
+            Zone::Object(zone) => crate::date_input::standard_fixed(zone.bind(py)),
+        };
+        if count > 1
+            && policy.is_scalar()
+            && fixed_source
+            && target.is_none_or(|zone| zone.is_none() || crate::date_input::standard_fixed(zone))
+        {
+            let (packed, unit, zone) = finish(py, rows, requested, target, entry, &policy)?;
+            return Ok((broadcast_tick(py, &packed, count)?, unit, zone));
+        }
+        rows.reserve(count.saturating_sub(1))?;
         rows.values.resize(count, rows.values[0]);
         rows.sources.resize(count, rows.sources[0]);
     } else {
@@ -139,6 +166,23 @@ fn _pddt_date_objects<'py>(
             return Err(crate::error_context::value_error(
                 "omit size for a collection",
             ));
+        }
+        if data.is_exact_instance_of::<PyList>() || data.is_exact_instance_of::<PyTuple>() {
+            rows.reserve(data.len()?)?;
+        }
+        if kind == DateKind::Iso
+            && let Some(source) = super::prepare::string_series(data)?
+        {
+            let mut scratch = Vec::new();
+            super::prepare::read_dtstr(py, &source, &mut rows, entry, |text| {
+                let view = rstimes_core::parser::text_utf8::Utf8View::new(
+                    text,
+                    &mut scratch,
+                    crate::parser::text::UNICODE,
+                );
+                crate::parser::iso_factory::read(&view)
+            })?;
+            return finish(py, rows, requested, target, entry, &policy);
         }
         for (i, item) in data
             .try_iter()

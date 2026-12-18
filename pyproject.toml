@@ -4,19 +4,18 @@ build-backend = "maturin"
 
 [project]
 name = "rsTimes"
-version = "1.1.2"
+version = "1.2.0"
 description = "Calendar arithmetic, date parsing, and datetime tools for Python, pandas, and Polars"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE", "NOTICE-RUST-STDLIB.html", "NOTICE-CPYTHON.txt", "NOTICE-UNICODE.txt", "NOTICE-IANA-TIME-ZONE.txt", "NOTICE-PLDT-DEPENDENCIES.txt"]
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = ["numpy>=2.5.3", "packaging>=22.0", "tzdata>=2026.5; sys_platform == 'win32'"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Typing :: Typed",
     "Development Status :: 5 - Production/Stable",
-    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
@@ -47,7 +46,7 @@ module-name = "rstimes._native"
 bindings = "pyo3"
 features = ["extension-module"]
 # Source metadata files must not pull same-named files from local/reference trees.
-exclude = ["AGENTS.md", "orca.yaml", ".worktreeinclude", "demo/README.md", ".local/**", "reference/**", "target/**", "benchmarks/**", "tasks/**", "evidence/**", "docs/**", "tests/**", "tools/**", "**/__pycache__/**", ".pytest_cache/**", ".git/**", "build/**", "dist/**", ".delta-oracle/**", ".wheel-test*/**", ".venv/**", "htmlcov/**"]
+exclude = ["AGENTS.md", "orca.yaml", "clippy.toml", ".worktreeinclude", "demo/README.md", ".local/**", "reference/**", "target/**", "benchmarks/**", "tasks/**", "evidence/**", "docs/**", "tests/**", "tools/**", "**/__pycache__/**", ".pytest_cache/**", ".git/**", "build/**", "dist/**", ".delta-oracle/**", ".wheel-test*/**", ".venv/**", "htmlcov/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

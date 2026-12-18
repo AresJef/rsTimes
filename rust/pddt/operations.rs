@@ -1,7 +1,7 @@
 //! Native field/relative transforms over one immutable date-buffer snapshot.
 use super::arguments::Integers;
 use super::buffer::run_native;
-use super::common::{NS_DAY, Rows, finish, pack, pack_error, pack_tick};
+use super::common::{Rows, finish, pack, pack_error, pack_tick};
 use super::zones::Policies;
 use crate::date_transform::{self, Increment};
 use crate::epoch::{Parsed, Unit, Zone};
@@ -46,6 +46,32 @@ fn transformed(
 enum FillError {
     Transform(usize, crate::date_transform::Error),
     Pack(usize, crate::precision::TickError),
+}
+
+// A prepared short shift cannot fail during calendar evaluation, so the
+// first output failure is final. NaT is reserved on both sides.
+fn fill_shift(data: &[u8], output: &mut [u8], delta: i64) -> Result<bool, FillError> {
+    let mut changed = false;
+    for (row, (input, cell)) in data
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .zip(output.as_chunks_mut::<8>().0.iter_mut())
+        .enumerate()
+    {
+        let tick = i64::from_ne_bytes(*input);
+        if tick == i64::MIN {
+            *cell = *input;
+            continue;
+        }
+        let result = tick
+            .checked_add(delta)
+            .filter(|&value| value != i64::MIN)
+            .ok_or(FillError::Pack(row, crate::precision::TickError::Capacity))?;
+        *cell = result.to_ne_bytes();
+        changed |= result != tick;
+    }
+    Ok(changed)
 }
 
 /// Fill an unpublished output from immutable, already prepared native values.
@@ -138,14 +164,6 @@ fn _pddt_transform<'py>(
         ));
     }
     let increment = date_transform::scalar_increment(kind, |i| args[i].0.scalar().flatten());
-    if source.is_none()
-        && output.is_none()
-        && policy.is_none()
-        && increment.as_ref().is_some_and(Increment::is_zero)
-    {
-        // The caller ignores packed data when the original object is unchanged.
-        return Ok((PyBytes::new(py, b""), unit.name(), py.None(), false));
-    }
     let shift =
         date_transform::short_wall_shift(kind, increment.as_ref(), || args[0].0.scalar().flatten());
     let source_zone = source.map_or(Zone::Naive, |v| Zone::Object(v.clone().unbind()));
@@ -153,6 +171,21 @@ fn _pddt_transform<'py>(
     let source_fixed = super::common::fixed_offset(py, &source_zone)?;
     let output_fixed = super::common::fixed_offset(py, &output_zone)?;
     let same = super::common::same_zone(py, &source_zone, &output_zone)?;
+    if same
+        && policy.is_none()
+        && increment.as_ref().is_some_and(Increment::is_zero)
+        && match source {
+            None => true,
+            Some(zone) => crate::date_input::whole_second_zone(py, zone)?,
+        }
+    {
+        return Ok((
+            PyBytes::new(py, b""),
+            unit.name(),
+            output.map_or_else(|| py.None(), |v| v.clone().unbind()),
+            false,
+        ));
+    }
     let mut changed_any = !same;
     if policy.is_none()
         && let (Some(source_offset), Some(output_offset)) = (source_fixed, output_fixed)
@@ -166,34 +199,24 @@ fn _pddt_transform<'py>(
             }
             let columns = &columns[..args.len()];
             let offsets = (source_offset, output_offset);
-            // Both offsets are fixed here. Scalar moves translate every
-            // clock on a source wall day equally, even across midnight.
-            let cache_day = (increment.as_ref().is_some_and(Increment::shifts_months)
-                || matches!(kind, "year" | "quarter" | "month" | "weekday"))
-                && columns.iter().all(|column| column.scalar().is_some());
             let fill = |output: &mut [u8]| match shift {
-                Some(delta) => fill_fixed(data, output, unit, offsets, same, |wall, _| {
-                    date_transform::shift_wall(wall, delta)
-                }),
-                None if cache_day => {
-                    let mut previous_day = None;
-                    fill_fixed(data, output, unit, offsets, same, |wall, _| {
-                        if let Some((day_begin, day_end, shift)) = previous_day
-                            && day_begin <= wall
-                            && wall < day_end
-                        {
-                            return Ok(wall + shift);
-                        }
-                        // The normal move has already split the original
-                        // clock from its day. Keep that same split on a miss.
-                        let (target, clock) =
-                            date_transform::moved_wall(wall, kind, increment.as_ref(), |i| {
-                                columns[i].scalar().flatten()
-                            })?;
-                        let day_begin = wall - clock;
-                        previous_day = Some((day_begin, day_begin + NS_DAY, target - wall));
-                        Ok(target)
-                    })
+                Some(delta) => match date_transform::fixed_tick_shift(
+                    delta,
+                    i128::from(source_offset) * 1000,
+                    i128::from(output_offset) * 1000,
+                    unit.nanos(),
+                ) {
+                    Some(ticks) => fill_shift(data, output, ticks),
+                    None => fill_fixed(data, output, unit, offsets, same, |wall, _| {
+                        date_transform::shift_wall(wall, delta)
+                    }),
+                },
+                None if let Some(mut move_day) =
+                    date_transform::fixed_day_move(kind, increment.as_ref(), |i| {
+                        columns[i].scalar()
+                    }) =>
+                {
+                    fill_fixed(data, output, unit, offsets, same, |wall, _| move_day(wall))
                 }
                 None => fill_fixed(data, output, unit, offsets, same, |wall, row| {
                     date_transform::transform(wall, kind, increment.as_ref(), |i| {

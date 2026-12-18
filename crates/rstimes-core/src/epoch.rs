@@ -24,6 +24,10 @@ impl Unit {
             _ => Err(CoreError::value("unit must be 's', 'ms', 'us' or 'ns'")),
         }
     }
+    /// Exact denominator for seconds measured in this resolution.
+    pub fn ticks_per_second(self) -> u64 {
+        (1_000_000_000 / self.nanos()) as u64
+    }
     /// Number of nanoseconds in one tick of this resolution.
     #[inline]
     pub fn nanos(self) -> i128 {

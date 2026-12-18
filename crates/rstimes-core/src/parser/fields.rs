@@ -75,6 +75,11 @@ pub type ParseResult<T> = Result<T, ParseError>;
 /// Set-like queries return zero or one. Missing mapped values return -1,
 /// except a missing timezone returns -100_000.
 pub trait RuleLookup {
+    /// Return one fused classification, or None to keep ordered per-rule queries.
+    fn classify(&mut self, _token: &[u32]) -> Option<super::rules::Classification> {
+        None
+    }
+
     /// Look up a token in the selected vocabulary namespace.
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32>;
 }
@@ -189,8 +194,8 @@ impl<P: Policy> Policy for Iso<P> {
 
 /// Collected fields and the three ordered calendar values.
 ///
-/// -1 means absent for calendar/clock fields. Timezone uses the reference's
-/// separate sentinel so ordinary negative offsets remain representable.
+/// -1 means absent for calendar/clock fields. Timezone presence is separate
+/// because combined offsets can equal the vocabulary's missing-word sentinel.
 #[derive(Debug)]
 pub struct Fields<P: Policy> {
     policy: P,
@@ -235,6 +240,7 @@ pub struct Fields<P: Policy> {
     pub tzoffset: i32,
     /// Fractional microseconds of the UTC offset.
     pub tzoffset_microsecond: i32,
+    tzoffset_set: bool,
     /// Whether the timezone fields have been finalized.
     pub tzoffset_finalized: bool,
     /// Whether a complete century was supplied.
@@ -315,7 +321,8 @@ impl<P: Policy> Default for Fields<P> {
             weekday: -1,
             doy: -1,
             ampm: -1,
-            tzoffset: -100_000,
+            tzoffset: 0,
+            tzoffset_set: false,
             tzoffset_microsecond: 0,
             tzoffset_finalized: false,
             century_specified: false,
@@ -531,13 +538,14 @@ impl<P: Policy> Fields<P> {
     /// Start a timezone field; a following offset may still complete its value.
     pub fn begin_timezone(&mut self, value: i32) -> ParseResult<()> {
         self.finish_timezone()?;
-        if self.strict() && self.tzoffset != -100_000 {
+        if self.strict() && self.tzoffset_set {
             let previous = self.timezone_microseconds();
             if let Some(state) = self.policy.tracking_mut() {
                 state.pending_timezone = previous;
             }
         }
         self.tzoffset = value;
+        self.tzoffset_set = true;
         self.tzoffset_microsecond = 0;
         self.tzoffset_finalized = false;
         Ok(())
@@ -547,13 +555,14 @@ impl<P: Policy> Fields<P> {
     pub fn numeric_timezone_parts(&mut self, offset: i32, microsecond: i32) -> ParseResult<()> {
         if self.tzoffset_finalized {
             self.begin_timezone(offset)?;
-        } else if self.tzoffset != -100_000 {
+        } else if self.tzoffset_set {
             self.tzoffset = self
                 .tzoffset
                 .checked_add(offset)
                 .ok_or_else(|| ParseError::Overflow("UTC offset overflow".into()))?;
         } else {
             self.tzoffset = offset;
+            self.tzoffset_set = true;
         }
         self.tzoffset_microsecond = microsecond;
         self.tzoffset_finalized = true;
@@ -843,7 +852,7 @@ impl<P: Policy> Fields<P> {
     }
     /// Report whether a numeric offset was captured.
     pub fn is_tzoffset_set(&self) -> bool {
-        self.tzoffset != -100_000
+        self.tzoffset_set
     }
 
     /// Report whether any date or clock fields were recognized.
@@ -868,5 +877,32 @@ mod policy_tests {
     fn ordinary_fields_require_no_cleanup() {
         assert!(!std::mem::needs_drop::<Fields<Lenient>>());
         assert!(std::mem::needs_drop::<Fields<Strict>>());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn offset_presence_fits_existing_padding() {
+        assert_eq!(size_of::<Fields<Lenient>>(), 88);
+        assert_eq!(size_of::<Fields<Strict>>(), 128);
+        assert_eq!(size_of::<Fields<Nano<Lenient>>>(), 96);
+        assert_eq!(size_of::<Fields<Nano<Strict>>>(), 136);
+    }
+
+    #[test]
+    fn combined_offset_remains_present_for_conflict_checks() {
+        let mut fields = Fields::<Strict>::new();
+        assert!(!fields.is_tzoffset_set());
+        fields.begin_timezone(-82_800).unwrap();
+        fields.numeric_timezone_parts(-17_200, -123).unwrap();
+        assert_eq!(fields.tzoffset, -100_000);
+        assert!(fields.is_tzoffset_set());
+        assert_eq!(fields.timezone_microseconds(), -100_000_000_123);
+        fields.begin_timezone(0).unwrap();
+        assert!(fields.finish_timezone().is_err());
     }
 }

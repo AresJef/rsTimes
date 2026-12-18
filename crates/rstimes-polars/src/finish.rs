@@ -4,6 +4,7 @@ use crate::epoch::Unit;
 use crate::precision::TickError;
 use crate::temporal_zone::{Zone, ZoneError};
 use polars::prelude::*;
+use polars_core::utils::arrow::array::Array;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -122,12 +123,58 @@ struct Source {
     instant: bool,
 }
 
+// Most text batches have just one offset. Keep the bounded search on
+// contiguous integers, independent of the size and layout of regional rules.
+enum OffsetIndex {
+    Inline {
+        offsets: [i64; 8],
+        keys: [usize; 8],
+        len: usize,
+    },
+    Many(HashMap<i64, usize>),
+}
+
+impl OffsetIndex {
+    fn new() -> Self {
+        Self::Inline {
+            // Offset validation excludes this value before lookup.
+            offsets: [i64::MAX; 8],
+            keys: [0; 8],
+            len: 0,
+        }
+    }
+
+    fn intern(&mut self, value: i64, next: usize) -> usize {
+        match self {
+            Self::Many(index) => *index.entry(value).or_insert(next),
+            Self::Inline { offsets, keys, len } => {
+                if let Some(slot) = offsets.iter().position(|&offset| offset == value) {
+                    return keys[slot];
+                }
+                if *len < offsets.len() {
+                    offsets[*len] = value;
+                    keys[*len] = next;
+                    *len += 1;
+                } else {
+                    let mut index = HashMap::with_capacity(*len + 1);
+                    index.extend(offsets.iter().copied().zip(keys.iter().copied()));
+                    index.insert(value, next);
+                    *self = Self::Many(index);
+                }
+                next
+            }
+        }
+    }
+}
+
 /// Compact row coordinates, one distinct zone value and an independent validity.
 pub struct Rows {
+    broadcast: Option<usize>,
     values: Vec<Option<i128>>,
     sources: Vec<Source>,
     zones: Vec<SourceZone>,
     names: HashMap<String, usize>,
+    offsets: OffsetIndex,
     unit: Unit,
     common: Option<usize>,
     conflict: Option<usize>,
@@ -136,10 +183,12 @@ impl Rows {
     /// Create the prepared value from its native inputs.
     pub fn new(unit: Unit) -> Self {
         Self {
+            broadcast: None,
             values: Vec::new(),
             sources: Vec::new(),
             zones: vec![SourceZone::Naive],
             names: HashMap::new(),
+            offsets: OffsetIndex::new(),
             unit,
             common: None,
             conflict: None,
@@ -185,7 +234,8 @@ impl Rows {
         }
         Ok(())
     }
-    /// Broadcast the single prepared row to the requested length.
+    /// Defer scalar expansion until finish can distinguish independent ticks
+    /// from rows requiring positional policies or regional localization.
     pub fn repeat(&mut self, size: usize) -> Result<(), Failure> {
         if self.values.len() != 1 {
             return Err(Failure::new(
@@ -194,6 +244,14 @@ impl Rows {
             ));
         }
         Self::check_repeat_size(size)?;
+        if size > 1 {
+            self.broadcast = Some(size);
+            return Ok(());
+        }
+        self.expand(size)
+    }
+
+    fn expand(&mut self, size: usize) -> Result<(), Failure> {
         self.values
             .try_reserve(size.saturating_sub(1))
             .map_err(|_| Failure::new(Kind::Memory, "cannot reserve the requested date column"))?;
@@ -221,61 +279,14 @@ impl Rows {
         }
         Ok(())
     }
-    /// Broadcast a calendar factory's one prepared, naive row at final resolution.
-    pub fn finish_calendar_repeat(
-        mut self,
-        size: usize,
-        name: PlSmallStr,
-        unit: Unit,
-        target: Option<&Zone>,
-        policy: &Policies,
-    ) -> Result<Series, Failure> {
-        if size > 1
-            && policy.is_scalar()
-            && let [Some(wall)] = self.values.as_slice()
-            && let [
-                Source {
-                    zone: 0,
-                    instant: false,
-                },
-            ] = self.sources.as_slice()
-            && let Some(offset) = target.map_or(Some(0), Zone::fixed_seconds)
-        {
-            Self::check_repeat_size(size)?;
-            let mut values = Vec::new();
-            values.try_reserve_exact(size).map_err(|_| {
-                Failure::new(Kind::Memory, "cannot reserve the requested date column")
-            })?;
-            let instant = *wall - i128::from(offset) * 1_000_000_000;
-            let tick = crate::precision::epoch_tick(instant, unit.nanos(), false)
-                .map_err(|error| tick_error(error, 0))?;
-            values.resize(size, tick);
-            let zone = TimeZone::opt_try_new(target.map(Zone::key))
-                .map_err(|error| Failure::new(Kind::Value, error.to_string()))?;
-            return Ok(Int64Chunked::from_vec(name, values)
-                .into_datetime(super::input::resolution(unit), zone)
-                .into_series());
-        }
-        self.repeat(size)?;
-        self.finish(name, Some(unit), target, policy, false)
-    }
     /// Intern a fixed source offset and return its row key.
     pub fn offset(&mut self, offset_us: i64) -> Result<usize, Failure> {
-        if !crate::precision::valid_offset_us(offset_us) {
-            return Err(Failure::new(
-                Kind::Value,
-                "source timezone offset must be strictly between -24 and +24 hours",
-            ));
+        valid_offset_us(offset_us)?;
+        let next = self.zones.len();
+        let index = self.offsets.intern(offset_us, next);
+        if index == next {
+            self.zones.push(SourceZone::Offset(offset_us));
         }
-        if let Some(index) = self
-            .zones
-            .iter()
-            .position(|zone| matches!(zone,SourceZone::Offset(value) if *value==offset_us))
-        {
-            return Ok(index);
-        }
-        let index = self.zones.len();
-        self.zones.push(SourceZone::Offset(offset_us));
         Ok(index)
     }
     /// Intern a named source zone and return its row key.
@@ -331,6 +342,21 @@ impl Rows {
         truncated: bool,
     ) -> Result<Series, Failure> {
         let unit = requested.unwrap_or(self.unit.max(Unit::Millisecond));
+        let mut count = None;
+        if let Some(size) = self.broadcast {
+            let fixed = self.zones.iter().all(|zone| match zone {
+                SourceZone::Region(zone) => zone.fixed_seconds().is_some(),
+                _ => true,
+            });
+            if policy.is_scalar()
+                && fixed
+                && target.is_none_or(|zone| zone.fixed_seconds().is_some())
+            {
+                count = Some(size);
+            } else {
+                self.expand(size)?;
+            }
+        }
         policy.check_len(self.values.len())?;
         let output_zone = if let Some(target) = target {
             Some(target.key().to_owned())
@@ -399,18 +425,37 @@ impl Rows {
             }
             policy.complete(&mut self.values, &pending)?;
         }
-        let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(name, self.values.len());
-        for (row, value) in self.values.into_iter().enumerate() {
-            let tick = value
+        let output = if let Some(size) = count {
+            let tick = self.values[0]
                 .map(|value| {
-                    crate::precision::epoch_tick(value, unit.nanos(), truncated)
-                        .map_err(|error| tick_error(error, row))
+                    rstimes_core::precision::unit_tick(value, unit, truncated)
+                        .map_err(|error| tick_error(error, 0))
                 })
                 .transpose()?;
-            output.append_option(tick);
-        }
+            if let Some(tick) = tick {
+                let mut values = Vec::new();
+                values.try_reserve_exact(size).map_err(|_| {
+                    Failure::new(Kind::Memory, "cannot reserve the requested date column")
+                })?;
+                values.resize(size, tick);
+                Int64Chunked::from_vec(name, values)
+            } else {
+                Int64Chunked::full_null(name, size)
+            }
+        } else {
+            let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(name, self.values.len());
+            for (row, value) in self.values.into_iter().enumerate() {
+                let tick = value
+                    .map(|value| {
+                        rstimes_core::precision::unit_tick(value, unit, truncated)
+                            .map_err(|error| tick_error(error, row))
+                    })
+                    .transpose()?;
+                output.append_option(tick);
+            }
+            output.finish()
+        };
         Ok(output
-            .finish()
             .into_datetime(
                 super::input::resolution(unit),
                 TimeZone::opt_try_new(output_zone)
@@ -433,5 +478,121 @@ impl From<range_generate::Error> for Failure {
             range_generate::Error::Value(message) => Self::new(Kind::Value, message),
             range_generate::Error::Capacity(message) => Self::new(Kind::Capacity, message),
         }
+    }
+}
+
+fn valid_offset_us(value: i64) -> Result<(), Failure> {
+    if crate::precision::valid_offset_us(value) {
+        Ok(())
+    } else {
+        Err(Failure::new(
+            Kind::Value,
+            "source timezone offset must be strictly between -24 and +24 hours",
+        ))
+    }
+}
+
+pub(crate) fn read_strings(
+    values: &StringChunked,
+    mut read: impl FnMut(usize, Option<&str>) -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let mut start = 0;
+    for chunk in values.downcast_iter() {
+        if chunk.null_count() == 0 {
+            for (i, value) in chunk.values_iter().enumerate() {
+                read(start + i, Some(value))?;
+            }
+        } else {
+            for (i, value) in chunk.iter().enumerate() {
+                read(start + i, value)?;
+            }
+        }
+        start += chunk.len();
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offset_limits_and_index_promotion() {
+        let mut rows = Rows::new(Unit::Second);
+        for sign in [-1, 1] {
+            assert!(valid_offset_us(sign * 86_399_999_999).is_ok());
+            let error = rows.offset(sign * 86_400_000_000).err().unwrap();
+            assert!(matches!(error.kind, Kind::Value));
+        }
+        for i in 0..2048 {
+            assert_eq!(rows.offset(i).ok(), Some(i as usize + 1));
+            assert_eq!(rows.offset(i).ok(), Some(i as usize + 1));
+            assert_eq!(matches!(rows.offsets, OffsetIndex::Inline { .. }), i < 8);
+        }
+        for i in (0..2048).rev() {
+            assert_eq!(rows.offset(i).ok(), Some(i as usize + 1));
+        }
+        assert_eq!(rows.zones.len(), 2049);
+    }
+
+    #[test]
+    fn promotion_keeps_interleaved_region_keys() {
+        let mut rows = Rows::new(Unit::Second);
+        let first = rows.offset(0).ok().unwrap();
+        let region = rows.region("America/New_York").ok().unwrap();
+        for i in 1..8 {
+            assert_eq!(rows.offset(i).ok(), Some(i as usize + 2));
+        }
+        assert!(matches!(rows.offsets, OffsetIndex::Inline { .. }));
+        assert_eq!(rows.offset(8).ok(), Some(10));
+        assert!(matches!(rows.offsets, OffsetIndex::Many(_)));
+        assert_eq!(rows.offset(0).ok(), Some(first));
+        assert_eq!(rows.region("America/New_York").ok(), Some(region));
+        assert_eq!(rows.offset(7).ok(), Some(9));
+        assert!(rows.offset(i64::MAX).is_err());
+    }
+
+    #[test]
+    fn naive_ticks_retain_minimum_and_validity() {
+        for unit in [Unit::Nanosecond, Unit::Microsecond] {
+            let mut rows = Rows::new(unit);
+            rows.push(i128::from(i64::MIN) * unit.nanos(), 0, false, unit);
+            rows.missing();
+            rows.push(0, 0, false, unit);
+            let result = rows
+                .finish("x".into(), Some(unit), None, &Policies::strict(), false)
+                .ok()
+                .unwrap();
+            let values = result.datetime().unwrap().physical();
+            assert_eq!(
+                values.iter().collect::<Vec<_>>(),
+                [Some(i64::MIN), None, Some(0)]
+            );
+        }
+    }
+
+    #[test]
+    fn fixed_target_only_localizes_naive_walls() {
+        let zone = Zone::named("Etc/GMT-2").unwrap();
+        let unit = Unit::Nanosecond;
+        let mut rows = Rows::new(unit);
+        let source = rows.offset(-1_000_000).ok().unwrap();
+        rows.push(0, 0, false, unit);
+        rows.push(0, source, false, unit);
+        let result = rows
+            .finish(
+                "x".into(),
+                Some(unit),
+                Some(&zone),
+                &Policies::strict(),
+                false,
+            )
+            .ok()
+            .unwrap();
+        let values = result.datetime().unwrap().physical();
+        assert_eq!(
+            values.iter().collect::<Vec<_>>(),
+            [Some(-7_200_000_000_000), Some(1_000_000_000)]
+        );
     }
 }

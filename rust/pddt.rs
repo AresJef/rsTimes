@@ -14,10 +14,13 @@ mod periods;
 mod prepare;
 mod queries;
 mod range;
+mod strftime;
 mod validity;
 mod zones;
 
+pub(crate) use buffer::InputBytes;
 use pyo3::prelude::*;
+pub(crate) use strftime::format_fixed;
 
 /// Install only the current rewrite's private entry points.
 pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {

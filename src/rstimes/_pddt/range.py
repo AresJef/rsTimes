@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from typing import TYPE_CHECKING, Literal, cast
 import sys
 import numpy as np
-from .compat import pd, _ARRAY_HAS_FREQ, _PREPARED_RANGE_ARRAY
+from .compat import pd, _ARRAY_HAS_FREQ, _MONTH_END_SUPPORTED, _PREPARED_RANGE_ARRAY
 from .._native import _pddt_frequency, _pldt_frequency
 from ..errors import _own_error, _external_error
 
@@ -79,11 +79,15 @@ def _metadata_fixed(step, minimum=None):
                 return None
 
 
-def _string_frequency(value):
+def _parse_frequency(value):
     try:
         plan = _pldt_frequency(value)
     except (ValueError, OverflowError) as error:
         raise _own_error(error, "freq", value)
+    return plan
+
+
+def _string_frequency(value, plan):
     if plan is None:
         # A signed implicit multiplier is valid in the shared grammar.
         if value[0] in "+-" and value[1].isalpha():
@@ -111,7 +115,7 @@ def frequency(value):
     if issubclass(source_type, str):
         if source_type is not str:
             value = str.__str__(value)
-        return _string_frequency(value)
+        return _string_frequency(value, _parse_frequency(value))
     elif issubclass(source_type, timedelta):
         plan = _pddt_frequency("duration", 1, {"duration": value})
         return plan, _metadata_fixed(plan.tick), False
@@ -236,12 +240,26 @@ def prepared_utc_array(values, unit: Literal["s", "ms", "us", "ns"]):
     return _PREPARED_RANGE_ARRAY(values, freq=None, dtype=dtype)
 
 
-def prepared_range_array(values, metadata, source, plan, unit):
+def prepared_range_array(values, metadata, source, plan, unit, *, normalize=None, trimmed=False, month_end_buffer=None):
     """Attach verified metadata to the native, naive start/periods result."""
     count = len(values)
     if _PREPARED_RANGE_ARRAY is None or plan is None or not count:
         return None
     cls = type(metadata)
+    if cls is _o.MonthEnd:
+        # The proof belongs only to the complete original native bytes.
+        if (not _MONTH_END_SUPPORTED or type(month_end_buffer) is not bytes
+                or type(values) is not np.ndarray or values.base is not month_end_buffer
+                or values.ndim != 1 or values.dtype != np.dtype("datetime64[us]")
+                or values.strides != (8,) or values.nbytes != len(month_end_buffer)
+                or values[0] < np.datetime64("1000-01-01", "us")
+                or values[-1] >= np.datetime64("10001-01-01", "us")
+                or unit != "us" or trimmed or normalize is not False
+                or metadata.normalize is not False or metadata.n != 1 or metadata.kwds
+                or not (source is metadata or (type(source) is str and source == "ME"))
+                or plan.calendar_metadata != ("MonthEnd", 1, [])):
+            return None
+        return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
     scale = _FIXED_SCALES.get(cls)
     if scale is None and cls is not _o.Day:
         # Calendar anchors and rolling rules require pandas validation.
@@ -307,12 +325,19 @@ def rounding_step(value):
     """Read a positive fixed rounding grid, retaining the current vocabulary."""
     if type(value) is str and value in _ROUNDING_STEPS:
         return _ROUNDING_STEPS[value]
-    plan, metadata, delegated = frequency(value)
-    if type(metadata) is _o.Day:
-        step=metadata.n * 86_400_000_000_000
+    if issubclass(type(value), str):
+        text = str.__str__(value)
+        plan = _parse_frequency(text)
+        step = None if plan is None else plan.rounding_step
+        if step is None:
+            # Retain validation priority for calendar offsets and delegated text.
+            _string_frequency(text, plan)
+    elif issubclass(type(value), timedelta):
+        step = _pddt_frequency("duration", 1, {"duration": value}).rounding_step
     else:
-        step=None if plan is None else plan.tick
-    if delegated or step is None or step<=0:
+        plan, _, delegated = frequency(value)
+        step = None if delegated or plan is None else plan.rounding_step
+    if step is None or step <= 0:
         raise _own_error(ValueError("rounding requires a positive fixed frequency, such as '15min', 'h' or 'D'"),"freq",value)
     return step
 

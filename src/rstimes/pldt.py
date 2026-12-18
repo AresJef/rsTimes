@@ -7,7 +7,7 @@ require Polars.
 
 from __future__ import annotations
 
-from datetime import date, timezone
+from datetime import timezone
 
 import numpy as np
 
@@ -29,11 +29,8 @@ from ._pldt.tz import prepare_timezone as _prepare_zone
 from .errors import _own_error, _raise_argument_context
 from ._core.types import is_text, public_method_names
 
-from typing import Any, SupportsIndex, Self, TYPE_CHECKING, cast
+from typing import Any, SupportsIndex, Self, cast
 from types import MethodType, NotImplementedType
-
-if TYPE_CHECKING:
-    from ._native import _PldtField
 
 from ._pldt import (
     _ActualDateInput,
@@ -55,6 +52,7 @@ from ._pldt import (
     _Zone,
 )
 from ._pldt.input import (
+    _arrow_input,
     _NUMPY_DATE_CODES,
     _NUMPY_FLOAT_TYPES,
     _calendar_factory,
@@ -73,10 +71,6 @@ from ._pldt.period import _PeriodMethods
 from ._pldt.query import _QueryMethods
 from ._pldt.transform import _TransformMethods, _binary_eager
 from ._pldt.tz import _TimezoneMetadata, _as_unit, _timezone_policy, _tz_eager
-
-
-if TYPE_CHECKING:
-    from ._backend_types import _PandasTicks, _PandasDateTicks
 
 
 def _restore_pldt(cls, marker, version, data, validity, unit, zone, name, sorted):
@@ -843,7 +837,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-datetime-source-zone
         """
         return _date_factory(cls, dt, "datetime", size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -901,7 +895,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-numpy-date-input
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-numpy-date-input
         """
         return _date_factory(cls, dt64, "numpy", size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -917,7 +911,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             native target's capacity, not missing or skip sentinels.
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
-            cannot also supply size.
+            cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
+            still validated, and an empty column is returned without evaluating wide scalar values against
+            ordinal limits.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -976,7 +972,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             explicit missing component makes a missing row.
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
-            cannot also supply size.
+            cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
+            still validated, and an empty column is returned without evaluating wide scalar years against
+            ordinal limits.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -1036,7 +1034,9 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             last day. An explicit missing component makes a missing row.
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
-            cannot also supply size.
+            cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
+            still validated, and an empty column is returned without evaluating wide scalar years against
+            ordinal limits.
         tz : str, datetime.tzinfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
@@ -1136,7 +1136,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#pldt-combine-precise-clock
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#pldt-combine-precise-clock
         """
         return _combine_factory(cls, date, time, size=size, tz=tz, unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1194,7 +1194,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt.html#reader-pldt-iso-text
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-iso-text
         """
         return _iso_factory(cls, dtstr, size=size, tz=tz, unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
@@ -1363,7 +1363,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "localize", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -1398,7 +1398,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "convert", tz)
 
@@ -1441,7 +1441,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "astimezone", tz, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -1490,7 +1490,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-timezones.html#reader-pldt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices
         """
         return _tz_eager(self, "switch", targ_tz, base_tz, naive, ambiguous, nonexistent)
 
@@ -1638,7 +1638,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#pldt-numpy-explicit-nat-collision
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-numpy-explicit-nat-collision
         """
         allow = _bool_option(allow_nat_collision, "Pldt.to_numpy", "allow_nat_collision")
         source = _plain_series(self)
@@ -1673,16 +1673,22 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#pldt-arrow-valid-endpoint-roundtrip
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-arrow-valid-endpoint-roundtrip
         """
         allow = _bool_option(allow_nat_collision, "Pldt.to_pandas", "allow_nat_collision")
         source = _plain_series(self)
         require_pandas("Pldt.to_pandas")
-        result = pl.Series.to_pandas(self, use_pyarrow_extension_array=use_pyarrow_extension_array, **kwargs)  # pyright: ignore[reportArgumentType] -- TY033; see tests/typing/pyright_exceptions.json.
+        # Polars calls to_arrow before creating the pandas Series. Keep the
+        # original receiver on the ordinary path, including subclass hooks.
+        carrier = _arrow_input(source)
+        receiver = self if carrier is source else carrier
+        result = pl.Series.to_pandas(receiver, use_pyarrow_extension_array=use_pyarrow_extension_array, **kwargs)  # pyright: ignore[reportArgumentType] -- TY033; see tests/typing/pyright_exceptions.json.
+        if carrier is not source and type(result.name) is str and result.name == "":
+            result.name = source.name
         # This is the actual returned representation, including user callbacks;
         # selecting an Arrow keyword alone is not evidence of preserved validity.
         target = pl.from_pandas(result)
-        _pldt_check_temporal(source, target, allow)
+        _pldt_check_temporal(carrier, _arrow_input(target), allow)
         return result
 
     def __array__(self, dtype: Any=None, copy: bool | None=None) -> np.ndarray:
@@ -1747,7 +1753,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         if not converted and result.dtype.kind == "M":
             return result
         # The original protected flag proves the already-captured owner exists.
-        source = cast(pl.Series, source)
+        source = _arrow_input(cast(pl.Series, source))
         if result.dtype.kind == "M":
             unit, multiplier = np.datetime_data(result.dtype)
             code = _NUMPY_DATE_CODES.get(unit, _NUMPY_EXPORT_SUBNS.get(unit))
@@ -1802,7 +1808,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#reader-pldt-numpy-temporal-arithmetic
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#reader-pldt-numpy-temporal-arithmetic
         """
         if method == "__call__" and len(inputs) == 2 and not kwargs and ufunc in (np.add, np.subtract):
             left, right = inputs

@@ -1,62 +1,15 @@
 //! Exact Delta, elapsed-duration and date arithmetic with host-only callbacks.
 use super::finish::{Failure, Kind};
+use crate::opcodes as op;
 
 use crate::epoch::Unit;
 use rstimes_core::delta::{CanonicalRecord, RecordError, value::DeltaValue};
 
+use crate::TemporalOperand as Value;
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
 use serde::Deserialize;
-/// Exact temporal operand after host protocol extraction.
-#[derive(Clone, Copy)]
-pub enum Value {
-    /// Canonical calendar delta.
-    Delta(DeltaValue),
-    /// Fixed duration in nanoseconds.
-    Span(i128),
-    /// Epoch nanoseconds and awareness.
-    Date(i128, bool),
-    /// Missing value with its operand role.
-    Missing(u8),
-}
-
 const DAY: i128 = 86_400_000_000_000;
-/// Prepared eager temporal operand with exact integer coordinates.
-pub enum Wire {
-    /// Select delta processing.
-    Delta([i64; 17]),
-    /// Exact fixed duration in nanoseconds.
-    Span(i128),
-    /// Select date processing.
-    Date(i128, bool),
-    /// Represent this case as a missing value.
-    Missing(u8),
-}
-impl Wire {
-    /// Decode the prepared record into its native value.
-    pub fn native(&self) -> Result<Value, Failure> {
-        Ok(match self {
-            Self::Delta(value) => Value::Delta(canonical_delta(*value)?),
-            Self::Span(value) => Value::Span(*value),
-            Self::Date(value, aware) => Value::Date(*value, *aware),
-            Self::Missing(kind) => Value::Missing(*kind),
-        })
-    }
-    /// Prepare the exact wire representation of a native operand.
-    pub fn from_native(value: Value) -> Self {
-        match value {
-            Value::Delta(value) => Self::Delta(value.core17()),
-            Value::Span(value) => Self::Span(value),
-            Value::Date(value, aware) => Self::Date(value, aware),
-            Value::Missing(kind) => Self::Missing(kind),
-        }
-    }
-}
-fn canonical_delta(fields: [i64; 17]) -> Result<DeltaValue, Failure> {
-    DeltaValue::from_core17(fields)
-        .map_err(|_| Failure::new(Kind::Value, "invalid prepared Delta canonical fields"))
-}
-
 /// Prepared temporal operand and scalar or positional shape metadata.
 pub struct Data {
     /// Version of this native preparation.
@@ -70,14 +23,14 @@ pub struct Data {
     /// Shared awareness domain if known.
     pub domain: Option<bool>,
     /// Prepared coordinates or operands in positional order.
-    pub values: Vec<Wire>,
+    pub values: Vec<Value>,
 }
 /// Identify the native temporal operand role.
 pub fn kind(value: &Value) -> u8 {
     match value {
-        Value::Delta(_) => 1,
-        Value::Span(_) => 2,
-        Value::Date(_, _) => 3,
+        Value::Delta(_) => op::OPERAND_DELTA,
+        Value::Span(_) => op::OPERAND_SPAN,
+        Value::Date(_, _) => op::OPERAND_DATE,
         Value::Missing(kind) => *kind,
     }
 }
@@ -93,14 +46,24 @@ fn selected(unit: &str) -> Result<Unit, Failure> {
         )),
     }
 }
+/// Borrow the physical ticks with their independent Duration validity.
+pub fn duration_ticks(source: &Series) -> Result<&Int64Chunked, Failure> {
+    source
+        .duration()
+        .map(|duration| duration.physical())
+        .map_err(|error| Failure::new(Kind::Type, error.to_string()))
+}
+
 /// Read native temporal operands and their metadata.
 pub fn column_values(source: &Series) -> Result<Data, Failure> {
     let (unit, kind, domain) = match source.dtype() {
-        DataType::Datetime(unit, zone) => {
-            (super::input::epoch_unit(*unit), 3, Some(zone.is_some()))
-        }
-        DataType::Date => (Unit::Millisecond, 3, Some(false)),
-        DataType::Duration(unit) => (super::input::epoch_unit(*unit), 2, None),
+        DataType::Datetime(unit, zone) => (
+            super::input::epoch_unit(*unit),
+            op::OPERAND_DATE,
+            Some(zone.is_some()),
+        ),
+        DataType::Date => (Unit::Millisecond, op::OPERAND_DATE, Some(false)),
+        DataType::Duration(unit) => (super::input::epoch_unit(*unit), op::OPERAND_SPAN, None),
         _ => {
             return Err(Failure::new(
                 Kind::Type,
@@ -117,9 +80,9 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
                 .physical()
                 .iter()
             {
-                values.push(
-                    value.map_or(Wire::Missing(3), |v| Wire::Date(i128::from(v) * DAY, false)),
-                )
+                values.push(value.map_or(Value::Missing(op::OPERAND_DATE), |v| {
+                    Value::Date(i128::from(v) * DAY, false)
+                }))
             }
         }
         DataType::Datetime(_, _) => {
@@ -129,20 +92,15 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
                 .physical()
                 .iter()
             {
-                values.push(value.map_or(Wire::Missing(3), |v| {
-                    Wire::Date(i128::from(v) * unit.nanos(), domain == Some(true))
+                values.push(value.map_or(Value::Missing(op::OPERAND_DATE), |v| {
+                    Value::Date(i128::from(v) * unit.nanos(), domain == Some(true))
                 }))
             }
         }
         DataType::Duration(_) => {
-            for value in source
-                .duration()
-                .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
-                .physical()
-                .iter()
-            {
-                values.push(value.map_or(Wire::Missing(2), |v| {
-                    Wire::Span(i128::from(v) * unit.nanos())
+            for value in duration_ticks(source)?.iter() {
+                values.push(value.map_or(Value::Missing(op::OPERAND_SPAN), |v| {
+                    Value::Span(i128::from(v) * unit.nanos())
                 }))
             }
         }
@@ -178,7 +136,7 @@ pub fn result_meta(
     return_only: bool,
 ) -> Result<(Unit, DataType), Failure> {
     if data.version != crate::wire::VERSION
-        || !matches!(data.kind, 1..=3)
+        || !matches!(data.kind, op::OPERAND_DELTA..=op::OPERAND_DATE)
         || (data.scalar && data.values.len() != 1)
     {
         return Err(Failure::new(
@@ -187,7 +145,7 @@ pub fn result_meta(
         ));
     }
     let (unit, zone) = date_meta(source)?;
-    if data.kind == 3 {
+    if data.kind == op::OPERAND_DATE {
         if !subtract && !return_only {
             return Err(Failure::new(
                 Kind::Type,
@@ -219,29 +177,6 @@ pub fn result_meta(
             DataType::Datetime(super::input::resolution(unit), zone.cloned()),
         ))
     }
-}
-/// Apply a canonical calendar delta to a local coordinate.
-pub fn civil_apply(value: &DeltaValue, wall: i128, sign: i64) -> Result<i128, Failure> {
-    let (year, month, day) = crate::civil::from_ordinal(wall.div_euclid(DAY) + 719_163)
-        .map_err(|m| Failure::new(Kind::Capacity, m))?;
-    let result = crate::civil::apply(
-        value,
-        crate::civil::CivilNs {
-            year,
-            month,
-            day,
-            clock_ns: wall.rem_euclid(DAY) as u64,
-        },
-        sign,
-    )
-    .map_err(|m| Failure::new(Kind::Capacity, m))?;
-    let ordinal = crate::civil::ordinal(result.year, result.month, result.day)
-        .map_err(|m| Failure::new(Kind::Capacity, m))?;
-    ordinal
-        .checked_sub(719_163)
-        .and_then(|value| value.checked_mul(DAY))
-        .and_then(|value| value.checked_add(i128::from(result.clock_ns)))
-        .ok_or_else(|| Failure::new(Kind::Capacity, "Delta result exceeds native calendar range"))
 }
 /// Evaluate one pair of prepared temporal operands.
 pub fn one(
@@ -282,7 +217,8 @@ pub fn one(
         ),
         Value::Delta(value) => {
             let wall = zone.map_or(Ok(source), |zone| zone.wall(source))?;
-            let changed = civil_apply(value, wall, sign)?;
+            let changed = crate::civil::apply_wall_delta(value, wall, sign)
+                .map_err(|m| Failure::new(Kind::Capacity, m))?;
             Some(if changed == wall {
                 source
             } else {
@@ -302,7 +238,7 @@ pub fn one(
 }
 /// Project an exact coordinate into a supported physical tick.
 pub fn project(value: i128, unit: Unit, row: usize) -> Result<i64, Failure> {
-    crate::precision::epoch_tick(value, unit.nanos(), false).map_err(|error| match error {
+    crate::precision::unit_tick(value, unit, false).map_err(|error| match error {
         crate::precision::TickError::Precision => Failure::new(
             Kind::Value,
             "result precision does not fit the current unit; use as_unit explicitly",
@@ -348,18 +284,9 @@ pub fn calculate(
         return Err(operand_length_error());
     }
     if data.scalar && !return_only {
-        let value = data.values[0].native()?;
-        let zone = arithmetic_zone(source)?;
-        return calculate_rows(source, unit, dtype, |_, tick| {
-            arithmetic_at(tick, &value, zone.as_ref(), subtract)
-        });
+        return scalar_rows(source, unit, dtype, &data.values[0], subtract);
     }
-    let values = data
-        .values
-        .iter()
-        .enumerate()
-        .map(|(row, value)| value.native().map_err(|error| error_at_row(error, row)))
-        .collect::<Result<Vec<_>, _>>()?;
+    let values = data.values.as_slice();
     let zone = arithmetic_zone(source)?;
     if return_only {
         // The callback already computed absolute dates, including its own nulls.
@@ -378,6 +305,78 @@ pub fn calculate(
     calculate_rows(source, unit, dtype, |row, tick| {
         arithmetic_at(tick, &values[row], zone.as_ref(), subtract)
     })
+}
+
+fn scalar_rows(
+    source: &Series,
+    unit: Unit,
+    dtype: DataType,
+    value: &Value,
+    subtract: bool,
+) -> Result<Series, Failure> {
+    let zone = arithmetic_zone(source)?;
+    let sign = if subtract { -1 } else { 1 };
+    let offset = zone.as_ref().map_or(Some(0), Zone::fixed_seconds);
+    if let (Value::Delta(fields), Some(seconds)) = (value, offset)
+        && let Some(hours) = rstimes_core::calendar::batch_hours(fields).or_else(|| {
+            // A relative month/year with no clock is also an integral hour shift.
+            (fields.clock_ns() == 0
+                && (fields.months() != 0 || fields.years != 0)
+                && !fields.absolute().replaces_clock())
+            .then_some(0)
+        })
+    {
+        return tick_rows(source, dtype, |tick, row| {
+            crate::civil::apply_fixed_hours_tick(
+                tick,
+                unit,
+                i64::from(seconds) * 1_000_000,
+                fields,
+                hours,
+                sign,
+            )
+            // Preserve the wide kernel's cancellation and exact error on exceptional rows.
+            .or_else(|_| {
+                let ns = i128::from(tick) * unit.nanos();
+                let changed = one(ns, value, zone.as_ref(), subtract, false)?
+                    .ok_or_else(|| Failure::new(Kind::Runtime, "missing scalar Delta"))?;
+                project(changed, unit, row)
+            })
+        });
+    }
+    if let Value::Span(span) = value
+        && let Some(delta) = crate::civil::fixed_span_tick_delta(*span, unit, i128::from(sign))
+    {
+        return tick_rows(source, dtype, |tick, row| {
+            tick.checked_add(delta).ok_or_else(|| {
+                Failure::new(
+                    Kind::Capacity,
+                    "result exceeds int64 capacity at the chosen unit; use as_unit explicitly",
+                )
+                .at(row)
+            })
+        });
+    }
+    calculate_rows(source, unit, dtype, |_, tick| {
+        arithmetic_at(tick, value, zone.as_ref(), subtract)
+    })
+}
+
+fn tick_rows(
+    source: &Series,
+    dtype: DataType,
+    mut apply: impl FnMut(i64, usize) -> Result<i64, Failure>,
+) -> Result<Series, Failure> {
+    let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+    super::input::visit_ticks(source, |row, tick| {
+        output.append_option(
+            tick.map(|v| apply(v, row))
+                .transpose()
+                .map_err(|error| error_at_row(error, row))?,
+        );
+        Ok(())
+    })?;
+    typed_result(output.finish(), dtype)
 }
 
 fn arithmetic_zone(source: &Series) -> Result<Option<Zone>, Failure> {
@@ -564,11 +563,7 @@ pub fn pldt_delta(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
         if let Some(delta) = kwargs.scalar_value()? {
             let source = &inputs[0];
             let (unit, dtype) = delta_meta(source.dtype())?;
-            let zone = arithmetic_zone(source)?;
-            let delta = Value::Delta(delta);
-            calculate_rows(source, unit, dtype, |_, tick| {
-                arithmetic_at(tick, &delta, zone.as_ref(), kwargs.subtract)
-            })
+            scalar_rows(source, unit, dtype, &Value::Delta(delta), kwargs.subtract)
         } else {
             delta_column(&inputs[0], &inputs[1], kwargs.subtract)
         }

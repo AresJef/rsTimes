@@ -138,7 +138,10 @@ def collect(args,pilot=False):
   for cycle in range(3 if pilot else 9):
    path=folder/f'cycle-{cycle}.json'
    if path.exists():
-    assert json.loads(path.read_text())['complete'];continue
+    cycle = json.loads(path.read_text())
+    if not cycle['complete'] or cycle['config_sha256'] != digest(args.config) or set(cycle['rows']) != set(ids):
+     raise ValueError(f"Incompatible saved cycle: {path}")
+    continue
    start=time.monotonic()
    existing.collect_cycle(args,cfg,path,deadline,6 if pilot else 12,ids)
    print(round_name,cycle,round(time.monotonic()-start,3),'seconds',flush=True)

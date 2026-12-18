@@ -1,4 +1,5 @@
 //! Common pure calendar periods, output-lattice alignment and Snap geometry.
+use crate::opcodes as op;
 use crate::zone::regional::{self, Candidates, RegionalZone, SnapCache};
 
 const NS_DAY: i128 = 86_400_000_000_000;
@@ -32,8 +33,16 @@ impl From<crate::date_transform::Error> for Error {
         }
     }
 }
-#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+/// Supported named clock ticks in nanoseconds. Round accepts arbitrary positive steps.
+pub fn valid_tick_step(step: i128) -> bool {
+    matches!(
+        step,
+        1 | 1000 | 1_000_000 | 1_000_000_000 | 60_000_000_000 | 3_600_000_000_000
+    )
+}
+
 /// Boundaries of a local calendar period or fixed wall-clock grid.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub enum Period {
     /// Gregorian year.
     Year,
@@ -54,6 +63,7 @@ pub enum Period {
 }
 impl Period {
     /// Decode a period, checking whether clock-level boundaries are accepted.
+    #[inline(always)]
     pub fn parse(text: &str, clock: bool) -> Result<Self, Error> {
         let value = match text {
             "Y" => Self::Year,
@@ -117,19 +127,28 @@ impl Period {
                 _ => (lower * NS_DAY, (lower + 7) * NS_DAY),
             });
         }
-        let f = crate::date_transform::fields(wall).map_err(Error::from)?;
+        // Calendar bounds depend only on the ordinal. No clock components
+        // or inherited day need to be split, clamped or shifted.
+        let ordinal = i64::try_from(day + 719_163)
+            .map_err(|_| Error::Capacity("calendar day exceeds native range"))?;
+        let [year, month, _] = crate::calendar::from_ordinal(ordinal).map_err(Error::Capacity)?;
         let (month, width) = match self {
             Self::Year => (1, 12),
-            Self::Quarter => ((f[1] - 1) / 3 * 3 + 1, 3),
-            Self::Month => (f[1], 1),
+            Self::Quarter => ((month - 1) / 3 * 3 + 1, 3),
+            Self::Month => (month, 1),
             Self::NamedMonth(month) => (month, 1),
             _ => return Err(Error::Internal("invalid calendar period")),
         };
-        let first = crate::calendar::checked_ordinal(f[0], month, 1).map_err(Error::Capacity)?;
-        let next = crate::calendar::move_date([f[0], month, 1], width, 0, None, None)
+        let first =
+            crate::calendar::checked_ordinal_valid(year, month, 1).map_err(Error::Capacity)?;
+        // A year decoded from an i64 ordinal has ample space for this carry.
+        let (next_year, next_month) = if month + width > 12 {
+            (year + 1, 1)
+        } else {
+            (year, month + width)
+        };
+        let last = crate::calendar::checked_ordinal_valid(next_year, next_month, 1)
             .map_err(Error::Capacity)?;
-        let last =
-            crate::calendar::checked_ordinal(next[0], next[1], next[2]).map_err(Error::Capacity)?;
         Ok((
             (i128::from(first) - 719_163) * NS_DAY,
             (i128::from(last) - 719_163) * NS_DAY,
@@ -280,7 +299,7 @@ impl RoundGrid {
     pub fn new(step_ns: i128, mode: u8, offset_ns: i128, quantum: i128) -> Option<Self> {
         if quantum <= 0
             || step_ns <= 0
-            || mode > 2
+            || mode > op::ROUNDING_FLOOR
             || step_ns % quantum != 0
             || offset_ns % quantum != 0
         {
@@ -296,7 +315,7 @@ impl RoundGrid {
     /// Zero-offset floor can share the checked subtraction loop used by
     /// day boundaries and fractional truncation without per-row mode tests.
     pub fn floor_step(self) -> Option<i64> {
-        (self.mode == 2 && self.offset == 0).then_some(self.step)
+        (self.mode == op::ROUNDING_FLOOR && self.offset == 0).then_some(self.step)
     }
 
     /// Check alignment without materializing a result column.
@@ -314,21 +333,74 @@ impl RoundGrid {
         let Some(wall) = tick.checked_add(self.offset) else {
             // The sum of two i64s rounded by at most one i64 step fits in i128.
             let offset = i128::from(self.offset);
+            #[expect(
+                clippy::expect_used,
+                reason = "Two i64 operands and at most one i64 rounding step fit in i128"
+            )]
             return rounded(i128::from(tick) + offset, i128::from(self.step), self.mode)
                 .expect("bounded tick grid fits i128")
                 - offset;
         };
         let remainder = wall.rem_euclid(self.step);
         let distance = self.step - remainder;
-        let up = match self.mode {
-            0 => {
-                remainder > distance
-                    || (remainder == distance && wall.div_euclid(self.step) & 1 != 0)
-            }
-            1 => remainder != 0,
-            _ => false,
-        };
+        let up = round_up(remainder as u128, self.step as u128, self.mode, || {
+            wall.div_euclid(self.step) & 1 != 0
+        });
         i128::from(tick) + i128::from(if up { distance } else { -remainder })
+    }
+}
+
+/// A fixed wall-clock boundary represented in whole storage ticks.
+///
+/// Only non-query start/end transforms with exactly representable edges
+/// qualify. The caller retains responsibility for nulls and output capacity.
+#[derive(Clone, Copy)]
+pub struct BoundaryGrid {
+    floor: RoundGrid,
+    adjustment: i64,
+}
+
+impl BoundaryGrid {
+    /// Prepare a day, Monday-based week or fixed clock boundary. Return
+    /// `None` for calendar periods, predicates and fractional grids so the
+    /// general driver can align each edge to the source precision.
+    pub fn new(operation: Operation, offset_ns: i128, quantum: i128) -> Option<Self> {
+        let Operation::Boundary {
+            period,
+            mode: mode @ (op::BOUNDARY_START | op::BOUNDARY_END),
+            query: false,
+        } = operation
+        else {
+            return None;
+        };
+        let (step, offset) = match period {
+            Period::Day => (NS_DAY, offset_ns),
+            // The epoch falls on Thursday, three days after Monday.
+            Period::Week => (7 * NS_DAY, offset_ns.checked_add(3 * NS_DAY)?),
+            Period::Tick(step) => (step, offset_ns),
+            _ => return None,
+        };
+        let floor = RoundGrid::new(step, op::ROUNDING_FLOOR, offset, quantum)?;
+        Some(Self {
+            floor,
+            adjustment: if mode == op::BOUNDARY_END {
+                floor.step - 1
+            } else {
+                0
+            },
+        })
+    }
+
+    /// Return the zero-offset floor stride for adapters with a dedicated loop.
+    pub fn floor_step(self) -> Option<i64> {
+        self.floor.floor_step().filter(|_| self.adjustment == 0)
+    }
+
+    /// Select the inclusive edge, keeping even an out-of-range intermediate
+    /// midnight wide until the host checks the final tick.
+    #[inline]
+    pub fn apply(self, tick: i64) -> i128 {
+        self.floor.apply(tick) + i128::from(self.adjustment)
     }
 }
 
@@ -339,18 +411,15 @@ pub fn rounded(wall: i128, step: i128, mode: u8) -> Result<i128, Error> {
     if r == 0 {
         return Ok(wall);
     }
-    let up = match mode {
-        0 => r > step - r || (r == step - r && q.rem_euclid(2) != 0),
-        1 => true,
-        _ => false,
-    };
+    let up = round_up(r as u128, step as u128, mode, || q & 1 != 0);
     q.checked_add(i128::from(up))
         .and_then(|value| value.checked_mul(step))
         .ok_or(Error::Capacity("rounded date overflow"))
 }
 /// Preserve true-instant direction after the caller has resolved a local grid.
 pub fn direction(value: i128, source: i128, mode: u8) -> bool {
-    (mode != 1 || value >= source) && (mode != 2 || value <= source)
+    (mode != op::ROUNDING_CEIL || value >= source)
+        && (mode != op::ROUNDING_FLOOR || value <= source)
 }
 
 #[derive(Clone, Copy)]
@@ -378,10 +447,166 @@ pub enum Operation {
     Fsp(i64),
 }
 
+/// Decide whether to advance from the Euclidean quotient of a positive step.
+/// Only a half-way nearest rounding needs the quotient parity.
+#[inline(always)]
+pub fn round_up(
+    remainder: u128,
+    step: u128,
+    mode: u8,
+    quotient_odd: impl FnOnce() -> bool,
+) -> bool {
+    match mode {
+        op::ROUNDING_NEAREST => {
+            remainder > step - remainder || (remainder == step - remainder && quotient_odd())
+        }
+        op::ROUNDING_CEIL => remainder != 0,
+        _ => false,
+    }
+}
+
+impl Operation {
+    /// Every representable tick is already aligned at every whole-second offset.
+    pub fn is_whole_second_no_op(self, unit: crate::epoch::Unit) -> bool {
+        let quantum = unit.nanos();
+        match self {
+            Self::Boundary {
+                period: Period::Tick(step),
+                mode: op::BOUNDARY_START | op::BOUNDARY_END,
+                ..
+            }
+            | Self::Snap(Period::Tick(step))
+            | Self::Round { step, .. } => {
+                step > 0 && step <= quantum && quantum % step == 0 && 1_000_000_000 % step == 0
+            }
+            Self::Fsp(p @ 0..=9) => 10_i128.pow((9 - p) as u32) <= quantum,
+            _ => false,
+        }
+    }
+
+    /// These operations stay in the source second even across a zone transition.
+    pub fn is_whole_second_invariant(self) -> bool {
+        match self {
+            Self::Fsp(_) => true,
+            Self::Round {
+                step,
+                mode: op::ROUNDING_FLOOR,
+            }
+            | Self::Boundary {
+                period: Period::Tick(step),
+                mode: op::BOUNDARY_START | op::BOUNDARY_END,
+                ..
+            } => step > 0 && 1_000_000_000 % step == 0,
+            _ => false,
+        }
+    }
+}
+
 fn project_fixed(target: i128, offset_ns: i128) -> Result<i128, Error> {
     target
         .checked_sub(offset_ns)
         .ok_or(Error::Capacity("rounded date overflow"))
+}
+
+/// Half-open wall interval and its aligned UTC edge, if representable.
+pub type FixedBoundary = ((i128, i128), Option<i128>);
+
+/// Resolve one fixed-offset period at a positive storage quantum.
+pub fn fixed_boundary(
+    period: Period,
+    end: bool,
+    offset: i128,
+    quantum: i128,
+    wall: i128,
+) -> Result<FixedBoundary, Error> {
+    let bounds = period.bounds(wall)?;
+    Ok((bounds, fixed_point(bounds, end, offset, quantum)?))
+}
+
+// The driver can already have bounds from a previous row.
+fn fixed_point(
+    (lower, upper): (i128, i128),
+    end: bool,
+    offset: i128,
+    quantum: i128,
+) -> Result<Option<i128>, Error> {
+    let start = project_fixed(lower, offset)?;
+    let value = if start % quantum == 0 && (upper - lower) % quantum == 0 {
+        if end { upper - quantum - offset } else { start }
+    } else {
+        let edge = if end { upper - 1 } else { lower };
+        align(project_fixed(edge, offset)?, quantum, end)?
+    };
+    Ok((lower..upper).contains(&(value + offset)).then_some(value))
+}
+
+/// Last half-open wall interval in UTC coordinates and its projected result.
+pub struct FixedBoundaryCache<T> {
+    period: Period,
+    offset: i128,
+    quantum: i128,
+    end: bool,
+    aligned: bool,
+    last: Option<((i128, u128), T)>,
+}
+
+impl<T: Copy> FixedBoundaryCache<T> {
+    /// Cache only full calendar boundaries on a positive storage quantum.
+    pub fn new(operation: Operation, offset: i128, quantum: i128) -> Option<Self> {
+        if quantum <= 0 {
+            return None;
+        }
+        let Operation::Boundary {
+            period: period @ (Period::Year | Period::Quarter | Period::Month | Period::Week),
+            mode: mode @ (op::BOUNDARY_START | op::BOUNDARY_END),
+            ..
+        } = operation
+        else {
+            return None;
+        };
+        Some(Self {
+            period,
+            offset,
+            quantum,
+            end: mode == op::BOUNDARY_END,
+            // Every calendar edge is a wall midnight. Prove the entire
+            // operation is on the UTC storage grid once, including misses.
+            aligned: NS_DAY % quantum == 0 && offset % quantum == 0,
+            last: None,
+        })
+    }
+
+    /// Reuse the same projection for every row. Predicates retain the wide instant.
+    #[inline(always)]
+    pub fn resolve<E>(
+        &mut self,
+        instant: i128,
+        project: impl FnOnce(Result<Option<i128>, Error>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        // A negative displacement wraps above every possible interval width.
+        // One unsigned comparison covers both edges, including pre-epoch dates.
+        if let Some(((lower, width), value)) = self.last
+            && (instant.wrapping_sub(lower) as u128) < width
+        {
+            return Ok(value);
+        }
+        let (lower, upper) = match self.period.bounds(instant + self.offset) {
+            Ok((start, stop)) => (start - self.offset, stop - self.offset),
+            Err(error) => return project(Err(error)),
+        };
+        let point = if self.aligned {
+            Ok(Some(if self.end {
+                upper - self.quantum
+            } else {
+                lower
+            }))
+        } else {
+            fixed_point((lower, upper), self.end, 0, self.quantum)
+        };
+        let value = project(point)?;
+        self.last = Some(((lower, upper.abs_diff(lower)), value));
+        Ok(value)
+    }
 }
 
 /// Prepared period calculation over valid epoch nanoseconds. The caller
@@ -456,11 +681,11 @@ impl<Z: RegionalZone> Driver<Z> {
                 period,
                 mode,
                 query,
-            } => {
-                let (lower, upper) = if let Some(bounds) = self.month
-                    && (bounds.0..bounds.1).contains(&wall)
+            } => 'boundary: {
+                let (lower, upper) = if let Some(month) = self.month
+                    && (month.0..month.1).contains(&wall)
                 {
-                    bounds
+                    month
                 } else {
                     let bounds = period.bounds(wall).map_err(Z::period_error)?;
                     if matches!(period, Period::Month) {
@@ -470,40 +695,38 @@ impl<Z: RegionalZone> Driver<Z> {
                 };
                 let end = mode % 2 == 1;
                 let edge = if end { upper - 1 } else { lower };
-                let day = edge.div_euclid(NS_DAY);
-                if mode >= 2 {
-                    if query {
-                        let source_day = wall.div_euclid(NS_DAY);
-                        if !(lower..upper).contains(&wall)
-                            || (day != source_day
-                                && (matches!(self.zone, Projection::Fixed(_))
-                                    || day.abs_diff(source_day) > 2))
-                        {
-                            return Ok(None);
+                if mode < op::BOUNDARY_START || query {
+                    let day = edge.div_euclid(NS_DAY);
+                    if mode < op::BOUNDARY_START {
+                        if query {
+                            return Ok((day == wall.div_euclid(NS_DAY)).then_some(source));
                         }
+                        break 'boundary day * NS_DAY + wall.rem_euclid(NS_DAY);
                     }
-                    return match &self.zone {
-                        Projection::Fixed(offset) => {
-                            let value = project_fixed(edge, *offset)
-                                .and_then(|instant| align(instant, self.quantum, end))
-                                .map_err(Z::period_error)?;
-                            Ok((lower..upper).contains(&(value + offset)).then_some(value))
-                        }
-                        Projection::Region(zone) => Ok(regional::boundary(
-                            (lower, upper),
-                            end,
-                            period.clock(),
-                            || Ok(Some(wall - source)),
-                            zone,
-                            self.quantum,
-                        )?
-                        .map(|value| value.instant)),
-                    };
+                    let source_day = wall.div_euclid(NS_DAY);
+                    if !(lower..upper).contains(&wall)
+                        || (day != source_day
+                            && (matches!(self.zone, Projection::Fixed(_))
+                                || day.abs_diff(source_day) > 2))
+                    {
+                        return Ok(None);
+                    }
                 }
-                if query {
-                    return Ok((day == wall.div_euclid(NS_DAY)).then_some(source));
-                }
-                day * NS_DAY + wall.rem_euclid(NS_DAY)
+                return match &self.zone {
+                    Projection::Fixed(offset) => {
+                        fixed_point((lower, upper), end, *offset, self.quantum)
+                            .map_err(Z::period_error)
+                    }
+                    Projection::Region(zone) => Ok(regional::boundary(
+                        (lower, upper),
+                        end,
+                        period.clock(),
+                        || Ok(Some(wall - source)),
+                        zone,
+                        self.quantum,
+                    )?
+                    .map(|value| value.instant)),
+                };
             }
             Operation::Round { step, mode } => {
                 rounded(wall, step, mode).map_err(Z::period_error)?
@@ -560,6 +783,86 @@ impl<Z: RegionalZone> Driver<Z> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_calendar_edges_match_the_utc_lattice_and_driver() {
+        use crate::zone::temporal_zone::Zone;
+        // 1970-01-01 is a Thursday. Use independent wall bounds around epoch.
+        for (period, days) in [
+            (Period::Year, (0, 365)),
+            (Period::Quarter, (0, 90)),
+            (Period::Month, (0, 31)),
+            (Period::Week, (-3, 4)),
+        ] {
+            let bounds = (days.0 * NS_DAY, days.1 * NS_DAY);
+            for offset in [0, -18_000_000_000_000, 28_800_000_000_000, -501, 501] {
+                for end in [false, true] {
+                    let quantum = 1000;
+                    let expected = if end {
+                        (bounds.1 - offset - 1).div_euclid(quantum) * quantum
+                    } else {
+                        (bounds.0 - offset + quantum - 1).div_euclid(quantum) * quantum
+                    };
+                    let edge = fixed_boundary(period, end, offset, quantum, 0).unwrap();
+                    assert_eq!(edge, (bounds, Some(expected)));
+                    let operation = Operation::Boundary {
+                        period,
+                        mode: if end { 3 } else { 2 },
+                        query: false,
+                    };
+                    let mut cache = FixedBoundaryCache::new(operation, offset, quantum).unwrap();
+                    assert_eq!(cache.resolve(-offset, |result| result).unwrap(), edge.1);
+                    assert_eq!(
+                        cache
+                            .resolve(bounds.1 - 1 - offset, |result| result)
+                            .unwrap(),
+                        edge.1
+                    );
+                    let next = cache.resolve(bounds.1 - offset, |result| result).unwrap();
+                    assert_ne!(next, edge.1);
+                    let mut driver =
+                        Driver::<Zone>::new(operation, quantum, Some(offset), None, true).unwrap();
+                    assert_eq!(driver.point(-offset).unwrap(), edge.1);
+                }
+            }
+        }
+        assert_eq!(
+            fixed_boundary(Period::Month, false, -1, 40 * NS_DAY, 0)
+                .unwrap()
+                .1,
+            None
+        );
+    }
+
+    #[test]
+    fn boundary_grid_requires_exact_edges_and_checks_only_final_ticks() {
+        let boundary = |period, mode, query| Operation::Boundary {
+            period,
+            mode,
+            query,
+        };
+        let day_end = boundary(Period::Day, 3, false);
+        assert!(BoundaryGrid::new(day_end, 500, 1000).is_none());
+        assert!(BoundaryGrid::new(boundary(Period::Day, 3, true), 0, 1).is_none());
+        let millis = boundary(Period::Tick(1_000_000), 3, false);
+        assert!(BoundaryGrid::new(millis, 0, 1_000_000_000).is_none());
+
+        let grid = BoundaryGrid::new(day_end, 0, 1).unwrap();
+        let minimum = i128::from(i64::MIN);
+        assert_eq!(
+            grid.apply(i64::MIN),
+            (minimum.div_euclid(NS_DAY) + 1) * NS_DAY - 1
+        );
+        let week = BoundaryGrid::new(boundary(Period::Week, 2, false), 0, 1).unwrap();
+        assert_eq!(week.apply(-1), -3 * NS_DAY);
+        let offset = 8 * 3_600_000_000_000;
+        let start = BoundaryGrid::new(boundary(Period::Day, 2, false), offset, 1).unwrap();
+        let wall = i128::from(i64::MAX) + offset;
+        assert_eq!(
+            start.apply(i64::MAX),
+            wall.div_euclid(NS_DAY) * NS_DAY - offset
+        );
+    }
 
     #[test]
     fn round_grid_matches_fixed_driver() {

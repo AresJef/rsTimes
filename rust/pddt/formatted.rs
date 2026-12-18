@@ -1,9 +1,12 @@
 //! Batch formatted strings use one native format and one effective rules snapshot.
 use super::common::{Rows, finish_truncated};
 use crate::epoch::Unit;
-use crate::parser::formatted::{Context, Format};
+use crate::parser::config::FormatRules;
+use crate::parser::formatted::{Format, finish_text};
+use crate::parser::text::{TextView, UNICODE};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyString};
+use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
+use rstimes_core::parser::formatted::FormatReader;
 
 #[pyfunction]
 #[expect(
@@ -23,20 +26,31 @@ fn _pddt_strptime<'py>(
     entry: &str,
     target: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
-    let context = Context::prepare(&format, cfg)?;
+    // Context keeps its rules private. Mirror its validation order and
+    // prepare the same host rules once for both Unicode and UTF-8 inputs.
+    if format.native.needs_locale() {
+        return Err(crate::error_context::value_error(
+            "this format requires prepared LC_TIME templates",
+        ));
+    }
+    let rules = FormatRules::prepare(cfg)?;
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let mut rows = Rows::new(Unit::Microsecond);
-    let mut read = |value: &Bound<'py, PyAny>| -> PyResult<()> {
+    let reader = FormatReader::new(&format.native, UNICODE);
+    let mut scratch = Vec::new();
+    let mut read = |rows: &mut Rows, value: &Bound<'py, PyAny>| -> PyResult<()> {
         if let Ok(text) = value.cast::<PyString>() {
-            if super::prepare::missing_text(text)? {
+            if super::prepare::missing_text(text) {
                 rows.missing();
                 return Ok(());
             }
-            rows.push(
-                py,
-                crate::parser::formatted::read(&context, text)?.into_epoch()?,
-                false,
-            )
+            let view = TextView::new(text);
+            let parsed = reader.read_view_with_scratch(&rules, &view, &mut scratch);
+            let parsed = finish_text(py, parsed, &format, || {
+                crate::error_context::preview(text.as_any())
+            })?
+            .into_epoch()?;
+            rows.push(py, parsed, false)
         } else if super::arguments::date_missing(value)? {
             rows.missing();
             Ok(())
@@ -49,10 +63,8 @@ fn _pddt_strptime<'py>(
     let scalar = !column
         && (data.is_instance_of::<PyString>()
             || super::arguments::date_missing(data)?
-            || unsafe {
-                pyo3::ffi::PyIndex_Check(data.as_ptr()) != 0
-                    || pyo3::ffi::PyDate_Check(data.as_ptr()) != 0
-            }
+            || crate::py_ffi::has_index(data)
+            || crate::py_ffi::is_date(data)
             || crate::numeric::supported_float(data)
             || data.is_instance_of::<pyo3::types::PyBytes>()
             || data.is_instance_of::<pyo3::types::PyByteArray>());
@@ -60,7 +72,8 @@ fn _pddt_strptime<'py>(
         let size = size.ok_or_else(|| {
             crate::error_context::value_error("a scalar strptime input requires size")
         })?;
-        read(data).map_err(|e| crate::error_context::argument(py, e, entry, "dtstr", data))?;
+        read(&mut rows, data)
+            .map_err(|e| crate::error_context::argument(py, e, entry, "dtstr", data))?;
         if size > 1
             && policy.is_scalar()
             && target.is_none_or(|zone| zone.is_none())
@@ -90,6 +103,29 @@ fn _pddt_strptime<'py>(
                 "omit size for a collection",
             ));
         }
+        // Do not call a user-defined __len__ or length hint before iteration.
+        if data.is_exact_instance_of::<PyList>()
+            || data.is_exact_instance_of::<PyTuple>()
+            || data.is_exact_instance_of::<PyDict>()
+            || data.is_exact_instance_of::<PySet>()
+            || data.is_exact_instance_of::<PyFrozenSet>()
+            || (column
+                && crate::interop::loaded_module(py, pyo3::intern!(py, "numpy"))
+                    .and_then(|module| module.dict().get_item("ndarray").transpose())
+                    .transpose()?
+                    .is_some_and(|ty| data.get_type().is(&ty)))
+        {
+            rows.reserve(data.len()?)?;
+        } else if let Some(source) = super::prepare::string_series(data)? {
+            super::prepare::read_dtstr(py, &source, &mut rows, entry, |text| {
+                let parsed = reader.read(&rules, text, &mut scratch);
+                finish_text(py, parsed, &format, || {
+                    crate::error_context::text_preview(py, text)
+                })?
+                .into_epoch()
+            })?;
+            return finish_truncated(py, rows, requested, target, entry, &policy);
+        }
         for (i, item) in data
             .try_iter()
             .map_err(crate::error_context::external)?
@@ -98,7 +134,7 @@ fn _pddt_strptime<'py>(
             let item = item
                 .map_err(crate::error_context::external)
                 .map_err(|e| crate::error_context::item(py, e, entry, "dtstr", i, None, true))?;
-            read(&item).map_err(|e| {
+            read(&mut rows, &item).map_err(|e| {
                 crate::error_context::item(py, e, entry, "dtstr", i, Some(&item), false)
             })?;
         }

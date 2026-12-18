@@ -24,7 +24,6 @@ from benchmarks.parser_quality import quality, clock_bound
 from benchmarks.parser_timing import measure, clocks
 from benchmarks.delta.bench import measurement_qos
 from benchmarks.parser_delta_guard import workloads as delta_workloads, SCENES as DELTA
-from tools import parser_threeway_compare as engine
 from benchmarks import parser_benchmark as paired
 
 OLD_SHA = 'bf15d9e7871c6bb377c4c22b0a8b63c9cce5b6ed14aa0d6ba3b828fb7f36ff3e'
@@ -44,18 +43,26 @@ SCENES = base.SCENES + USER + CORPUS
 assert len(SCENES) == 76
 ROLES = 'OCR'  # O=old Rust, C=fixed Cython, R=new Rust
 PAIRS = {'old/new': ('O', 'R'), 'cython/new': ('C', 'R'), 'old/cython': ('O', 'C')}
-engine.ROLES = ROLES
-engine.ORDERS = ('OCR','ORC','COR','CRO','ROC','RCO')
-engine.PAIRS = PAIRS
-engine.measure = measure
-save = engine.save
+save = paired.write
+
+
+def threeway_engine():
+    """Only the legacy three-way workloads require the archived comparison tool."""
+    from tools import parser_threeway_compare as engine
+
+    engine.ROLES = ROLES
+    engine.ORDERS = ('OCR','ORC','COR','CRO','ROC','RCO')
+    engine.PAIRS = PAIRS
+    engine.measure = measure
+    return engine
 
 
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def workload(scene, cls, fn):
+def workload(scene, cls, fn, *, corpus=None):
+    engine = threeway_engine()
     env = base.namespace('B', scene)
     env.update(cls=cls, fn=fn, ancient=date(1,1,1))
     cfg = cls(False,True) if scene.config_mode == 'ordering' else cls()
@@ -68,7 +75,8 @@ def workload(scene, cls, fn):
             def get_month(self, token): return super().get_month(token)
         cfg = CustomConfigs()
     env['cfg'] = cfg
-    if scene.group == 'corpus': env['corpus'] = [row[0] for row in engine.DATA['rows']]
+    if scene.group == 'corpus':
+        env['corpus'] = corpus if corpus is not None else [row[0] for row in engine.DATA['rows']]
     expression = scene.expression
     if hasattr(cls, 'tzoffset') and scene.group == 'config':
         expression = expression.replace('remove_', 'del_').replace('replace_', 'set_')
@@ -170,6 +178,7 @@ def selection(ids):
 
 
 def prepare(args):
+    engine = threeway_engine()
     pool=Pool(args.candidate)
     try:
         proof,bound=pool.clock_proof();save(args.output/'clocks.json',proof)
@@ -224,6 +233,7 @@ def prepare(args):
 
 
 def collect(args):
+    engine = threeway_engine()
     cfg=json.loads(args.config.read_text())
     assert cfg.get('status') == 'FROZEN_READY', 'Freeze and verify all required controls first'
     if args.output.exists(): raise FileExistsError('Formal cycle already exists; preserve it')

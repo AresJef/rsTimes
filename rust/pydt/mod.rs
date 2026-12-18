@@ -18,7 +18,7 @@ mod timezone;
 use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDateTime, PyType};
-use state::{DATETIME_NEW, REGION_OFFSET, SUB, UTC_REGIONS, ZONEINFO, ZONEINFO_KEY};
+use state::{DATETIME_NEW, REGION_OFFSET, UTC_REGIONS, ZONEINFO, ZONEINFO_KEY};
 
 pub(crate) use calendar::lookup_selector;
 pub(crate) use create::{_pydt_from_instant, try_from_fields, try_pytz_copy};
@@ -85,14 +85,6 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
         }
         Ok(zones)
     })?;
-    crate::python_cache::get_or_prepare(&SUB, module.py(), || -> PyResult<_> {
-        Ok(module
-            .py()
-            .get_type::<PyDateTime>()
-            .getattr("__sub__")
-            .map_err(crate::error_context::external)?
-            .unbind())
-    })?;
     module.add_function(wrap_pyfunction!(calendar::_pydt_name_matches, module)?)?;
     module.add_function(wrap_pyfunction!(calendar::_pydt_iso, module)?)?;
     module.add_function(wrap_pyfunction!(epoch::_pydt_from_numpy, module)?)?;
@@ -102,7 +94,9 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(timezone::_pydt_offset_seconds, module)?)?;
     module.add_function(wrap_pyfunction!(epoch::_pydt_compare_now, module)?)?;
     module.add_function(wrap_pyfunction!(timezone::_pydt_convert, module)?)?;
-    module.add_function(wrap_pyfunction!(calendar::_pydt_matches, module)?)?;
+    module.add_function(wrap_pyfunction!(calendar::_pydt_is_year, module)?)?;
+    module.add_function(wrap_pyfunction!(calendar::_pydt_is_quarter, module)?)?;
+    module.add_function(wrap_pyfunction!(calendar::_pydt_is_day, module)?)?;
     module.add_function(wrap_pyfunction!(arithmetic::_pydt_add, module)?)?;
     module.add_function(wrap_pyfunction!(arithmetic::_pydt_binary, module)?)?;
     module.add_function(wrap_pyfunction!(arithmetic::_pydt_diff, module)?)?;
@@ -113,6 +107,10 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(calendar::_pydt_leaps, module)?)?;
     module.add_function(wrap_pyfunction!(state::_pydt_register, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_copy_datetime, module)?)?;
+    module.add_function(wrap_pyfunction!(epoch::_pydt_fromtimestamp, module)?)?;
+    module.add_function(wrap_pyfunction!(epoch::_pydt_utcfromtimestamp, module)?)?;
+    module.add_function(wrap_pyfunction!(epoch::_pydt_utcnow, module)?)?;
+    module.add_function(wrap_pyfunction!(epoch::_pydt_from_isoformat, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_from_instant, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_copy_date, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_combine, module)?)?;

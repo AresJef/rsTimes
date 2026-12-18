@@ -27,9 +27,19 @@ pub(crate) fn utc_local<'py>(
         ));
     }
     let carrier = pydt::wall_carrier(py, fields, zone)?;
-    let local = zone
-        .call_method1("fromutc", (carrier,))
-        .map_err(crate::error_context::external)?;
+    let local = if pydt::is_exact_zoneinfo(zone) {
+        static FROMUTC: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+        let descriptor = crate::python_cache::get_or_prepare(&FROMUTC, py, || {
+            zone.get_type()
+                .getattr("fromutc")
+                .map(Bound::unbind)
+                .map_err(crate::error_context::external)
+        })?;
+        descriptor.bind(py).call1((zone, carrier))
+    } else {
+        zone.call_method1("fromutc", (carrier,))
+    }
+    .map_err(crate::error_context::external)?;
     let local = local.cast_into::<PyDateTime>()?;
     let f = pydt::parts(&local);
     let offset = crate::epoch::offset_us(&pydt::utc_offset(&local)?)?.ok_or_else(|| {

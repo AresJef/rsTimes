@@ -1,6 +1,6 @@
 {
   "typeCheckingMode": "standard",
-  "pythonVersion": "3.12",
+  "pythonVersion": "3.13",
   "analyzeUnannotatedFunctions": true,
   "include": [
     "src/rstimes",
@@ -25,5 +25,7 @@
     "**/__pycache__"
   ],
   "enableTypeIgnoreComments": false,
+  "reportUnusedImport": "error",
+  "reportDuplicateImport": "error",
   "reportUnnecessaryTypeIgnoreComment": "error"
 }

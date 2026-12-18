@@ -1,7 +1,9 @@
 """Explicit Wave 2 acceptance guards for Python boundaries and optional imports."""
 
+import ast
 import importlib.util
 import json
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -11,6 +13,33 @@ import polars as pl
 import pytest
 
 from rstimes import Pddt, Pldt, Pydt
+
+
+def _python_violations(source):
+    for node in ast.walk(ast.parse(source)):
+        match node:
+            case ast.Assert():
+                yield node.lineno, "assert"
+            case ast.Call(func=ast.Name(id="exec" | "eval" as name)):
+                yield node.lineno, name
+            case ast.Call(func=ast.Attribute(value=ast.Call(func=ast.Name(id="vars")), attr="update")):
+                yield node.lineno, "vars().update"
+
+
+def test_production_python_boundaries():
+    package = Path(__file__).resolve().parents[1] / "src" / "rstimes"
+    paths = sorted(package.rglob("*.py"))
+    assert paths, package
+    for path in paths:
+        assert not list(_python_violations(path.read_text(encoding="utf-8"))), path
+
+
+def test_python_boundary_syntax():
+    assert not list(_python_violations("obj.eval(); obj.exec(); vars(x); copy._reconstruct(x)"))
+    source = "eval(code)\nassert ok\nexec(code)\nvars(x).update(fields)"
+    assert sorted(_python_violations(source)) == [
+        (1, "eval"), (2, "assert"), (3, "exec"), (4, "vars().update"),
+    ]
 
 
 def _assert_own_argument_error(error, entry, parameter):
@@ -488,8 +517,6 @@ with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool
     ("binary", "pandas binary ABI probe failed"),
 ])
 def test_pandas_test_lanes_propagate_broken_backends(module, selection, expected_exit, failure, marker, tmp_path):
-    from pathlib import Path
-
     target = Path(__file__).parent / "pldt" / module
     result = _run_isolated("""
 import builtins
@@ -575,3 +602,41 @@ builtins.__import__ = real_import
 assert require_polars() is sys.modules["polars"]
 """, tmp_path)
     assert result.returncode == 0, (result.stdout, result.stderr)
+
+
+def _pandas_version_reads(source):
+    tree = ast.parse(source)
+    aliases = {"pd", "pandas"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            aliases.update(item.asname or item.name for item in node.names if item.name == "pandas")
+        if isinstance(node, ast.ImportFrom) and node.module == "pandas":
+            if any(item.name == "__version__" for item in node.names):
+                yield node.lineno
+    for node in ast.walk(tree):
+        match node:
+            case ast.Attribute(value=ast.Name(id=name), attr="__version__") if name in aliases:
+                yield node.lineno
+            case ast.Call(func=ast.Name(id="getattr"), args=[ast.Name(id=name), ast.Constant(value="__version__"), *_]) if name in aliases:
+                yield node.lineno
+            case ast.Call(func=ast.Name(id="version") | ast.Attribute(attr="version"), args=[ast.Constant(value="pandas")]):
+                yield node.lineno
+
+
+def test_pandas_versions_are_confined_to_optional():
+    package = Path(__file__).resolve().parents[1] / "src" / "rstimes"
+    for path in package.rglob("*.py"):
+        if path != package / "_core" / "optional.py":
+            assert not list(_pandas_version_reads(path.read_text(encoding="utf-8"))), path
+
+
+@pytest.mark.parametrize("source", [
+    'if pd.__version__ == "3.0.6": pass',
+    'import pandas as backend\nversion = backend.__version__',
+    'from pandas import __version__ as version',
+    'getattr(pd, "__version__")',
+    'metadata.version("pandas")',
+])
+def test_pandas_version_guard_rejects_adapter_special_cases(source):
+    assert list(_pandas_version_reads(source))
+    assert not list(_pandas_version_reads("pl.__version__"))

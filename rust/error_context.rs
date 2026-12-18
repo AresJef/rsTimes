@@ -216,12 +216,25 @@ pub(crate) fn text_item(
     index: usize,
     value: &str,
 ) -> PyErr {
+    text_item_in(py, error, entry, "data", index, value)
+}
+
+#[cold]
+#[inline(never)]
+pub(crate) fn text_item_in(
+    py: Python<'_>,
+    error: PyErr,
+    entry: &str,
+    group: &str,
+    index: usize,
+    value: &str,
+) -> PyErr {
     match critical(py, &error) {
         Ok(true) => return error,
         Err(secondary) => return secondary,
         Ok(false) => {}
     }
-    let parameter = format!("data[{index}]");
+    let parameter = format!("{group}[{index}]");
     match text_preview(py, value).and_then(|preview| {
         helper(py, 2)?.call1((
             error.value(py),
@@ -230,7 +243,7 @@ pub(crate) fn text_item(
             py.None(),
             true,
             preview,
-            ("data", index),
+            (group, index),
         ))
     }) {
         Ok(value) => PyErr::from_value(value),
@@ -366,4 +379,38 @@ pub(crate) fn range_generate_error(error: crate::range_generate::Error) -> PyErr
         crate::range_generate::Error::Value(message) => crate::error_context::value_error(message),
         crate::range_generate::Error::Capacity(message) => crate::error_context::overflow(message),
     }
+}
+
+/// Decode a native string without invoking subclass display hooks on encoding failure.
+#[inline]
+pub(crate) fn argument_text<'a>(
+    text: &'a Bound<'_, pyo3::types::PyString>,
+    parameter: &str,
+) -> PyResult<&'a str> {
+    match text.to_str() {
+        Ok(value) => Ok(value),
+        Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(text.py()) => {
+            Err(invalid_unicode(text, parameter)?)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cold]
+pub(crate) fn unicode_preview(text: &Bound<'_, pyo3::types::PyString>) -> PyResult<String> {
+    use crate::parser::text::{CharacterRead, TextView, unicode};
+    let py = text.py();
+    let view = TextView::new(text);
+    let fragment = unicode(py, &CharacterRead::range(&view, 0, view.len().min(96)))?;
+    helper(py, 5)?.call1((fragment, view.len()))?.extract()
+}
+
+#[cold]
+fn invalid_unicode(text: &Bound<'_, pyo3::types::PyString>, parameter: &str) -> PyResult<PyErr> {
+    let py = text.py();
+    let preview = unicode_preview(text)?;
+    let error = value_error("contains an unpaired surrogate");
+    let contextual =
+        helper(py, 2)?.call1((error.value(py), "", parameter, py.None(), true, preview))?;
+    Ok(PyErr::from_value(contextual))
 }

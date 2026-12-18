@@ -3,6 +3,8 @@
 #![deny(missing_docs)]
 
 use rstimes_core::format::{localization, strftime_plan, temporal_output};
+use rstimes_core::opcodes;
+use rstimes_core::temporal_operand::TemporalOperand;
 use rstimes_core::zone::{local_infer, temporal_zone};
 use rstimes_core::{
     batch_shape, boundary_count, calendar_query, civil, date_transform, epoch, period, precision,

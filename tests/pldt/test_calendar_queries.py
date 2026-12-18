@@ -261,3 +261,42 @@ def test_fraction_fields_do_not_require_regional_calendar_capacity():
         assert getattr(x, name).to_list() == answer
         expr = getattr(pl.col("time").pldt, name)
         assert df.lazy().select(expr).collect()["time"].to_list() == answer
+
+
+def check_query_paths(source, query, dtype, expected):
+    frame = source.to_frame()
+    expr = query(pl.col(source.name).pldt)
+    lazy = frame.lazy().select(expr)
+    assert lazy.collect_schema() == {source.name: dtype}
+    for result in (query(Pldt(source)), query(source.pldt), frame.select(expr).to_series(),
+                   lazy.collect().to_series(), lazy.collect(engine="streaming").to_series()):
+        assert result.name == source.name and result.dtype == dtype
+        assert result.is_null().to_list() == [value is None for value in expected]
+        assert result.to_list() == expected
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_local_calendar_and_iso_cross_epoch_with_fixed_offset(missing):
+    source = pl.Series("time", [-1, None] if missing else [-1],
+                       dtype=pl.Datetime("ms", "Etc/GMT-8"))
+    tail = [None] if missing else []
+    check_query_paths(source, lambda x: x.year, pl.Int64, [1970, *tail])
+    check_query_paths(source, lambda x: x.is_month(1), pl.Boolean,
+                      [True, False] if missing else [True])
+    check_query_paths(source, lambda x: x.isocalendar(),
+                      pl.Struct({"year": pl.Int64, "week": pl.UInt32, "day": pl.UInt32}),
+                      [{"year": 1970, "week": 1, "day": 4}, *tail])
+
+
+@pytest.mark.parametrize("zone,hours", [("Etc/GMT-8", 8), ("Etc/GMT+8", -8)])
+def test_valid_extreme_ticks_with_overflowing_local_sum(zone, hours):
+    raw = [-(2**63), 2**63 - 1]
+    source = pl.Series("time", raw, dtype=pl.Datetime("ns", zone))
+    weekdays = [((tick + hours * 3600_000_000_000) // 86_400_000_000_000 + 3) % 7
+                for tick in raw]
+    check_query_paths(source, lambda x: x.weekday, pl.Int64, weekdays)
+
+
+def test_naive_offset_is_missing_even_for_dense_input():
+    source = pl.Series(Pldt([0, 1], name="time", unit="us"))
+    check_query_paths(source, lambda x: x.utcoffset_seconds(), pl.Int64, [None, None])

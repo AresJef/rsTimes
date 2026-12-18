@@ -20,7 +20,7 @@ if pd is None:
 
 from rstimes import Pddt
 from rstimes._native import _pddt_rescale
-from rstimes._pddt.buffer import pack_ticks, snapshot_ticks
+from rstimes._pddt.buffer import snapshot_ticks
 from rstimes._pddt.range import _outside_frequency_range
 
 
@@ -31,9 +31,6 @@ def test_pddt_snapshot_borrows_only_a_proven_bytes_root():
     assert snapshot_ticks(readonly) is owner
     dates = readonly.view("datetime64[ns]")
     assert snapshot_ticks(dates) is owner
-    assert pack_ticks(readonly) is owner
-    assert pack_ticks(readonly[4:-4]) == readonly[4:-4].tobytes()
-
     span = snapshot_ticks(readonly[4:-4])
     assert type(span) is not bytes
     result = _pddt_rescale(span, "ns", "us", True, "Pddt.as_unit")
@@ -90,8 +87,7 @@ def test_parallel_query_rescale_and_exports(zone):
     expected_ordinals = [day.toordinal() for day in dates]
     expected_iso = [tuple(day.isocalendar()) for day in dates]
     gate = Barrier(4)
-    gil_enabled = getattr(sys, "_is_gil_enabled", lambda: True)
-    gil = gil_enabled()
+    gil = sys._is_gil_enabled()
 
     def compute(_):
         gate.wait(timeout=30)
@@ -105,11 +101,11 @@ def test_parallel_query_rescale_and_exports(zone):
         assert column.as_unit("us").asi8.tolist() == (ticks // 1000).tolist()
         assert column.tomicroseconds(utc=True).tolist() == (ticks // 1000).tolist()
         assert column.diff(column, unit="ns").tolist() == [0] * len(column)
-        assert gil_enabled() is gil
+        assert sys._is_gil_enabled() is gil
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(compute, range(4)))
-    assert gil_enabled() is gil
+    assert sys._is_gil_enabled() is gil
 
 
 def test_iso_columns_preserve_wide_year_and_independent_missing_masks():

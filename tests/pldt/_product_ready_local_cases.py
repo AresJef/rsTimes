@@ -1,6 +1,6 @@
 """Fresh-process PR-036 scenarios; no persistent cache resets or product patches."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from importlib import resources
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,7 +24,7 @@ else:
 import rstimes._core.localization as service
 import rstimes._native as native
 
-before = getattr(sys,"_is_gil_enabled",lambda:None)()
+before = sys._is_gil_enabled()
 if sysconfig.get_config_var("Py_GIL_DISABLED"):
     assert before is False, "free-threaded child must start actual work without GIL"
 WALL = datetime(2024,1,1)
@@ -52,6 +52,17 @@ def matches(key):
     checks.append("both backends and direct consumers: "+key)
 
 
+def fallback():
+    assert host() is timezone.utc
+    assert native._local_timezone_identity() == first
+    assert Pydt.fromtimestamp(0) == datetime(1970, 1, 1)
+    assert Pydt(2024, 1, 1).astimezone().tzinfo is timezone.utc
+    assert timestamp() == 1704067200
+    if Pddt is not None:
+        assert Pddt([WALL], unit="us").timestamp().tolist() == [1704067200]
+    checks.append("UTC fallback across consumers")
+
+
 def value_error(call):
     try:call()
     except ValueError as error:return error
@@ -75,6 +86,8 @@ if mode in ("host_first","native_first","expression_first"):
     matches(first)
 elif mode in ("retry_host","retry_native"):
     os.environ["TZ"] = "rsTimes/AbsentLocal"
+    if mode == "retry_host":
+        value_error(lambda: Pydt.fromtimestamp(0))
     value_error(host if mode == "retry_host" else timestamp)
     os.environ["TZ"] = first
     matches(first)
@@ -83,11 +96,14 @@ elif mode == "host_validation_precedes_publication":
     error = ZoneInfoNotFoundError("host data unavailable")
     def unavailable(key):raise error
     service.ZoneInfo = unavailable
-    failure = value_error(host)
-    assert failure.__cause__ is error
-    service.ZoneInfo = original
-    os.environ["TZ"] = second
-    matches(second)
+    if first in ("UTC", "Etc/UTC"):
+        fallback()
+    else:
+        failure = value_error(host)
+        assert failure.__cause__ is error
+        service.ZoneInfo = original
+        os.environ["TZ"] = second
+        matches(second)
 elif mode == "native_success_host_unavailable":
     original = service.ZoneInfo
     calls = []
@@ -99,11 +115,14 @@ elif mode == "native_success_host_unavailable":
     assert timestamp() == expected(first)
     assert calls == [], "native-only initialization must not validate Python backend"
     os.environ["TZ"] = second
-    value_error(host)
-    assert calls == [first]
-    assert timestamp() == expected(first)
-    service.ZoneInfo = original
-    matches(first)
+    if first in ("UTC", "Etc/UTC"):
+        fallback()
+    else:
+        value_error(host)
+        assert calls == [first]
+        assert timestamp() == expected(first)
+        service.ZoneInfo = original
+        matches(first)
 elif mode == "host_success_native_unavailable":
     # Genuine Python-only tzdb entry, not a mocked successful Rust parser.
     path = next((Path(p)/"UTC" for p in TZPATH if (Path(p)/"UTC").is_file()), None)
@@ -126,11 +145,12 @@ elif mode in ("host_loses_native","host_loses_host"):
     ready, release = Event(), Event()
     result, errors = [], []
     def gated(key):
-        value = original(key)
         if key == first:
             ready.set()
             if not release.wait(8):raise AssertionError("loser release deadline")
-        return value
+            if first in ("UTC", "Etc/UTC"):
+                raise ZoneInfoNotFoundError("losing UTC fallback")
+        return original(key)
     service.ZoneInfo = gated
     def loser():
         try:result.append(host())
@@ -170,6 +190,6 @@ elif mode == "lazy_and_explicit":
     matches(first)
 else:raise ValueError(mode)
 
-after = getattr(sys,"_is_gil_enabled",lambda:None)()
+after = sys._is_gil_enabled()
 assert before == after, "GIL state changed during actual work"
 print(json.dumps({"mode":mode,"first":first,"checks":checks,"native":native.__file__,"native_sha256":hashlib.sha256(Path(native.__file__).read_bytes()).hexdigest(),"gil_before":before,"gil_after":after},ensure_ascii=True))

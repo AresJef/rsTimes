@@ -1,6 +1,6 @@
 //! Calendar target selection and field movement.
 
-use super::calendar::{_pydt_calendar, lookup_selector};
+use super::calendar::_pydt_calendar;
 use super::create::build_selected;
 use super::epoch::from_us;
 use super::fields::{_pydt_stored_timezone, parts};
@@ -10,9 +10,10 @@ use super::timezone::{
     builtin_fromutc, builtin_with_fold, ordinary_zone, roundtrip_method, roundtrip_offset,
     utc_offset, wall_us,
 };
+use crate::date_transform::{self, FIELDS, QUARTER_MONTH, Role, WEEKDAY};
 use crate::epoch::offset_us;
 use crate::host_zone::{HostRegion, custom_candidates_from_validity};
-use pyo3::ffi;
+use crate::opcodes as op;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyDateTime;
@@ -180,8 +181,8 @@ pub(super) fn _pydt_shift<'py>(
     month: Option<FieldIndex>,
     day: Option<FieldIndex>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let month = optional_field(month, 1, 12, "month")?;
-    let day = optional_field(day, 1, 31, "day")?;
+    let month = optional_field(month, FIELDS[1])?;
+    let day = optional_field(day, FIELDS[2])?;
     let mut f = parts(value);
     let date = crate::calendar::move_date(
         [f[0], f[1], f[2]],
@@ -201,12 +202,10 @@ pub(super) fn _pydt_shift<'py>(
 }
 
 /// Resolve an optional field once, before native calendar arithmetic.
-fn optional_field(
-    value: Option<FieldIndex>,
-    minimum: i64,
-    maximum: i64,
-    name: &str,
-) -> PyResult<Option<i64>> {
+fn optional_field(value: Option<FieldIndex>, role: Role) -> PyResult<Option<i64>> {
+    let name = role.parameter;
+    // The shared year is unbounded. Only the scalar carrier caps it.
+    let (minimum, maximum) = role.bounds.unwrap_or((1, 9999));
     value
         .map(|value| {
             let number = value.0;
@@ -225,14 +224,14 @@ fn selector(value: Option<&Bound<'_, PyAny>>, weekday: bool) -> PyResult<i64> {
     let Some(value) = value.filter(|v| !v.is_none()) else {
         return Ok(-1);
     };
-    let name = if weekday { "weekday" } else { "month" };
-    let n = if value.is_instance_of::<pyo3::types::PyString>() {
-        let text = value.extract::<&str>()?;
+    let role = if weekday { WEEKDAY } else { FIELDS[1] };
+    let name = role.parameter;
+    let n = if let Ok(text) = value.cast::<pyo3::types::PyString>() {
         i64::from(
-            lookup_selector(value.py(), text, weekday)
+            crate::date_input::lookup_selector_py(text, weekday)
                 .map_err(|error| crate::error_context::location(value.py(), error, "", name))?,
         )
-    } else if unsafe { ffi::PyIndex_Check(value.as_ptr()) != 0 } {
+    } else if crate::py_ffi::has_index(value) {
         crate::numeric::index_i64(value)?
     } else {
         return Err(crate::error_context::argument(
@@ -243,7 +242,9 @@ fn selector(value: Option<&Bound<'_, PyAny>>, weekday: bool) -> PyResult<i64> {
             value,
         ));
     };
-    let (low, high) = if weekday { (0, 6) } else { (1, 12) };
+    let Some((low, high)) = role.bounds else {
+        return Err(crate::error_context::runtime("missing selector bounds"));
+    };
     if (low..=high).contains(&n) {
         Ok(n)
     } else {
@@ -279,13 +280,14 @@ pub(super) fn _pydt_move<'py>(
                     .filter(|v| !v.is_none())
                     .map(|v| v.extract::<FieldIndex>())
                     .transpose()?,
-                1,
-                3,
-                "month within quarter",
+                Role {
+                    parameter: "month within quarter",
+                    ..QUARTER_MONTH
+                },
             )?
             .unwrap_or(-1);
             if part > 0 {
-                month = (i64::from(value.get_month()) - 1) / 3 * 3 + part;
+                month = date_transform::quarter_month(i64::from(value.get_month()), part);
             }
         }
         2 => months = offset,
@@ -294,7 +296,10 @@ pub(super) fn _pydt_move<'py>(
             let target = selector(selection, true)?;
             if target >= 0 {
                 days = days
-                    .checked_add(target - _pydt_calendar(value, 12)?)
+                    .checked_add(date_transform::weekday_shift(
+                        _pydt_calendar(value, op::QUERY_WEEKDAY)?,
+                        target,
+                    ))
                     .ok_or_else(overflow)?;
             }
         }
@@ -335,20 +340,8 @@ pub(super) fn _pydt_adjust<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let mut fields = parts(value);
     let requested = [year, month, day, hour, minute, second, microsecond];
-    let names = [
-        "year",
-        "month",
-        "day",
-        "hour",
-        "minute",
-        "second",
-        "microsecond",
-    ];
-    let maximum = [9999, 12, 31, 23, 59, 59, 999999];
     for (index, value) in requested.into_iter().enumerate() {
-        if let Some(number) =
-            optional_field(value, i64::from(index < 3), maximum[index], names[index])?
-        {
+        if let Some(number) = optional_field(value, FIELDS[index])? {
             fields[index] = number;
         }
     }

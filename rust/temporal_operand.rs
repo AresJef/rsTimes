@@ -1,15 +1,9 @@
 //! Actual temporal source values and live arithmetic eligibility at host boundaries.
+pub(crate) use crate::TemporalOperand as Value;
 use crate::delta::Delta;
 use crate::epoch::{Options, Unit, Zone};
 use pyo3::prelude::*;
 use pyo3::types::{PyDate, PyDelta};
-#[derive(Clone, Copy)]
-pub(crate) enum Value {
-    Delta(crate::delta::value::DeltaValue),
-    Span(i128),
-    Date(i128, bool),
-    Missing(u8),
-}
 /// Qualify an unknown row source without executing or pre-consuming its protocol.
 /// Actual iteration remains the caller's single fallible `try_iter` operation.
 pub(crate) fn has_row_protocol(data: &Bound<'_, PyAny>) -> bool {

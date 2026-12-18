@@ -273,7 +273,7 @@ fn type_namespace<'py>(class: &Bound<'py, PyType>) -> PyResult<Bound<'py, PyDict
     #[cfg(not(Py_GIL_DISABLED))]
     {
         // SAFETY: the live ready type owns its actual dictionary when this public
-        // field is set. CPython 3.12+ may store builtin dictionaries per interpreter.
+        // field is set. CPython may store builtin dictionaries per interpreter.
         let direct = unsafe { (*class.as_type_ptr()).tp_dict };
         if !direct.is_null() {
             return unsafe { Bound::from_borrowed_ptr(py, direct) }

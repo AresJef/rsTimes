@@ -28,18 +28,25 @@ fn _pldt_timezone<'py>(
             ));
         }
     };
+    // Convert validates awareness in the shared kernel and only reads the
+    // target key. Keep the prepared zone borrowed instead of copying TZif.
+    let convert = matches!(operation, Operation::Convert);
     let options = Options {
         version: rstimes_polars::wire::VERSION,
         operation,
-        target: target.map(|c| c.value.snapshot()),
-        base: base.map(|c| c.value.snapshot()),
-        policy: policy.value.clone(),
+        target: target.as_ref().map(|c| &c.value),
+        base: base.as_ref().map(|c| &c.value),
+        policy: &policy.value,
         naive,
         mask_scalar: false,
     };
-    let result = py
-        .detach(|| execute(&[source.0], options))
-        .map_err(|failure| failure.python(py, operation.entry()))?;
+    let calculate = || prepared(&source.0, options);
+    let result = if convert {
+        calculate()
+    } else {
+        py.detach(calculate)
+    }
+    .map_err(|failure| failure.python(py, operation.entry()))?;
     super::export(py, &result, target_type)
 }
 

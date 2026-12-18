@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+from .opcodes import (
+    QUERY_DAYS_BEFORE_MONTH as _QUERY_DAYS_BEFORE_MONTH,
+    QUERY_DAYS_BEFORE_QUARTER as _QUERY_DAYS_BEFORE_QUARTER,
+    QUERY_DAYS_BEFORE_YEAR as _QUERY_DAYS_BEFORE_YEAR,
+    QUERY_DAYS_IN_QUARTER as _QUERY_DAYS_IN_QUARTER,
+    QUERY_DAYS_IN_YEAR as _QUERY_DAYS_IN_YEAR,
+    QUERY_DAY_OF_MONTH as _QUERY_DAY_OF_MONTH,
+    QUERY_DAY_OF_QUARTER as _QUERY_DAY_OF_QUARTER,
+    QUERY_IS_LONG_YEAR as _QUERY_IS_LONG_YEAR,
+    QUERY_QUARTER as _QUERY_QUARTER,
+)
 from typing import TYPE_CHECKING, SupportsIndex
 
 from .._native import (
-    _pydt_calendar, _pydt_flag, _pydt_iso, _pydt_leaps, _pydt_matches,
+    _pydt_calendar, _pydt_flag, _pydt_iso, _pydt_leaps,
+    _pydt_is_year, _pydt_is_quarter, _pydt_is_day,
     _pydt_millisecond, _pydt_name_matches,
 )
 from ..errors import _raise_argument_context
@@ -80,7 +92,7 @@ class _CalendarMethods(_CalendarBase):
             year exceeds the supported integer range.
         """
         try:
-            return _pydt_matches(self, 0, year)
+            return _pydt_is_year(self, year)
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_year", "arguments", None)
 
@@ -125,7 +137,7 @@ class _CalendarMethods(_CalendarBase):
             Calendar quarter, 1 through 4.
         """
         try:
-            return _pydt_calendar(self, 0)
+            return _pydt_calendar(self, _QUERY_QUARTER)
         except Exception as error:
             _raise_argument_context(error, "Pydt.quarter", "arguments", None)
 
@@ -151,7 +163,7 @@ class _CalendarMethods(_CalendarBase):
             quarter exceeds the supported integer range.
         """
         try:
-            return _pydt_matches(self, 1, quarter)
+            return _pydt_is_quarter(self, quarter)
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_quarter", "arguments", None)
 
@@ -236,7 +248,7 @@ class _CalendarMethods(_CalendarBase):
             day exceeds the supported integer range.
         """
         try:
-            return _pydt_matches(self, 2, day)
+            return _pydt_is_day(self, day)
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_day", "arguments", None)
 
@@ -327,7 +339,7 @@ class _CalendarMethods(_CalendarBase):
         True
         """
         try:
-            return _pydt_flag(self, 3)
+            return _pydt_flag(self, _QUERY_IS_LONG_YEAR)
         except Exception as error:
             _raise_argument_context(error, "Pydt.is_long_year", "arguments", None)
 
@@ -340,7 +352,7 @@ class _CalendarMethods(_CalendarBase):
             366 in a leap year, or 365 otherwise.
         """
         try:
-            return _pydt_calendar(self, 1)
+            return _pydt_calendar(self, _QUERY_DAYS_IN_YEAR)
         except Exception as error:
             _raise_argument_context(error, "Pydt.days_in_year", "arguments", None)
 
@@ -353,7 +365,7 @@ class _CalendarMethods(_CalendarBase):
             Zero-based day count from 0001-01-01 to the start of self.year.
         """
         try:
-            return _pydt_calendar(self, 2)
+            return _pydt_calendar(self, _QUERY_DAYS_BEFORE_YEAR)
         except Exception as error:
             _raise_argument_context(error, "Pydt.days_bf_year", "arguments", None)
 
@@ -368,7 +380,7 @@ class _CalendarMethods(_CalendarBase):
             leap year).
         """
         try:
-            return _pydt_calendar(self, 4)
+            return _pydt_calendar(self, _QUERY_DAYS_IN_QUARTER)
         except Exception as error:
             _raise_argument_context(error, "Pydt.days_in_quarter", "arguments", None)
 
@@ -381,7 +393,7 @@ class _CalendarMethods(_CalendarBase):
             Elapsed days in self.year prior to the first day of self.quarter.
         """
         try:
-            return _pydt_calendar(self, 5)
+            return _pydt_calendar(self, _QUERY_DAYS_BEFORE_QUARTER)
         except Exception as error:
             _raise_argument_context(error, "Pydt.days_bf_quarter", "arguments", None)
 
@@ -394,7 +406,7 @@ class _CalendarMethods(_CalendarBase):
             Day number within self.quarter, starting at 1.
         """
         try:
-            return _pydt_calendar(self, 6)
+            return _pydt_calendar(self, _QUERY_DAY_OF_QUARTER)
         except Exception as error:
             _raise_argument_context(error, "Pydt.day_of_quarter", "arguments", None)
 
@@ -408,7 +420,7 @@ class _CalendarMethods(_CalendarBase):
             Elapsed days in self.year prior to the first day of self.month.
         """
         try:
-            return _pydt_calendar(self, 8)
+            return _pydt_calendar(self, _QUERY_DAYS_BEFORE_MONTH)
         except Exception as error:
             _raise_argument_context(error, "Pydt.days_bf_month", "arguments", None)
 
@@ -421,6 +433,6 @@ class _CalendarMethods(_CalendarBase):
             Day number within self.month (same value as self.day).
         """
         try:
-            return _pydt_calendar(self, 9)
+            return _pydt_calendar(self, _QUERY_DAY_OF_MONTH)
         except Exception as error:
             _raise_argument_context(error, "Pydt.day_of_month", "arguments", None)

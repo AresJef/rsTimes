@@ -100,6 +100,39 @@ def step_time_label(step: dict, exclusive_ms: dict[str, int]) -> str:
     return "沿用原验收"
 
 
+def _validate_performance_pair(certificate: dict, tagged: dict) -> bool:
+    """Check historical receipt integrity without applying today's performance contract."""
+    present = (
+        "performance" in certificate,
+        "performance_sha256" in certificate,
+        "performance_sha256" in tagged,
+    )
+    if not any(present):
+        return False
+    if not all(present):
+        raise ValueError("Incomplete performance receipt or index digest")
+
+    receipt = certificate["performance"]
+    if not isinstance(receipt, dict) or not receipt:
+        raise ValueError("Expected a non-empty performance receipt")
+    cert_digest = certificate["performance_sha256"]
+    tag_digest = tagged["performance_sha256"]
+    for digest in (cert_digest, tag_digest):
+        if not isinstance(digest, str) or len(digest) != 64 or set(digest) - set("0123456789abcdef"):
+            raise ValueError("Invalid performance SHA-256")
+    if cert_digest != tag_digest:
+        raise ValueError("Tag and index performance digests disagree")
+
+    try:
+        canonical = json.dumps(receipt, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        actual = sha256(canonical.encode()).hexdigest()
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid performance receipt JSON") from exc
+    if actual != cert_digest:
+        raise ValueError("Performance receipt differs from its digest")
+    return True
+
+
 def report_sections(phase: Path, ledger_path: Path, destination: Path) -> str:
     """Generate the release-report fields that require independent sources of evidence."""
     tagfile = phase / "R17/remote-tag-object.json"
@@ -126,9 +159,9 @@ def report_sections(phase: Path, ledger_path: Path, destination: Path) -> str:
         or certificate["manifest_sha256"] != local["manifest_sha256"]
         or str(certificate["ci_run_id"]) != str(local["run"])
         or certificate["ci_attempt"] != local["attempt"]
-        or certificate["performance_sha256"] != tagged["performance_sha256"]
     ):
         raise ValueError("Tag object, product evidence and release index disagree")
+    has_performance = _validate_performance_pair(certificate, tagged)
     preview = index["r16_pages_preview"]
     preview_path = Path(preview["receipt"])
     raw = preview_path.read_bytes()
@@ -185,6 +218,7 @@ def report_sections(phase: Path, ledger_path: Path, destination: Path) -> str:
         tag_object=tag["sha"],
         source=certificate["source_commit"],
         full=f"{certificate['ci_run_id']}/{certificate['ci_attempt']}",
+        performance_note=" 和性能回执及其摘要" if has_performance else "，本次发行按无性能回执路径签发",
         tag_path=link(tagfile),
         preview_run=f"{preview['run']}/{preview['attempt']}",
         pages_source=preview["commit"],

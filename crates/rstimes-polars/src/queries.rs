@@ -1,7 +1,10 @@
 //! Direct calendar/condition results and typed tables, without date objects.
 use super::finish::{Failure, Kind};
+use crate::opcodes as op;
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
+use polars_core::utils::arrow::bitmap::BitmapBuilder;
+use rstimes_core::batch_shape::Column;
 use rstimes_core::zone::local::local_zone_rules;
 use serde::Deserialize;
 const DAY: i128 = 86_400_000_000_000;
@@ -31,16 +34,16 @@ pub struct Options {
 }
 fn target_names(code: u8) -> u8 {
     match code {
-        102 => 1,
-        103 => 2,
+        op::QUERY_IS_MONTH => 1,
+        op::QUERY_IS_WEEKDAY => 2,
         _ => 0,
     }
 }
 fn targeted(code: u8) -> bool {
-    code == 11 || (100..=104).contains(&code)
+    code == op::QUERY_LEAP_BETWEEN || (op::QUERY_IS_YEAR..=op::QUERY_IS_DAY).contains(&code)
 }
-fn temporal(source: &Field) -> Result<Option<&TimeZone>, Failure> {
-    match source.dtype() {
+fn temporal(dtype: &DataType) -> Result<Option<&TimeZone>, Failure> {
+    match dtype {
         DataType::Date => Ok(None),
         DataType::Datetime(_, zone) => Ok(zone.as_ref()),
         _ => Err(Failure::new(
@@ -59,17 +62,23 @@ const ISO_FIELDS: [(&str, DataType); 3] = [
 ];
 
 fn meta(source: &Field, options: &Options) -> Result<Field, Failure> {
-    temporal(source)?;
+    temporal(source.dtype())?;
+    Ok(Field::new(source.name().clone(), query_dtype(options)?))
+}
+
+fn query_dtype(options: &Options) -> Result<DataType, Failure> {
     let dtype = match options.code {
-        0..=12 | 20..=31 => DataType::Int64,
-        100..=109 => DataType::Boolean,
-        201 => DataType::Struct(
+        op::QUERY_ISO_YEAR..=op::QUERY_UTC_OFFSET | op::QUERY_YEAR..=op::QUERY_QUARTER => {
+            DataType::Int64
+        }
+        op::QUERY_IS_YEAR..=op::QUERY_IS_LEAP_YEAR => DataType::Boolean,
+        op::QUERY_ISO_CALENDAR => DataType::Struct(
             ISO_FIELDS
                 .into_iter()
                 .map(|(name, dtype)| Field::new(name.into(), dtype))
                 .collect(),
         ),
-        202 | 203 => DataType::Struct(
+        op::QUERY_TIMEDF | op::QUERY_UTC_TIMEDF => DataType::Struct(
             TIME_NAMES
                 .into_iter()
                 .enumerate()
@@ -88,7 +97,7 @@ fn meta(source: &Field, options: &Options) -> Result<Field, Failure> {
         _ => return Err(Failure::new(Kind::Value, "unknown calendar query")),
     };
     validate_version(options)?;
-    Ok(Field::new(source.name().clone(), dtype))
+    Ok(dtype)
 }
 
 fn validate_version(options: &Options) -> Result<(), Failure> {
@@ -100,24 +109,91 @@ fn validate_version(options: &Options) -> Result<(), Failure> {
     }
     Ok(())
 }
-use super::input::visit_nanos as visit;
-fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, Failure> {
-    let source = &inputs[0];
-    let boolean = (100..200).contains(&Q);
-    let targets = if targeted(Q) {
-        let values = super::operations::query_values(&inputs[1], options.scalar, target_names(Q))?;
-        if values.len().is_some_and(|len| len != source.len()) {
-            return Err(Failure::new(
-                Kind::Value,
-                "query target length must equal source length; a one-element collection is not a scalar",
-            ));
+use super::input::visit_ticks as visit;
+use crate::calendar_query::LocalDay;
+
+// Only callers that prove a valid input always yields a valid result may
+// select Dense. Keep a nullable builder for missing inputs.
+enum NumericOutput<T: PolarsNumericType> {
+    Dense(PlSmallStr, Vec<T::Native>),
+    Nullable(PrimitiveChunkedBuilder<T>),
+}
+
+impl<T: PolarsNumericType> NumericOutput<T> {
+    fn new(name: PlSmallStr, len: usize, dense: bool) -> Self {
+        if dense {
+            Self::Dense(name, Vec::with_capacity(len))
+        } else {
+            Self::Nullable(PrimitiveChunkedBuilder::new(name, len))
         }
-        Some(values)
-    } else {
-        None
+    }
+
+    #[inline]
+    fn append_value(&mut self, value: T::Native) {
+        match self {
+            Self::Dense(_, values) => values.push(value),
+            Self::Nullable(builder) => builder.append_value(value),
+        }
+    }
+
+    fn append_null(&mut self) {
+        match self {
+            Self::Nullable(builder) => builder.append_null(),
+            Self::Dense(name, values) => {
+                // Fail safe if a future operation introduces missing results.
+                let mut builder = PrimitiveChunkedBuilder::new(name.clone(), values.capacity());
+                for &value in values.iter() {
+                    builder.append_value(value);
+                }
+                builder.append_null();
+                *self = Self::Nullable(builder);
+            }
+        }
+    }
+
+    fn finish(self) -> ChunkedArray<T> {
+        match self {
+            Self::Dense(name, values) => ChunkedArray::from_vec(name, values),
+            Self::Nullable(builder) => builder.finish(),
+        }
+    }
+}
+
+fn calendar_source(source: &Series, zone: Option<&Zone>) -> (i128, Option<LocalDay>) {
+    // visit_ticks projects Date into milliseconds.
+    let unit = match source.dtype() {
+        DataType::Datetime(unit, _) => super::input::epoch_unit(*unit),
+        _ => crate::epoch::Unit::Millisecond,
     };
-    let zone_name = temporal(&Field::new(source.name().clone(), source.dtype().clone()))?.cloned();
-    let clock = Q == 107 || Q == 108;
+    let fixed = zone
+        .map_or(Some(0), Zone::fixed_seconds)
+        .map(|seconds| LocalDay::new(unit, i64::from(seconds) * 1_000_000));
+    (unit.nanos(), fixed)
+}
+
+fn single<const Q: u8>(
+    zone_name: Option<&TimeZone>,
+    source: &Series,
+    targets: Option<&Column<Option<i64>>>,
+    options: &Options,
+) -> Result<Series, Failure> {
+    let boolean = (op::QUERY_IS_YEAR..op::QUERY_INDEX_YEAR).contains(&Q);
+    // Keep both the scalar and the borrowed slice local to the query.
+    // A one-element slice still participates in strict positional pairing.
+    let (scalar, column) = match targets {
+        Some(Column::Scalar(value)) => (*value, None),
+        Some(Column::Values(values)) => {
+            if values.len() != source.len() {
+                return Err(Failure::new(
+                    Kind::Value,
+                    "query target length must equal source length; a one-element collection is not a scalar",
+                ));
+            }
+            (None, Some(values.as_slice()))
+        }
+        None => (None, None),
+    };
+    let clock = Q == op::QUERY_IS_PAST || Q == op::QUERY_IS_FUTURE;
     let reference = if clock && source.null_count() != source.len() {
         let (high, low) = options
             .reference
@@ -135,7 +211,7 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
     };
     // Every supported native zone offset is an integral number of seconds.
     // Fraction fields therefore need no regional calendar/offset lookup.
-    let zone = if clock || matches!(Q, 10 | 26 | 27) {
+    let zone = if clock || crate::calendar_query::is_whole_second_invariant(Q) {
         None
     } else {
         zone_name
@@ -144,45 +220,97 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
             .transpose()
             .map_err(|e| Failure::new(Kind::Value, e))?
     };
-    let mut integers = PrimitiveChunkedBuilder::<Int64Type>::new(
+    if Q == op::QUERY_UTC_OFFSET && zone.is_none() {
+        return Ok(Int64Chunked::full_null(source.name().clone(), source.len()).into_series());
+    }
+    let (quantum, local) = calendar_source(source, zone.as_ref());
+    // Naive offsets returned above. All remaining integer queries on a
+    // present instant produce a value or abort the entire column.
+    let mut integers = NumericOutput::<Int64Type>::new(
         source.name().clone(),
         if boolean { 0 } else { source.len() },
+        source.null_count() == 0,
     );
-    let mut flags = BooleanChunkedBuilder::new(
-        source.name().clone(),
-        if boolean { source.len() } else { 0 },
-    );
+    let mut flags = BitmapBuilder::with_capacity(if boolean { source.len() } else { 0 });
     let mut cached = None;
+    // With a fixed target and offset, the predicate is constant throughout
+    // each run of equal local dates. Flush the run directly as packed bits.
+    if boolean
+        && !clock
+        && Q != op::QUERY_IS_DST
+        && column.is_none()
+        && source.null_count() == 0
+        && let Some(local) = local
+        && matches!(source.dtype(), DataType::Datetime(..))
+    {
+        let datetime = source
+            .datetime()
+            .map_err(|e| Failure::new(Kind::Type, e.to_string()))?;
+        let mut start = 0;
+        let mut previous = None;
+        for (row, tick) in datetime
+            .physical()
+            .data_views()
+            .flatten()
+            .copied()
+            .enumerate()
+        {
+            let ordinal = local.ordinal(tick);
+            if let Some((day, flag)) = previous {
+                if day == ordinal {
+                    continue;
+                }
+                flags.extend_constant(row - start, flag);
+            }
+            let value = crate::calendar_query::date_fact::<Q>(ordinal, scalar, &mut cached)
+                .map_err(|error| Failure::from(error).at(row))?;
+            previous = Some((ordinal, value != 0));
+            start = row;
+        }
+        if let Some((_, flag)) = previous {
+            flags.extend_constant(source.len() - start, flag);
+        }
+        return Ok(
+            BooleanChunked::from_bitmap(source.name().clone(), flags.freeze()).into_series(),
+        );
+    }
     visit(source, |row, value| {
-        let selected = targets.as_ref().and_then(|target| target.get(row));
-        let Some(instant) = value else {
+        let selected = if targeted(Q) {
+            column.map_or(scalar, |values| values[row])
+        } else {
+            None
+        };
+        let Some(tick) = value else {
             if boolean {
-                flags.append_value(false)
+                flags.push(false)
             } else {
                 integers.append_null()
             };
             return Ok(());
         };
+        let instant = i128::from(tick) * quantum;
         let value = (|| {
             Ok::<Option<i64>, Failure>(if clock {
                 let reference = reference
                     .ok_or_else(|| Failure::new(Kind::Runtime, "missing query reference"))?;
-                Some(i64::from(if Q == 107 {
+                Some(i64::from(if Q == op::QUERY_IS_PAST {
                     instant < reference
                 } else {
                     instant > reference
                 }))
-            } else if Q == 12 {
+            } else if Q == op::QUERY_UTC_OFFSET {
                 zone.as_ref()
                     .map(|zone| zone.offset_seconds(instant).map(i64::from))
                     .transpose()?
-            } else if Q == 106 {
+            } else if Q == op::QUERY_IS_DST {
                 Some(i64::from(
                     zone.as_ref()
                         .map(|zone| zone.is_dst(instant))
                         .transpose()?
                         .unwrap_or(false),
                 ))
+            } else if let Some(local) = local {
+                Some(local.fact::<Q>(tick, selected, &mut cached)?)
             } else {
                 let wall = zone
                     .as_ref()
@@ -195,7 +323,7 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
         })()
         .map_err(|e| e.at(row))?;
         if boolean {
-            flags.append_value(value.is_some_and(|v| v != 0));
+            flags.push(value.is_some_and(|v| v != 0));
         } else if let Some(value) = value {
             integers.append_value(value)
         } else {
@@ -204,7 +332,7 @@ fn single<const Q: u8>(inputs: &[Series], options: &Options) -> Result<Series, F
         Ok(())
     })?;
     Ok(if boolean {
-        flags.finish().into_series()
+        BooleanChunked::from_bitmap(source.name().clone(), flags.freeze()).into_series()
     } else {
         integers.finish().into_series()
     })
@@ -225,20 +353,31 @@ fn visit_table<const ISO: bool>(
 ) -> Result<(), Failure> {
     // Consecutive instants often share a local day. Clock and DST still
     // depend on each instant, including within a repeated local hour.
+    let (quantum, local) = calendar_source(source, zone);
     let mut cached_day = None;
     visit(source, |row, value| {
-        let Some(instant) = value else {
+        let Some(tick) = value else {
             append(None);
             return Ok(());
         };
         let result = (|| {
-            let (wall, daylight) = match zone {
-                Some(zone) if ISO => (zone.wall(instant)?, -1),
-                Some(zone) => zone.wall_daylight(instant)?,
-                None => (instant, if utc { 0 } else { -1 }),
+            let (ordinal, clock, daylight) = if ISO && let Some(local) = local {
+                (local.ordinal(tick), 0, -1)
+            } else {
+                let instant = i128::from(tick) * quantum;
+                let (wall, daylight) = match zone {
+                    Some(zone) if ISO => (zone.wall(instant)?, -1),
+                    Some(zone) => zone.wall_daylight(instant)?,
+                    None => (instant, if utc { 0 } else { -1 }),
+                };
+                let ordinal = i64::try_from(wall.div_euclid(DAY) + 719_163)
+                    .map_err(|_| Failure::new(Kind::Capacity, "calendar day overflow"))?;
+                (
+                    ordinal,
+                    if ISO { 0 } else { wall.rem_euclid(DAY) as i64 },
+                    daylight,
+                )
             };
-            let ordinal = i64::try_from(wall.div_euclid(DAY) + 719_163)
-                .map_err(|_| Failure::new(Kind::Capacity, "calendar day overflow"))?;
             let (day, day_of_year, weekday) = match cached_day {
                 Some((previous, facts)) if previous == ordinal => facts,
                 _ => {
@@ -264,7 +403,7 @@ fn visit_table<const ISO: bool>(
                 day,
                 day_of_year,
                 weekday,
-                clock: if ISO { 0 } else { wall.rem_euclid(DAY) as i64 },
+                clock,
                 daylight: daylight as i8,
             }));
             Ok(())
@@ -274,9 +413,9 @@ fn visit_table<const ISO: bool>(
 }
 
 fn table(source: &Series, options: &Options) -> Result<Series, Failure> {
-    let name = temporal(&Field::new(source.name().clone(), source.dtype().clone()))?.cloned();
+    let name = temporal(source.dtype())?;
     validate_version(options)?;
-    let utc = options.code == 203;
+    let utc = options.code == op::QUERY_UTC_TIMEDF;
     let zone = if utc {
         None
     } else {
@@ -286,10 +425,11 @@ fn table(source: &Series, options: &Options) -> Result<Series, Failure> {
             .map_err(|e| Failure::new(Kind::Value, e))?
     };
     let len = source.len();
-    if options.code == 201 {
-        let mut year = PrimitiveChunkedBuilder::<Int64Type>::new(ISO_FIELDS[0].0.into(), len);
+    if options.code == op::QUERY_ISO_CALENDAR {
+        let dense = source.null_count() == 0;
+        let mut year = NumericOutput::<Int64Type>::new(ISO_FIELDS[0].0.into(), len, dense);
         let [mut week, mut day] =
-            [1, 2].map(|i| PrimitiveChunkedBuilder::<UInt32Type>::new(ISO_FIELDS[i].0.into(), len));
+            [1, 2].map(|i| NumericOutput::<UInt32Type>::new(ISO_FIELDS[i].0.into(), len, dense));
         visit_table::<true>(source, zone.as_ref(), false, |row| {
             if let Some(row) = row {
                 // ISO week and weekday are bounded by 53 and 7 respectively.
@@ -375,17 +515,84 @@ pub fn execute(inputs: &[Series], options: &Options) -> Result<Series, Failure> 
     if inputs.len() != 1 + usize::from(targeted(options.code)) {
         return Err(Failure::new(Kind::Value, "invalid query input count"));
     }
-    if matches!(options.code, 201..=203) {
-        return table(&inputs[0], options);
+    evaluate(&inputs[0], options, || {
+        inputs
+            .get(1)
+            .map(|value| {
+                super::operations::query_values(value, options.scalar, target_names(options.code))
+            })
+            .transpose()
+    })
+}
+
+/// Evaluate a checked eager field without converting it back into a Series.
+pub fn prepared(
+    source: &Series,
+    target: Option<&Column<Option<i64>>>,
+    options: &Options,
+) -> Result<Series, Failure> {
+    if targeted(options.code) != target.is_some() {
+        return Err(Failure::new(Kind::Value, "invalid query input count"));
     }
-    meta(
-        &Field::new(inputs[0].name().clone(), inputs[0].dtype().clone()),
-        options,
-    )?;
-    macro_rules! dispatch{($($id:literal),*)=>{match options.code{$($id=>single::<$id>(inputs,options),)*_=>Err(Failure::new(Kind::Value,"unknown query code"))}};}
+    evaluate(source, options, || Ok(target))
+}
+
+fn evaluate<T: std::borrow::Borrow<Column<Option<i64>>>>(
+    source: &Series,
+    options: &Options,
+    read: impl FnOnce() -> Result<Option<T>, Failure>,
+) -> Result<Series, Failure> {
+    if matches!(options.code, op::QUERY_ISO_CALENDAR..=op::QUERY_UTC_TIMEDF) {
+        return table(source, options);
+    }
+    let zone_name = temporal(source.dtype())?;
+    query_dtype(options)?;
+    let column = read()?;
+    let target = column.as_ref().map(std::borrow::Borrow::borrow);
+    macro_rules! dispatch {
+        ($($id:path),*) => {
+            match options.code {
+                $($id => single::<{ $id }>(zone_name, source, target, options),)*
+                _ => Err(Failure::new(Kind::Value, "unknown query code")),
+            }
+        };
+    }
     dispatch!(
-        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
-        100, 101, 102, 103, 104, 105, 106, 107, 108, 109
+        op::QUERY_ISO_YEAR,
+        op::QUERY_ISO_WEEK,
+        op::QUERY_ISO_WEEKDAY,
+        op::QUERY_DAYS_IN_YEAR,
+        op::QUERY_DAYS_BEFORE_YEAR,
+        op::QUERY_DAYS_IN_QUARTER,
+        op::QUERY_DAYS_BEFORE_QUARTER,
+        op::QUERY_DAY_OF_QUARTER,
+        op::QUERY_DAYS_BEFORE_MONTH,
+        op::QUERY_DAY_OF_MONTH,
+        op::QUERY_MILLISECOND,
+        op::QUERY_LEAP_BETWEEN,
+        op::QUERY_UTC_OFFSET,
+        op::QUERY_YEAR,
+        op::QUERY_MONTH,
+        op::QUERY_DAY,
+        op::QUERY_HOUR,
+        op::QUERY_MINUTE,
+        op::QUERY_SECOND,
+        op::QUERY_MICROSECOND,
+        op::QUERY_NANOSECOND,
+        op::QUERY_WEEKDAY,
+        op::QUERY_DAY_OF_YEAR,
+        op::QUERY_DAYS_IN_MONTH,
+        op::QUERY_QUARTER,
+        op::QUERY_IS_YEAR,
+        op::QUERY_IS_QUARTER,
+        op::QUERY_IS_MONTH,
+        op::QUERY_IS_WEEKDAY,
+        op::QUERY_IS_DAY,
+        op::QUERY_IS_LONG_YEAR,
+        op::QUERY_IS_DST,
+        op::QUERY_IS_PAST,
+        op::QUERY_IS_FUTURE,
+        op::QUERY_IS_LEAP_YEAR
     )
 }
 /// Infer the output field from input fields and validated plugin arguments.

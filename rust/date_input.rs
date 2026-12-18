@@ -4,13 +4,13 @@
 //! Its const sentinel policy applies only to bare numeric ticks: NumPy dates keep
 //! their own NaT semantics while Polars numeric input uses all signed64 values.
 use crate::epoch::{self, Options, Parsed, Unit, Zone};
-use crate::parser::fields::{Lenient, Nano, Policy, Precision, Strict};
+use crate::parser::fields::{Lenient, Nano, Policy, Strict};
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    PyByteArray, PyBytes, PyDate, PyDateAccess, PyDateTime, PyDelta, PyInt, PyString, PyTime,
-    PyTimeAccess,
+    PyByteArray, PyBytes, PyDate, PyDateAccess, PyDateTime, PyDelta, PyFloat, PyInt, PyString,
+    PyTime, PyTimeAccess,
 };
 
 const NS_DAY: i128 = 86_400_000_000_000;
@@ -46,15 +46,36 @@ pub(crate) enum InputRole {
     NumericEpoch,
 }
 
-pub(crate) fn has_index(value: &Bound<'_, PyAny>) -> bool {
-    // SAFETY: this reads the live object's slot without calling the protocol.
-    unsafe { ffi::PyIndex_Check(value.as_ptr()) != 0 }
+/// Callback-bearing defaults keep the adopted live Reader path. Real strings
+/// use immutable storage; the other admitted builtin values have no callbacks.
+pub(crate) fn stable_default(value: Option<&Bound<'_, PyAny>>) -> bool {
+    value.is_none_or(|value| {
+        value.is_none()
+            || value.is_instance_of::<PyString>()
+            || value.is_exact_instance_of::<PyInt>()
+            || value.is_exact_instance_of::<PyFloat>()
+            || value.is_exact_instance_of::<PyDateTime>()
+            || value.is_exact_instance_of::<PyDate>()
+    })
 }
 
-fn has_float(value: &Bound<'_, PyAny>) -> bool {
-    // SAFETY: the bound value keeps its real type alive. Looking up the
-    // numeric protocol slot does not invoke Python conversion.
-    unsafe { !ffi::PyType_GetSlot(ffi::Py_TYPE(value.as_ptr()), ffi::Py_nb_float).is_null() }
+pub(crate) use crate::py_ffi::has_index;
+
+use crate::py_ffi::has_float;
+
+/// Decode stored selector text before any automatic UTF-8 extraction.
+pub(crate) fn lookup_selector_py(text: &Bound<'_, PyString>, weekday: bool) -> PyResult<i32> {
+    // Leave the location unset until the caller knows the actual row.
+    match text.to_str() {
+        Ok(token) => crate::pydt::lookup_selector(text.py(), token, weekday),
+        Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(text.py()) => {
+            Err(crate::error_context::value_error(format!(
+                "name {} contains an unpaired surrogate",
+                crate::error_context::unicode_preview(text)?,
+            )))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 impl ScalarClass {
@@ -194,21 +215,7 @@ pub(crate) fn text_fields<P: Policy>(
     finish_text(py, parsed, opts.ignoretz)
 }
 
-/// Project completed parser fields, keeping any real digits beyond microseconds.
-#[inline]
-pub(crate) fn text_coordinates<P: Policy>(
-    completed: [i32; 7],
-    fields: &crate::parser::fields::Fields<P>,
-) -> Result<(i128, Unit), &'static str> {
-    let nanos =
-        crate::civil::fields_nanos(completed.map(i64::from), i64::from(fields.fraction.tail()))?;
-    let unit = if fields.fraction.has_nanos() {
-        Unit::Nanosecond
-    } else {
-        Unit::Microsecond
-    };
-    Ok((nanos, unit))
-}
+pub(crate) use crate::civil::text_coordinates;
 
 /// Finish shared parsed fields without repeating recognition or building a date.
 #[inline]
@@ -242,27 +249,22 @@ pub(crate) fn finish_text<P: Policy>(
 }
 
 /// Check only the tiny ASCII missing literals without UTF8-encoding date text.
-pub(crate) fn missing_text(text: &Bound<'_, PyString>) -> PyResult<bool> {
+#[inline]
+pub(crate) fn missing_text(text: &Bound<'_, PyString>) -> bool {
     // SAFETY: the checked live PyString proves Unicode layout and keeps its owner.
     let length = unsafe { ffi::PyUnicode_GET_LENGTH(text.as_ptr()) };
     if length == 0 {
-        return Ok(true);
+        return true;
     }
     if length != 3 {
-        return Ok(false);
+        return false;
     }
-    for token in rstimes_core::format::temporal_output::MISSING_TEXT {
-        // The public Unicode comparison reads code points, including surrogates.
-        let result =
-            unsafe { ffi::PyUnicode_CompareWithASCIIString(text.as_ptr(), token.as_ptr()) };
-        if result == -1 && PyErr::occurred(text.py()) {
-            return Err(PyErr::fetch(text.py()));
-        }
-        if result == 0 {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    use crate::parser::text::{CharacterRead, TextView};
+    TextView::new(text).byte_slice().is_some_and(|bytes| {
+        rstimes_core::format::temporal_output::MISSING_TEXT
+            .iter()
+            .any(|token| token.to_bytes() == bytes)
+    })
 }
 
 pub(crate) fn missing(value: &Bound<'_, PyAny>) -> bool {
@@ -279,7 +281,7 @@ pub(crate) fn non_numpy_date_missing(value: &Bound<'_, PyAny>) -> PyResult<Optio
         return Ok(Some(true));
     }
     if let Ok(text) = value.cast::<PyString>() {
-        return missing_text(text).map(Some);
+        return Ok(Some(missing_text(text)));
     }
     if let Some(number) = crate::numeric::try_float_value(value)? {
         return Ok(Some(number.is_nan()));
@@ -325,15 +327,12 @@ pub(crate) fn named_date(
             })?;
         return epoch::numpy_ticks(ticks, code, multiplier).map(|value| Some((value, false)));
     }
-    // SAFETY: only real ancestry of a live bound object is checked here.
-    let valid = unsafe {
-        if matches!(kind, DateSource::Date) {
-            ffi::PyDate_Check(value.as_ptr())
-        } else {
-            ffi::PyDateTime_Check(value.as_ptr())
-        }
+    let valid = if matches!(kind, DateSource::Date) {
+        crate::py_ffi::is_date(value)
+    } else {
+        crate::py_ffi::is_datetime(value)
     };
-    if valid == 0 {
+    if !valid {
         return Err(crate::error_context::type_error(
             if matches!(kind, DateSource::Date) {
                 "requires date or datetime values; use parse for text and fromdatetime64 for NumPy dates"
@@ -376,7 +375,7 @@ pub(crate) fn scalar_unit(code: i32) -> PyResult<Unit> {
 
 /// One-pass scalar decoding reused by columns, range endpoints and date targets.
 pub(crate) struct Reader<'a, 'py, const SENTINEL: bool> {
-    opts: Options<'a, 'py>,
+    pub(crate) opts: Options<'a, 'py>,
     pub unit: Unit,
     prepared_default: Option<Option<[i32; 3]>>,
     pub has_target: bool,
@@ -459,6 +458,32 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
         Ok(parsed)
     }
 
+    pub(crate) fn prepare_default(
+        &mut self,
+        py: Python<'_>,
+        entry: &str,
+    ) -> PyResult<Option<[i32; 3]>> {
+        if let Some(value) = self.prepared_default {
+            return Ok(value);
+        }
+        let opts = &self.opts;
+        let value = crate::parser::prepare_default(
+            py,
+            opts.default,
+            opts.yearfirst,
+            opts.dayfirst,
+            opts.isoformat,
+            opts.cfg,
+            opts.strict,
+        )
+        .map_err(|e| match opts.default {
+            Some(v) => crate::error_context::argument(py, e, entry, "default", v),
+            None => e,
+        })?;
+        self.prepared_default = Some(value);
+        Ok(value)
+    }
+
     fn read_value(
         &mut self,
         item: &Bound<'_, PyAny>,
@@ -470,17 +495,8 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
             return Ok(Some((parsed, instant)));
         }
         let py = item.py();
-        let opts = &self.opts;
-        let (default, yearfirst, dayfirst, isoformat, cfg, strict, numeric) = (
-            opts.default,
-            opts.yearfirst,
-            opts.dayfirst,
-            opts.isoformat,
-            opts.cfg,
-            opts.strict,
-            opts.input_unit,
-        );
-
+        let strict = self.opts.strict;
+        let numeric = self.opts.input_unit;
         if missing(item) {
             return Ok(None);
         }
@@ -490,22 +506,11 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
             ));
         }
         if let Ok(text) = item.cast::<PyString>() {
-            if missing_text(text)? {
+            if missing_text(text) {
                 return Ok(None);
             }
-            let fallback = if let Some(value) = self.prepared_default {
-                value
-            } else {
-                let value = crate::parser::prepare_default(
-                    py, default, yearfirst, dayfirst, isoformat, cfg, strict,
-                )
-                .map_err(|e| match default {
-                    Some(v) => crate::error_context::argument(py, e, entry, "default", v),
-                    None => e,
-                })?;
-                self.prepared_default = Some(value);
-                value
-            };
+            let fallback = self.prepare_default(py, entry)?;
+            let opts = &self.opts;
             let value = if strict {
                 text_fields::<Nano<Strict>>(py, text, fallback, opts)?
             } else {
@@ -520,7 +525,7 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
             }
             return epoch::numpy_ticks(ticks, code, multiplier).map(|p| Some((p, false)));
         }
-        if item.is_instance_of::<PyInt>() || unsafe { ffi::PyIndex_Check(item.as_ptr()) != 0 } {
+        if item.is_instance_of::<PyInt>() || has_index(item) {
             let ticks = crate::numeric::index_i64(item)?;
             self.unit = self.unit.max(numeric);
             if SENTINEL && ticks == i64::MIN {
@@ -564,8 +569,8 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
         }
         // Actual datetime/date subclasses keep the existing live-field and
         // offset protocol. Other iterable objects are not scalar dates.
-        if unsafe { ffi::PyDate_Check(item.as_ptr()) != 0 } {
-            let parsed = epoch::read(item, opts)?;
+        if crate::py_ffi::is_date(item) {
+            let parsed = epoch::read(item, &self.opts)?;
             let instant = !matches!(parsed.zone, Zone::Naive);
             return Ok(Some((parsed, instant)));
         }
@@ -597,4 +602,16 @@ pub(crate) fn fixed_offset(py: Python<'_>, zone: &Zone) -> PyResult<Option<i64>>
             crate::pydt::fixed_zoneinfo_offset(zone)
         }
     }
+}
+
+/// Only exact standard zones can preserve the subsecond part without callbacks.
+pub(crate) fn whole_second_zone(py: Python<'_>, zone: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if zone.is_none() || crate::pydt::is_exact_zoneinfo(zone) {
+        return Ok(true);
+    }
+    if !standard_fixed(zone) {
+        return Ok(false);
+    }
+    Ok(fixed_offset(py, &Zone::Object(zone.clone().unbind()))?
+        .is_some_and(|us| us % 1_000_000 == 0))
 }

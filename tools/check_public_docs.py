@@ -14,18 +14,20 @@ from pathlib import Path
 import re
 import tomllib
 from types import ModuleType
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
-
-import rstimes
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS_VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-# Only the scheme and host are case-insensitive. A root-relative link must
-# start at a text or markup boundary, never inside another site's URL.
-DOCS_LINK = re.compile(
-    r"""(?:(?ai:https?://aresjef\.github\.io)|^|[\s"'(`<\[=])"""
-    r"/rsTimes/([^/\s]*)/"
+# A bare path can start at a prose boundary or in an unquoted href. Do not
+# treat arbitrary query assignments as fresh links after a non-URI character.
+LINK_START = re.compile(
+    r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://"
+    r"|(?:(?<![A-Za-z0-9._~%+/#?&=-])|(?i:(?<=href=)))(?://|/rsTimes/)"
 )
+# ASCII URI characters, with quotes reserved for surrounding markup.
+URI_CHAR = re.compile(r"[A-Za-z0-9._~:/?#@!$&*+,;=%()\[\]-]")
+CLOSING = {"(": ")", "[": "]"}
 PUBLIC_MODULES = ("__init__", "delta", "errors", "parser", "pddt", "pldt", "pydt")
 # Polars and pandas register these class bodies as public accessors.
 NAMESPACES = {"pddt": {"_PddtNamespace"}, "pldt": {"_SeriesNamespace", "_ExprNamespace"}}
@@ -117,7 +119,7 @@ def inherited_definition(package: Path, owner: type, member: str) -> Iterator[tu
 def example_globals(imported: ModuleType, path: Path, tree: ast.Module) -> dict[str, object]:
     """Resolve example globals from the installed implementation and stub imports."""
     # Match the established example context, including builtin date/time classes.
-    namespace = dict(vars(rstimes), date=date, datetime=datetime, time=time, timedelta=timedelta,
+    namespace = dict(vars(import_module("rstimes")), date=date, datetime=datetime, time=time, timedelta=timedelta,
                      timezone=timezone, ZoneInfo=ZoneInfo)
     namespace.update({name: value for name, value in vars(imported).items() if not name.startswith("_")})
     if path.suffix == ".py":
@@ -135,6 +137,43 @@ def example_globals(imported: ModuleType, path: Path, tree: ast.Module) -> dict[
     return namespace
 
 
+def docs_version(target: str) -> str | None:
+    """Return the first Pages path segment, leaving the site root unversioned."""
+    url = urlsplit(target)
+    if url.scheme or target.startswith("//"):
+        if url.scheme not in ("", "http", "https") or url.hostname != "aresjef.github.io":
+            return None
+    if not url.path.startswith("/rsTimes/"):
+        return None
+    return url.path.removeprefix("/rsTimes/").partition("/")[0] or None
+
+
+def docs_versions(text: str) -> Iterator[str]:
+    """Consume each target once, keeping nested delimiters inside the URI."""
+    cursor = 0
+    while match := LINK_START.search(text, cursor):
+        cursor = match.end()
+        closing = []
+        in_query_or_fragment = False
+        while URI_CHAR.match(text, cursor):
+            char = text[cursor]
+            if char in "?#":
+                in_query_or_fragment = True
+            elif char in ",;:" and not closing and not in_query_or_fragment:
+                if LINK_START.match(text, cursor + 1):
+                    break
+            elif char in CLOSING:
+                closing.append(CLOSING[char])
+            elif char in ")]":
+                if not closing or closing[-1] != char:
+                    break  # End of the enclosing Markdown link or prose.
+                closing.pop()
+            cursor += 1
+        target = text[match.start():cursor].rstrip(".,;:!")
+        if version := docs_version(target):
+            yield version
+
+
 def version_link_mismatches(package: Path) -> list[dict[str, object]]:
     """Check every guide link, including implementations shadowed by stubs."""
     mismatches = []
@@ -144,10 +183,10 @@ def version_link_mismatches(package: Path) -> list[dict[str, object]]:
                 or not path.is_file()):
             continue
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            for match in DOCS_LINK.finditer(line):
-                if match[1] != DOCS_VERSION:
+            for version in docs_versions(line):
+                if version != DOCS_VERSION:
                     mismatches.append({"file": relative.as_posix(), "line": number,
-                                       "expected": DOCS_VERSION, "actual": match[1]})
+                                       "expected": DOCS_VERSION, "actual": version})
     return mismatches
 
 
@@ -163,7 +202,7 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
             path = path.with_suffix(".py")
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         definitions = [(name, path, node) for name, node in public_definitions(tree, module)]
-        imported = rstimes if module == "__init__" else import_module(f"rstimes.{module}")
+        imported = import_module("rstimes" if module == "__init__" else f"rstimes.{module}")
         expected = runtime_definitions(module, imported)
         declared = {name for name, _, _ in definitions}
         if module == "__init__":
@@ -213,6 +252,8 @@ def main() -> int:
     parser.add_argument("--evidence-dir", type=Path, default=ROOT / "evidence")
     args = parser.parse_args()
     args.evidence_dir.mkdir(parents=True, exist_ok=True)
+    import rstimes
+
     package = Path(str(rstimes.__file__)).resolve().parent
     result = audit_public_docs(package)
     result["native"] = import_module("rstimes._native").__file__

@@ -27,7 +27,7 @@ def test_shared_large_public_transforms_and_errors_complete_in_real_callers(work
     nanos = np.zeros(size, dtype="i8")
     nanos[0] = 1
     gate = threading.Barrier(workers + 1)
-    gil_before = getattr(sys, "_is_gil_enabled", lambda: None)()
+    gil_before = sys._is_gil_enabled()
 
     def read():
         ident = threading.get_ident()
@@ -48,4 +48,4 @@ def test_shared_large_public_transforms_and_errors_complete_in_real_callers(work
         callers = [future.result(timeout=20) for future in futures]
     assert len(set(callers)) == workers
     assert np.array_equal(source.asi8, before) and not error_source.asi8.any()
-    assert getattr(sys, "_is_gil_enabled", lambda: None)() is gil_before
+    assert sys._is_gil_enabled() is gil_before

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+from ._core import opcodes as _op
 from datetime import datetime, date as _date, time as _time, timezone
 from time import struct_time as _struct_time
 from types import NotImplementedType
@@ -36,6 +37,7 @@ from ._native import (
     _pydt_copy_datetime,
     _pydt_copy_date,
     _pydt_from_instant,
+    _pydt_from_isoformat, _pydt_fromtimestamp, _pydt_utcfromtimestamp, _pydt_utcnow,
     _pydt_combine,
     _pydt_calendar_date,
     _pydt_repr_fields,
@@ -366,7 +368,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-and-fields
         """
         try:
             return _parse(dtobj, default, yearfirst, dayfirst, ignoretz, isoformat,
@@ -439,7 +441,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         """
         try:
             if cls is Pydt:
-                return cast("Self", _pydt_from_instant(datetime.now(timezone.utc)))
+                return _pydt_utcnow(cls)
             try:
                 return cls.fromdatetime(datetime.now(timezone.utc))
             except Exception as error:
@@ -682,20 +684,25 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.frommicroseconds", "arguments", None)
 
     @classmethod
-    def fromtimestamp(cls, ts: int | float, tz: _dt.tzinfo | str | None=None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY041; see tests/typing/pyright_exceptions.json.
+    def fromtimestamp(cls, ts: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY041; see tests/typing/pyright_exceptions.json.
         """Convert a POSIX timestamp (seconds since UTC epoch) to tz or naive local time.
 
         Unlike fromseconds, fromtimestamp interprets ts as a UTC instant and
-        converts it into tz (or the host local timezone when tz is None).
+        converts it into tz (or the process local timezone via the shared local
+        timezone service when tz is None), without relying on OS CRT timestamp
+        limits.
 
         Parameters
         ----------
         ts : int | float
-            POSIX seconds since 1970-01-01T00:00:00Z. Booleans and strings are
-            rejected.
+            POSIX seconds since 1970-01-01T00:00:00Z, rounded once to the
+            nearest microsecond (ties to even). Also accepts real numeric
+            objects implementing __index__ or __float__ (such as Decimal or
+            Fraction). Booleans and strings are rejected.
         tz : datetime.tzinfo | str | None, default None
-            Target timezone object or IANA name. None returns the host local
-            wall clock without a timezone attached.
+            Target timezone object or IANA name. None converts through the
+            process local timezone (resolved after ts is validated) and returns
+            a naive wall clock.
 
         Returns
         -------
@@ -707,44 +714,31 @@ class Pydt(_PydtBase, _CalendarMethods):
         TypeError
             ts is a bool or not numeric, or tz has an unsupported type.
         ValueError
-            ts is NaN, the decoded year is outside 1..9999, or tz is invalid.
+            ts is NaN, tz is invalid, or local timezone data is unavailable.
         OverflowError
-            ts is out of range for the platform timestamp conversion (exact
-            boundary is platform-dependent).
+            ts is infinite or the UTC or converted date falls outside years 1..9999.
 
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-three-epoch-inputs
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-three-epoch-inputs
         """
         try:
-            if issubclass(type(ts), _BOOL_TYPES):
-                raise _own_error(TypeError("must be numeric; boolean values are not accepted"), "ts", ts)
-            if cls is Pydt:
-                factory = datetime.fromtimestamp
-                zone = _timezone(tz)
-                if zone is None or type(zone) is timezone or type(zone) is ZoneInfo:
-                    return cast("Self", _pydt_from_instant(factory(ts, zone)))
-                return cast("Self", _pydt_convert(factory(ts, timezone.utc), zone, output_class=cls))
-            zone = _timezone(tz)
-            if zone is None or type(zone) is timezone or type(zone) is ZoneInfo:
-                try:
-                    return cls.fromdatetime(datetime.fromtimestamp(ts, zone))
-                except Exception as error:
-                    raise _external_error(error)
-            return cast("Self", _pydt_convert(datetime.fromtimestamp(ts, timezone.utc), zone, output_class=cls))
+            return _pydt_fromtimestamp(cls, ts, _timezone(tz), _local_timezone)
         except Exception as error:
             _raise_argument_context(error, "Pydt.fromtimestamp", "arguments", None)
 
     @classmethod
-    def utcfromtimestamp(cls, ts: int | float) -> Self:
-        """Convert a POSIX timestamp to an aware UTC Pydt.
+    def utcfromtimestamp(cls, ts: SupportsFloat | SupportsIndex) -> Self:
+        """Convert a POSIX timestamp to an aware UTC Pydt without relying on OS CRT limits.
 
         Parameters
         ----------
         ts : int | float
-            POSIX seconds since 1970-01-01T00:00:00Z. Booleans and strings are
-            rejected.
+            POSIX seconds since 1970-01-01T00:00:00Z, rounded once to the
+            nearest microsecond (ties to even). Also accepts real numeric
+            objects implementing __index__ or __float__ (such as Decimal or
+            Fraction). Booleans and strings are rejected.
 
         Returns
         -------
@@ -756,20 +750,12 @@ class Pydt(_PydtBase, _CalendarMethods):
         TypeError
             ts is a bool or not numeric.
         ValueError
-            ts is NaN or the decoded year is outside 1..9999.
+            ts is NaN.
         OverflowError
-            ts is out of range for the platform timestamp conversion (exact
-            boundary is platform-dependent).
+            ts is infinite or the UTC date falls outside years 1..9999.
         """
         try:
-            if issubclass(type(ts), _BOOL_TYPES):
-                raise _own_error(TypeError("must be numeric; boolean values are not accepted"), "ts", ts)
-            if cls is Pydt:
-                return cast("Self", _pydt_from_instant(datetime.fromtimestamp(ts, timezone.utc)))
-            try:
-                return cls.fromdatetime(datetime.fromtimestamp(ts, timezone.utc))
-            except Exception as error:
-                raise _external_error(error)
+            return _pydt_utcfromtimestamp(cls, ts)
         except Exception as error:
             _raise_argument_context(error, "Pydt.utcfromtimestamp", "arguments", None)
 
@@ -777,7 +763,12 @@ class Pydt(_PydtBase, _CalendarMethods):
     def fromisoformat(cls, dtstr: str) -> Self:
         """Parse an ISO 8601 date or datetime string into this Pydt class.
 
-        Accepts the same ISO 8601 forms as datetime.fromisoformat.
+        Uses the shared native ISO parser restricted to years 1..9999,
+        accepting basic and extended calendar, ordinal (YYYY-DDD / YYYYDDD),
+        and week dates (including mixed basic/extended week forms). Local 24:00,
+        including hour-only T24, advances to midnight of the following day.
+        Offsets must be strictly less than one day in magnitude.
+        Submicrosecond digits are truncated.
 
         Parameters
         ----------
@@ -799,15 +790,10 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-compact-iso-clock
+        https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-compact-iso-clock
         """
         try:
-            if cls is Pydt:
-                return cast("Self", _pydt_from_instant(datetime.fromisoformat(dtstr)))
-            try:
-                return cls.fromdatetime(datetime.fromisoformat(dtstr))
-            except Exception as error:
-                raise _external_error(error)
+            return _pydt_from_isoformat(cls, dtstr)
         except Exception as error:
             _raise_argument_context(error, "Pydt.fromisoformat", "arguments", None)
 
@@ -955,7 +941,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-datetime-source-zone
         """
         try:
             kind = type(dt)
@@ -1101,7 +1087,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#pydt-read-negative-numpy-tick
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#pydt-read-negative-numpy-tick
         """
         try:
             if tz is None:
@@ -1144,7 +1130,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-explicit-format-fraction
+        https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-explicit-format-fraction
         """
         try:
             return _pydt_strptime(cls, dtstr, _prepare_format(fmt), cfg)
@@ -1255,6 +1241,9 @@ class Pydt(_PydtBase, _CalendarMethods):
     def toseconds(self, utc: bool | np.bool_=False) -> float:
         """Return floating-point seconds since 1970-01-01T00:00:00, including microseconds.
 
+        Rounded once from exact integer microseconds to the nearest IEEE-754
+        float64 value, matching Pddt.toseconds and Pldt.toseconds.
+
         Parameters
         ----------
         utc : bool, default False
@@ -1266,7 +1255,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Returns
         -------
         float
-            Signed seconds since 1970-01-01T00:00:00 as a float.
+            Correctly rounded signed seconds since 1970-01-01T00:00:00.
 
         Raises
         ------
@@ -1802,7 +1791,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-and-fields
         """
         try:
             return _pydt_shift(self, 1, 0, None, day)
@@ -2186,7 +2175,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         try:
             return _pydt_boundary(self, unit, False, False)
@@ -2218,7 +2207,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         try:
             return _pydt_is_boundary(self, unit, False, False)
@@ -2254,7 +2243,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         try:
             return _pydt_boundary(self, unit, True, False)
@@ -2315,7 +2304,9 @@ class Pydt(_PydtBase, _CalendarMethods):
             unit is empty or unrecognized, or the entire period is skipped in a
             regional timezone.
         OverflowError
-            The target weekday or period boundary falls outside years 1..9999.
+            The requested start boundary falls outside years 1..9999. An
+            out-of-range opposite end (such as the Sunday of 9999-12-27's week)
+            does not cause to_start_of to fail.
 
         Examples
         --------
@@ -2335,7 +2326,8 @@ class Pydt(_PydtBase, _CalendarMethods):
         """Return True if this datetime is the first existing local instant of unit.
 
         Always returns True for the native microsecond unit 'us' (and its 'ns'
-        alias).
+        alias). Only the requested start boundary needs to lie in years
+        1..9999.
 
         Parameters
         ----------
@@ -2359,7 +2351,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         try:
             return _pydt_is_boundary(self, unit, False, True)
@@ -2398,7 +2390,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         try:
             return _pydt_boundary(self, unit, True, True)
@@ -2466,10 +2458,10 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
         """
         try:
-            return _pydt_round(self, freq, 0)
+            return _pydt_round(self, freq, _op.ROUNDING_NEAREST)
         except Exception as error:
             _raise_argument_context(error, "Pydt.round", "arguments", None)
 
@@ -2501,10 +2493,10 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
         """
         try:
-            return _pydt_round(self, freq, 1)
+            return _pydt_round(self, freq, _op.ROUNDING_CEIL)
         except Exception as error:
             _raise_argument_context(error, "Pydt.ceil", "arguments", None)
 
@@ -2536,10 +2528,10 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
         """
         try:
-            return _pydt_round(self, freq, 2)
+            return _pydt_round(self, freq, _op.ROUNDING_FLOOR)
         except Exception as error:
             _raise_argument_context(error, "Pydt.floor", "arguments", None)
 
@@ -2614,7 +2606,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
         """
         try:
             return _pydt_fsp(self, precision)
@@ -2747,7 +2739,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         try:
             target = _local_timezone() if tz is None else _timezone(tz)
@@ -2794,7 +2786,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         try:
             if tz is None:
@@ -2845,7 +2837,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         try:
             try:
@@ -2906,7 +2898,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         try:
             if type(naive) is not bool:
@@ -3078,11 +3070,11 @@ class Pydt(_PydtBase, _CalendarMethods):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pydt.html#pydt-count-crossed-midnights
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#pydt-count-crossed-midnights
         """
         try:
             try:
-                value = dtobj if type(dtobj) is datetime else _pydt_diff_input(dtobj)
+                value = dtobj if type(dtobj) is Pydt or type(dtobj) is datetime else _pydt_diff_input(dtobj)
             except Exception as error:
                 _raise_argument_context(error, "Pydt.diff", "dtobj", dtobj)
             return _pydt_diff(self, value, unit, absolute if type(absolute) is bool else _boolean(absolute, "Pydt.diff", "absolute"), inclusive)
@@ -3335,11 +3327,12 @@ class Pydt(_PydtBase, _CalendarMethods):
             _raise_argument_context(error, "Pydt.__repr__", "arguments", None)
 
     def strftime(self, format: str) -> str:
-        """Format with standard strftime directives plus %.0f through %.9f fractional seconds.
+        """Format with shared strftime directives plus %.0f through %.9f fractional seconds.
 
-        %f emits six microsecond digits. %.1f through %.9f emit a decimal dot
-        followed by that many fractional digits (truncating below 6 or
-        zero-padding beyond 6); %.0f emits nothing.
+        Bare %Y and %G are zero-padded to at least four digits on every
+        platform (for example, '0001'). %f emits six microsecond digits; %.1f
+        through %.9f emit a decimal dot followed by that many fractional digits
+        (truncating below 6 or zero-padding beyond 6); %.0f emits nothing.
 
         Parameters
         ----------
@@ -3368,7 +3361,9 @@ class Pydt(_PydtBase, _CalendarMethods):
         '123456|.123|.123456000|'
         """
         try:
-            return _pydt_strftime(self, format)
+            ordinary = (type(self) is Pydt and Pydt.timetuple is _DEFAULT_TIMETUPLE
+                        and "timetuple" not in self.__dict__)
+            return _pydt_strftime(self, format, ordinary)
         except Exception as error:
             _raise_argument_context(error, "Pydt.strftime", "format", format)
 
@@ -3507,3 +3502,36 @@ public_method_names(__name__, "Pydt", _CalendarMethods)
 _DEFAULT_PYDT_NEW = Pydt.__new__
 _DEFAULT_PYDT_REDUCE = Pydt.__reduce__
 _pydt_register(Pydt, _timezone)
+
+_DEFAULT_TIMETUPLE = Pydt.timetuple
+
+
+class _FormatZone(_dt.tzinfo):
+    """Route datetime's lazy zone queries to the original receiver."""
+
+    def __init__(self, zone: _dt.tzinfo, source: datetime) -> None:
+        self.zone = zone
+        self.source = source
+
+    def utcoffset(self, dt: datetime | None) -> _dt.timedelta | None:
+        return self.zone.utcoffset(self.source)
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        return self.zone.tzname(self.source)
+
+
+class _FormatCarrier(datetime):
+    """Supply the same calendar tuple that was used to expand bare years."""
+
+    calendar_tuple: _struct_time
+
+    def timetuple(self) -> _struct_time:
+        return self.calendar_tuple
+
+
+def _format_tuple(value: datetime, calendar_tuple: _struct_time, fmt: str) -> str:
+    zone = _pydt_stored_timezone(value)
+    proxy = None if zone is None else _FormatZone(zone, value)
+    carrier = _FormatCarrier(2000, 1, 1, tzinfo=proxy)
+    carrier.calendar_tuple = calendar_tuple
+    return carrier.strftime(fmt)

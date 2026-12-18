@@ -22,6 +22,13 @@ pub enum Candidates {
 }
 
 impl Candidates {
+    fn repeated(self) -> Option<(i128, i128)> {
+        match self {
+            Self::Repeated(first, second) => Some((first, second)),
+            _ => None,
+        }
+    }
+
     fn occurrences(self) -> [Option<i128>; 2] {
         match self {
             Self::One(value) => [Some(value), None],
@@ -133,7 +140,7 @@ fn edges<Z: RegionalZone>(
     end: bool,
     zone: &Z,
     quantum: i128,
-    probe: impl Fn(&Z, i128) -> Result<Candidates, Z::Error>,
+    mut probe: impl FnMut(&Z, i128) -> Result<Candidates, Z::Error>,
 ) -> Result<[Option<Resolved>; 2], Z::Error> {
     let mut wall = if end { upper - 1 } else { lower };
     let mut candidate = probe(zone, wall)?;
@@ -279,6 +286,7 @@ struct Start {
     wall: i128,
     later: bool,
     shifted: bool,
+    repeated: Option<(i128, i128)>,
     choices: [Option<Resolved>; 2],
 }
 
@@ -300,44 +308,53 @@ impl SnapCache {
     }
 
     #[inline]
-    fn choices<Z: RegionalZone>(
+    fn resolve<Z: RegionalZone>(
         &mut self,
         spec: Snap,
         wall: i128,
         later: bool,
         zone: &Z,
         quantum: i128,
-    ) -> Result<[Option<Resolved>; 2], Z::Error> {
-        if !self.enabled {
-            return adjacent(spec, wall, later, zone, quantum).map(|(choices, _)| choices);
-        }
-        for entry in self.entries.iter().flatten() {
-            if entry.wall == wall && (!entry.shifted || entry.later == later) {
-                return Ok(entry.choices);
+    ) -> Result<Start, Z::Error> {
+        if self.enabled {
+            for entry in self.entries.iter().flatten() {
+                if entry.wall == wall && (!entry.shifted || entry.later == later) {
+                    return Ok(*entry);
+                }
             }
         }
-        let (choices, shifted) = adjacent(spec, wall, later, zone, quantum)?;
-        self.entries[self.next] = Some(Start {
-            wall,
-            later,
-            shifted,
-            choices,
-        });
-        self.next = (self.next + 1) % self.entries.len();
-        Ok(choices)
+        let entry = adjacent(spec, wall, later, zone, quantum, self.enabled)?;
+        if self.enabled {
+            self.entries[self.next] = Some(entry);
+            self.next = (self.next + 1) % self.entries.len();
+        }
+        Ok(entry)
     }
 }
 
 fn adjacent<Z: RegionalZone>(
     spec: Snap,
-    mut start: i128,
+    wall: i128,
     later: bool,
     zone: &Z,
     quantum: i128,
-) -> Result<([Option<Resolved>; 2], bool), Z::Error> {
+    reusable: bool,
+) -> Result<Start, Z::Error> {
+    let mut start = wall;
+    let mut repeated = None;
     for attempt in 0..4 {
         let end = spec.end(start).map_err(Z::period_error)?;
-        let choices = edges((start, end), false, zone, quantum, Z::candidates)?;
+        // Expansion belongs to the original start, even when a gap moves
+        // the probe within this period or skips an entire missing date.
+        let mut first_probe = reusable && attempt == 0;
+        let choices = edges((start, end), false, zone, quantum, |zone, at| {
+            let candidate = zone.candidates(at)?;
+            if first_probe {
+                first_probe = false;
+                repeated = candidate.repeated();
+            }
+            Ok(candidate)
+        })?;
         if choices.iter().any(Option::is_some) {
             let choices = if spec.period.clock() {
                 choices
@@ -351,7 +368,13 @@ fn adjacent<Z: RegionalZone>(
                 ]
             };
             // The first attempt depends only on the requested wall period.
-            return Ok((choices, attempt > 0));
+            return Ok(Start {
+                wall,
+                later,
+                shifted: attempt > 0,
+                repeated,
+                choices,
+            });
         }
         let direction = if later { 1 } else { -1 };
         if spec.months != 0 {
@@ -413,11 +436,8 @@ pub fn snap<Z: RegionalZone>(
     let mut next = 0;
     while let Some(&start) = starts.get(next).filter(|_| next < len) {
         next += 1;
-        for value in cache
-            .choices(spec, start, start >= wall, zone, quantum)?
-            .into_iter()
-            .flatten()
-        {
+        let entry = cache.resolve(spec, start, start >= wall, zone, quantum)?;
+        for value in entry.choices.into_iter().flatten() {
             if value.instant == source {
                 return Ok(value);
             }
@@ -427,7 +447,15 @@ pub fn snap<Z: RegionalZone>(
                 best = Some(value);
             }
         }
-        if may_expand && let Candidates::Repeated(first, second) = zone.candidates(start)? {
+        if !may_expand {
+            continue;
+        }
+        let repeated = if cache.enabled {
+            entry.repeated
+        } else {
+            zone.candidates(start)?.repeated()
+        };
+        if let Some((first, second)) = repeated {
             may_expand = false;
             for offset in [start - first, start - second] {
                 let aligned = spec
@@ -559,19 +587,75 @@ mod tests {
     }
 
     #[test]
+    fn snap_expansion_ignores_repeats_after_a_gap() {
+        struct GapThenRepeat(i128);
+
+        impl RegionalZone for GapThenRepeat {
+            type Error = NativeError;
+
+            fn zone_error(error: ZoneError) -> Self::Error {
+                NativeError::Zone(error)
+            }
+
+            fn period_error(error: period::Error) -> Self::Error {
+                NativeError::Period(error)
+            }
+
+            fn candidates(&self, wall: i128) -> Result<Candidates, Self::Error> {
+                if wall < self.0 {
+                    Ok(Candidates::Gap {
+                        before: 0,
+                        after: 1,
+                    })
+                } else {
+                    Ok(Candidates::Repeated(wall, wall + SECOND))
+                }
+            }
+
+            fn gap_edges(&self, _: i128, _: i64, _: i64) -> Result<(i128, i128), Self::Error> {
+                Ok((0, self.0))
+            }
+
+            fn wall(&self, instant: i128) -> Result<i128, Self::Error> {
+                Ok(instant)
+            }
+        }
+
+        let spec = Snap::new(Period::Tick(3600 * SECOND));
+        for finish in [SECOND, DAY] {
+            let zone = GapThenRepeat(finish);
+            let mut cache = SnapCache::new(true);
+            let entry = cache.resolve(spec, 0, true, &zone, 1).unwrap();
+            assert!(entry.choices.iter().all(Option::is_some));
+            assert_eq!(entry.shifted, finish == DAY);
+            assert_eq!(entry.repeated, None);
+            let direct = cache.resolve(spec, DAY, true, &zone, 1).unwrap();
+            assert_eq!(direct.repeated, Some((DAY, DAY + SECOND)));
+        }
+    }
+
+    #[test]
     fn snap_cache_reuses_unshifted_starts_in_both_directions() {
         let zone = Zone::named("America/New_York").unwrap();
         let spec = Snap::new(Period::Day);
         let mut cache = SnapCache::new(true);
         for wall in [0, DAY, 2 * DAY] {
-            let [Some(first), None] = cache.choices(spec, wall, true, &zone, 1000).unwrap() else {
+            let [Some(first), None] = cache
+                .resolve(spec, wall, true, &zone, 1000)
+                .unwrap()
+                .choices
+            else {
                 panic!("expected one calendar start");
             };
             assert_eq!(zone.wall(first.instant).unwrap(), wall);
         }
         assert_eq!(cache.next, 0);
         for wall in [2 * DAY, DAY, 0] {
-            let [Some(first), None] = cache.choices(spec, wall, false, &zone, 1000).unwrap() else {
+            let [Some(first), None] = cache
+                .resolve(spec, wall, false, &zone, 1000)
+                .unwrap()
+                .choices
+            else {
                 panic!("expected the cached calendar start");
             };
             assert_eq!(first.wall, wall);
@@ -588,8 +672,9 @@ mod tests {
             let mut cache = SnapCache::new(true);
             for direction in [later, !later, later, !later] {
                 let [Some(choice), None] = cache
-                    .choices(spec, missing, direction, &zone, 1000)
+                    .resolve(spec, missing, direction, &zone, 1000)
                     .unwrap()
+                    .choices
                 else {
                     panic!("expected an adjacent existing calendar start");
                 };

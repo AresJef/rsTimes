@@ -1,6 +1,40 @@
 //! One date-range sequence algorithm; target containers own localization/limits.
 use crate::epoch::Unit;
 use crate::range_calendar::{Frequency, Kind};
+/// Return the generation coordinate and any known calendar instant.
+/// A normalized endpoint loses its original instant. Resolve only when
+/// stepping on instants or validating an explicitly requested resolution.
+pub fn endpoint<E>(
+    wall: i128,
+    instant: Option<i128>,
+    normalize: bool,
+    calendar: bool,
+    requested: Option<Unit>,
+    resolve: impl FnOnce(i128) -> Result<(i128, bool), E>,
+    validate: impl FnOnce(i128, Unit) -> Result<(), E>,
+) -> Result<(i128, Option<i128>), E> {
+    const DAY: i128 = 86_400_000_000_000;
+    let (wall, instant) = if normalize {
+        (wall.div_euclid(DAY) * DAY, None)
+    } else {
+        (wall, instant)
+    };
+    if calendar && requested.is_none() {
+        return Ok((wall, instant));
+    }
+    let (stored, known) = match instant {
+        Some(value) => (value, true),
+        None => resolve(wall)?,
+    };
+    if let Some(unit) = requested {
+        validate(stored, unit)?;
+    }
+    Ok((
+        if calendar { wall } else { stored },
+        (calendar && known).then_some(stored),
+    ))
+}
+
 #[derive(Debug)]
 /// Failures in range arity, stepping or interpolation.
 pub enum Error {
@@ -72,7 +106,8 @@ pub struct Trim {
 /// A complete, representable progression in the target's physical unit.
 pub struct PhysicalRange {
     first: i64,
-    step: i64,
+    step: i128,
+    remainder: i128,
     /// Length before applying inclusive bounds.
     pub len: usize,
     /// Endpoint exclusions to apply after generation.
@@ -80,15 +115,42 @@ pub struct PhysicalRange {
 }
 
 impl PhysicalRange {
-    /// Emit exact physical ticks with one machine-width addition per row.
+    /// Keep the uniform column loop independent of fractional carry state.
+    pub fn extend_ticks(&self, output: &mut Vec<i64>) {
+        if self.remainder == 0 {
+            let step = self.step as i64;
+            let first = self.first;
+            // The endpoints bound each result. Modular arithmetic also covers
+            // strides or intermediate products outside the signed domain.
+            output.extend((0..self.len).map(|i| first.wrapping_add(step.wrapping_mul(i as i64))));
+        } else {
+            output.extend(self.ticks());
+        }
+    }
+    /// Accumulate the fractional part of each step on the integer lattice.
     pub fn ticks(&self) -> impl ExactSizeIterator<Item = i64> {
         let mut tick = self.first;
-        (0..self.len).map(move |_| {
-            let value = tick;
-            // The endpoints bound every emitted value. Modular addition also
-            // handles a step spanning more than i64::MAX ticks across zero.
-            tick = tick.wrapping_add(self.step);
-            value
+        let mut fraction = 0;
+        let denominator = (self.len - 1) as i128;
+        (0..self.len).map(move |row| {
+            if self.remainder == 0 {
+                // Keep uniform strides on the original machine-width path.
+                // Wrapping also represents a step spanning the signed domain.
+                let value = tick;
+                tick = tick.wrapping_add(self.step as i64);
+                return value;
+            }
+            if row != 0 {
+                // Both endpoints fit i64. The difference, quotient and carry
+                // can exceed i64, but each emitted tick is between the endpoints.
+                fraction += self.remainder;
+                let carry = fraction >= denominator;
+                if carry {
+                    fraction -= denominator;
+                }
+                tick = (i128::from(tick) + self.step + i128::from(carry)) as i64;
+            }
+            tick
         })
     }
 }
@@ -110,6 +172,7 @@ pub fn physical_range(input: &Input<'_>, minimum: i64) -> Option<PhysicalRange> 
     for endpoint in [input.start, input.end].into_iter().flatten() {
         physical(endpoint)?;
     }
+    let mut remainder = 0;
     let (first, last, step, len) = if let Some(freq) = input.frequency {
         let Kind::Fixed(step_ns) = freq.kind else {
             return None;
@@ -159,10 +222,8 @@ pub fn physical_range(input: &Input<'_>, minimum: i64) -> Option<PhysicalRange> 
         let (first, last) = (physical(start)?, physical(end)?);
         let delta = i128::from(last) - i128::from(first);
         let denominator = (len - 1) as i128;
-        if delta % denominator != 0 {
-            return None;
-        }
-        (first, last, delta / denominator, len)
+        remainder = delta.rem_euclid(denominator);
+        (first, last, delta.div_euclid(denominator), len)
     };
     if len < 2 {
         return None;
@@ -176,7 +237,8 @@ pub fn physical_range(input: &Input<'_>, minimum: i64) -> Option<PhysicalRange> 
     );
     Some(PhysicalRange {
         first,
-        step: step as i64,
+        step,
+        remainder,
         len,
         trim: Trim { left, right },
     })
@@ -317,6 +379,7 @@ pub fn generate<E: From<Error>>(
                 Kind::Business { .. } | Kind::CustomBusinessMonth { .. }
             )
         {
+            let mut advance = frequency.stepper(current);
             while if direction > 0 {
                 current <= last
             } else {
@@ -333,7 +396,7 @@ pub fn generate<E: From<Error>>(
                 if current == last {
                     break;
                 }
-                let next = frequency.apply(current, 1).map_err(Error::Capacity)?;
+                let next = advance(current).map_err(Error::Capacity)?;
                 if (direction > 0 && next <= current) || (direction < 0 && next >= current) {
                     return Err(Error::Value(
                         "frequency does not advance in its declared direction",

@@ -15,7 +15,7 @@ fn _pldt_query(
     source: PySeries,
     code: u8,
     entry: String,
-    target: Option<PySeries>,
+    target: Option<PyRef<'_, super::operations::PreparedField>>,
     scalar: bool,
     reference: Option<(i64, i64)>,
 ) -> PyResult<PySeries> {
@@ -26,11 +26,26 @@ fn _pldt_query(
         reference,
         entry,
     };
-    let mut inputs = vec![source.0];
-    if let Some(target) = target {
-        inputs.push(target.0);
+    if let Some(field) = &target {
+        use crate::opcodes as op;
+        let kind = match code {
+            op::QUERY_IS_YEAR | op::QUERY_LEAP_BETWEEN => "is_year",
+            op::QUERY_IS_QUARTER => "is_quarter",
+            op::QUERY_IS_MONTH => "is_month",
+            op::QUERY_IS_WEEKDAY => "is_weekday",
+            op::QUERY_IS_DAY => "is_day",
+            _ => return Err(crate::error_context::runtime("unexpected query field")),
+        };
+        if crate::date_transform::roles(kind) != Some(&[field.role][..])
+            || field.values.len().is_none() != scalar
+        {
+            return Err(crate::error_context::runtime(
+                "invalid query field preparation",
+            ));
+        }
     }
-    py.detach(|| execute(&inputs, &options))
+    let target = target.as_ref().map(|field| &field.values);
+    py.detach(|| prepared(&source.0, target, &options))
         .map(PySeries)
         .map_err(|e| e.python(py, &options.entry))
 }

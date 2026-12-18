@@ -5,7 +5,7 @@ use crate::parser::config::{Configs, FormatRules};
 use crate::parser::fields::{Lenient, Nano, Policy, Strict};
 use polars::prelude::Series;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDate, PyDateTime, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBytes, PyList, PyString, PyTuple};
 use pyo3_polars::PySeries;
 
 #[pyfunction]
@@ -20,17 +20,91 @@ pub(super) use crate::date_input::{missing_text, nat, scalar_unit};
 
 type Prepared<'py> = (Bound<'py, PyBytes>, &'static str, Py<PyAny>);
 
-/// Callback-bearing defaults keep the adopted live Reader path. Real strings
-/// use immutable storage; the other admitted builtin values have no callbacks.
-fn stable_default(value: Option<&Bound<'_, PyAny>>) -> bool {
-    value.is_none_or(|value| {
-        value.is_none()
-            || value.is_instance_of::<PyString>()
-            || value.is_exact_instance_of::<PyInt>()
-            || value.is_exact_instance_of::<PyFloat>()
-            || value.is_exact_instance_of::<PyDateTime>()
-            || value.is_exact_instance_of::<PyDate>()
-    })
+/// Only a definition-module identity can justify bypassing Python iteration.
+/// Top-level aliases are mutable and may have been cached while rebound.
+pub(super) fn string_series(data: &Bound<'_, PyAny>) -> PyResult<Option<Series>> {
+    let py = data.py();
+    let Some(series) = crate::interop::loaded_module(py, pyo3::intern!(py, "polars.series.series"))
+    else {
+        return Ok(None);
+    };
+    if !series
+        .dict()
+        .get_item("Series")?
+        .is_some_and(|ty| data.get_type().is(&ty))
+    {
+        return Ok(None);
+    }
+    let Some(dtypes) =
+        crate::interop::loaded_module(py, pyo3::intern!(py, "polars.datatypes.classes"))
+    else {
+        return Ok(None);
+    };
+    let Some(string) = dtypes.dict().get_item("String")? else {
+        return Ok(None);
+    };
+    if !data.getattr("dtype")?.get_type().is(&string) {
+        return Ok(None);
+    }
+
+    // Arrow exports the field name as a CString. Check the native name on
+    // the same cheap, buffer-sharing snapshot we export, so concurrent
+    // renaming of the caller's column cannot invalidate this check.
+    let snapshot = data
+        .call_method0("clone")
+        .map_err(crate::error_context::external)?;
+    if !snapshot.get_type().is(data.get_type()) {
+        return Ok(None);
+    }
+    let storage = snapshot.getattr("_s")?;
+    let name = storage.call_method0("name")?;
+    if name.cast::<PyString>()?.to_str()?.contains('\0')
+        || !storage.call_method0("dtype")?.get_type().is(&string)
+    {
+        return Ok(None);
+    }
+    let source = snapshot
+        .extract::<PySeries>()
+        .map_err(crate::error_context::external)?
+        .0;
+    Ok((source.dtype() == &polars::prelude::DataType::String).then_some(source))
+}
+
+/// Both text factories report logical row numbers, independent of chunk offsets.
+pub(super) fn read_dtstr(
+    py: Python<'_>,
+    source: &Series,
+    rows: &mut Rows,
+    entry: &str,
+    mut parse: impl FnMut(&str) -> PyResult<epoch::Parsed>,
+) -> PyResult<()> {
+    use pyo3_polars::export::polars_arrow::array::Array;
+    rows.reserve(source.len())?;
+    let values = source
+        .str()
+        .map_err(|error| crate::error_context::type_error(error.to_string()))?;
+    let mut read = |value: Option<&str>| -> PyResult<()> {
+        let Some(value) = value.filter(|text| !crate::date_input::missing_utf8(text)) else {
+            rows.missing();
+            return Ok(());
+        };
+        let parsed = parse(value).map_err(|error| {
+            crate::error_context::text_item_in(py, error, entry, "dtstr", rows.values.len(), value)
+        })?;
+        rows.push(py, parsed, false)
+    };
+    for chunk in values.downcast_iter() {
+        if chunk.null_count() == 0 {
+            for value in chunk.values_iter() {
+                read(Some(value))?;
+            }
+        } else {
+            for value in chunk.iter() {
+                read(value)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn native_strings<'py, P: Policy>(
@@ -118,49 +192,57 @@ fn native_strings<'py, P: Policy>(
     finish(py, rows, requested, target, entry, policy)
 }
 
-/// Exact builtin sequences have no iterator callback. Tuple-held real strings
-/// are immutable; mutable lists retain the narrower exact-element proof.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Callback-free collection adapter keeps parser and output roles explicit"
-)]
+/// A naive wall time has no source-zone lookup or instant conversion.
+#[inline]
+fn push_wall(rows: &mut Rows, nanos: i128) {
+    rows.values.push(Some(nanos));
+    rows.sources.push(super::common::Source {
+        zone: 0,
+        instant: false,
+    });
+}
+
+/// Monomorphize the loop for each native iterator. Tuple elements remain
+/// borrowed, whereas mutable list items must be retained across callbacks.
 fn plain_strings<'py, P: Policy>(
     py: Python<'py>,
-    values: impl Iterator<Item = Bound<'py, PyAny>>,
-    mut rows: Rows,
-    opts: Options<'_, '_>,
-    requested: Option<Unit>,
-    target: Option<&Bound<'py, PyAny>>,
+    values: impl Iterator<Item = PyResult<impl AsRef<Bound<'py, PyAny>>>>,
+    rows: &mut Rows,
+    reader: &mut Reader<'_, '_>,
     entry: &str,
-    policy: &super::zones::Policies,
-) -> PyResult<Prepared<'py>> {
+    exact_text: bool,
+) -> PyResult<()> {
     let mut prepared = None;
     let mut scratch = crate::parser::native::Scratch::new(crate::parser::text::UNICODE);
+    let mut plain = true;
     for (index, item) in values.enumerate() {
+        let item = item
+            .map_err(crate::error_context::external)
+            .map_err(|e| crate::error_context::item(py, e, entry, "data", index, None, true))?;
+        let item = item.as_ref();
+        if plain && item.is_none() {
+            rows.missing();
+            continue;
+        }
+        let text = if !plain {
+            None
+        } else if exact_text {
+            item.cast_exact::<PyString>().ok()
+        } else {
+            item.cast::<PyString>().ok()
+        };
+        let Some(text) = text else {
+            plain = false;
+            live_row(py, item, rows, reader, entry, index)?;
+            continue;
+        };
         let mut read = || -> PyResult<Option<epoch::Parsed>> {
-            if item.is_none() {
-                return Ok(None);
-            }
-            let text = item.cast::<PyString>()?;
-            if missing_text(text)? {
+            if missing_text(text) {
                 return Ok(None);
             }
             if prepared.is_none() {
-                let default = crate::parser::prepare_default(
-                    py,
-                    opts.default,
-                    opts.yearfirst,
-                    opts.dayfirst,
-                    opts.isoformat,
-                    opts.cfg,
-                    opts.strict,
-                )
-                .map_err(|error| match opts.default {
-                    Some(default) => {
-                        crate::error_context::argument(py, error, entry, "default", default)
-                    }
-                    None => error,
-                })?;
+                let default = reader.prepare_default(py, entry)?;
+                let opts = &reader.opts;
                 prepared = Some((
                     crate::parser::native::Options {
                         default,
@@ -181,18 +263,76 @@ fn plain_strings<'py, P: Policy>(
                 rules,
                 &mut scratch,
             )?;
+            // A registered zone can call host code during row insertion.
+            if parsed.region.is_some() && reader.opts.cfg.is_some() {
+                plain = false;
+            }
             crate::date_input::finish_text(py, parsed, false).map(Some)
         };
         let parsed = read().map_err(|error| {
-            crate::error_context::item(py, error, entry, "data", index, Some(&item), false)
+            crate::error_context::item(py, error, entry, "data", index, Some(item), false)
         })?;
-        if let Some(parsed) = parsed {
-            rows.push(py, parsed, false)?;
-        } else {
-            rows.missing();
+        match parsed {
+            Some(parsed) if matches!(parsed.zone, Zone::Naive) => {
+                rows.unit = rows.unit.max(parsed.unit);
+                push_wall(rows, parsed.nanos);
+            }
+            Some(parsed) => rows.push(py, parsed, false)?,
+            None => rows.missing(),
         }
     }
-    finish(py, rows, requested, target, entry, policy)
+    Ok(())
+}
+
+fn builtin_strings<P: Policy>(
+    data: &Bound<'_, PyAny>,
+    rows: &mut Rows,
+    mut reader: Reader<'_, '_>,
+    entry: &str,
+    list: bool,
+) -> PyResult<()> {
+    let py = data.py();
+    if !list {
+        let items = data.cast::<PyTuple>()?.as_slice().iter().map(Ok);
+        return plain_strings::<P>(py, items, rows, &mut reader, entry, false);
+    }
+    if cfg!(Py_GIL_DISABLED) {
+        // Fetch a strong reference without a per-item list critical section.
+        return plain_strings::<P>(py, data.try_iter()?, rows, &mut reader, entry, true);
+    }
+    let list = data.cast::<PyList>()?;
+    plain_strings::<P>(py, list.iter().map(Ok), rows, &mut reader, entry, true)?;
+    // A PyO3 list iterator stops at its initial length, but a callback
+    // in the live path can append additional rows.
+    while rows.values.len() < list.len() {
+        for item in list.iter().skip(rows.values.len()) {
+            live_row(py, &item, rows, &mut reader, entry, rows.values.len())?;
+        }
+    }
+    Ok(())
+}
+
+#[inline]
+fn live_row(
+    py: Python<'_>,
+    item: &Bound<'_, PyAny>,
+    rows: &mut Rows,
+    reader: &mut Reader<'_, '_>,
+    entry: &str,
+    index: usize,
+) -> PyResult<()> {
+    let row = reader
+        .read(item, entry)
+        .map_err(|e| crate::error_context::item(py, e, entry, "data", index, Some(item), false))?;
+    rows.unit = rows.unit.max(reader.unit);
+    match row {
+        Some((parsed, false)) if matches!(parsed.zone, Zone::Naive) => {
+            push_wall(rows, parsed.nanos)
+        }
+        Some((parsed, instant)) => rows.push(py, parsed, instant)?,
+        None => rows.missing(),
+    }
+    Ok(())
 }
 
 #[pyfunction]
@@ -221,21 +361,12 @@ fn _pddt_strings<'py>(
             crate::error_context::expected_type(cfg, entry, "cfg", "a Configs instance or None")
         })?;
     }
-    if !stable_default(default) {
+    if !crate::date_input::stable_default(default) {
         return Ok(None);
     }
-    if !epoch::is_polars_series(data) {
-        return Err(crate::error_context::expected_type(
-            data,
-            entry,
-            "data",
-            "a Polars Series",
-        ));
-    }
-    let source = data
-        .extract::<PySeries>()
-        .map_err(crate::error_context::external)?
-        .0;
+    let Some(source) = string_series(data)? else {
+        return Ok(None);
+    };
     let opts = Options {
         default,
         yearfirst,
@@ -300,80 +431,33 @@ fn _pddt_prepare<'py>(
         cfg,
         input_unit: numeric,
     };
-    // Only these native builtin iterators and exact scalar values can prove
-    // that no user callback changes configuration between text rows.
-    if stable_default(default) {
-        let simple =
-            |item: Bound<'_, PyAny>| item.is_none() || item.is_exact_instance_of::<PyString>();
-        if data.is_exact_instance_of::<PyList>() {
-            let values = data.cast::<PyList>()?;
-            if values.iter().all(simple) {
-                rows.reserve(values.len())?;
-                return if strict {
-                    plain_strings::<Nano<Strict>>(
-                        py,
-                        values.iter(),
-                        rows,
-                        opts,
-                        requested,
-                        target,
-                        entry,
-                        &policy,
-                    )
-                } else {
-                    plain_strings::<Nano<Lenient>>(
-                        py,
-                        values.iter(),
-                        rows,
-                        opts,
-                        requested,
-                        target,
-                        entry,
-                        &policy,
-                    )
-                };
-            }
-        } else if data.is_exact_instance_of::<PyTuple>() {
-            let values = data.cast::<PyTuple>()?;
-            if values
-                .iter()
-                .all(|item| item.is_none() || item.is_instance_of::<PyString>())
-            {
-                rows.reserve(values.len())?;
-                return if strict {
-                    plain_strings::<Nano<Strict>>(
-                        py,
-                        values.iter(),
-                        rows,
-                        opts,
-                        requested,
-                        target,
-                        entry,
-                        &policy,
-                    )
-                } else {
-                    plain_strings::<Nano<Lenient>>(
-                        py,
-                        values.iter(),
-                        rows,
-                        opts,
-                        requested,
-                        target,
-                        entry,
-                        &policy,
-                    )
-                };
-            }
-        }
-    }
-    if let Ok(values) = data.cast_exact::<PyList>() {
-        rows.reserve(values.len())?;
-    } else if let Ok(values) = data.cast_exact::<PyTuple>() {
-        rows.reserve(values.len())?;
-    }
     rows.has_target = target.is_some_and(|zone| !zone.is_none());
     let mut reader = Reader::new(opts, rows.unit);
     reader.has_target = rows.has_target;
+    let list = data.is_exact_instance_of::<PyList>();
+    if list || data.is_exact_instance_of::<PyTuple>() {
+        rows.reserve(data.len()?)?;
+        // Explicit configuration stays live for callback-bearing collections.
+        if crate::date_input::stable_default(default)
+            && (cfg.is_none()
+                || if list {
+                    data.cast::<PyList>()?
+                        .iter()
+                        .all(|item| item.is_none() || item.is_exact_instance_of::<PyString>())
+                } else {
+                    data.cast::<PyTuple>()?
+                        .iter()
+                        .all(|item| item.is_none() || item.is_instance_of::<PyString>())
+                })
+        {
+            if strict {
+                builtin_strings::<Nano<Strict>>(data, &mut rows, reader, entry, list)?;
+            } else {
+                builtin_strings::<Nano<Lenient>>(data, &mut rows, reader, entry, list)?;
+            }
+            return finish(py, rows, requested, target, entry, &policy);
+        }
+    }
     let iterator = data
         .try_iter()
         .map_err(crate::error_context::external)
@@ -382,15 +466,7 @@ fn _pddt_prepare<'py>(
         let item = item
             .map_err(crate::error_context::external)
             .map_err(|e| crate::error_context::item(py, e, entry, "data", i, None, true))?;
-        let row = reader
-            .read(&item, entry)
-            .map_err(|e| crate::error_context::item(py, e, entry, "data", i, Some(&item), false))?;
-        rows.unit = reader.unit;
-        if let Some((parsed, instant)) = row {
-            rows.push(py, parsed, instant)?;
-        } else {
-            rows.missing();
-        }
+        live_row(py, &item, &mut rows, &mut reader, entry, i)?;
     }
     finish(py, rows, requested, target, entry, &policy)
 }
@@ -450,11 +526,7 @@ fn _pddt_dates<'py>(
             continue;
         }
         if let Some(scale) = native_scale {
-            rows.values.push(Some(i128::from(ticks) * scale));
-            rows.sources.push(super::common::Source {
-                zone: 0,
-                instant: false,
-            });
+            push_wall(&mut rows, i128::from(ticks) * scale);
             continue;
         }
         let mut parsed =

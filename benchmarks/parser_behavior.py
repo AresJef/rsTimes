@@ -19,8 +19,8 @@ from benchmarks.delta import bench as transport
 OLD_SHA='ea7cd32450e02abfc65e025c3a598b65bb0cbd1c0d060fe884539064eed2d5da'
 EVIDENCE=ROOT/'.local/cache/benchmarks'
 MAPPING=json.loads((ROOT/'tests/parser/data/behavior_revision_common.json').read_text())
-assert base.digest(ROOT/'benchmarks/fixtures/parser/upstream_datetimes-original.json')==MAPPING['source_sha256']
-base.engine.DATA=dict(base.engine.DATA,rows=[base.engine.DATA['rows'][i] for i in MAPPING['indices']])
+FIXTURE = ROOT / 'benchmarks/fixtures/parser/upstream_datetimes-original.json'
+assert base.digest(FIXTURE) == MAPPING['source_sha256']
 FULL_YEARS={'B10':'2026/10/14','B11':'14/10/2026',
     'B12':'01/05/2009','B13':'01/05/2009','B14':'2009/01/05','B15':'2009/01/05',
     'B26':'01/05/2009','B27':'2009/01/05','C04':'2026/10/14','U11':'31-Dec-2000'}
@@ -41,6 +41,10 @@ SCENES=COMMON+EXTRA+STRICT_COST+YEAR_COST
 ORIGINAL_WORKLOAD=base.workload
 
 def workload(scene,cls,fn):
+    if scene.group == 'corpus':
+        rows = json.loads(FIXTURE.read_bytes())['rows']
+        corpus = [rows[i][0] for i in MAPPING['indices']]
+        return ORIGINAL_WORKLOAD(scene, cls, fn, corpus=corpus)
     if scene.id[0] not in 'NF':return ORIGINAL_WORKLOAD(scene,cls,fn)
     def factory(*args,**kwargs):
         cfg=cls(*args,**kwargs)

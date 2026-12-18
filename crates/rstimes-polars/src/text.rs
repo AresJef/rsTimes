@@ -1,9 +1,9 @@
 //! Native String parsing and format adapters share grammar and final assembly.
-use super::finish::{Failure, Kind, Rows, fields_nanos};
+use super::finish::{Failure, Kind, Rows, fields_nanos, read_strings};
 use super::zones::Policies;
 use crate::epoch::Unit;
 use crate::parser::config::{NativeRegion, NativeRules};
-use crate::parser::fields::{Lenient, Nano, Policy, Precision, Strict};
+use crate::parser::fields::{Lenient, Nano, Policy, Strict};
 use crate::parser::native;
 use crate::parser::text::UnicodeVersion;
 use crate::temporal_zone::{Zone, ZoneData};
@@ -42,7 +42,31 @@ pub struct Options {
     #[serde(default)]
     mask_scalar: bool,
     #[serde(default)]
-    format: Option<Format>,
+    format: Option<FormatBytes>,
+}
+
+struct FormatBytes(Vec<u8>);
+
+impl<'de> Deserialize<'de> for FormatBytes {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        struct Bytes;
+        impl serde::de::Visitor<'_> for Bytes {
+            type Value = FormatBytes;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a strptime bytes object")
+            }
+
+            fn visit_bytes<E: serde::de::Error>(self, value: &[u8]) -> Result<Self::Value, E> {
+                Ok(FormatBytes(value.to_vec()))
+            }
+
+            fn visit_byte_buf<E: serde::de::Error>(self, value: Vec<u8>) -> Result<Self::Value, E> {
+                Ok(FormatBytes(value))
+            }
+        }
+        decoder.deserialize_byte_buf(Bytes)
+    }
 }
 
 impl Options {
@@ -54,13 +78,10 @@ impl Options {
         }
     }
 
-    fn validate_format(&self, unicode: UnicodeVersion) -> PolarsResult<()> {
-        if let Some(format) = &self.format {
-            format.validate().and_then(|()| format.validate_widths(unicode)).map_err(
-                |error| polars_err!(ComputeError:"{}: invalid prepared format: {}", self.entry(), error),
-            )?;
-        }
-        Ok(())
+    fn decode_format(&self, unicode: UnicodeVersion) -> PolarsResult<Option<Format>> {
+        self.format.as_ref().map(|bytes| Format::decode(&bytes.0, unicode)).transpose().map_err(
+            |error| polars_err!(ComputeError:"{}: invalid prepared format: {}", self.entry(), error),
+        )
     }
 }
 
@@ -76,8 +97,7 @@ pub fn output_field(
     if let Some(mask) = fields.get(1) {
         polars_ensure!(mask.dtype()==&DataType::Boolean,InvalidOperation:"{}: ambiguous Expr must return booleans",entry);
     }
-    options.validate_format(unicode)?;
-    let formatted = options.format.is_some();
+    let formatted = options.decode_format(unicode)?.is_some();
     let (unit, source_zone) = match fields[0].dtype() {
         DataType::String => {
             let unit=options.unit.map(Resolution::epoch).ok_or_else(||polars_err!(InvalidOperation:"{}: String Expr requires an explicit unit (ms/us/ns)",entry))?;
@@ -149,14 +169,14 @@ fn region(rows: &mut Rows, value: &NativeRegion) -> Result<usize, Failure> {
     }
 }
 
-/// Owned parser snapshot and typed options for a single batch.
+/// Borrowed parser snapshot and typed options for a single batch.
 pub struct Run<'a> {
     /// Character database for the host interpreter.
     pub unicode: UnicodeVersion,
     /// Prepared recognition options.
     pub prepared: crate::parser::native::Options,
     /// Immutable recognition vocabulary.
-    pub rules: NativeRules,
+    pub rules: &'a NativeRules,
     /// Whether to apply strict parse rules.
     pub strict: bool,
     /// Compiled formatted parser, when requested.
@@ -169,6 +189,8 @@ pub struct Run<'a> {
     pub policy: Policies,
     /// Whether expression-specific dtype and unit constraints apply.
     pub expression: bool,
+    /// Leading missing rows already inspected by the eager default probe.
+    pub prefix: usize,
 }
 
 fn parse_error(error: crate::parser::fields::ParseError) -> Failure {
@@ -201,14 +223,41 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
     } else {
         Unit::Second
     });
+    rows.reserve(values.len())?;
+    parse_into::<P>(values, &mut run, &mut rows)?;
+    rows.finish(
+        source.name().clone(),
+        run.requested,
+        run.target,
+        &run.policy,
+        run.format.is_some(),
+    )
+}
+
+fn parse_into<P: Policy>(
+    values: &StringChunked,
+    run: &mut Run<'_>,
+    rows: &mut Rows,
+) -> Result<(), Failure> {
     let format = run
         .format
         .map(|format| FormatReader::new(format, run.unicode));
     let mut scratch = native::Scratch::new(run.unicode);
-    for (row, value) in values.iter().enumerate() {
+    let suffix;
+    let values = if run.prefix == 0 {
+        values
+    } else {
+        for _ in 0..run.prefix {
+            rows.missing();
+        }
+        suffix = values.slice(run.prefix as i64, values.len() - run.prefix);
+        &suffix
+    };
+    read_strings(values, |index, value| {
+        let row = index + run.prefix;
         let Some(value) = value.filter(|value| !missing(value)) else {
             rows.missing();
-            continue;
+            return Ok(());
         };
         let mut read = || -> Result<(i128, usize, Unit), Failure> {
             if let Some(format) = &format {
@@ -218,7 +267,7 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
                 let zone = match parsed.zone {
                     FormattedZone::Naive => 0,
                     FormattedZone::Offset(offset) => rows.offset(offset)?,
-                    FormattedZone::Region(value) => region(&mut rows, &value)?,
+                    FormattedZone::Region(value) => region(rows, &value)?,
                 };
                 Ok((
                     fields_nanos(parsed.fields, parsed.tail)?,
@@ -230,30 +279,23 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
                     },
                 ))
             } else {
-                let parsed = native::parse::<P>(value, &mut scratch, &mut run.rules, run.prepared)
-                    .map_err(parse_error)?;
+                let parsed = native::parse_inner::<P, &NativeRules>(
+                    value,
+                    &mut scratch,
+                    &mut run.rules,
+                    run.prepared,
+                )
+                .map_err(parse_error)?;
                 let zone = if let Some(value) = parsed.region {
-                    region(&mut rows, &value)?
+                    region(rows, &value)?
                 } else if parsed.fields.is_tzoffset_set() {
                     rows.offset(parsed.fields.timezone_microseconds())?
                 } else {
                     0
                 };
-                let (nanos, unit) = rstimes_core::civil::fields_nanos(
-                    parsed.completed.map(i64::from),
-                    i64::from(parsed.fields.fraction.tail()),
-                )
-                .map(|nanos| {
-                    (
-                        nanos,
-                        if parsed.fields.fraction.has_nanos() {
-                            Unit::Nanosecond
-                        } else {
-                            Unit::Microsecond
-                        },
-                    )
-                })
-                .map_err(|message| Failure::new(Kind::Capacity, message))?;
+                let (nanos, unit) =
+                    rstimes_core::civil::text_coordinates(parsed.completed, &parsed.fields)
+                        .map_err(|message| Failure::new(Kind::Capacity, message))?;
                 Ok((nanos, zone, unit))
             }
         };
@@ -266,14 +308,8 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
             return Err(Failure::new(Kind::Value,"timezone-aware text requires an explicit output tz; pass tz='UTC' or another supported common target").at(row));
         }
         rows.push(nanos, zone, false, unit);
-    }
-    rows.finish(
-        source.name().clone(),
-        run.requested,
-        run.target,
-        &run.policy,
-        run.format.is_some(),
-    )
+        Ok(())
+    })
 }
 /// Run the prepared operation on native Series without Python objects.
 pub fn execute(source: &Series, run: Run<'_>) -> Result<Series, Failure> {
@@ -321,7 +357,11 @@ pub fn pldt_parse(
 ) -> PolarsResult<Series> {
     let entry = kwargs.entry();
     polars_ensure!(kwargs.version==crate::wire::VERSION && !inputs.is_empty()&&inputs.len()<=2,InvalidOperation:"{}: invalid prepared inputs/version",entry);
-    kwargs.validate_format(unicode)?;
+    if let Some([_, month, _]) = kwargs.prepared.options.default {
+        polars_ensure!((1..=12).contains(&month), ComputeError:
+            "{}: options.default month must be in 1..=12, got {}", entry, month);
+    }
+    let format = kwargs.decode_format(unicode)?;
     let rules = match kwargs.prepared.rules.take() {
         Some(data) => NativeRules::from_data(data)
             .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?,
@@ -344,13 +384,14 @@ pub fn pldt_parse(
         Run {
             unicode,
             prepared: kwargs.prepared.options,
-            rules,
+            rules: &rules,
             strict: kwargs.prepared.strict,
-            format: kwargs.format.as_ref(),
+            format: format.as_ref(),
             requested: kwargs.unit.map(Resolution::epoch),
             target: target.as_ref(),
             policy,
             expression: true,
+            prefix: 0,
         },
     )
     .map_err(|error| error.polars(entry))
@@ -361,81 +402,185 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn options(steps: serde_json::Value) -> Options {
-        let format = json!({
-            "steps": steps, "label": [], "locale": false, "system_words": {}
-        });
-        serde_json::from_value(json!({
+    fn options(bytes: &[u8]) -> Options {
+        let mut options: Options = serde_json::from_value(json!({
             "version": 1,
             "unit": "us",
             "prepared": {
                 "options": {"default": null, "yearfirst": null, "dayfirst": null, "isoformat": false},
                 "strict": false, "rules": null
-            },
-            "format": format
-        })).unwrap()
+            }
+        })).unwrap();
+        options.format = Some(FormatBytes(bytes.to_vec()));
+        options
     }
 
     #[test]
-    fn nul_directive_retains_format_diagnostic_in_both_plugin_stages() {
+    fn plugin_rejects_invalid_default_month_before_reading_rows() {
+        let source = Series::new("stamp".into(), ["12:34"]);
+        for month in [0, 13] {
+            let mut kwargs = options(&[]);
+            kwargs.format = None;
+            kwargs.prepared.options.default = Some([2024, month, 1]);
+            let error = pldt_parse(std::slice::from_ref(&source), kwargs, UnicodeVersion::V17_0)
+                .unwrap_err();
+            assert!(error.to_string().contains("options.default month"));
+        }
+    }
+
+    fn program(label: &str) -> Vec<u8> {
+        Format::compile(
+            label.chars().map(u32::from).collect(),
+            None,
+            UnicodeVersion::V17_0,
+        )
+        .unwrap()
+        .encode()
+        .unwrap()
+    }
+
+    fn check_stages(source: &Series, bytes: &[u8], version: u8, expected: Option<&str>) {
         let unicode = UnicodeVersion::V17_0;
-        let steps = json!([
-            {"Field": {"code": "Y", "system": false, "tail": 0}},
-            {"Literal": [45]},
-            {"Field": {"code": "m", "system": false, "tail": 0}},
-            {"Literal": [45]},
-            {"Field": {"code": "d", "system": false, "tail": 0}},
-            {"Field": {"code": "\0", "system": false, "tail": 0}}
-        ]);
-        for values in [&[][..], &["2024-01-02"][..]] {
-            let source = Series::new("text".into(), values);
-            let schema = output_field(
-                &[source.field().into_owned()],
-                options(steps.clone()),
-                unicode,
-            );
-            let result = pldt_parse(&[source], options(steps.clone()), unicode);
+        let make = || Options {
+            version,
+            ..options(bytes)
+        };
+        let schema = output_field(&[source.field().into_owned()], make(), unicode);
+        let result = pldt_parse(std::slice::from_ref(source), make(), unicode);
+        if let Some(expected) = expected {
             for message in [
                 schema.unwrap_err().to_string(),
                 result.unwrap_err().to_string(),
             ] {
-                assert!(message.contains("invalid prepared format"));
-                assert!(message.contains(r"unsupported strptime directive %\0"));
+                assert!(message.contains(expected), "{message}");
                 assert!(!message.contains('\0'));
             }
+        } else {
+            let output = result.unwrap();
+            assert_eq!(schema.unwrap().dtype(), output.dtype());
+            assert_eq!(output.len(), source.len());
+            assert_eq!(output.null_count(), source.null_count());
+        }
+    }
+
+    #[test]
+    fn locale_word_width_is_checked_before_rows_in_both_stages() {
+        use std::collections::HashMap;
+
+        let templates = HashMap::from([("x".to_owned(), "%b %Y".to_owned())]);
+        let mut plan = Format::compile(
+            "%x".chars().map(u32::from).collect(),
+            Some(&templates),
+            UnicodeVersion::V17_0,
+        )
+        .unwrap();
+        plan.set_system_words(HashMap::from([(
+            'b',
+            vec![
+                ("İ".to_owned(), 3),
+                ("i\u{307}".to_owned(), 4),
+                ("Feb".to_owned(), 2),
+                ("Jan".to_owned(), 1),
+            ],
+        )]));
+        let valid = plan.encode().unwrap();
+        // The last word ends with its original width and month number.
+        let offset = valid.len() - 8;
+        assert_eq!(&valid[offset..offset + 4], &3_u32.to_le_bytes());
+        for values in [
+            &[][..],
+            &[None, None],
+            &[Some("Jan 2024")],
+            &[Some("Feb 2024")],
+            &[Some("İ 2024"), Some("i\u{307} 2024")],
+        ] {
+            let source = Series::new("text".into(), values);
+            for width in [0_u32, 1, 2, 4] {
+                let mut bad = valid.clone();
+                bad[offset..offset + 4].copy_from_slice(&width.to_le_bytes());
+                check_stages(&source, &bad, 1, Some("invalid prepared format"));
+            }
+            check_stages(&source, &valid, 1, None);
+        }
+    }
+
+    #[test]
+    fn locale_word_domains_are_checked_before_rows_in_both_stages() {
+        use std::collections::HashMap;
+
+        let templates = HashMap::from([("r".to_owned(), "%I %p".to_owned())]);
+        let mut plan = Format::compile(
+            "%r".chars().map(u32::from).collect(),
+            Some(&templates),
+            UnicodeVersion::V17_0,
+        )
+        .unwrap();
+        plan.set_system_words(HashMap::from([('p', vec![("PM".into(), 1)])]));
+        let valid = plan.encode().unwrap();
+        // One group with one two-codepoint word ends in width and value.
+        let key = valid.len() - 28;
+        let value = valid.len() - 4;
+        assert_eq!(&valid[key..key + 4], &u32::from('p').to_le_bytes());
+        for values in [&[][..], &[None, None], &[Some("11 PM")]] {
+            let source = Series::new("text".into(), values);
+            for (code, number) in [
+                ('p', 2_i32),
+                ('p', -1),
+                ('b', 0),
+                ('B', 13),
+                ('a', -1),
+                ('A', 7),
+                ('x', 1),
+                ('Z', 1),
+            ] {
+                let mut bad = valid.clone();
+                bad[key..key + 4].copy_from_slice(&u32::from(code).to_le_bytes());
+                bad[value..].copy_from_slice(&number.to_le_bytes());
+                check_stages(&source, &bad, 1, Some("invalid prepared format"));
+            }
+            check_stages(&source, &valid, 1, None);
         }
     }
 
     #[test]
     fn malformed_format_is_rejected_at_schema_and_execution_for_empty_and_matching_columns() {
-        let field = |code| json!({"Field": {"code": code, "system": false, "tail": 0}});
-        let unicode = UnicodeVersion::V17_0;
-        for steps in [
-            json!([field("?")]),
-            json!([field("h")]),
-            json!([field("Y"), field("Y")]),
-        ] {
-            let schema = output_field(
-                &[Field::new("text".into(), DataType::String)],
-                options(steps.clone()),
-                unicode,
-            );
-            assert!(
-                schema
-                    .unwrap_err()
-                    .to_string()
-                    .contains("invalid prepared format")
-            );
-            for values in [&[][..], &["2024"][..]] {
-                let series = Series::new("text".into(), values);
-                let result = pldt_parse(&[series], options(steps.clone()), unicode);
-                assert!(
-                    result
-                        .unwrap_err()
-                        .to_string()
-                        .contains("invalid prepared format")
-                );
+        let valid = program("%Y-%m-%d");
+        // Final seven-byte field precedes the empty vocabulary count.
+        let field = valid.len() - 11;
+        for values in [&[][..], &["2024-01-02"][..]] {
+            let source = Series::new("text".into(), values);
+            let reject =
+                |bytes: &[u8]| check_stages(&source, bytes, 1, Some("invalid prepared format"));
+            for end in 0..valid.len() {
+                reject(&valid[..end]);
             }
+            reject(br#"{"steps":[]}"#);
+            reject(&[valid.as_slice(), &[0]].concat());
+            for (offset, value) in [
+                (0, 0),
+                (4, 2),
+                (5, 2),
+                (field, 255),
+                (field + 1, b'?'),
+                (field + 1, b'h'),
+                (field + 1, b'Y'),
+                (field + 2, 2),
+                (field + 3, 1),
+            ] {
+                let mut bad = valid.clone();
+                bad[offset] = value;
+                reject(&bad);
+            }
+            let mut nul = valid.clone();
+            nul[field + 1] = 0;
+            check_stages(
+                &source,
+                &nul,
+                1,
+                Some(r"invalid prepared format: unsupported strptime directive %\0"),
+            );
+            check_stages(&source, &valid, 2, Some("version"));
+            check_stages(&source, &valid, 1, None);
         }
     }
 }

@@ -1,5 +1,8 @@
 # PLDT与Delta纳秒升级最终讨论决定
 
+> 冻结历史行为契约原件，不作现行代码组织范本。文中“当前”指批准当时。
+> 后续决定的覆盖范围见[决定索引](decisions/README.md)。
+
 定稿日期：2026-10-30。**全部14板块／60主项已确认；PL-Q01—PL-Q06均已收口。Delta完整纳秒方案、U1／U2／U3及D01.O1—O4全部纳入本文件。总项目预算72有效小时。当前只完成讨论定稿，未启动实施、构建、性能采集或发行；公开采用版本仍为0.2.0b2。**
 
 ## 0. 唯一正文、适用范围与使用指令
@@ -2981,7 +2984,7 @@ pyi、运行signature／英文docstring、Delta四指南、Pydt/Pddt受影响typ
 |Pddt|native与动态操作数／unit／NaT／owner／最终包装|Pydt逐行中转、微秒核后拼ns|
 |未来Pldt／插件|Polars原生列／validity／schema／owned参数与输出|pandas强依赖、Object worker、隐式collect|
 
-既有37入口／43声明的逐名账本保持：[source-inventory.json](../tasks/evidence/pldt-discussion-decisions-20261029/G01/nano-full-scheme-main/source-inventory.json)。必须包括__new__/__init__/from_relativedelta/to_timedelta/apply_many、下列属性、__add__/__radd__/__sub__/__rsub__/__neg__/__abs__/__eq__/__ne__/__bool__/__repr__/__hash__、__getstate__/__setstate__/__reduce__/__reduce_ex__/__copy__/__deepcopy__及实际槽，不以组名代替逐入口验收。
+既有37入口／43声明的逐名账本保持：source-inventory.json（归档原件 `G01/nano-full-scheme-main/source-inventory.json`）。必须包括__new__/__init__/from_relativedelta/to_timedelta/apply_many、下列属性、__add__/__radd__/__sub__/__rsub__/__neg__/__abs__/__eq__/__ne__/__bool__/__repr__/__hash__、__getstate__/__setstate__/__reduce__/__reduce_ex__/__copy__/__deepcopy__及实际槽，不以组名代替逐入口验收。
 
 |属性角色|完整新版只读属性|
 |---|---|
@@ -4133,9 +4136,9 @@ PLDT核心组合在计时前按上述八个不重叠成本族分组，族内场�
 
 ## 附录B 入口、参数与证据覆盖
 
-- 本文件[附录C统一执行模式表](#pldt-interface-modes)完整归并原Pddt130声明／126不同入口及PLDT薄出口；[旧接口导航](PLDT接口执行模式讨论表-20261029.md)仅链接本文件，不另维护规则。原完整参数／重载盘点及源码锚点保留在[逐入口映射](../tasks/evidence/pldt-design-research-20261029/Pddt接口逐项映射.md)和同目录interface-inventory.json／pddt-interface-coverage.json；实施时按本文件批准的新参数与名字更新跟踪，不能拿历史签名覆盖最终合同。
-- Delta原37不同入口／43声明及新增ns角色，以[原入口盘点](../tasks/evidence/pldt-discussion-decisions-20261029/G01/nano-full-scheme-main/source-inventory.json)核漏；GN11列全协议与属性，GN10覆盖实际native slot／descriptor。公开签名、原位置参数、合法来源／方向和所有独立快路须逐项有测试归属。
-- [本次冻结与归并证据](../tasks/evidence/pldt-final-decisions-consolidation-20261030/)保存输入原件及SHA、逐段处理、60项／Q／Delta映射、冲突处理、文档核验和受保护文件读回。原PLDT研究、29项归并、逐次Q确认、两份Delta原稿及所有探针／负面原始记录不覆盖。
+- 本文件[附录C统一执行模式表](#pldt-interface-modes)完整归并原Pddt130声明／126不同入口及PLDT薄出口；旧接口导航（归档原件 `PLDT接口执行模式讨论表-20261029.md`）仅链接本文件，不另维护规则。原完整参数／重载盘点及源码锚点保留在逐入口映射（归档原件 `Pddt接口逐项映射.md`）和同目录interface-inventory.json／pddt-interface-coverage.json；实施时按本文件批准的新参数与名字更新跟踪，不能拿历史签名覆盖最终合同。
+- Delta原37不同入口／43声明及新增ns角色，以原入口盘点（归档原件 `G01/nano-full-scheme-main/source-inventory.json`）核漏；GN11列全协议与属性，GN10覆盖实际native slot／descriptor。公开签名、原位置参数、合法来源／方向和所有独立快路须逐项有测试归属。
+- 本次冻结与归并证据（归档原件 `pldt-final-decisions-consolidation-20261030`）保存输入原件及SHA、逐段处理、60项／Q／Delta映射、冲突处理、文档核验和受保护文件读回。原PLDT研究、29项归并、逐次Q确认、两份Delta原稿及所有探针／负面原始记录不覆盖。
 - 旧Pddt最终行为决定、b2依赖／发行决定及根AGENTS仍按第0节明确范围适用；不能把未改变的成熟外部协议变成这次新增限制。日期数据、状态、构造、查询、格式输入／输出和原生完整委托分别按自身角色验收。
 - 最终实施计划必须给每个主项及关联GN／O／U写出任务、明确目标、独立预期、实际源码、测试、安装产物和采用证据的对应；全部60讨论通过仅代表合同完整，不代表功能已实现或验收完成。
 

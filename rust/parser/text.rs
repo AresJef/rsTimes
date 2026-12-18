@@ -37,10 +37,8 @@ pub(crate) const UNICODE: UnicodeVersion = if cfg!(Py_3_15) {
     UnicodeVersion::V17_0
 } else if cfg!(Py_3_14) {
     UnicodeVersion::V16_0
-} else if cfg!(Py_3_13) {
-    UnicodeVersion::V15_1
 } else {
-    UnicodeVersion::V15_0
+    UnicodeVersion::V15_1
 };
 
 pub(crate) struct TextView<'a> {

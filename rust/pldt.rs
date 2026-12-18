@@ -15,7 +15,11 @@ mod iso;
 mod operations;
 mod output;
 mod periods;
-#[allow(missing_docs, unsafe_op_in_unsafe_fn)] // Official plugin macro emits the C ABI.
+#[allow(
+    missing_docs,
+    unsafe_op_in_unsafe_fn,
+    reason = "pyo3-polars generates undocumented C ABI exports with unsafe operations in their bodies"
+)]
 mod plugins;
 mod queries;
 mod range;

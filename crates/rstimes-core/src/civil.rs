@@ -4,6 +4,8 @@
 //! and final-container validation stay at their respective boundaries.
 
 use crate::delta::value::{AbsoluteField as Field, DeltaValue, NS_PER_DAY};
+use crate::epoch::Unit;
+use crate::parser::fields::{Fields, Policy, Precision};
 
 const OVERFLOW: &str = "integer overflow in Delta date arithmetic";
 
@@ -20,12 +22,119 @@ pub struct CivilNs {
     pub clock_ns: u64,
 }
 
+/// Decode a validated ordinal and clock without scaling wide epoch microseconds.
+#[inline]
+pub fn microsecond_fields(ordinal: i64, clock: i64) -> Result<[i64; 7], &'static str> {
+    let [y, m, d] = crate::calendar::from_ordinal(ordinal)?;
+    Ok([
+        y,
+        m,
+        d,
+        clock / 3_600_000_000,
+        clock / 60_000_000 % 60,
+        clock / 1_000_000 % 60,
+        clock % 1_000_000,
+    ])
+}
+
+/// Ordinary text preserves declared fractional precision even for a zero tail.
+/// Completed i32 years fit within 7e16 seconds. Widen only for nanoseconds.
+#[inline]
+pub fn text_coordinates<P: Policy>(
+    completed: [i32; 7],
+    fields: &Fields<P>,
+) -> Result<(i128, Unit), &'static str> {
+    let fraction = &fields.fraction;
+    let [y, m, d, h, minute, s, us] = completed.map(i64::from);
+    if !(1..=12).contains(&m) {
+        return Err("parsed date is outside the supported calendar range");
+    }
+    let days = crate::calendar::ordinal(y, m, d) - 719_163;
+    let seconds = days * 86_400 + h * 3600 + minute * 60 + s;
+    let ns =
+        i128::from(seconds) * 1_000_000_000 + i128::from(us * 1000 + i64::from(fraction.tail()));
+    Ok((
+        ns,
+        if fraction.has_nanos() {
+            Unit::Nanosecond
+        } else {
+            Unit::Microsecond
+        },
+    ))
+}
+
+/// Compute an exact signed tick displacement, leaving wider cancellations to the caller.
+pub fn fixed_span_tick_delta(span_ns: i128, unit: Unit, sign: i128) -> Option<i64> {
+    let scale = unit.nanos();
+    if span_ns % scale != 0 {
+        return None;
+    }
+    i64::try_from((span_ns / scale).checked_mul(sign)?).ok()
+}
+
+/// Apply a prepared whole-hour shift at a fixed offset. Finer ticks cancel
+/// unchanged, including when the offset is a fraction of a source tick.
+#[inline]
+pub fn apply_fixed_hours_tick(
+    tick: i64,
+    unit: Unit,
+    offset_us: i64,
+    fields: &DeltaValue,
+    hours: i64,
+    sign: i64,
+) -> Result<i64, &'static str> {
+    // Split at the source resolution before adding the offset. The remainder
+    // is under an hour, so converting it to ns never scales the whole epoch.
+    let per_hour = unit.ticks_per_second() as i64 * 3600;
+    let mut wall_hour = tick.div_euclid(per_hour);
+    if offset_us != 0 {
+        let remainder = tick.rem_euclid(per_hour) * unit.nanos() as i64;
+        wall_hour += offset_us.div_euclid(3_600_000_000);
+        wall_hour += (remainder + offset_us.rem_euclid(3_600_000_000) * 1000) / 3_600_000_000_000;
+    }
+    // Even seconds at either i64 endpoint plus an i64 us offset use < 2^47 days.
+    let source_day = wall_hour.div_euclid(24);
+    let [y, m, d] = crate::calendar::from_ordinal(source_day + 719_163)?;
+    let hour = wall_hour.rem_euclid(24);
+    let (output, _) =
+        crate::calendar::apply_hours(fields, [y, m, d, hour, 0, 0, 0], sign, true, hours)?;
+    // A final ordinal outside i64 cannot fit even a seconds container.
+    let day = crate::calendar::checked_ordinal_valid(output[0], output[1], output[2])
+        .map_err(|_| "date is outside the requested unit; explicitly choose a coarser unit")?;
+    let days = i128::from(day) - 719_163 - i128::from(source_day);
+    (days * 24 + i128::from(output[3] - hour))
+        .checked_mul(i128::from(per_hour))
+        .and_then(|delta| i128::from(tick).checked_add(delta))
+        .and_then(|v| i64::try_from(v).ok())
+        .ok_or("date is outside the requested unit; explicitly choose a coarser unit")
+}
+
+/// Round a normalized clock once to even microseconds and return its day carry.
+#[inline]
+pub fn rounded_clock(clock: u64) -> (bool, u64) {
+    let quotient = clock / 1000;
+    let remainder = clock % 1000;
+    let micros =
+        quotient + u64::from(remainder > 500 || (remainder == 500 && !quotient.is_multiple_of(2)));
+    if micros == 86_400_000_000 {
+        (true, 0)
+    } else {
+        (false, micros)
+    }
+}
+
 /// Assemble validated civil fields into a wide epoch coordinate. No Python
 /// capacity, timezone interpretation or final-unit rounding belongs here.
 #[inline]
 pub fn fields_nanos(fields: [i64; 7], tail: i64) -> Result<i128, &'static str> {
     let [year, month, day, hour, minute, second, microsecond] = fields;
-    let ordinal = crate::calendar::checked_ordinal(year, month, day)?;
+    // Days 1..=28 fit every month. Other values still need the calendar
+    // clamp, including a zero day in an independently supplied plugin default.
+    let ordinal = if (1..=28).contains(&day) {
+        crate::calendar::checked_ordinal_valid(year, month, day)?
+    } else {
+        crate::calendar::checked_ordinal(year, month, day)?
+    };
     Ok((i128::from(ordinal) - 719_163) * NS_PER_DAY
         + ((i128::from(hour) * 60 + i128::from(minute)) * 60 + i128::from(second)) * 1_000_000_000
         + i128::from(microsecond) * 1000
@@ -292,18 +401,13 @@ pub fn apply(value: &DeltaValue, input: CivilNs, sign: i64) -> Result<CivilNs, &
 /// Project an exact clock to microseconds once, with ties to the full even tick.
 /// A day contains an even number of microseconds, so clock parity is sufficient.
 pub fn project_microseconds(mut value: CivilNs) -> Result<[i64; 7], &'static str> {
-    let clock = value.clock_ns;
-    let quotient = clock / 1000;
-    let remainder = clock % 1000;
-    let mut micros =
-        quotient + u64::from(remainder > 500 || (remainder == 500 && !quotient.is_multiple_of(2)));
-    if micros == 86_400_000_000 {
+    let (carry, micros) = rounded_clock(value.clock_ns);
+    if carry {
         (value.year, value.month, value.day) = from_ordinal(
             ordinal(value.year, value.month, value.day)?
                 .checked_add(1)
                 .ok_or(OVERFLOW)?,
         )?;
-        micros = 0;
     }
     Ok([
         i64::try_from(value.year).map_err(|_| OVERFLOW)?,
@@ -314,6 +418,50 @@ pub fn project_microseconds(mut value: CivilNs) -> Result<[i64; 7], &'static str
         (micros / 1_000_000 % 60) as i64,
         (micros % 1_000_000) as i64,
     ])
+}
+
+/// Apply a canonical calendar delta to a local coordinate.
+pub fn apply_wall_delta(value: &DeltaValue, wall: i128, sign: i64) -> Result<i128, &'static str> {
+    // Split the native nanosecond domain without wide division. Coarser
+    // containers and large offsets still use the full signed coordinate.
+    let (days, clock_ns) = if let Ok(ns) = i64::try_from(wall) {
+        (
+            i128::from(ns.div_euclid(NS_PER_DAY as i64)),
+            ns.rem_euclid(NS_PER_DAY as i64) as u64,
+        )
+    } else {
+        (
+            wall.div_euclid(NS_PER_DAY),
+            wall.rem_euclid(NS_PER_DAY) as u64,
+        )
+    };
+    let (year, month, day) = from_ordinal(days + 719_163)?;
+    let result = apply(
+        value,
+        CivilNs {
+            year,
+            month,
+            day,
+            clock_ns,
+        },
+        sign,
+    )?;
+    // apply already resolved inherited month ends and weekday adjustment.
+    let ordinal = if let Ok(year) = i64::try_from(result.year)
+        && let Ok(day) = crate::calendar::checked_ordinal_valid(
+            year,
+            i64::from(result.month),
+            i64::from(result.day),
+        ) {
+        i128::from(day)
+    } else {
+        ordinal(result.year, result.month, result.day)?
+    };
+    ordinal
+        .checked_sub(719_163)
+        .and_then(|value| value.checked_mul(NS_PER_DAY))
+        .and_then(|value| value.checked_add(i128::from(result.clock_ns)))
+        .ok_or("Delta result exceeds native calendar range")
 }
 
 #[cfg(test)]

@@ -133,7 +133,7 @@ pub(crate) fn index_integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
         return converted_integer(value);
     }
     // No callback exists in this case; this is our unsupported-input error.
-    if unsafe { pyo3::ffi::PyIndex_Check(value.as_ptr()) == 0 } {
+    if !crate::py_ffi::has_index(value) {
         return Err(crate::error_context::type_error("an integer is required"));
     }
     index_protocol_integer(value)
@@ -142,7 +142,7 @@ pub(crate) fn index_integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
 /// Run an already-proven index protocol once and preserve its original failure.
 #[inline]
 fn index_protocol_integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
-    // SAFETY: the live input is borrowed under the GIL. PyNumber_Index returns
+    // SAFETY: the live input is borrowed while attached. PyNumber_Index returns
     // a new owned integer or an exception; Bound takes that ownership exactly once.
     let integer = unsafe {
         Bound::from_owned_ptr_or_err(value.py(), pyo3::ffi::PyNumber_Index(value.as_ptr()))
@@ -158,9 +158,10 @@ fn index_protocol_integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
 /// Propagates conversion errors and rejects inputs outside signed 64-bit range.
 #[inline(always)]
 pub(crate) fn converted_integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
-    // SAFETY: the caller qualified this live value as an integer under the GIL.
+    // SAFETY: the caller qualified this live value as an integer while attached.
     // The public API checks signed 64-bit range without reading private payloads.
     let number = unsafe { pyo3::ffi::PyLong_AsLongLong(value.as_ptr()) };
+    // SAFETY: still attached to the same thread state immediately after conversion.
     if number == -1 && unsafe { !pyo3::ffi::PyErr_Occurred().is_null() } {
         let error = crate::error_context::fetch(value.py());
         if error.is_instance_of::<PyOverflowError>(value.py()) {

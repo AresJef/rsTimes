@@ -1,6 +1,6 @@
 //! Shared nanosecond parser result, before Python datetime/array construction.
 use crate::parser::Truth;
-use crate::parser::fields::{Fields, Iso, Lenient, Nano, Policy, Precision, Strict};
+use crate::parser::fields::{Fields, Iso, Lenient, Nano, Policy, Strict};
 
 use polars::prelude::TimeUnit;
 use pyo3::prelude::*;
@@ -121,19 +121,14 @@ fn from_fields<P: Policy>(
     if let Some(region) = region.filter(|zone| zone.fixed_offset_us.is_none()) {
         return from_region_fields(py, f, region, default, parsed.default_date);
     }
-    let [y, m, d, h, minute, s, us] = crate::parser::complete(f, parsed.default_date)?;
-    if !(1..=12).contains(&m) || d < 1 {
+    let completed = crate::parser::complete(f, parsed.default_date)?;
+    if completed[2] < 1 {
         return Err(crate::error_context::value_error(
             "parsed date is outside the supported calendar range",
         ));
     }
-    let days = crate::calendar::ordinal(i64::from(y), i64::from(m), i64::from(d)) - 719_163;
-    // Completed years are signed32, so even the widest Gregorian date uses
-    // fewer than7e16 whole seconds. Keep that exact calendar work native-width,
-    // and widen only once for ns; this does not impose an int64 tick capacity.
-    let seconds = days * 86_400 + i64::from(h) * 3600 + i64::from(minute) * 60 + i64::from(s);
-    let mut ns = i128::from(seconds) * 1_000_000_000
-        + i128::from(i64::from(us) * 1000 + i64::from(f.fraction.tail()));
+    let (mut ns, unit) =
+        crate::civil::text_coordinates(completed, f).map_err(crate::error_context::value_error)?;
     let zone = if let Some(region) = region {
         // Only a configuration-time proof reaches this branch. Retain the
         // actual zone identity for array consumers, without a date carrier.
@@ -156,11 +151,7 @@ fn from_fields<P: Policy>(
     };
     Ok(Parsed {
         nanos: ns,
-        unit: if f.fraction.has_nanos() {
-            Unit::Nanosecond
-        } else {
-            Unit::Microsecond
-        },
+        unit,
         zone,
     })
 }
@@ -185,28 +176,15 @@ fn from_region_fields<P: Policy>(
             .call_method0("utcoffset")
             .map_err(crate::error_context::external)?,
     )?;
-    let [y, m, d, h, minute, s, us] = values.map(i64::from);
-    let days = crate::calendar::ordinal(y, m, d) - 719_163;
-    let mut nanos = (((i128::from(days) * 24 + i128::from(h)) * 60 + i128::from(minute)) * 60
-        + i128::from(s))
-        * 1_000_000_000
-        + i128::from(us) * 1000
-        + i128::from(f.fraction.tail());
+    let (mut nanos, unit) =
+        crate::civil::text_coordinates(values, f).map_err(crate::error_context::value_error)?;
     let zone = if let Some(offset) = offset {
         nanos -= i128::from(offset) * 1000;
         Zone::Object(crate::parser::zones::object(py, region)?.clone().unbind())
     } else {
         Zone::Naive
     };
-    Ok(Parsed {
-        nanos,
-        unit: if f.fraction.has_nanos() {
-            Unit::Nanosecond
-        } else {
-            Unit::Microsecond
-        },
-        zone,
-    })
+    Ok(Parsed { nanos, unit, zone })
 }
 
 /// Prepare text options once; all grammar work keeps native integer fields.
@@ -698,7 +676,10 @@ impl<'py> IntoPyObject<'py> for EpochInteger {
 /// >>> parse_to_epoch("10000-01-02", "ns") > 2**63
 /// True
 #[pyfunction]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "PyO3 binds each public parse_to_epoch option to a separate argument"
+)]
 #[pyo3(signature=(dtobj,unit=EpochUnit::Known(Unit::Microsecond),default=None,yearfirst=None,dayfirst=None,ignoretz=Truth(false),isoformat=Truth(true),strict=Truth(false),cfg=None,*,input_unit=EpochUnit::Known(Unit::Second)), text_signature="(dtobj, unit='us', default=None, yearfirst=None, dayfirst=None, ignoretz=False, isoformat=True, strict=False, cfg=None, *, input_unit='s')")]
 fn parse_to_epoch(
     dtobj: &Bound<'_, PyAny>,

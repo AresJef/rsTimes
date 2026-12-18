@@ -241,7 +241,7 @@ fn absolute_input(value: &Bound<'_, PyAny>, index: usize) -> PyResult<i64> {
     // Qualify the public role before conversion. A genuine index callback still
     // runs once and keeps its original exception; unsupported inputs get the
     // established field-specific explanation rather than a generic cast error.
-    if unsafe { pyo3::ffi::PyIndex_Check(value.as_ptr()) == 0 } {
+    if !crate::py_ffi::has_index(value) {
         return Err(crate::error_context::type_error(format!(
             "{} must be an integer or None",
             NAMES[index]
@@ -470,6 +470,7 @@ fn small_keywords<const COUNT: usize>(kwargs: &Bound<'_, PyDict>) -> Option<PyRe
         let index = if let Some(index) = names.iter().position(|name| name.as_ptr() == key) {
             index
         } else {
+            // SAFETY: PyDict_Next succeeded and kwargs still owns this key.
             let key = unsafe { Borrowed::from_ptr(py, key) };
             let text = match key.cast::<PyString>() {
                 Ok(text) => text,
@@ -487,25 +488,20 @@ fn small_keywords<const COUNT: usize>(kwargs: &Bound<'_, PyDict>) -> Option<PyRe
             };
             index
         };
-        let floating = unsafe {
-            if pyo3::ffi::Py_TYPE(value) == std::ptr::addr_of_mut!(pyo3::ffi::PyLong_Type) {
-                false
-            } else if pyo3::ffi::PyLong_Check(value) != 0 {
-                if pyo3::ffi::PyBool_Check(value) != 0 {
-                    return None;
-                }
-                false
-            } else {
-                true
-            }
-        };
-        let scale = if floating {
-            if unsafe { pyo3::ffi::PyFloat_Check(value) } == 0 {
+        // SAFETY: PyDict_Next succeeded. kwargs owns this value throughout
+        // this callback-free qualification on the conventional build.
+        let item = unsafe { Borrowed::from_ptr(py, value) };
+        let scale = if crate::py_ffi::exact_long(&item) {
+            None
+        } else if crate::py_ffi::is_long(&item) {
+            if crate::py_ffi::is_bool(&item) {
                 return None;
             }
+            None
+        } else if crate::py_ffi::is_float(&item) {
             Some(coefficient(index)?)
         } else {
-            None
+            return None;
         };
         *entry = (index, value, scale);
     }

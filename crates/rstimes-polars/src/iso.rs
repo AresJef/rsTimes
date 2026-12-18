@@ -1,5 +1,5 @@
 //! Strict ISO text shares the scalar grammar and native final assembly.
-use super::finish::{Failure, Kind, Rows};
+use super::finish::{Failure, Kind, Rows, read_strings};
 use super::input::optional_factory_unit as selected;
 use super::zones::Policies;
 use crate::epoch::Unit;
@@ -36,18 +36,17 @@ pub fn read(
             error.to_string(),
         )
     })?;
+    let zone = parsed
+        .offset
+        .map(|offset| rows.offset(offset))
+        .transpose()?;
     if expression && target.is_none() && parsed.offset.is_some() {
         return Err(Failure::new(
             Kind::Value,
             "ISO text Expr containing a source timezone requires an explicit tz",
         ));
     }
-    let zone = parsed
-        .offset
-        .map(|offset| rows.offset(offset))
-        .transpose()?
-        .unwrap_or(0);
-    rows.push(parsed.nanos, zone, false, parsed.unit);
+    rows.push(parsed.nanos, zone.unwrap_or(0), false, parsed.unit);
     Ok(())
 }
 /// Produce the typed date result from a native source column.
@@ -60,36 +59,45 @@ pub fn column(
     unicode: UnicodeVersion,
 ) -> Result<Series, Failure> {
     let mut rows = Rows::new(Unit::Second);
+    rows.reserve(source.len())?;
+    fill(&mut rows, source, expression, target, unicode)?;
+    rows.finish(source.name().clone(), unit, target, policy, false)
+}
+
+fn fill(
+    rows: &mut Rows,
+    source: &Series,
+    expression: bool,
+    target: Option<&Zone>,
+    unicode: UnicodeVersion,
+) -> Result<(), Failure> {
     match source.dtype() {
         DataType::Null => {
             for _ in 0..source.len() {
                 rows.missing();
             }
+            Ok(())
         }
         DataType::String => {
             let mut scratch = Vec::new();
-            for (row, value) in source
+            let values = source
                 .str()
-                .map_err(|error| Failure::new(Kind::Type, error.to_string()))?
-                .iter()
-                .enumerate()
-            {
+                .map_err(|error| Failure::new(Kind::Type, error.to_string()))?;
+            read_strings(values, |row, value| {
                 if let Some(value) = value.filter(|value| !super::text::missing(value)) {
                     let view = Utf8View::new(value, &mut scratch, unicode);
-                    read(&mut rows, &view, expression, target).map_err(|error| error.at(row))?;
+                    read(rows, &view, expression, target).map_err(|error| error.at(row))?;
                 } else {
                     rows.missing();
                 }
-            }
+                Ok(())
+            })
         }
-        _ => {
-            return Err(Failure::new(
-                Kind::Type,
-                "fromisoformat requires ISO String or Null input; it does not convert dates or numbers to text",
-            ));
-        }
+        _ => Err(Failure::new(
+            Kind::Type,
+            "fromisoformat requires ISO String or Null input; it does not convert dates or numbers to text",
+        )),
     }
-    rows.finish(source.name().clone(), unit, target, policy, false)
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {

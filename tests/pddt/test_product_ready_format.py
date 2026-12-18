@@ -23,12 +23,7 @@ def test_format_subclass_has_same_admission_on_system_and_fraction_paths(factory
     values = {"empty": [], "missing": [None], "valid": [stamp], "mixed": [stamp, None]}[shape]
     result = Pddt(values, unit="ns", name="stamp").strftime(factory(fmt))
     assert result.name == "stamp"
-    if fmt in ("%Y", "", "%%f"):
-        standard = pd.DatetimeIndex([pd.Timestamp(value) if value is not None else pd.NaT
-                                     for value in values]).strftime(fmt)
-        assert result.dtype == standard.dtype
-    else:
-        assert result.dtype == object
+    assert result.dtype == pd.DatetimeIndex([]).strftime("%Y").dtype
     assert len(result) == len(values)
     for value, output in zip(values, result):
         if value is None:

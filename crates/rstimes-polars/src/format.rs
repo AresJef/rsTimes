@@ -101,7 +101,13 @@ pub fn render_native(
                 return Ok(());
             };
             let (wall, offset, name) = fields(instant)?;
-            plan.render_into(wall, digits, offset, name.as_deref(), &mut text)?;
+            plan.render_into(
+                wall,
+                digits,
+                offset.map(|s| i64::from(s) * 1_000_000),
+                name.as_deref(),
+                &mut text,
+            )?;
             // The builder copies the bytes before the call-local scratch is reused.
             output.append_value(text.as_str());
             Ok(())

@@ -7,6 +7,14 @@ use crate::range_generate::Inclusive;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDelta, PyDict, PyTzInfo};
 
+type NativeRangeOutput<'py> = (
+    Bound<'py, PyBytes>,
+    &'static str,
+    Py<PyAny>,
+    usize,
+    usize,
+    bool,
+);
 type RangeOutput<'py> = (Bound<'py, PyBytes>, &'static str, Py<PyAny>, usize, usize);
 
 fn integer(props: &Bound<'_, PyDict>, key: &str, default: i64) -> PyResult<i64> {
@@ -203,18 +211,15 @@ fn endpoint_utc(
 }
 
 fn validate_endpoint_unit(ns: i128, unit: Unit) -> PyResult<()> {
-    if ns.rem_euclid(unit.nanos()) != 0 {
-        return Err(crate::error_context::value_error(
+    match crate::precision::unit_tick(ns, unit, false) {
+        Ok(tick) if tick != i64::MIN => Ok(()),
+        Err(crate::precision::TickError::Precision) => Err(crate::error_context::value_error(
             "endpoint cannot be preserved at the requested unit; choose a finer unit",
-        ));
-    }
-    let tick = ns.div_euclid(unit.nanos());
-    if tick <= i128::from(i64::MIN) || tick > i128::from(i64::MAX) {
-        return Err(crate::error_context::overflow(
+        )),
+        _ => Err(crate::error_context::overflow(
             "endpoint is outside the requested unit; choose a coarser unit",
-        ));
+        )),
     }
-    Ok(())
 }
 
 #[pyfunction]
@@ -240,7 +245,7 @@ fn _pddt_range<'py>(
     isoformat: bool,
     strict: bool,
     cfg: Option<&Bound<'py, PyAny>>,
-) -> PyResult<RangeOutput<'py>> {
+) -> PyResult<NativeRangeOutput<'py>> {
     let calendar = plan
         .as_ref()
         .is_some_and(|p| !matches!(p.frequency.kind, Kind::Fixed(_)));
@@ -263,7 +268,30 @@ fn _pddt_range<'py>(
         minimum_unit,
     )?;
     let target = (!inputs.zone.bind(py).is_none()).then(|| inputs.zone.bind(py));
-    _pddt_range_sequence(
+    // The monthly boundary cursor emits consecutive calendar ends. Only
+    // an unzoned, untrimmed forward sequence preserves those exact ticks.
+    let month_end = start.is_some()
+        && end.is_none()
+        && periods.is_some()
+        && !normalize
+        && target.is_none()
+        && inputs.unit == Unit::Microsecond
+        && plan.as_ref().is_some_and(|plan| {
+            let frequency = &plan.frequency;
+            frequency.n == 1
+                && !frequency.normalize
+                && frequency.offset == 0
+                && matches!(
+                    frequency.kind,
+                    Kind::Boundary {
+                        stride: 1,
+                        start: false,
+                        business: false,
+                        ..
+                    }
+                )
+        });
+    let (data, unit, zone, left, right) = _pddt_range_sequence(
         py,
         inputs.coordinates[0],
         inputs.coordinates[1],
@@ -275,7 +303,9 @@ fn _pddt_range<'py>(
         inclusive,
         inputs.known[0],
         inputs.known[1],
-    )
+    )?;
+    let month_end_proved = month_end && left == 0 && right == 0 && unit == "us";
+    Ok((data, unit, zone, left, right, month_end_proved))
 }
 
 #[pyclass(frozen, name = "_PddtRangeEndpoints")]
@@ -427,7 +457,7 @@ fn prepare_endpoints<'py>(
         let endpoint_policy = policy.endpoint(i == 1);
         let fresh_local = !source.instant && (source.zone == 0 || same);
         let mut utc = None;
-        let mut wall = if fresh_local {
+        let wall = if fresh_local {
             ns
         } else {
             let value = if source.instant {
@@ -447,46 +477,30 @@ fn prepare_endpoints<'py>(
                 super::zones::utc_wall(value, selected_object.bind(py), None)?
             }
         };
-        if normalize {
-            wall = wall.div_euclid(super::common::NS_DAY) * super::common::NS_DAY;
-            utc = None;
-        }
-        let coordinate = if calendar {
-            wall
-        } else if let Some(utc) = utc {
-            utc
-        } else if let Some(offset) = selected_fixed {
-            wall.checked_sub(i128::from(offset) * 1000)
-                .ok_or_else(|| crate::error_context::overflow("range offset overflow"))?
-        } else {
-            endpoint_utc(py, wall, &selected, &endpoint_policy, selected_unit)?
-        };
-        if let Some(unit) = requested {
-            // Validate every supplied endpoint, even if rolling, inclusive or
-            // an empty range omits it. Calendar generation retains wall fields;
-            // unit precision belongs to the stored instant after localization.
-            let stored = if calendar {
-                if let Some(utc) = utc {
-                    utc
-                } else if let Some(offset) = selected_fixed {
+        let (coordinate, known_instant) = crate::range_generate::endpoint(
+            wall,
+            utc,
+            normalize,
+            calendar,
+            requested,
+            |wall| {
+                if let Some(offset) = selected_fixed {
                     wall.checked_sub(i128::from(offset) * 1000)
-                        .ok_or_else(|| crate::error_context::overflow("range offset overflow"))?
+                        .map(|value| (value, false))
+                        .ok_or_else(|| crate::error_context::overflow("range offset overflow"))
                 } else {
-                    let value = endpoint_utc(py, wall, &selected, &endpoint_policy, unit)?;
-                    utc = Some(value);
-                    value
+                    endpoint_utc(py, wall, &selected, &endpoint_policy, selected_unit)
+                        .map(|value| (value, true))
                 }
-            } else {
-                coordinate
-            };
-            validate_endpoint_unit(stored, unit).map_err(|error| {
-                crate::error_context::argument(py, error, "Pddt.date_range", name, input)
-            })?;
-        }
+            },
+            |stored, unit| {
+                validate_endpoint_unit(stored, unit).map_err(|error| {
+                    crate::error_context::argument(py, error, "Pddt.date_range", name, input)
+                })
+            },
+        )?;
         coordinates[i] = Some(coordinate);
-        if calendar {
-            known[i] = utc;
-        }
+        known[i] = known_instant;
     }
     Ok(Endpoints {
         coordinates,
@@ -550,10 +564,11 @@ fn _pddt_range_sequence<'py>(
         known_end,
     };
     if policy.is_scalar()
-        && match target {
-            None => true,
-            Some(zone) => zone.as_ptr() == PyTzInfo::utc(py)?.as_ptr(),
-        }
+        && (matches!(input.frequency.map(|f| &f.kind), Some(Kind::Fixed(_)))
+            || match target {
+                None => true,
+                Some(zone) => zone.as_ptr() == PyTzInfo::utc(py)?.as_ptr(),
+            })
         && let Some(range) = crate::range_generate::physical_range(&input, i64::MIN + 1)
     {
         Rows::check_capacity(range.len)?;

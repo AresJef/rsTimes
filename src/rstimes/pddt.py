@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from ._core import opcodes as _op
 from collections.abc import Hashable, Iterable
 import datetime as _dt
-from datetime import date, timezone
+from datetime import timezone
 from types import NotImplementedType
 from typing import (
     TYPE_CHECKING, Generic, Literal, Self, SupportsFloat, SupportsIndex, TypeVar,
@@ -14,14 +15,14 @@ from typing import (
 from zoneinfo import ZoneInfo, available_timezones
 
 import numpy as np
-from ._core.optional import require_pandas, loaded_polars, configure_pandas, _warn_dependency_version
+from ._core.optional import require_pandas, loaded_polars, configure_pandas, warn_pandas_version
 from .errors import _own_error, _external_error, _raise_argument_context
 
 if TYPE_CHECKING:
     import pandas as pd
 else:
     pd = require_pandas()
-_warn_dependency_version("pandas", pd.__version__)
+warn_pandas_version(pd)
 configure_pandas(pd)
 
 from ._native import (
@@ -39,7 +40,7 @@ from ._native import (
     _pddt_range_endpoints,
     _pddt_range_external,
 )
-from ._core.types import boolean as _boolean, is_text
+from ._core.types import boolean as _boolean, is_text, known_length as _size
 from ._core.formatting import prepare_format as _prepare_format
 from ._native import _strftime_prepare, _pddt_strftime
 from ._pddt.range import (
@@ -49,7 +50,6 @@ from ._pddt.range import (
 )
 from ._pddt.buffer import (
     snapshot_ticks as _snapshot_ticks,
-    pack_ticks as _pack_ticks,
     restore_ticks as _restore_ticks,
     date_ticks as _date_ticks,
 )
@@ -67,10 +67,25 @@ from ._core.localization import resolve_timezone as _timezone, local_timezone as
 
 from ._pddt.buffer import _localize_values, _utc_values, _wall_values
 from ._pddt.compat import _convert_aware_index, _date_array, _finish, _wrap
-from ._pddt.input import _NAIVE_DATETIME_UNITS, _UNITS, _combine_part, _outer, _policies, _prepare, _size, _unit
+from ._pddt.input import _NAIVE_DATETIME_UNITS, _UNITS, _combine_part, _outer, _policies, _prepare, _unit
 from ._pddt.ops import (
     _UNSET,
     _binary,
+    _NUMERIC_SECONDS,
+    _NUMERIC_MICROSECONDS,
+    _NUMERIC_ORDINAL,
+    _NUMERIC_TIMESTAMP,
+    _NUMERIC_TIMEDF,
+    _NUMERIC_UTC_TIMEDF,
+    _OBJECT_DATETIME,
+    _OBJECT_DATE,
+    _OBJECT_TIME,
+    _OBJECT_TIMETZ,
+    _OBJECT_TZNAME,
+    _OBJECT_ISOFORMAT,
+    _OBJECT_CTIME,
+    _OBJECT_MONTH_NAME,
+    _OBJECT_WEEKDAY_NAME,
     _calendar_query,
     _difference,
     _fields,
@@ -127,7 +142,7 @@ type _StoredSelection = SupportsIndex | str | None | Iterable[SupportsIndex | st
 _STORAGE_FRACTION_DIGITS = {"s": 0, "ms": 3, "us": 6, "ns": 9}
 
 if TYPE_CHECKING:
-    from ._backend_types import _PandasDateTicks, _PandasTicks
+    from ._backend_types import _PandasDateTicks
 
 
 _pddt_register(pd.NA, pd.NaT, _timezone)
@@ -691,7 +706,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
         """
         try:
             policy = _policies(ambiguous, nonexistent)
@@ -705,7 +720,17 @@ class Pddt(pd.DatetimeIndex):
             else:
                 if target is None:
                     return self
-                values = _localize_values(_utc_values(array), target, policy, "Pddt.tz_localize")
+                values = _utc_values(array)
+                if target is timezone.utc:
+                    from ._native import _PddtTicks
+
+                    # Bytes are an immutable owner or a fresh snapshot. Only a
+                    # native TickSpan proves the original slice can be reused.
+                    captured = _snapshot_ticks(values)
+                    if type(captured) is not _PddtTicks:
+                        values = _date_ticks(captured, array.unit)
+                else:
+                    values = _localize_values(values, target, policy, "Pddt.tz_localize")
             return _finish(type(self), values, zone=target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.tz_localize", "arguments", None)
@@ -745,7 +770,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
         """
         try:
             policy = _policies(ambiguous, nonexistent)
@@ -806,7 +831,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
         """
         try:
             naive = _boolean(naive, "Pddt.tz_switch", "naive")
@@ -1188,7 +1213,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt.html#reader-pddt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt.html#reader-pddt-datetime-source-zone
         """
         try:
             return _from_dates(cls, dt, size, tz, unit, name, ambiguous,
@@ -1236,7 +1261,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt.html#reader-pddt-numpy-date-input
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt.html#reader-pddt-numpy-date-input
         """
         try:
             return _from_dates(cls, dt64, size, tz, unit, name, ambiguous,
@@ -1678,6 +1703,7 @@ class Pddt(pd.DatetimeIndex):
             if freq is None and (start is None or end is None or periods is None):
                 freq = "D"
             plan, metadata, delegate = _range_frequency(freq)
+            month_end_proved = False
             if delegate:
                 if sum(x is not None for x in (start, end, periods)) != 2:
                     raise _own_error(ValueError("exactly two of start, end and periods are required with a frequency"))
@@ -1698,7 +1724,7 @@ class Pddt(pd.DatetimeIndex):
                     _snapshot_ticks(external.asi8), external.unit, policy, inclusive,
                     unit or minimum_unit, unit is None and minimum_unit is not None)
             else:
-                packed, selected, zone, left, right = _pddt_range(start, end, periods,
+                packed, selected, zone, left, right, month_end_proved = _pddt_range(start, end, periods,
                     plan, policy, unit, target, inclusive, normalize, default,
                     yearfirst, dayfirst, isoformat, strict, cfg)
             values = _date_ticks(packed, selected)
@@ -1708,7 +1734,11 @@ class Pddt(pd.DatetimeIndex):
                 if metadata is None:
                     return _wrap(cls, values, name=name)
                 if not delegate and start is not None and end is None and periods is not None:
-                    prepared = _range_prepared_array(values, metadata, freq, plan, selected)
+                    prepared = _range_prepared_array(
+                        values, metadata, freq, plan, selected,
+                        normalize=normalize, trimmed=bool(left or right),
+                        month_end_buffer=packed if month_end_proved else None,
+                    )
                     if prepared is not None:
                         try:
                             return cast("Self", pd.DatetimeIndex.__new__(cls, prepared, name=name, copy=False))
@@ -2201,7 +2231,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-and-fields
         """
         return _moved(self, 'month', 1, None, day, 'Pddt.to_next_month')
 
@@ -2624,9 +2654,9 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
-        return _period(self, unit, 0, False, 'Pddt.to_first_of')
+        return _period(self, unit, _op.BOUNDARY_FIRST, False, 'Pddt.to_first_of')
 
     def is_first_of(self, unit: str) -> pd.Index:
         """Test for a period's first day.
@@ -2645,9 +2675,9 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
-        return _period(self, unit, 0, True, 'Pddt.is_first_of')
+        return _period(self, unit, _op.BOUNDARY_FIRST, True, 'Pddt.is_first_of')
 
     def to_last_of(self, unit: str) -> Self:
         """Select a period's last day.
@@ -2668,9 +2698,9 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
-        return _period(self, unit, 1, False, 'Pddt.to_last_of')
+        return _period(self, unit, _op.BOUNDARY_LAST, False, 'Pddt.to_last_of')
 
     def is_last_of(self, unit: str) -> pd.Index:
         """Test for a period's last day.
@@ -2686,7 +2716,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean results; original NaT positions are False.
         """
-        return _period(self, unit, 1, True, 'Pddt.is_last_of')
+        return _period(self, unit, _op.BOUNDARY_LAST, True, 'Pddt.is_last_of')
 
     def to_start_of(self, unit: str) -> Self:
         """Select a period's start representable instant.
@@ -2706,9 +2736,9 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
-        return _period(self, unit, 2, False, 'Pddt.to_start_of')
+        return _period(self, unit, _op.BOUNDARY_START, False, 'Pddt.to_start_of')
 
     def is_start_of(self, unit: str) -> pd.Index:
         """Test for a period's start representable instant.
@@ -2728,9 +2758,9 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
-        return _period(self, unit, 2, True, 'Pddt.is_start_of')
+        return _period(self, unit, _op.BOUNDARY_START, True, 'Pddt.is_start_of')
 
     def to_end_of(self, unit: str) -> Self:
         """Select a period's end representable instant.
@@ -2750,9 +2780,9 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
-        return _period(self, unit, 3, False, 'Pddt.to_end_of')
+        return _period(self, unit, _op.BOUNDARY_END, False, 'Pddt.to_end_of')
 
     def is_end_of(self, unit: str) -> pd.Index:
         """Test for a period's end representable instant.
@@ -2769,7 +2799,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean results; original NaT positions are False.
         """
-        return _period(self, unit, 3, True, 'Pddt.is_end_of')
+        return _period(self, unit, _op.BOUNDARY_END, True, 'Pddt.is_end_of')
 
 
     def normalize(self) -> Self:
@@ -2786,7 +2816,7 @@ class Pddt(pd.DatetimeIndex):
         >>> Pddt(["2024-01-02 12:30"]).normalize().hour.tolist()
         [0]
         """
-        return _period(self, 'D', 2, False, 'Pddt.normalize', error_parameter="arguments")
+        return _period(self, 'D', _op.BOUNDARY_START, False, 'Pddt.normalize', error_parameter="arguments")
 
     def fsp(self, precision: SupportsIndex) -> Self:
         """Truncate fractional second digits without rounding or changing unit.
@@ -2801,6 +2831,8 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Dates with trimmed fractional digits, or the unchanged original.
+            Exact standard ZoneInfo time zones stay whole-second invariant and
+            support wide years beyond 1..9999.
 
         Examples
         --------
@@ -2840,10 +2872,10 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-second-grid
         """
         try:
-            return _rounded(self,freq,0,"Pddt.round")
+            return _rounded(self,freq,_op.ROUNDING_NEAREST,"Pddt.round")
         except Exception as error:
             _raise_argument_context(error,"Pddt.round","freq",freq)
 
@@ -2866,10 +2898,10 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-second-grid
         """
         try:
-            return _rounded(self,freq,1,"Pddt.ceil")
+            return _rounded(self,freq,_op.ROUNDING_CEIL,"Pddt.ceil")
         except Exception as error:
             _raise_argument_context(error,"Pddt.ceil","freq",freq)
 
@@ -2892,10 +2924,10 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-second-grid
         """
         try:
-            return _rounded(self,freq,2,"Pddt.floor")
+            return _rounded(self,freq,_op.ROUNDING_FLOOR,"Pddt.floor")
         except Exception as error:
             _raise_argument_context(error,"Pddt.floor","freq",freq)
 
@@ -2935,9 +2967,7 @@ class Pddt(pd.DatetimeIndex):
             packed,changed=_pddt_snap(_snapshot_ticks(self.asi8),self.unit,self.tz,unit,"Pddt.snap")
             if not changed:
                 return self
-            array=_date_array(_date_ticks(packed, self.unit),self.tz)
-            validated_freq=_range_attach_frequency(array,self.freq)
-            return _finish(type(self),array,name=self.name,freq=validated_freq)
+            return _finish_period_values(self, packed)
         except Exception as error:
             _raise_argument_context(error,"Pddt.snap","unit",unit)
 
@@ -2950,7 +2980,7 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        return _calendar_query(self, 0, 'Pddt.isoyear')
+        return _calendar_query(self, _op.QUERY_ISO_YEAR, 'Pddt.isoyear')
 
     def isoweek(self) -> pd.Index:
         """Return the ISO week number, starting at one.
@@ -2961,7 +2991,7 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        return _calendar_query(self, 1, 'Pddt.isoweek')
+        return _calendar_query(self, _op.QUERY_ISO_WEEK, 'Pddt.isoweek')
 
     def isoweekday(self) -> pd.Index:
         """Return the ISO weekday, Monday one through Sunday seven.
@@ -2972,7 +3002,7 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        return _calendar_query(self, 2, 'Pddt.isoweekday')
+        return _calendar_query(self, _op.QUERY_ISO_WEEKDAY, 'Pddt.isoweekday')
 
     def days_in_year(self) -> pd.Index:
         """Return the number of days in the calendar year.
@@ -2983,7 +3013,7 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        return _calendar_query(self, 3, 'Pddt.days_in_year')
+        return _calendar_query(self, _op.QUERY_DAYS_IN_YEAR, 'Pddt.days_in_year')
 
     def days_bf_year(self) -> pd.Index:
         """Count days before this year, relative to 0001-01-01.
@@ -2994,7 +3024,7 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        return _calendar_query(self, 4, 'Pddt.days_bf_year')
+        return _calendar_query(self, _op.QUERY_DAYS_BEFORE_YEAR, 'Pddt.days_bf_year')
 
     def days_in_quarter(self) -> pd.Index:
         """Return the number of days in the calendar quarter.
@@ -3005,7 +3035,7 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        return _calendar_query(self, 5, 'Pddt.days_in_quarter')
+        return _calendar_query(self, _op.QUERY_DAYS_IN_QUARTER, 'Pddt.days_in_quarter')
 
     def days_bf_quarter(self) -> pd.Index:
         """Count calendar-year days preceding this quarter.
@@ -3016,7 +3046,7 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        return _calendar_query(self, 6, 'Pddt.days_bf_quarter')
+        return _calendar_query(self, _op.QUERY_DAYS_BEFORE_QUARTER, 'Pddt.days_bf_quarter')
 
     def day_of_quarter(self) -> pd.Index:
         """Return the one-based day position within the quarter.
@@ -3027,7 +3057,7 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        return _calendar_query(self, 7, 'Pddt.day_of_quarter')
+        return _calendar_query(self, _op.QUERY_DAY_OF_QUARTER, 'Pddt.day_of_quarter')
 
     def days_bf_month(self) -> pd.Index:
         """Count calendar-year days preceding this month.
@@ -3038,7 +3068,7 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        return _calendar_query(self, 8, 'Pddt.days_bf_month')
+        return _calendar_query(self, _op.QUERY_DAYS_BEFORE_MONTH, 'Pddt.days_bf_month')
 
     def day_of_month(self) -> pd.Index:
         """Return the one-based day position within the month.
@@ -3049,7 +3079,7 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        return _calendar_query(self, 9, 'Pddt.day_of_month')
+        return _calendar_query(self, _op.QUERY_DAY_OF_MONTH, 'Pddt.day_of_month')
 
     @property
     def millisecond(self) -> pd.Index:
@@ -3060,8 +3090,10 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+            Exact standard ZoneInfo time zones stay whole-second invariant and
+            support wide years beyond 1..9999.
         """
-        return _calendar_query(self, 10, 'Pddt.millisecond')
+        return _calendar_query(self, _op.QUERY_MILLISECOND, 'Pddt.millisecond')
 
     def is_long_year(self) -> pd.Index:
         """Test whether the calendar year has 53 ISO weeks.
@@ -3072,7 +3104,7 @@ class Pddt(pd.DatetimeIndex):
             Boolean values, with False at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
         """
-        return _calendar_query(self, 105, 'Pddt.is_long_year')
+        return _calendar_query(self, _op.QUERY_IS_LONG_YEAR, 'Pddt.is_long_year')
 
     def is_year(self, year: _IntegerArgument) -> pd.Index:
         """Test whether each local year equals the supplied year.
@@ -3089,7 +3121,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean matches, with False for original NaT dates.
         """
-        return _calendar_query(self, 100, 'Pddt.is_year', year, 'year', 0)
+        return _calendar_query(self, _op.QUERY_IS_YEAR, 'Pddt.is_year', year, 'year')
 
     def is_quarter(self, quarter: _IntegerArgument) -> pd.Index:
         """Test whether each date lies in the supplied quarter of its year.
@@ -3106,7 +3138,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean matches, with False for original NaT dates.
         """
-        return _calendar_query(self, 101, 'Pddt.is_quarter', quarter, 'quarter', 0)
+        return _calendar_query(self, _op.QUERY_IS_QUARTER, 'Pddt.is_quarter', quarter, 'quarter')
 
     def is_month(self, month: SupportsIndex | str | Iterable[SupportsIndex | str] | _Column) -> pd.Index:
         """Test whether each local month equals the supplied number or registered month name.
@@ -3124,7 +3156,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean matches, with False for original NaT dates.
         """
-        return _calendar_query(self, 102, 'Pddt.is_month', month, 'month', 1)
+        return _calendar_query(self, _op.QUERY_IS_MONTH, 'Pddt.is_month', month, 'month')
 
     def is_weekday(self, weekday: SupportsIndex | str | Iterable[SupportsIndex | str] | _Column) -> pd.Index:
         """Test for a local weekday by name or by number, with Monday as 0.
@@ -3142,7 +3174,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean matches, with False for original NaT dates.
         """
-        return _calendar_query(self, 103, 'Pddt.is_weekday', weekday, 'weekday', 2)
+        return _calendar_query(self, _op.QUERY_IS_WEEKDAY, 'Pddt.is_weekday', weekday, 'weekday')
 
     def is_day(self, day: _IntegerArgument) -> pd.Index:
         """Test whether each local day of the month equals the supplied day.
@@ -3159,7 +3191,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean matches, with False for original NaT dates.
         """
-        return _calendar_query(self, 104, 'Pddt.is_day', day, 'day', 0)
+        return _calendar_query(self, _op.QUERY_IS_DAY, 'Pddt.is_day', day, 'day')
 
     def leap_bt_year(self, year: _IntegerArgument) -> pd.Index:
         """Count leap years between two years, including the smaller only.
@@ -3176,7 +3208,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 leap counts, with pd.NA for original NaT dates.
         """
-        return _calendar_query(self, 11, 'Pddt.leap_bt_year', year, 'year', 0)
+        return _calendar_query(self, _op.QUERY_LEAP_BETWEEN, 'Pddt.leap_bt_year', year, 'year')
 
 
     @property
@@ -3189,7 +3221,7 @@ class Pddt(pd.DatetimeIndex):
             Standard int32 years when representable, int64 for wider years,
             or float64 with NaN at missing positions. The source name is retained.
         """
-        return _calendar_query(self, 200, 'Pddt.year')
+        return _calendar_query(self, _op.QUERY_INDEX_YEAR, 'Pddt.year')
 
     def isocalendar(self) -> pd.DataFrame:
         """Get the ISO week year, week number, and weekday for each date.
@@ -3204,7 +3236,7 @@ class Pddt(pd.DatetimeIndex):
 
         Notes
         -----
-        Read the same-version example at https://aresjef.github.io/rsTimes/1.1.2/guides/pddt-operations.html#pddt-iso-week-year
+        Read the same-version example at https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#pddt-iso-week-year
 
         Examples
         --------
@@ -3213,7 +3245,7 @@ class Pddt(pd.DatetimeIndex):
         >>> print(dates.isocalendar()["year"].tolist())
         [-1, <NA>]
         """
-        return _calendar_query(self, 201, 'Pddt.isocalendar', error_parameter="data")
+        return _calendar_query(self, _op.QUERY_ISO_CALENDAR, 'Pddt.isocalendar', error_parameter="data")
 
     def is_dst(self) -> pd.Index:
         """Test whether each local date has a nonzero daylight-saving offset.
@@ -3223,7 +3255,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             A bool index of the same length. Naive and missing dates return False; negative DST also counts as DST.
         """
-        return _calendar_query(self, 106, 'Pddt.is_dst', error_parameter="data")
+        return _calendar_query(self, _op.QUERY_IS_DST, 'Pddt.is_dst', error_parameter="data")
 
     def utcoffset_seconds(self) -> pd.Index:
         """Return each actual UTC offset, rounded down to whole seconds.
@@ -3233,7 +3265,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             An Int64 index of the same length. Naive and missing dates return pd.NA. Fractional negative offsets round toward the earlier second.
         """
-        return _calendar_query(self, 12, 'Pddt.utcoffset_seconds', error_parameter="data")
+        return _calendar_query(self, _op.QUERY_UTC_OFFSET, 'Pddt.utcoffset_seconds', error_parameter="data")
 
     def is_past(self) -> pd.Index:
         """Test whether dates precede one current clock reading.
@@ -3243,7 +3275,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             A bool index of the same length. Aware dates compare actual instants; naive dates compare local wall clocks. Equal and missing dates return False.
         """
-        return _calendar_query(self, 107, 'Pddt.is_past', error_parameter="data")
+        return _calendar_query(self, _op.QUERY_IS_PAST, 'Pddt.is_past', error_parameter="data")
 
     def is_future(self) -> pd.Index:
         """Test whether dates follow one current clock reading.
@@ -3253,7 +3285,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             A bool index of the same length. Aware dates compare actual instants; naive dates compare local wall clocks. Equal and missing dates return False.
         """
-        return _calendar_query(self, 108, 'Pddt.is_future', error_parameter="data")
+        return _calendar_query(self, _op.QUERY_IS_FUTURE, 'Pddt.is_future', error_parameter="data")
 
     def diff(self, dtobj: _DateValue | _DateCollection, unit: str, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY009; see tests/typing/pyright_exceptions.json.
         """Count unit boundaries between dates and scalar or positional targets.
@@ -3341,7 +3373,7 @@ class Pddt(pd.DatetimeIndex):
         >>> x.toseconds().tolist(), x.toseconds(utc=True).tolist()
         ([28800.0], [0.0])
         """
-        return _numeric_export(self, 0, 'Pddt.toseconds', utc)
+        return _numeric_export(self, _NUMERIC_SECONDS, 'Pddt.toseconds', utc)
 
     def tomicroseconds(self, utc: _Boolean=False) -> pd.Index:
         """Return integer epoch microseconds from local or UTC coordinates.
@@ -3365,7 +3397,7 @@ class Pddt(pd.DatetimeIndex):
         >>> x.tomicroseconds().tolist(), x.tomicroseconds(utc=True).tolist()
         ([28800000000], [0])
         """
-        return _numeric_export(self, 1, 'Pddt.tomicroseconds', utc)
+        return _numeric_export(self, _NUMERIC_MICROSECONDS, 'Pddt.tomicroseconds', utc)
 
     def toordinal(self) -> pd.Index:
         """Return local Gregorian day numbers, with 0001-01-01 as day one.
@@ -3375,7 +3407,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 ordinals, retaining missing dates and wide years.
         """
-        return _numeric_export(self, 2, 'Pddt.toordinal')
+        return _numeric_export(self, _NUMERIC_ORDINAL, 'Pddt.toordinal')
 
     def timestamp(self) -> pd.Index:
         """Return actual UTC epoch seconds, interpreting naive dates locally.
@@ -3387,7 +3419,7 @@ class Pddt(pd.DatetimeIndex):
             nonexistent local times require tz_localize() with explicit policies
             before this conversion. Already-aware dates keep their instants.
         """
-        return _numeric_export(self, 3, 'Pddt.timestamp')
+        return _numeric_export(self, _NUMERIC_TIMESTAMP, 'Pddt.timestamp')
 
     def timedf(self) -> pd.DataFrame:
         """Return nine local calendar/clock fields in struct_time order.
@@ -3399,7 +3431,7 @@ class Pddt(pd.DatetimeIndex):
             seven Int8 columns. tm_isdst is -1 when DST is unspecified, otherwise
             zero or one. A missing date fills all nine cells with pd.NA.
         """
-        return _numeric_export(self, 4, 'Pddt.timedf')
+        return _numeric_export(self, _NUMERIC_TIMEDF, 'Pddt.timedf')
 
     def utctimedf(self) -> pd.DataFrame:
         """Return nine UTC calendar/clock fields, with tm_isdst equal to zero.
@@ -3411,7 +3443,7 @@ class Pddt(pd.DatetimeIndex):
             dates use UTC; naive dates retain their clock without guessing local
             timezone. Missing dates fill all nine cells with pd.NA.
         """
-        return _numeric_export(self, 5, 'Pddt.utctimedf')
+        return _numeric_export(self, _NUMERIC_UTC_TIMEDF, 'Pddt.utctimedf')
 
     def isoformat(self, sep: str='T', timespec: str='auto') -> pd.Index:
         """Return ISO date strings with chosen display precision.
@@ -3429,7 +3461,9 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Date strings retaining nanoseconds and complete colon-separated
-            timezone offsets. Missing dates give missing strings.
+            timezone offsets. Years are zero-padded to at least four digits,
+            including negative years (for example, '-0001-01-01T00:00:00').
+            Missing dates give missing strings.
 
         Examples
         --------
@@ -3441,26 +3475,31 @@ class Pddt(pd.DatetimeIndex):
             for name,value in (("sep",sep),("timespec",timespec)):
                 if not is_text(value):
                     raise _own_error(TypeError("must be a string"),name,value)
-            return _object_export(self,5,"Pddt.isoformat",sep,timespec)
+            return _object_export(self,_OBJECT_ISOFORMAT,"Pddt.isoformat",sep,timespec)
         except Exception as error:
             _raise_argument_context(error,"Pddt.isoformat","options",(sep,timespec))
 
     def strftime(self, format: str) -> pd.Index:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY010; see tests/typing/pyright_exceptions.json.
-        """Format with complete system rules and exact fractional directives.
+        """Format with shared native directives, exact fractional seconds, and platform locale rules.
 
         Parameters
         ----------
         format : str
-            An empty string is valid. %f uses nine digits for ns and six
-            for s/ms/us. %.0f emits nothing; %.1f through %.9f
-            include a dot and truncate or right-pad without changing dates.
-            Remaining directives retain pandas' system/platform behavior.
+            An empty string is valid. Bare %Y and %G are zero-padded to at
+            least four digits on every platform, including negative years (for
+            example, '-0001'). %f uses nine digits for ns and six for s/ms/us.
+            %.0f emits nothing; %.1f through %.9f include a dot and truncate or
+            right-pad without changing dates. Native numeric, ISO, and timezone
+            directives work across wide years; locale or platform-modifier
+            directives require years 1 through 9999.
 
         Returns
         -------
         pandas.Index
-            Strings with the source name and missing positions. System
-            directives and their wide-year limits depend on the platform.
+            Strings with the source name and NaN at missing positions. The
+            output dtype matches pandas' current DatetimeIndex.strftime dtype
+            (StringDtype on pandas 3.x, object on pandas 2.x), falling back to
+            object only when formatted text contains lone Unicode surrogates.
 
         Examples
         --------
@@ -3481,13 +3520,9 @@ class Pddt(pd.DatetimeIndex):
                     raise _own_error(TypeError("must be a string; an empty string is allowed"),"format",format)
                 format = str.__str__(format)
             prepared = _strftime_prepare(format)
-            if prepared.modified():
-                values = _pddt_strftime(_pack_ticks(self.asi8), self.unit, self.tz, prepared)
-                return pd.Index(values, dtype=object, name=self.name)
-            try:
-                return pd.DatetimeIndex.strftime(self,format)
-            except Exception as error:
-                raise _external_error(error)
+            values, surrogate = _pddt_strftime(_snapshot_ticks(self.asi8), self.unit, self.tz, prepared)
+            dtype = object if surrogate else pd.DatetimeIndex([]).strftime("%Y").dtype
+            return pd.Index(values, dtype=dtype, name=self.name)
         except Exception as error:
             _raise_argument_context(error,"Pddt.strftime","format",format)
 
@@ -3499,7 +3534,7 @@ class Pddt(pd.DatetimeIndex):
         numpy.ndarray
             Each valid date becomes a Pydt with actual timezone and fold; missing dates are pd.NaT. Nanoseconds are floored to microseconds only at this output. Dates outside years 1 through 9999 raise the target error.
         """
-        return _object_export(self, 0, 'Pddt.datetime')
+        return _object_export(self, _OBJECT_DATETIME, 'Pddt.datetime')
 
     @property
 
@@ -3511,7 +3546,7 @@ class Pddt(pd.DatetimeIndex):
         numpy.ndarray
             Local calendar dates are exported; missing dates are pd.NaT. Python date capacity is checked at this output.
         """
-        return _object_export(self, 1, 'Pddt.date')
+        return _object_export(self, _OBJECT_DATE, 'Pddt.date')
 
     @property
 
@@ -3523,7 +3558,7 @@ class Pddt(pd.DatetimeIndex):
         numpy.ndarray
             Clock fields and fold are retained, with microsecond precision. Missing dates are pd.NaT.
         """
-        return _object_export(self, 2, 'Pddt.time')
+        return _object_export(self, _OBJECT_TIME, 'Pddt.time')
 
     @property
 
@@ -3535,7 +3570,7 @@ class Pddt(pd.DatetimeIndex):
         numpy.ndarray
             The actual clock, timezone and fold are retained at microsecond precision. Missing dates are pd.NaT.
         """
-        return _object_export(self, 3, 'Pddt.timetz')
+        return _object_export(self, _OBJECT_TIMETZ, 'Pddt.timetz')
 
     def tzname(self) -> pd.Index:
         """Return actual timezone names for each represented date.
@@ -3545,7 +3580,7 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Winter and summer names may differ. Naive or missing dates return None.
         """
-        return _object_export(self, 4, 'Pddt.tzname')
+        return _object_export(self, _OBJECT_TZNAME, 'Pddt.tzname')
 
     def ctime(self) -> pd.Index:
         """Return standard English ctime strings.
@@ -3553,9 +3588,12 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         pandas.Index
-            Day numbers are space-padded, for example Tue Oct  1 08:19:05 2024. Fractions and timezone text are omitted; dates are unchanged.
+            Day numbers are space-padded and years are zero-padded to at least
+            four digits, including negative years (for example, Tue Oct  1
+            08:19:05 2024 or '-0001'). Fractions and timezone text are omitted;
+            dates are unchanged.
         """
-        return _object_export(self, 6, 'Pddt.ctime')
+        return _object_export(self, _OBJECT_CTIME, 'Pddt.ctime')
 
     def month_name(self, locale: str | None=None) -> pd.Index:
         """Return localized full month names from the shared CLDR rules.
@@ -3571,7 +3609,7 @@ class Pddt(pd.DatetimeIndex):
             Local calendar names, retaining missing dates and the index name.
             Parsing Configs do not change these language names.
         """
-        return _object_export(self, 7, 'Pddt.month_name', locale)
+        return _object_export(self, _OBJECT_MONTH_NAME, 'Pddt.month_name', locale)
 
     def weekday_name(self, locale: str | None=None) -> pd.Index:
         """Return localized full weekday names from the shared CLDR rules.
@@ -3587,7 +3625,7 @@ class Pddt(pd.DatetimeIndex):
             Local calendar names, retaining missing dates and the index name.
             Parsing Configs do not change these language names.
         """
-        return _object_export(self, 8, 'Pddt.weekday_name', locale)
+        return _object_export(self, _OBJECT_WEEKDAY_NAME, 'Pddt.weekday_name', locale)
 
     def copy(self, name: Hashable | None=None, deep: _Boolean=False) -> Self:
         """Copy dates and subclass attributes without rerunning subclass initialization.

@@ -1,6 +1,7 @@
 //! Native numeric/date/time/name/ISO outputs, independent of Python row objects.
 use super::finish::{Failure, Kind};
 use crate::epoch::Unit;
+use crate::opcodes as op;
 use crate::temporal_zone::{Candidates, Zone};
 use polars::prelude::*;
 use rstimes_core::zone::local::local_zone_rules;
@@ -43,19 +44,23 @@ fn meta(source: &Field, options: &Options) -> Result<Field, Failure> {
         }
     };
     let dtype = match options.code {
-        0 | 3 => DataType::Float64,
-        1 | 2 => DataType::Int64,
-        4 => DataType::Datetime(unit, None),
-        5 => DataType::Date,
-        6 => DataType::Time,
-        10..=14 => DataType::String,
+        op::OUTPUT_SECONDS | op::OUTPUT_TIMESTAMP => DataType::Float64,
+        op::OUTPUT_MICROSECONDS | op::OUTPUT_ORDINAL => DataType::Int64,
+        op::OUTPUT_NAIVE => DataType::Datetime(unit, None),
+        op::OUTPUT_DATE => DataType::Date,
+        op::OUTPUT_TIME => DataType::Time,
+        op::OUTPUT_ISOFORMAT..=op::OUTPUT_TZNAME => DataType::String,
         _ => return Err(Failure::new(Kind::Value, "unknown temporal output")),
     };
-    if options.code == 10 && (options.sep.chars().count() != 1 || options.precision > 6) {
+    if options.code == op::OUTPUT_ISOFORMAT
+        && (options.sep.chars().count() != 1 || options.precision > 6)
+    {
         return Err(Failure::new(Kind::Value, "invalid ISO output options"));
     }
-    if matches!(options.code, 12 | 13)
-        && crate::localization::native_name(options.group, 0).is_none()
+    if matches!(
+        options.code,
+        op::OUTPUT_MONTH_NAME | op::OUTPUT_WEEKDAY_NAME
+    ) && crate::localization::native_name(options.group, 0).is_none()
     {
         return Err(Failure::new(Kind::Value, "invalid compiled locale group"));
     }
@@ -71,7 +76,8 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
         _ => (Unit::Millisecond, None),
     };
     let aware = key.is_some();
-    let utc = K == 3 || (K == 0 || K == 1) && options.utc;
+    let utc = K == op::OUTPUT_TIMESTAMP
+        || (K == op::OUTPUT_SECONDS || K == op::OUTPUT_MICROSECONDS) && options.utc;
     let zone = if utc {
         None
     } else {
@@ -79,15 +85,29 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
             .transpose()
             .map_err(|e| Failure::new(Kind::Value, e))?
     };
-    let local = if K == 3 && !aware && source.len() != source.null_count() {
+    let local = if K == op::OUTPUT_TIMESTAMP && !aware && source.len() != source.null_count() {
         Some(local_zone_rules().map_err(|error| Failure::new(Kind::Value, error))?)
     } else {
         None
     };
+    // With no local conversion, consume physical ticks directly and preserve validity.
+    if matches!(K, op::OUTPUT_SECONDS | op::OUTPUT_TIMESTAMP)
+        && zone.is_none()
+        && local.is_none()
+        && let Ok(dates) = source.datetime()
+    {
+        let denominator = unit.ticks_per_second();
+        let seconds: Float64Chunked = dates
+            .physical()
+            .apply_nonnull_values_generic(DataType::Float64, |tick| {
+                crate::temporal_output::seconds_float(i128::from(tick), denominator)
+            });
+        return Ok(seconds.into_series());
+    }
     // No wall shift is requested on these native integer exports. Keep the
     // original unit/null buffers or divide signed ns directly; every ns tick
     // has a representable us result, including the complete signed64 domain.
-    if K == 1
+    if K == op::OUTPUT_MICROSECONDS
         && (utc
             || !aware
             || zone
@@ -108,11 +128,18 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
     }
     let mut floats = PrimitiveChunkedBuilder::<Float64Type>::new(
         source.name().clone(),
-        if K == 0 || K == 3 { source.len() } else { 0 },
+        if K == op::OUTPUT_SECONDS || K == op::OUTPUT_TIMESTAMP {
+            source.len()
+        } else {
+            0
+        },
     );
     let mut integers = PrimitiveChunkedBuilder::<Int64Type>::new(
         source.name().clone(),
-        if matches!(K, 1 | 2 | 4 | 6) {
+        if matches!(
+            K,
+            op::OUTPUT_MICROSECONDS | op::OUTPUT_ORDINAL | op::OUTPUT_NAIVE | op::OUTPUT_TIME
+        ) {
             source.len()
         } else {
             0
@@ -120,11 +147,19 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
     );
     let mut days = PrimitiveChunkedBuilder::<Int32Type>::new(
         source.name().clone(),
-        if K == 5 { source.len() } else { 0 },
+        if K == op::OUTPUT_DATE {
+            source.len()
+        } else {
+            0
+        },
     );
     let mut strings = StringChunkedBuilder::new(
         source.name().clone(),
-        if K >= 10 { source.len() } else { 0 },
+        if K >= op::OUTPUT_ISOFORMAT {
+            source.len()
+        } else {
+            0
+        },
     );
     let mut cached = None;
     let mut iso_buffer = String::new();
@@ -132,14 +167,17 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
         let result = (|| {
             let Some(instant) = value else {
                 match K {
-                    0 | 3 => floats.append_null(),
-                    1 | 2 | 4 | 6 => integers.append_null(),
-                    5 => days.append_null(),
+                    op::OUTPUT_SECONDS | op::OUTPUT_TIMESTAMP => floats.append_null(),
+                    op::OUTPUT_MICROSECONDS
+                    | op::OUTPUT_ORDINAL
+                    | op::OUTPUT_NAIVE
+                    | op::OUTPUT_TIME => integers.append_null(),
+                    op::OUTPUT_DATE => days.append_null(),
                     _ => strings.append_null(),
                 };
                 return Ok(());
             };
-            if K == 14 {
+            if K == op::OUTPUT_TZNAME {
                 if let Some(zone) = &zone {
                     strings.append_value(zone.abbreviation(instant)?);
                 } else {
@@ -148,7 +186,7 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
                 return Ok(());
             }
             let (wall, iso_offset) = match &zone {
-                Some(zone) if K == 10 => {
+                Some(zone) if K == op::OUTPUT_ISOFORMAT => {
                     let (wall, offset) = zone.wall_and_offset(instant)?;
                     (wall, Some(i64::from(offset) * 1_000_000))
                 }
@@ -175,26 +213,28 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
                 wall
             };
             match K {
-                0|3=>floats.append_value(crate::temporal_output::seconds_float(value,1_000_000_000)),
-                1=>integers.append_value(i64::try_from(value.div_euclid(1000)).map_err(|_|Failure::new(Kind::Capacity,"microseconds exceed int64 output capacity"))?),
-                2=>integers.append_value(i64::try_from(wall.div_euclid(DAY)+719_163).map_err(|_|Failure::new(Kind::Capacity,"ordinal exceeds int64 output capacity"))?),
-                4=>integers.append_value(crate::precision::epoch_tick(wall,unit.nanos(),false).map_err(|_|Failure::new(Kind::Capacity,"local wall coordinates exceed current unit capacity; use as_unit explicitly"))?),
-                5=>days.append_value(i32::try_from(wall.div_euclid(DAY)).map_err(|_|Failure::new(Kind::Capacity,"local date exceeds the native Date signed32-day capacity"))?),
-                6=>integers.append_value(wall.rem_euclid(DAY)as i64),
-                12|13=>{
-                    let position=if K==12{crate::calendar_query::fact::<21>(wall,None,&mut cached)?-1}else{12+crate::calendar_query::fact::<28>(wall,None,&mut cached)?};
+                op::OUTPUT_SECONDS | op::OUTPUT_TIMESTAMP => {
+                    floats.append_value(crate::temporal_output::wall_seconds(value, unit));
+                }
+                op::OUTPUT_MICROSECONDS=>integers.append_value(i64::try_from(value.div_euclid(1000)).map_err(|_|Failure::new(Kind::Capacity,"microseconds exceed int64 output capacity"))?),
+                op::OUTPUT_ORDINAL=>integers.append_value(i64::try_from(wall.div_euclid(DAY)+719_163).map_err(|_|Failure::new(Kind::Capacity,"ordinal exceeds int64 output capacity"))?),
+                op::OUTPUT_NAIVE=>integers.append_value(crate::precision::epoch_tick(wall,unit.nanos(),false).map_err(|_|Failure::new(Kind::Capacity,"local wall coordinates exceed current unit capacity; use as_unit explicitly"))?),
+                op::OUTPUT_DATE=>days.append_value(i32::try_from(wall.div_euclid(DAY)).map_err(|_|Failure::new(Kind::Capacity,"local date exceeds the native Date signed32-day capacity"))?),
+                op::OUTPUT_TIME=>integers.append_value(wall.rem_euclid(DAY)as i64),
+                op::OUTPUT_MONTH_NAME|op::OUTPUT_WEEKDAY_NAME=>{
+                    let position=if K==op::OUTPUT_MONTH_NAME{crate::calendar_query::fact::<{ op::QUERY_MONTH }>(wall,None,&mut cached)?-1}else{12+crate::calendar_query::fact::<{ op::QUERY_WEEKDAY }>(wall,None,&mut cached)?};
                     strings.append_value(crate::localization::native_name(options.group,position as usize).ok_or_else(||Failure::new(Kind::Value,"invalid compiled date name position"))?);
                 },
-                10|11=>{
+                op::OUTPUT_ISOFORMAT|op::OUTPUT_CTIME=>{
                     let f=crate::date_transform::fields(wall).map_err(|e|Failure::from(crate::period::Error::from(e)))?;
-                    if K == 10 {
+                    if K == op::OUTPUT_ISOFORMAT {
                         crate::temporal_output::iso_text(
                             &mut iso_buffer, f, &options.sep, options.precision, iso_offset,
                         );
                         strings.append_value(iso_buffer.as_str());
                     } else {
-                        let day = crate::calendar_query::fact::<28>(wall, None, &mut cached)? as usize;
-                        strings.append_value(crate::temporal_output::ctime_text(&f, day));
+                        let day = crate::calendar_query::fact::<{ op::QUERY_WEEKDAY }>(wall, None, &mut cached)? as usize;
+                        crate::temporal_output::ctime_text(&mut iso_buffer,&f,day);strings.append_value(iso_buffer.as_str());
                     }
                 },
                 _=>return Err(Failure::new(Kind::Runtime,"unknown output code")),
@@ -204,23 +244,43 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
         result.map_err(|e: Failure| e.at(row))
     })?;
     Ok(match K {
-        0 | 3 => floats.finish().into_series(),
-        1 | 2 => integers.finish().into_series(),
-        4 => {
+        op::OUTPUT_SECONDS | op::OUTPUT_TIMESTAMP => floats.finish().into_series(),
+        op::OUTPUT_MICROSECONDS | op::OUTPUT_ORDINAL => integers.finish().into_series(),
+        op::OUTPUT_NAIVE => {
             let DataType::Datetime(unit, _) = field.dtype else {
                 return Err(Failure::new(Kind::Runtime, "invalid wall output dtype"));
             };
             integers.finish().into_datetime(unit, None).into_series()
         }
-        5 => days.finish().into_date().into_series(),
-        6 => integers.finish().into_time().into_series(),
+        op::OUTPUT_DATE => days.finish().into_date().into_series(),
+        op::OUTPUT_TIME => integers.finish().into_time().into_series(),
         _ => strings.finish().into_series(),
     })
 }
 /// Select the compiled output kernel and evaluate the native source.
 pub fn dispatch(source: &Series, options: &Options) -> Result<Series, Failure> {
-    macro_rules! codes{($($code:literal),*)=>{match options.code{$($code=>execute::<$code>(source,options),)*_=>Err(Failure::new(Kind::Value,"unknown output code"))}};}
-    codes!(0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14)
+    macro_rules! codes {
+        ($($code:path),*) => {
+            match options.code {
+                $($code => execute::<{ $code }>(source, options),)*
+                _ => Err(Failure::new(Kind::Value, "unknown output code")),
+            }
+        };
+    }
+    codes!(
+        op::OUTPUT_SECONDS,
+        op::OUTPUT_MICROSECONDS,
+        op::OUTPUT_ORDINAL,
+        op::OUTPUT_TIMESTAMP,
+        op::OUTPUT_NAIVE,
+        op::OUTPUT_DATE,
+        op::OUTPUT_TIME,
+        op::OUTPUT_ISOFORMAT,
+        op::OUTPUT_CTIME,
+        op::OUTPUT_MONTH_NAME,
+        op::OUTPUT_WEEKDAY_NAME,
+        op::OUTPUT_TZNAME
+    )
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -1,5 +1,6 @@
 //! Calendar boundaries and grid/Snap/fraction operations on native columns.
 use super::finish::PythonFailure;
+use crate::opcodes as op;
 use crate::period::Period;
 use pyo3::prelude::*;
 use pyo3_polars::PySeries;
@@ -18,15 +19,18 @@ impl Context {
 #[pyo3(signature=(kind,token,value,mode,query,entry))]
 fn _pldt_period_prepare(
     kind: &str,
-    token: Option<&str>,
+    token: Option<&Bound<'_, pyo3::types::PyString>>,
     value: i128,
     mode: u8,
     query: bool,
     entry: &str,
 ) -> PyResult<Context> {
+    let token = token
+        .map(|text| crate::error_context::argument_text(text, "unit"))
+        .transpose()?;
     let operation = match kind {
-        "boundary" if mode <= 3 => Operation::Boundary {
-            period: Period::parse(token.unwrap_or(""), mode >= 2)
+        "boundary" if mode <= op::BOUNDARY_END => Operation::Boundary {
+            period: Period::parse(token.unwrap_or(""), mode >= op::BOUNDARY_START)
                 .map_err(crate::error_context::period_error)?,
             mode,
             query,
@@ -34,7 +38,9 @@ fn _pldt_period_prepare(
         "snap" => Operation::Snap(
             Period::parse(token.unwrap_or(""), true).map_err(crate::error_context::period_error)?,
         ),
-        "round" if value > 0 && mode <= 2 => Operation::Round { step: value, mode },
+        "round" if value > 0 && mode <= op::ROUNDING_FLOOR => {
+            Operation::Round { step: value, mode }
+        }
         "fsp" if value >= 0 => Operation::Fsp(value.min(9) as i64),
         _ => {
             return Err(crate::error_context::value_error(

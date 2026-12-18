@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import numpy as np
+from .._core import opcodes as _op
 from collections.abc import Mapping
 from polars.plugins import register_plugin_function
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from . import _ExprIntegerInput, _ExprQuerySelection, _PLUGIN_PATH, _WIRE_VERSION, _bindings, pl
 from .._core.polars_interop import plain_series as _plain_series
+from .state import _arrow_result, _date_input
 from .._core.types import is_text
 from .._native import (
+    _DIFF_UNITS, _DIFF_INCLUSIVE,
     _bool_option, _pldt_diff, _pldt_diff_numpy, _pldt_diff_objects,
     _pldt_diff_objects_eager, _pldt_query, _pldt_query_clock,
 )
@@ -18,6 +21,9 @@ from .input import _NUMPY_DATE_CODES, _NUMPY_FLOAT_TYPES, _base_array, _pandas_t
 from .pandas_interop import pandas_types as _pandas_types
 from .transform import _component
 
+
+if TYPE_CHECKING:
+    from .._native import _PldtField
 
 _NO_QUERY_TARGET = object()
 
@@ -32,13 +38,13 @@ def _diff_target(value, expression: bool) -> tuple[object, bool, int, tuple[int,
         array = value.array if issubclass(source_type, pandas.indexed) else value
         arrow = _pandas_timestamp_column(array)
         if arrow is not None:
-            return arrow, False, 0, None, False
+            return arrow, False, _op.STORAGE_NATIVE, None, False
         unit = array.unit
         if unit not in _NUMPY_DATE_CODES:
             raise _own_error(ValueError("unsupported datetime target unit"), "dtobj", value)
         ticks = _base_array(array.asi8, own=expression)
         target = pl.Series("", ticks) if expression else ticks.tobytes()
-        return target, True, 1, (_NUMPY_DATE_CODES[unit], 1), getattr(value.dtype, "tz", None) is not None
+        return target, True, _op.STORAGE_NUMPY, (_NUMPY_DATE_CODES[unit], 1), getattr(value.dtype, "tz", None) is not None
     if issubclass(source_type, np.ndarray):
         value = np.asarray(value)
         value = _base_array(value, own=expression or value.dtype.kind != "M")
@@ -49,7 +55,7 @@ def _diff_target(value, expression: bool) -> tuple[object, bool, int, tuple[int,
                 raise _own_error(ValueError("unsupported NumPy date target unit"), "dtobj", value)
             ticks = value.view(np.int64)
             target = pl.Series("", ticks) if expression else ticks.tobytes()
-            return target, True, 1, (_NUMPY_DATE_CODES[unit], multiplier), False
+            return target, True, _op.STORAGE_NUMPY, (_NUMPY_DATE_CODES[unit], multiplier), False
         if value.dtype.kind == "f" and value.dtype.type not in _NUMPY_FLOAT_TYPES:
             raise _own_error(TypeError("extended floating targets are not supported"), "dtobj", value)
         if value.dtype.kind in "iufbU":
@@ -58,9 +64,9 @@ def _diff_target(value, expression: bool) -> tuple[object, bool, int, tuple[int,
     if issubclass(source_type, pl.Series):
         column = True
         value = _plain_series(value)
-        if value.dtype.base_type() is not pl.Object:
-            return value, False, 0, None, False
-    return value, column, 2, None, False
+        if source_type is _bindings.public or value.dtype.base_type() is not pl.Object:
+            return value, False, _op.STORAGE_NATIVE, None, False
+    return value, column, _op.STORAGE_BINARY, None, False
 
 def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
     """Count boundaries directly; targets never become an intermediate Pldt."""
@@ -74,32 +80,47 @@ def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
             unit = str.__str__(unit)
         if type(inclusive) is not str:
             inclusive = str.__str__(inclusive)
-        if unit not in ("Y", "Q", "M", "W", "D", "h", "m", "min", "s", "ms", "us", "ns"):
+        if unit not in _DIFF_UNITS:
             raise _own_error(ValueError("unit must be Y/Q/M/W/D/h/m/min/s/ms/us/ns"), "unit", unit)
-        if inclusive not in ("one", "both", "neither"):
+        if inclusive not in _DIFF_INCLUSIVE:
             raise _own_error(ValueError("must be 'one', 'both' or 'neither'"), "inclusive", inclusive)
         expression = isinstance(owner, _bindings.expr)
-        source = owner._expr if expression else _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
+        actual = owner._series if isinstance(owner, _bindings.series) else owner
+        source = owner._expr if expression else _plain_series(actual)
         if expression and issubclass(type(dtobj), pl.Expr):
-            target, scalar, storage, numpy, aware = dtobj, dtobj.meta.is_scalar(), 0, None, False
+            column = True
+            target, scalar, storage, numpy, aware = dtobj, dtobj.meta.is_scalar(), _op.STORAGE_NATIVE, None, False
         else:
             target, column, storage, numpy, aware = _diff_target(dtobj, expression)
             scalar = False
             if expression:
-                if storage == 2:
+                if storage == _op.STORAGE_BINARY:
                     target, scalar = _pldt_diff_objects(target, column)
+                    if scalar and target is not None and owner._expr.meta.is_column():
+                        # Slicing or filtering before evaluation can hide a later overflow.
+                        return register_plugin_function(
+                            plugin_path=_PLUGIN_PATH, function_name="pldt_diff", args=[owner._expr],
+                            kwargs={"version": _WIRE_VERSION, "unit": unit, "absolute": absolute,
+                                    "inclusive": inclusive, "prepared": target},
+                            is_elementwise=False,
+                        )
                 target = pl.lit(target, dtype=pl.Binary) if scalar else pl.lit(target)
-            elif storage == 2:
-                return _pldt_diff_objects_eager(cast(pl.Series, source), target, column, unit, absolute, inclusive)
-            elif numpy is not None:
-                return _pldt_diff_numpy(cast(pl.Series, source), cast(bytes, target), unit, absolute, inclusive, numpy, aware)
         if expression:
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_diff",
                                             args=[owner._expr, target], kwargs={"version": _WIRE_VERSION, "unit": unit,
                                                 "absolute": absolute, "inclusive": inclusive, "scalar": scalar,
                                                 "storage": storage, "numpy": numpy, "aware": aware},
                                             is_elementwise=False)
-        return _pldt_diff(cast(pl.Series, source), cast(pl.Series, target), unit, absolute, inclusive, scalar, storage, numpy, aware)
+        series = cast(pl.Series, source)
+        carrier = _date_input(series, actual)
+        if storage == _op.STORAGE_BINARY:
+            result = _pldt_diff_objects_eager(carrier, target, column, unit, absolute, inclusive)
+        elif numpy is not None:
+            result = _pldt_diff_numpy(carrier, cast(bytes, target), unit, absolute, inclusive, numpy, aware)
+        else:
+            other = cast(pl.Series, target)
+            result = _pldt_diff(carrier, _date_input(other, dtobj), unit, absolute, inclusive, scalar, storage, numpy, aware)
+        return _arrow_result(series, carrier, result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -108,7 +129,8 @@ def _query_operation(owner, code, method, value=_NO_QUERY_TARGET, names=0, param
     entry = "Pldt." + method
     try:
         expression = isinstance(owner, _bindings.expr)
-        source = owner._expr if expression else _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
+        actual = owner._series if isinstance(owner, _bindings.series) else owner
+        source = owner._expr if expression else _plain_series(actual)
         target = None
         scalar = False
         if value is not _NO_QUERY_TARGET:
@@ -116,19 +138,21 @@ def _query_operation(owner, code, method, value=_NO_QUERY_TARGET, names=0, param
                 target = cast(pl.Expr, value)
                 scalar = target.meta.is_scalar()
             else:
-                argument, scalar = _component(value, entry, f"is_{parameter}", 0, parameter, bool(names))
-                target = cast(pl.Series, argument)
+                argument, scalar = _component(value, entry, f"is_{parameter}", 0, parameter, bool(names), eager=not expression)
+                target = argument
                 if expression:
-                    target = pl.lit(target[0], dtype=pl.Int64) if scalar else pl.lit(target)
-        reference = _pldt_query_clock() if code in (107, 108) and (expression or cast(pl.Series, source).len() != cast(pl.Series, source).null_count()) else None
+                    target = pl.lit(target, dtype=pl.Int64) if scalar else pl.lit(target)
+        reference = _pldt_query_clock() if code in (_op.QUERY_IS_PAST, _op.QUERY_IS_FUTURE) and (expression or cast(pl.Series, source).len() != cast(pl.Series, source).null_count()) else None
         if expression:
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_query",
                                             args=[source] if target is None else [source, target],
                                             kwargs={"version": _WIRE_VERSION, "code": code, "entry": entry,
                                                     "scalar": scalar, "reference": reference},
                                             is_elementwise=target is None)
-        result = _pldt_query(cast(pl.Series, source), code, entry, cast("pl.Series | None", target), scalar, reference)
-        return result.struct.unnest() if code in (202, 203) else result
+        series = cast(pl.Series, source)
+        carrier = _date_input(series, actual)
+        result = _pldt_query(carrier, code, entry, cast("_PldtField | None", target), scalar, reference)
+        return result.struct.unnest() if code in (_op.QUERY_TIMEDF, _op.QUERY_UTC_TIMEDF) else _arrow_result(series, carrier, result)
     except Exception as error:
         _raise_argument_context(error, entry, parameter or "arguments", None if value is _NO_QUERY_TARGET else value)
 
@@ -158,7 +182,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 20, "year")
+        return _query_operation(self, _op.QUERY_YEAR, "year")
 
     @property
     def month(self) -> pl.Series | pl.Expr:
@@ -184,7 +208,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 21, "month")
+        return _query_operation(self, _op.QUERY_MONTH, "month")
 
     @property
     def day(self) -> pl.Series | pl.Expr:
@@ -210,7 +234,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 22, "day")
+        return _query_operation(self, _op.QUERY_DAY, "day")
 
     @property
     def hour(self) -> pl.Series | pl.Expr:
@@ -236,7 +260,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 23, "hour")
+        return _query_operation(self, _op.QUERY_HOUR, "hour")
 
     @property
     def minute(self) -> pl.Series | pl.Expr:
@@ -262,7 +286,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 24, "minute")
+        return _query_operation(self, _op.QUERY_MINUTE, "minute")
 
     @property
     def second(self) -> pl.Series | pl.Expr:
@@ -288,7 +312,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 25, "second")
+        return _query_operation(self, _op.QUERY_SECOND, "second")
 
     @property
     def microsecond(self) -> pl.Series | pl.Expr:
@@ -312,7 +336,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 26, "microsecond")
+        return _query_operation(self, _op.QUERY_MICROSECOND, "microsecond")
 
     @property
     def nanosecond(self) -> pl.Series | pl.Expr:
@@ -336,7 +360,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 27, "nanosecond")
+        return _query_operation(self, _op.QUERY_NANOSECOND, "nanosecond")
 
     @property
     def weekday(self) -> pl.Series | pl.Expr:
@@ -362,7 +386,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 28, "weekday")
+        return _query_operation(self, _op.QUERY_WEEKDAY, "weekday")
 
     @property
     def day_of_year(self) -> pl.Series | pl.Expr:
@@ -388,7 +412,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 29, "day_of_year")
+        return _query_operation(self, _op.QUERY_DAY_OF_YEAR, "day_of_year")
 
     @property
     def days_in_month(self) -> pl.Series | pl.Expr:
@@ -414,7 +438,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 30, "days_in_month")
+        return _query_operation(self, _op.QUERY_DAYS_IN_MONTH, "days_in_month")
 
     @property
     def quarter(self) -> pl.Series | pl.Expr:
@@ -440,7 +464,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 31, "quarter")
+        return _query_operation(self, _op.QUERY_QUARTER, "quarter")
 
     @property
     def millisecond(self) -> pl.Series | pl.Expr:
@@ -464,7 +488,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 10, "millisecond")
+        return _query_operation(self, _op.QUERY_MILLISECOND, "millisecond")
 
     @property
     def is_leap_year(self) -> pl.Series | pl.Expr:
@@ -490,7 +514,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 109, "is_leap_year")
+        return _query_operation(self, _op.QUERY_IS_LEAP_YEAR, "is_leap_year")
 
     def isoyear(self) -> pl.Series | pl.Expr:
         """Get just the ISO week year. It can be negative.
@@ -518,7 +542,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 0, "isoyear")
+        return _query_operation(self, _op.QUERY_ISO_YEAR, "isoyear")
 
     def isoweek(self) -> pl.Series | pl.Expr:
         """One-based ISO week number.
@@ -543,7 +567,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 1, "isoweek")
+        return _query_operation(self, _op.QUERY_ISO_WEEK, "isoweek")
 
     def isoweekday(self) -> pl.Series | pl.Expr:
         """ISO weekday with Monday 1.
@@ -568,7 +592,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 2, "isoweekday")
+        return _query_operation(self, _op.QUERY_ISO_WEEKDAY, "isoweekday")
 
     def days_in_year(self) -> pl.Series | pl.Expr:
         """Number of days in the local calendar year.
@@ -593,7 +617,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 3, "days_in_year")
+        return _query_operation(self, _op.QUERY_DAYS_IN_YEAR, "days_in_year")
 
     def days_bf_year(self) -> pl.Series | pl.Expr:
         """Days before this calendar year, relative to 0001-01-01.
@@ -618,7 +642,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 4, "days_bf_year")
+        return _query_operation(self, _op.QUERY_DAYS_BEFORE_YEAR, "days_bf_year")
 
     def days_in_quarter(self) -> pl.Series | pl.Expr:
         """Number of calendar days in this quarter.
@@ -643,7 +667,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 5, "days_in_quarter")
+        return _query_operation(self, _op.QUERY_DAYS_IN_QUARTER, "days_in_quarter")
 
     def days_bf_quarter(self) -> pl.Series | pl.Expr:
         """Days in this year before the current quarter.
@@ -668,7 +692,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 6, "days_bf_quarter")
+        return _query_operation(self, _op.QUERY_DAYS_BEFORE_QUARTER, "days_bf_quarter")
 
     def day_of_quarter(self) -> pl.Series | pl.Expr:
         """One-based day in this calendar quarter.
@@ -693,7 +717,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 7, "day_of_quarter")
+        return _query_operation(self, _op.QUERY_DAY_OF_QUARTER, "day_of_quarter")
 
     def days_bf_month(self) -> pl.Series | pl.Expr:
         """Days in this year before the current month.
@@ -718,7 +742,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 8, "days_bf_month")
+        return _query_operation(self, _op.QUERY_DAYS_BEFORE_MONTH, "days_bf_month")
 
     def day_of_month(self) -> pl.Series | pl.Expr:
         """One-based local day of month.
@@ -743,7 +767,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 9, "day_of_month")
+        return _query_operation(self, _op.QUERY_DAY_OF_MONTH, "day_of_month")
 
     def is_year(self, year: _ExprIntegerInput) -> pl.Series | pl.Expr:
         """Match scalar or equal-length integer year targets.
@@ -779,7 +803,7 @@ class _QueryMethods:
         and is paired by position. Schema planning checks the input types, and
         a target error can report a position within the evaluated batch.
         """
-        return _query_operation(self, 100, "is_year", year, parameter="year")
+        return _query_operation(self, _op.QUERY_IS_YEAR, "is_year", year, parameter="year")
 
     def is_quarter(self, quarter: _ExprIntegerInput) -> pl.Series | pl.Expr:
         """Match scalar or equal-length integer quarter targets.
@@ -820,7 +844,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 101, "is_quarter", quarter, parameter="quarter")
+        return _query_operation(self, _op.QUERY_IS_QUARTER, "is_quarter", quarter, parameter="quarter")
 
     def is_month(self, month: _ExprQuerySelection) -> pl.Series | pl.Expr:
         """Match integer or saved month names, by position; null is False.
@@ -854,7 +878,7 @@ class _QueryMethods:
         and is paired by position. Schema planning checks the input types, and
         a target error can report a position within the evaluated batch.
         """
-        return _query_operation(self, 102, "is_month", month, 1, "month")
+        return _query_operation(self, _op.QUERY_IS_MONTH, "is_month", month, 1, "month")
 
     def is_weekday(self, weekday: _ExprQuerySelection) -> pl.Series | pl.Expr:
         """Test for a local weekday by name or by number, with Monday as 0.
@@ -895,7 +919,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 103, "is_weekday", weekday, 2, "weekday")
+        return _query_operation(self, _op.QUERY_IS_WEEKDAY, "is_weekday", weekday, 2, "weekday")
 
     def is_day(self, day: _ExprIntegerInput) -> pl.Series | pl.Expr:
         """Test whether each local day of the month equals the supplied day.
@@ -931,7 +955,7 @@ class _QueryMethods:
         and is paired by position. Schema planning checks the input types, and
         a target error can report a position within the evaluated batch.
         """
-        return _query_operation(self, 104, "is_day", day, parameter="day")
+        return _query_operation(self, _op.QUERY_IS_DAY, "is_day", day, parameter="day")
 
     def is_long_year(self) -> pl.Series | pl.Expr:
         """Whether the local calendar year contains 53 ISO weeks; null is False.
@@ -956,7 +980,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 105, "is_long_year")
+        return _query_operation(self, _op.QUERY_IS_LONG_YEAR, "is_long_year")
 
     def leap_bt_year(self, year: _ExprIntegerInput) -> pl.Series | pl.Expr:
         """Count leap years between row years and targets, lower inclusive.
@@ -990,7 +1014,7 @@ class _QueryMethods:
         and is paired by position. Schema planning checks the input types, and
         a target error can report a position within the evaluated batch.
         """
-        return _query_operation(self, 11, "leap_bt_year", year, parameter="year")
+        return _query_operation(self, _op.QUERY_LEAP_BETWEEN, "leap_bt_year", year, parameter="year")
 
     def is_dst(self) -> pl.Series | pl.Expr:
         """Whether the native zone has nonzero DST; naive/null is False.
@@ -1015,7 +1039,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 106, "is_dst")
+        return _query_operation(self, _op.QUERY_IS_DST, "is_dst")
 
     def utcoffset_seconds(self) -> pl.Series | pl.Expr:
         """Actual integer UTC offset; naive and missing rows are null.
@@ -1040,7 +1064,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 12, "utcoffset_seconds")
+        return _query_operation(self, _op.QUERY_UTC_OFFSET, "utcoffset_seconds")
 
     def is_past(self) -> pl.Series | pl.Expr:
         """Strictly before one captured reference; Expr captures on creation.
@@ -1063,7 +1087,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 107, "is_past")
+        return _query_operation(self, _op.QUERY_IS_PAST, "is_past")
 
     def is_future(self) -> pl.Series | pl.Expr:
         """Strictly after one captured reference; Expr captures on creation.
@@ -1086,7 +1110,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 108, "is_future")
+        return _query_operation(self, _op.QUERY_IS_FUTURE, "is_future")
 
     def isocalendar(self) -> pl.Series | pl.Expr:
         """Get the ISO week year, week number, and weekday for each date.
@@ -1125,7 +1149,7 @@ class _QueryMethods:
         >>> print(dates.isocalendar().to_list())
         [{'year': -1, 'week': 52, 'day': 6}, None]
 
-        Read the example at https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#pldt-extract-iso-week-struct
+        Read the example at https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#pldt-extract-iso-week-struct
 
         On a native Polars Series
 
@@ -1135,7 +1159,7 @@ class _QueryMethods:
         >>> print(source.pldt.isocalendar().to_list())
         [{'year': 2020, 'week': 53, 'day': 5}, None]
 
-        Read the example at https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-interop-state.html#pldt-series-isocalendar
+        Read the example at https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-series-isocalendar
 
         In a Polars query
 
@@ -1147,9 +1171,9 @@ class _QueryMethods:
         >>> print(frame.lazy().select(expr).collect()["event"].to_list())
         [{'year': 2020, 'week': 53, 'day': 5}, None]
 
-        Read the example at https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#expr-iso-field-structure
+        Read the example at https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#expr-iso-field-structure
         """
-        return _query_operation(self, 201, "isocalendar")
+        return _query_operation(self, _op.QUERY_ISO_CALENDAR, "isocalendar")
 
     def timedf(self) -> pl.DataFrame | pl.Expr:
         """Read the nine local calendar and clock fields.
@@ -1177,7 +1201,7 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 202, "timedf")
+        return _query_operation(self, _op.QUERY_TIMEDF, "timedf")
 
     def utctimedf(self) -> pl.DataFrame | pl.Expr:
         """Return UTC time fields; naive fields do not move and DST is zero.
@@ -1200,4 +1224,4 @@ class _QueryMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _query_operation(self, 203, "utctimedf")
+        return _query_operation(self, _op.QUERY_UTC_TIMEDF, "utctimedf")

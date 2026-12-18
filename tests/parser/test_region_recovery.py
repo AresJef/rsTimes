@@ -143,3 +143,42 @@ def test_epoch_explicit_sort_callback_is_not_skipped_by_iso_shortcut():
     with pytest.raises(TypeError):
         parse_to_epoch("1970-01-01", "ns", yearfirst=Order())
     assert calls == []
+
+
+def test_pddt_parse_unavailable_registered_region_utf8_error(monkeypatch):
+    import zoneinfo
+
+    import polars as pl
+    from rstimes.errors import ParseError
+
+    key = "Asia/Shanghai"
+    state = list(Configs().__reduce__()[2])
+    state[5] = {key}
+    cfg = Configs()
+
+    def unavailable(name):
+        raise ZoneInfoNotFoundError(name)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(zoneinfo, "ZoneInfo", unavailable)
+        with pytest.warns(RuntimeWarning, match="unavailable"):
+            cfg.__setstate__(tuple(state))
+
+    values = [None, "2024-01-02 Asia/Shanghai"]
+    column = pl.Series("t", values, dtype=pl.String)
+    with pytest.raises(ParseError) as caught:
+        Pddt.parse(column, cfg=cfg)
+    assert type(caught.value) is ParseError
+    message = str(caught.value)
+    for fragment in ("Pddt.parse", "data[1]", key, "install timezone data", "restore or register"):
+        assert fragment in message
+
+    with pytest.raises(ParseError, match="not registered") as unregistered:
+        Pddt.parse(column, cfg=Configs())
+    assert type(unregistered.value) is ParseError
+    assert "cfg.add_tzone" in str(unregistered.value)
+
+    with pytest.raises(ValueError, match="registered region is unavailable") as objects:
+        Pddt.parse(values, cfg=cfg)
+    assert type(objects.value) is ValueError
+    assert "data[1]" in str(objects.value)

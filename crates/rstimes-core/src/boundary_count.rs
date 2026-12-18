@@ -1,5 +1,6 @@
 //! Pure boundary-count plans and exact final integer result, shared by columns.
 use crate::epoch::Unit;
+use crate::opcodes as op;
 const NS_DAY: i128 = 86_400_000_000_000;
 #[derive(Debug)]
 /// Failure during boundary count preparation or arithmetic.
@@ -20,17 +21,32 @@ pub enum Inclusive {
     Neither,
 }
 
-impl Inclusive {
-    /// Decode the common public option.
-    pub fn parse(value: &str) -> Result<Self, Error> {
-        match value {
-            "one" => Ok(Self::One),
-            "both" => Ok(Self::Both),
-            "neither" => Ok(Self::Neither),
-            _ => Err(Error::Value("inclusive must be 'one', 'both' or 'neither'")),
-        }
-    }
+macro_rules! options {
+    ($kind:ident, $message:literal, $($name:literal => $value:expr),+ $(,)?) => {
+        impl $kind {
+            /// Public spellings, also exported for creation-time checks.
+            pub const SPELLINGS: &'static [&'static str] = &[$($name),+];
 
+            /// Decode an option independently at each input boundary.
+            pub fn parse(value: &str) -> Result<Self, Error> {
+                match value {
+                    $($name => Ok($value),)+
+                    _ => Err(Error::Value($message)),
+                }
+            }
+        }
+    };
+}
+
+options!(
+    Inclusive,
+    "inclusive must be 'one', 'both' or 'neither'",
+    "one" => Self::One,
+    "both" => Self::Both,
+    "neither" => Self::Neither,
+);
+
+impl Inclusive {
     /// Adjustment applied by the signed boundary difference.
     pub fn adjustment(self) -> i128 {
         match self {
@@ -51,28 +67,23 @@ pub enum Bucket {
     /// Fixed step in nanoseconds.
     Fixed(i128),
 }
+options!(
+    Bucket,
+    "unit must be Y, Q, M, W, D, h, m, min, s, ms, us or ns",
+    "Y" => Self::Calendar(op::BUCKET_YEAR),
+    "Q" => Self::Calendar(op::BUCKET_QUARTER),
+    "M" => Self::Calendar(op::BUCKET_MONTH),
+    "W" => Self::Week,
+    "D" => Self::Fixed(NS_DAY),
+    "h" => Self::Fixed(3_600_000_000_000),
+    "m" => Self::Fixed(60_000_000_000),
+    "min" => Self::Fixed(60_000_000_000),
+    "s" => Self::Fixed(1_000_000_000),
+    "ms" => Self::Fixed(1_000_000),
+    "us" => Self::Fixed(1000),
+    "ns" => Self::Fixed(1),
+);
 impl Bucket {
-    /// Decode the boundary-count unit name.
-    pub fn parse(unit: &str) -> Result<Self, Error> {
-        Ok(match unit {
-            "Y" => Self::Calendar(0),
-            "Q" => Self::Calendar(1),
-            "M" => Self::Calendar(2),
-            "W" => Self::Week,
-            "D" => Self::Fixed(NS_DAY),
-            "h" => Self::Fixed(3_600_000_000_000),
-            "m" | "min" => Self::Fixed(60_000_000_000),
-            "s" => Self::Fixed(1_000_000_000),
-            "ms" => Self::Fixed(1_000_000),
-            "us" => Self::Fixed(1000),
-            "ns" => Self::Fixed(1),
-            _ => {
-                return Err(Error::Value(
-                    "unit must be Y, Q, M, W, D, h, m, min, s, ms, us or ns",
-                ));
-            }
-        })
-    }
     /// Compute the boundary index of an epoch coordinate.
     pub fn index(self, value: i128) -> Result<i128, Error> {
         match self {
@@ -97,8 +108,8 @@ fn calendar_index(kind: u8, ordinal: i128) -> Result<i128, Error> {
 pub fn month_index(kind: u8, year: i128, month: u8) -> i128 {
     let year = year - 1970;
     match kind {
-        0 => year,
-        1 => year * 4 + i128::from((month - 1) / 3),
+        op::BUCKET_YEAR => year,
+        op::BUCKET_QUARTER => year * 4 + i128::from((month - 1) / 3),
         _ => year * 12 + i128::from(month - 1),
     }
 }

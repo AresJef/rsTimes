@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+from .._core import opcodes as _op
 from collections.abc import Mapping
 from polars.plugins import register_plugin_function
 from typing import TYPE_CHECKING, cast, overload
@@ -30,9 +31,10 @@ from .._native import (
     _pldt_scalar_callback,
     _pldt_transform,
 )
-from ..errors import _own_error, _raise_argument_context
-from .input import _NUMPY_DATE_CODES, _base_array, _pandas_timestamp_column
+from ..errors import _location_error, _own_error, _raise_argument_context
+from .input import _NUMPY_DATE_CODES, _arrow_input, _base_array, _pandas_timestamp_column
 from .pandas_interop import pandas_types as _pandas_types
+from .state import _named_result
 from .tz import _timezone_policy, prepare_timezone as _prepare_zone
 
 if TYPE_CHECKING:
@@ -54,7 +56,7 @@ def _bind_annotations() -> None:
 _UNCHANGED_ZONE = object()
 _TRANSFORM_ROLES: dict[str, tuple[tuple[str, bool], ...]] = {}
 
-def _component(value, entry, transform, field, parameter, names, *, eager=False) -> tuple[pl.Series | _PldtField, bool]:
+def _component(value, entry, transform, field, parameter, names, *, eager=False) -> tuple[pl.Series | _PldtField | int | None, bool]:
     """Read a modification parameter once, preserving None and owning literals."""
     pandas = _pandas_types()
     source_type = type(value)
@@ -66,9 +68,8 @@ def _component(value, entry, transform, field, parameter, names, *, eager=False)
         column = True
         if value.dtype.kind in "iu":
             value = pl.Series(parameter, value)
-        elif value.dtype.kind in "US" and names:
-            value = pl.Series(parameter, value)
-        elif value.dtype.kind != "O":
+        # Unicode names need the indexed object bridge before UTF-8 conversion.
+        elif value.dtype.kind != "O" and not (names and value.dtype.kind == "U"):
             raise _own_error(TypeError("requires integer fields, not Boolean or floating dtype"), parameter, value)
         source_type = type(value)
     if issubclass(source_type, pandas.column):
@@ -79,7 +80,14 @@ def _component(value, entry, transform, field, parameter, names, *, eager=False)
         value = _plain_series(value)
         column = True
         if value.dtype.base_type() is not pl.Object:
-            return _pldt_component_column(value, transform, field, entry, eager), False
+            # Child field names also cross the Arrow C schema boundary.
+            if value.dtype.is_nested():
+                error = _own_error(TypeError(
+                    "requires integer fields, not Boolean/float/date/duration values; "
+                    "only optional selectors accept saved names"
+                ))
+                raise _location_error(error, entry, parameter)
+            return _pldt_component_column(_arrow_input(value), transform, field, entry, eager), False
     return _pldt_component_objects(value, column, transform, field, entry, eager)
 
 @overload
@@ -131,8 +139,7 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
             else:
                 argument, scalar = _component(value, entry, kind, field, parameter, names, eager=not expression)
                 if expression:
-                    series = cast(pl.Series, argument)
-                    argument = pl.lit(series[0], dtype=pl.Int64) if scalar else pl.lit(series)
+                    argument = pl.lit(argument, dtype=pl.Int64) if scalar else pl.lit(argument)
             args.append(argument)
             scalars.append(scalar)
         if expression:
@@ -150,8 +157,14 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
                                             and mask is None and (options["policy"] is None or options["policy"]["ambiguous"] not in ("infer", "mask"))
                                             and cast(pl.Expr, source).meta.is_column())
         cls = type(owner._series) if isinstance(owner, _bindings.series) and isinstance(owner._series, _bindings.public) else type(owner) if isinstance(owner, _bindings.public) else _bindings.public
-        result = _pldt_transform(cast(pl.Series, source), cast("list[_PldtField]", args),
+        series = cast(pl.Series, source)
+        if series.dtype.is_nested():
+            raise _own_error(TypeError("requires a Datetime source; use parse/fromdate first for field replacement"))
+        carrier = _arrow_input(series)
+        result = _pldt_transform(carrier, cast("list[_PldtField]", args),
                                 _bindings.public if cls is _bindings.public else pl.Series, kind, entry, target, replace_zone, policy)
+        if carrier is not series:
+            result = _named_result(series, result, series.name)
         return result if cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
@@ -204,12 +217,11 @@ def _prepare_arithmetic(other, entry, subtract, reflected=False, named=False):
         if other.dtype.base_type() in (pl.Date, pl.Datetime, pl.Duration):
             if named:
                 raise _own_error(TypeError("requires actual Delta values"), "delta", other)
-            return _pldt_operand_column(other)
+            return _pldt_operand_column(_arrow_input(other))
+        if other.dtype.base_type() is pl.Null:
+            return _pldt_operand_column(_arrow_input(other), subtract, named)
         if other.dtype.base_type() is not pl.Object:
-            if other.dtype.base_type() is pl.Null:
-                other = [None] * len(other)
-            else:
-                raise _own_error(TypeError("arithmetic columns require actual date/duration/Delta values"), "other", other)
+            raise _own_error(TypeError("arithmetic columns require actual date/duration/Delta values"), "other", other)
     return _pldt_operand_objects(other, column, subtract, reflected, named, entry)
 
 def _callback_arithmetic_result(result, entry):
@@ -228,7 +240,7 @@ def _binary_eager(owner, other, subtract=False, reflected=False, named=False):
             if named:
                 raise _own_error(TypeError("requires actual Delta values or a strict equal-length Delta collection"), "delta", other)
             return NotImplemented
-        if named and operand.kind != 1:
+        if named and operand.kind != _op.OPERAND_DELTA:
             raise _own_error(TypeError("requires actual Delta values"), "delta", other)
         result_only = False
         if operand.scalar_dynamic:
@@ -238,15 +250,20 @@ def _binary_eager(owner, other, subtract=False, reflected=False, named=False):
             if result is NotImplemented:
                 raise TypeError("the actual arithmetic callback returned NotImplemented")
             operand = _prepare_arithmetic(result, entry, True)
-            if operand is None or operand.kind != 3 or operand.dynamic:
+            if operand is None or operand.kind != _op.OPERAND_DATE or operand.dynamic:
                 raise TypeError("a named arithmetic callback must return an equal-length date collection")
             result_only = True
-        if operand.kind == 3 and not subtract and not result_only:
+        if operand.kind == _op.OPERAND_DATE and not subtract and not result_only:
             return NotImplemented
         cls = type(actual) if isinstance(actual, _bindings.public) else _bindings.public
-        output = pl.Series if operand.kind == 3 and not result_only else _bindings.public if cls is _bindings.public else pl.Series
-        result = _pldt_binary(source, operand, output, subtract, entry, result_only, pl.Series, _callback_arithmetic_result)
-        return result if output is _bindings.public or operand.kind == 3 and not result_only else cls(result)
+        output = pl.Series if operand.kind == _op.OPERAND_DATE and not result_only else _bindings.public if cls is _bindings.public else pl.Series
+        if source.dtype.is_nested():
+            raise _own_error(TypeError("requires a Date/Datetime source"))
+        carrier = _arrow_input(source)
+        result = _pldt_binary(carrier, operand, output, subtract, entry, result_only, pl.Series, _callback_arithmetic_result)
+        if carrier is not source:
+            result = _named_result(source, result, source.name)
+        return result if output is _bindings.public or operand.kind == _op.OPERAND_DATE and not result_only else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "other", other)
 
@@ -255,7 +272,7 @@ def _delta_expression(source, delta, subtract):
     entry = "Pldt.sub_delta" if subtract else "Pldt.add_delta"
     try:
         operand = _prepare_arithmetic(delta, entry, subtract, named=True)
-        if operand is None or operand.kind != 1:
+        if operand is None or operand.kind != _op.OPERAND_DELTA:
             raise _own_error(TypeError("requires actual Delta values"), "delta", delta)
         if operand.dynamic:
             raise _own_error(TypeError("dynamic Python arithmetic is not supported by native Expr"), "delta", delta)
@@ -335,13 +352,13 @@ class _TransformMethods:
         --------
 
         For Expr.pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-and-fields
 
         For Series.pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-and-fields
 
         For Pldt.to_datetime, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-and-fields
         """
         return _date_operation(self, "adjust", (year, month, day, hour, minute, second, microsecond, nanosecond), "to_datetime")
 
@@ -1148,13 +1165,13 @@ class _TransformMethods:
         --------
 
         For Expr.pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/expressions-operations.html#reader-expr-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-and-fields
 
         For Series.pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-series-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-and-fields
 
         For Pldt.to_next_month, see
-        https://aresjef.github.io/rsTimes/1.1.2/guides/pldt-operations.html#reader-pldt-month-and-fields
+        https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-and-fields
         """
         return _date_operation(self, "month", (1, day), "to_next_month")
 

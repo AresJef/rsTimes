@@ -174,11 +174,11 @@ def test_pldt_native_target_keeps_actual_zone_qualification():
 
 def test_scalar_seconds_keeps_coordinate_meaning():
     value = Pydt(1969, 12, 31, 23, 59, 59, 999940)
-    assert value.toseconds() == -60 * 0.000001
-    assert value.toseconds(utc=True) == -60 * 0.000001
+    assert value.toseconds() == float(Fraction(-60, 1_000_000))
+    assert value.toseconds(utc=True) == float(Fraction(-60, 1_000_000))
     aware = value.replace(tzinfo=timezone(timedelta(minutes=330)))
     assert aware.toseconds() == value.toseconds()
-    assert aware.toseconds(utc=True) == (-60 - 19800000000) * 0.000001
+    assert aware.toseconds(utc=True) == float(Fraction(-60 - 19800000000, 1_000_000))
 
 
 def test_column_seconds_keep_exact_rounding_and_missing():

@@ -145,6 +145,7 @@ fn _pldt_number_objects<'py>(
     let requested = selected(unit)?;
     let mut values = Vec::new();
     let mut prepared_local = None;
+    let mut repeat = None;
     if !column && crate::numeric_epoch::scalar(data)? {
         let count = size.ok_or_else(|| {
             crate::error_context::value_error("a scalar numeric factory input requires size")
@@ -163,10 +164,20 @@ fn _pldt_number_objects<'py>(
             .ok_or_else(|| {
                 crate::error_context::overflow("size exceeds the native date allocation range")
             })?;
-        values.try_reserve_exact(count).map_err(|_| {
-            pyo3::exceptions::PyMemoryError::new_err("cannot reserve numeric factory dates")
-        })?;
-        values.resize(count, value);
+        let fixed = |zone: &Zone| zone.fixed_seconds().is_some();
+        if count > 1
+            && policy.value.is_scalar()
+            && tz.as_ref().is_none_or(|zone| fixed(&zone.value))
+            && prepared_local.as_ref().is_none_or(fixed)
+        {
+            repeat = Some(count);
+            values.push(value);
+        } else {
+            values.try_reserve_exact(count).map_err(|_| {
+                pyo3::exceptions::PyMemoryError::new_err("cannot reserve numeric factory dates")
+            })?;
+            values.resize(count, value);
+        }
     } else {
         if size.is_some() {
             return Err(crate::error_context::value_error(
@@ -212,7 +223,10 @@ fn _pldt_number_objects<'py>(
         }
     }
     let result = finish(
-        Values { nanos: values },
+        Values {
+            nanos: values,
+            repeat,
+        },
         name.into(),
         operation,
         requested,

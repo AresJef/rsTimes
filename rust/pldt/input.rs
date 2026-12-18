@@ -4,9 +4,12 @@ use super::finish::Rows;
 use super::zones::{Context, PolicyContext, prepare_host_zone};
 use crate::epoch::{Options as ParseOptions, Unit, Zone};
 use crate::parser::Truth;
+use crate::parser::config::FormatRules;
+use crate::parser::fields::{Lenient, Nano, Strict};
 use crate::precision::TickError as ScaleError;
 use polars::prelude::*;
 use pyo3::prelude::*;
+use pyo3::types::{PyList, PyString, PyTuple};
 use pyo3_polars::PySeries;
 use rstimes_polars::input::*;
 pub(super) use rstimes_polars::input::{
@@ -204,6 +207,26 @@ fn _pldt_native<'py>(
     super::export(py, &result, target)
 }
 
+pub(super) fn builtin_len(data: &Bound<'_, PyAny>) -> Option<usize> {
+    if let Ok(values) = data.cast_exact::<PyList>() {
+        Some(values.len())
+    } else {
+        data.cast_exact::<PyTuple>().ok().map(|values| values.len())
+    }
+}
+
+// Only inspect exact builtin sequences. The result is a hint: a concurrent
+// writer can change the next item before the live iterator reaches it.
+fn plain_strings(data: &Bound<'_, PyAny>) -> PyResult<bool> {
+    for item in data.try_iter()? {
+        let item = item?;
+        if !item.is_none() && !item.is_exact_instance_of::<PyString>() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Once-prepared object protocol path. Native String columns use W13's worker.
 #[pyfunction]
 #[expect(
@@ -241,10 +264,12 @@ fn _pldt_objects<'py>(
                 )
             })?;
     }
+    let yearfirst = yearfirst.map(|v| v.0);
+    let dayfirst = dayfirst.map(|v| v.0);
     let options = ParseOptions {
         default,
-        yearfirst: yearfirst.map(|v| v.0),
-        dayfirst: dayfirst.map(|v| v.0),
+        yearfirst,
+        dayfirst,
         ignoretz: false,
         isoformat: isoformat.0,
         strict: strict.0,
@@ -260,6 +285,72 @@ fn _pldt_objects<'py>(
             .unwrap_or(Unit::Second),
     );
     let mut rows = Rows::new(Unit::Second);
+    let mut plain = false;
+    if let Some(len) = builtin_len(data) {
+        rows.reserve(len)
+            .map_err(|error| error.python(py, "Pldt"))?;
+        // With explicit rules a later callback-capable item must keep
+        // the whole sequence on the live configuration path.
+        plain =
+            crate::date_input::stable_default(default) && (cfg.is_none() || plain_strings(data)?);
+    }
+    let mut prepared = None;
+    let mut read_item = |item: &Bound<'py, PyAny>| -> PyResult<_> {
+        let text = if plain && let Ok(text) = item.cast_exact::<PyString>() {
+            text
+        } else {
+            // Keep live configuration reads after the first possible callback.
+            plain = false;
+            if prepared.is_none() {
+                return reader.read(item, "Pldt");
+            }
+            let Ok(text) = item.cast::<PyString>() else {
+                return reader.read(item, "Pldt");
+            };
+            text
+        };
+        if crate::date_input::missing_text(text) {
+            return Ok(None);
+        }
+        if prepared.is_none() {
+            let fallback = reader.prepare_default(py, "Pldt")?;
+            prepared = Some((
+                crate::parser::native::Options {
+                    default: fallback,
+                    yearfirst,
+                    dayfirst,
+                    isoformat: isoformat.0,
+                },
+                FormatRules::prepare(cfg)?,
+                crate::parser::native::Scratch::new(crate::parser::text::UNICODE),
+            ));
+        }
+        let (options, rules, scratch) = prepared
+            .as_mut()
+            .ok_or_else(|| crate::error_context::runtime("date-text preparation is unavailable"))?;
+        if !plain {
+            // A callback may change how the next text is read, but it cannot
+            // reinterpret the default YMD already stored in options.
+            *rules = FormatRules::prepare(cfg)?;
+        }
+        let parsed = if strict.0 {
+            let fields = crate::parser::read_collection_fields::<Nano<Strict>>(
+                py, text, *options, rules, scratch,
+            )?;
+            crate::date_input::finish_text(py, fields, false)?
+        } else {
+            let fields = crate::parser::read_collection_fields::<Nano<Lenient>>(
+                py, text, *options, rules, scratch,
+            )?;
+            crate::date_input::finish_text(py, fields, false)?
+        };
+        // Resolving a registered region below may call back into Python
+        // even if every item in the sequence is an exact str.
+        if cfg.is_some() && matches!(parsed.zone, Zone::Object(_)) {
+            plain = false;
+        }
+        Ok(Some((parsed, false)))
+    };
     for (row, item) in data
         .try_iter()
         .map_err(crate::error_context::external)?
@@ -272,7 +363,7 @@ fn _pldt_objects<'py>(
             rows.missing();
             continue;
         }
-        let parsed = reader.read(&item, "Pldt").map_err(|e| {
+        let parsed = read_item(&item).map_err(|e| {
             crate::error_context::item(py, e, "Pldt", "data", row, Some(&item), false)
         })?;
         match parsed {

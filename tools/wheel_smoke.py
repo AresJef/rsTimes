@@ -12,6 +12,9 @@ import sys
 import sysconfig
 from typing import TYPE_CHECKING
 
+if sys.version_info < (3, 13):
+    raise SystemExit("wheel_smoke requires Python >= 3.13")
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from distribution_manifest import LICENSES
@@ -38,7 +41,7 @@ def main() -> None:
     dateutil.add_argument("--without-dateutil", action="store_true")
     args = parser.parse_args()
     free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
-    gil_at_start = getattr(sys, "_is_gil_enabled", lambda: True)()
+    gil_at_start = sys._is_gil_enabled()
     if free_threaded:
         if gil_at_start is not False:
             raise AssertionError("GIL was enabled before installed-package imports")
@@ -56,9 +59,9 @@ def main() -> None:
     import rstimes._native as native
     if native._free_threaded_build() is not free_threaded:
         raise AssertionError()
-    if free_threaded:
-        if getattr(sys, "_is_gil_enabled")() is not False:
-            raise AssertionError("installed imports enabled the GIL")
+    gil_after_import = sys._is_gil_enabled()
+    if free_threaded and gil_after_import:
+        raise AssertionError("installed imports enabled the GIL")
 
     if not Path(rstimes.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
         raise AssertionError()
@@ -210,14 +213,15 @@ def main() -> None:
             result = Pddt(column)
             if not (result.unit == "ns" and result.asi8[0] == 1 and result.isna().tolist() == [False, True]):
                 raise AssertionError()
-    gil_after_work = getattr(sys, "_is_gil_enabled", lambda: True)()
+    gil_after_work = sys._is_gil_enabled()
     if free_threaded:
         if gil_after_work is not False:
             raise AssertionError("actual installed-package work enabled the GIL")
     print(json.dumps({"status": "passed", "package": rstimes.__file__,
                       "native": native.__file__, "release": True,
                       "free_threaded_build": free_threaded,
-                      "gil_at_start": gil_at_start, "gil_after_work": gil_after_work,
+                      "gil_at_start": gil_at_start, "gil_after_import": gil_after_import,
+                      "gil_after_work": gil_after_work,
                       "version": version("rsTimes"),
                       "native_sha256": hashlib.sha256(Path(native.__file__).read_bytes()).hexdigest(),
                       "python_payload_sha256": payload_sha256,

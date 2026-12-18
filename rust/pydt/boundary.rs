@@ -8,15 +8,16 @@ use super::inputs::Integer;
 use super::movement::{calendar_target, result, shifted_days};
 use super::timezone::{builtin_with_fold, ordinary_zone, utc_offset, wall_us};
 use crate::epoch::offset_us;
+use crate::error_context::{argument_text, period_error};
 use crate::host_zone::HostRegion;
-use pyo3::exceptions::PyOverflowError;
+use crate::opcodes as op;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyDateTime;
+use pyo3::types::PyString;
 use pyo3::types::PyTimeAccess;
-use rstimes_core::parser::rules::boundary_names;
-use rstimes_core::period::{Period, Snap};
+use rstimes_core::period::{Period, Snap, round_up};
 use rstimes_core::zone::regional::{self, SnapCache};
 
 fn scalar_fields(wall: i128) -> PyResult<[i64; 7]> {
@@ -44,14 +45,13 @@ fn local_fields(
 /// Select the first or last existing instant on datetime's microsecond lattice.
 fn optional_period_target(
     value: &Bound<'_, PyDateTime>,
-    lower: i64,
-    upper: i64,
+    bounds: (i128, i128),
     end: bool,
     clock_cycle: bool,
 ) -> PyResult<Option<([i64; 7], i32)>> {
     let zone = _pydt_stored_timezone(value);
     let region = HostRegion::scalar(&zone);
-    let bounds = (i128::from(lower) * 1000, (i128::from(upper) + 1) * 1000);
+
     let source_offset =
         || Ok(offset_us(&utc_offset(value)?)?.map(|offset| i128::from(offset) * 1000));
     regional::boundary(bounds, end, clock_cycle, source_offset, &region, 1000)?
@@ -61,12 +61,11 @@ fn optional_period_target(
 
 fn period_target(
     value: &Bound<'_, PyDateTime>,
-    lower: i64,
-    upper: i64,
+    bounds: (i128, i128),
     end: bool,
     clock_cycle: bool,
 ) -> PyResult<([i64; 7], i32)> {
-    optional_period_target(value, lower, upper, end, clock_cycle)?.ok_or_else(|| {
+    optional_period_target(value, bounds, end, clock_cycle)?.ok_or_else(|| {
         crate::error_context::value_error("the requested period has no existing local time")
     })
 }
@@ -95,18 +94,18 @@ fn rounded_target(
 /// Compute a period boundary and optionally its clock boundary without chained calls.
 fn boundary_fields<'py>(
     value: &Bound<'py, PyDateTime>,
-    unit: &str,
+    period: Period,
     end: bool,
     clock: bool,
 ) -> PyResult<[i64; 7]> {
     let mut f = parts(value);
     let mut days = 0;
-    match unit {
-        "Y" => {
+    match period {
+        Period::Year => {
             f[1] = if end { 12 } else { 1 };
             f[2] = if end { 31 } else { 1 };
         }
-        "Q" => {
+        Period::Quarter => {
             f[1] = (f[1] - 1) / 3 * 3 + if end { 3 } else { 1 };
             f[2] = if end {
                 crate::calendar::days_in_month(f[0], f[1])
@@ -114,38 +113,24 @@ fn boundary_fields<'py>(
                 1
             };
         }
-        "M" => {
+        Period::Month => {
             f[2] = if end {
                 crate::calendar::days_in_month(f[0], f[1])
             } else {
                 1
             }
         }
-        "W" => days = if end { 6 } else { 0 } - _pydt_calendar(value, 12)?,
-        "D" | "h" | "m" | "min" | "s" | "ms" | "us" | "ns" if clock => {}
-        _ => {
-            let (month, weekday_name) = boundary_names(unit);
-            if month >= 1 {
-                f[1] = i64::from(month);
-                f[2] = if end {
-                    crate::calendar::days_in_month(f[0], f[1])
-                } else {
-                    1
-                };
-            } else if clock {
-                let weekday = weekday_name;
-                if weekday < 0 {
-                    return Err(crate::error_context::value_error(
-                        "unknown period, month or weekday name",
-                    ));
-                }
-                days = i64::from(weekday) - _pydt_calendar(value, 12)?;
+        Period::Week => days = if end { 6 } else { 0 } - _pydt_calendar(value, op::QUERY_WEEKDAY)?,
+        Period::Day | Period::Tick(_) => {}
+        Period::NamedMonth(month) => {
+            f[1] = month;
+            f[2] = if end {
+                crate::calendar::days_in_month(f[0], month)
             } else {
-                return Err(crate::error_context::value_error(
-                    "unknown period or month name",
-                ));
-            }
+                1
+            };
         }
+        Period::NamedWeekday(weekday) => days = weekday - _pydt_calendar(value, op::QUERY_WEEKDAY)?,
     }
     if days != 0 {
         let date = shifted_days(
@@ -156,19 +141,19 @@ fn boundary_fields<'py>(
         f[..3].copy_from_slice(&date);
     }
     if clock {
-        let first = match unit {
-            "h" => 4,
-            "m" | "min" => 5,
-            "s" | "ms" => 6,
-            "us" | "ns" => 7,
+        let first = match period {
+            Period::Tick(3_600_000_000_000) => 4,
+            Period::Tick(60_000_000_000) => 5,
+            Period::Tick(1_000_000_000) => 6,
+            Period::Tick(_) => 7,
             _ => 3,
         };
         let last = [23, 59, 59, 999999];
         for index in first..7 {
             f[index] = if end { last[index - 3] } else { 0 };
         }
-        if unit == "ms" {
-            f[6] = (parts(value)[6] / 1000) * 1000 + if end { 999 } else { 0 };
+        if matches!(period, Period::Tick(1_000_000)) {
+            f[6] = (f[6] / 1000) * 1000 + if end { 999 } else { 0 };
         }
     }
     Ok(f)
@@ -178,26 +163,26 @@ fn boundary_fields<'py>(
 #[pyfunction]
 pub(super) fn _pydt_boundary<'py>(
     value: &Bound<'py, PyDateTime>,
-    unit: &str,
+    unit: &Bound<'_, PyString>,
     end: bool,
     clock: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    if clock && matches!(unit, "us" | "ns") {
+    let period = Period::parse(argument_text(unit, "unit")?, clock).map_err(period_error)?;
+    if matches!(period, Period::Tick(1 | 1000)) {
         return Ok(value.clone().into_any());
     }
-    let fields = boundary_fields(value, unit, end, clock)?;
+    let zone = _pydt_stored_timezone(value);
     if !clock {
-        let zone = _pydt_stored_timezone(value);
+        let fields = boundary_fields(value, period, end, false)?;
         if ordinary_zone(&zone) {
             return result(value, fields, false);
         }
         let (mut selected, mut fold) = calendar_target::<false>(value, fields, &zone)?;
         if selected[..3] != fields[..3] {
-            let start = wall_us([fields[0], fields[1], fields[2], 0, 0, 0, 0]);
+            let start = i128::from(wall_us([fields[0], fields[1], fields[2], 0, 0, 0, 0])) * 1000;
             (selected, fold) = period_target(
                 value,
-                start,
-                start + 86_400_000_000 - 1,
+                (start, start + 86_400_000_000_000),
                 selected[..3] > fields[..3],
                 false,
             )?;
@@ -207,65 +192,43 @@ pub(super) fn _pydt_boundary<'py>(
         }
         return build_selected(&value.get_type(), selected, &zone, fold);
     }
-    let zone = _pydt_stored_timezone(value);
     if ordinary_zone(&zone) {
-        return result(value, fields, false);
+        return result(value, boundary_fields(value, period, end, true)?, false);
     }
-    let start = boundary_fields(value, unit, false, true)?;
-    let finish = boundary_fields(value, unit, true, true)?;
-    let (fields, fold) = period_target(
-        value,
-        wall_us(start),
-        wall_us(finish),
-        end,
-        matches!(unit, "h" | "m" | "min" | "s" | "ms"),
-    )?;
+    let bounds = scalar_bounds(value, period, end)?
+        .ok_or_else(|| crate::error_context::overflow("Pydt boundary outside years 1..9999"))?;
+    let (fields, fold) = period_target(value, bounds, end, period.clock())?;
     if fields == parts(value) && fold == i32::from(value.get_fold()) {
         return Ok(value.clone().into_any());
     }
     build_selected(&value.get_type(), fields, &zone, fold)
 }
 
+/// Only the selected edge must fit datetime. The opposite edge of a week
+/// containing 9999-12-27 may be in year 10000.
+fn scalar_bounds(
+    value: &Bound<'_, PyDateTime>,
+    period: Period,
+    end: bool,
+) -> PyResult<Option<(i128, i128)>> {
+    let bounds = period
+        .bounds(i128::from(wall_us(parts(value))) * 1000)
+        .map_err(period_error)?;
+    let edge = if end { bounds.1 - 1 } else { bounds.0 };
+    let ordinal = edge.div_euclid(86_400_000_000_000) + 719_163;
+    Ok((1..=3_652_059).contains(&ordinal).then_some(bounds))
+}
+
 /// Inspect native fields directly; regional boundaries additionally confirm validity.
 #[pyfunction]
 pub(super) fn _pydt_is_boundary(
     value: &Bound<'_, PyDateTime>,
-    unit: &str,
+    unit: &Bound<'_, PyString>,
     end: bool,
     clock: bool,
 ) -> PyResult<bool> {
-    // Classify once. The same compact kind drives validation, clock precision
-    // and the final calendar predicate; names are looked up only on this miss.
-    let (kind, named_month, named_weekday) = match unit {
-        "Y" => (0, 0, -1),
-        "Q" => (1, 0, -1),
-        "M" => (2, 0, -1),
-        "W" => (3, 0, -1),
-        "D" => (4, 0, -1),
-        "h" => (5, 0, -1),
-        "m" | "min" => (6, 0, -1),
-        "s" => (7, 0, -1),
-        "ms" => (8, 0, -1),
-        "us" | "ns" => (9, 0, -1),
-        _ => {
-            let (month, weekday) = boundary_names(unit);
-            if month >= 1 {
-                (10, month, weekday)
-            } else if clock && weekday >= 0 {
-                (11, month, weekday)
-            } else {
-                return Err(crate::error_context::value_error(
-                    "unknown or empty period, month or weekday name",
-                ));
-            }
-        }
-    };
-    if !clock && (4..=9).contains(&kind) {
-        return Err(crate::error_context::value_error(
-            "first/last queries require a calendar period or month name",
-        ));
-    }
-    if clock && kind == 9 {
+    let kind = Period::parse(argument_text(unit, "unit")?, clock).map_err(period_error)?;
+    if matches!(kind, Period::Tick(1 | 1000)) {
         return Ok(true);
     }
     if clock {
@@ -274,18 +237,18 @@ pub(super) fn _pydt_is_boundary(
         if timezone != unsafe { ffi::Py_None() } {
             let zone = _pydt_stored_timezone(value);
             if !ordinary_zone(&zone) {
-                return regional_is_boundary(value, unit, end, kind, named_month, named_weekday);
+                return regional_is_boundary(value, end, kind);
             }
         }
         let us = value.get_microsecond();
         let matches = match kind {
-            8 => return Ok(us % 1000 == if end { 999 } else { 0 }),
-            7 => us == if end { 999_999 } else { 0 },
-            6 => {
+            Period::Tick(1_000_000) => return Ok(us % 1000 == if end { 999 } else { 0 }),
+            Period::Tick(1_000_000_000) => us == if end { 999_999 } else { 0 },
+            Period::Tick(60_000_000_000) => {
                 us == if end { 999_999 } else { 0 }
                     && value.get_second() == if end { 59 } else { 0 }
             }
-            5 => {
+            Period::Tick(3_600_000_000_000) => {
                 us == if end { 999_999 } else { 0 }
                     && value.get_second() == if end { 59 } else { 0 }
                     && value.get_minute() == if end { 59 } else { 0 }
@@ -300,28 +263,16 @@ pub(super) fn _pydt_is_boundary(
         if !matches {
             return Ok(false);
         }
-        if (4..=7).contains(&kind) {
+        if matches!(kind, Period::Day | Period::Tick(_)) {
             return Ok(true);
         }
     }
-    Ok(calendar_boundary_matches(
-        value,
-        kind,
-        named_month,
-        named_weekday,
-        end,
-    ))
+    Ok(calendar_boundary_matches(value, kind, end))
 }
 
 /// Inspect only the calendar fields needed by the already validated period.
 #[inline(always)]
-fn calendar_boundary_matches(
-    value: &Bound<'_, PyDateTime>,
-    kind: i32,
-    named_month: i32,
-    named_weekday: i32,
-    end: bool,
-) -> bool {
+fn calendar_boundary_matches(value: &Bound<'_, PyDateTime>, kind: Period, end: bool) -> bool {
     let month_edge = || {
         i64::from(value.get_day())
             == if end {
@@ -342,60 +293,37 @@ fn calendar_boundary_matches(
             .rem_euclid(7)
     };
     match kind {
-        0 => {
+        Period::Year => {
             value.get_month() == if end { 12 } else { 1 }
                 && value.get_day() == if end { 31 } else { 1 }
         }
-        1 => (value.get_month() - 1) % 3 == if end { 2 } else { 0 } && month_edge(),
-        2 => month_edge(),
-        3 => weekday() == if end { 6 } else { 0 },
-        10 => i32::from(value.get_month()) == named_month && month_edge(),
-        11 => weekday() == i64::from(named_weekday),
+        Period::Quarter => (value.get_month() - 1) % 3 == if end { 2 } else { 0 } && month_edge(),
+        Period::Month => month_edge(),
+        Period::Week => weekday() == if end { 6 } else { 0 },
+        Period::NamedMonth(month) => i64::from(value.get_month()) == month && month_edge(),
+        Period::NamedWeekday(day) => weekday() == day,
         _ => false,
     }
 }
 
 /// Regional boundary probes keep their arrays and callback frame off ordinary queries.
 #[inline(never)]
-fn regional_is_boundary(
-    value: &Bound<'_, PyDateTime>,
-    unit: &str,
-    end: bool,
-    kind: i32,
-    named_month: i32,
-    named_weekday: i32,
-) -> PyResult<bool> {
-    if kind == 11 && _pydt_calendar(value, 12)? != i64::from(named_weekday)
-        || kind == 10 && i32::from(value.get_month()) != named_month
+fn regional_is_boundary(value: &Bound<'_, PyDateTime>, end: bool, kind: Period) -> PyResult<bool> {
+    if matches!(kind, Period::NamedWeekday(day) if _pydt_calendar(value, op::QUERY_WEEKDAY)? != day)
+        || matches!(kind, Period::NamedMonth(month) if i64::from(value.get_month()) != month)
     {
         return Ok(false);
     }
-    // These native calendar helpers have no user callbacks. A boundary beyond
-    // datetime's range cannot equal the checked current value; it is a nonmatch.
-    let boundary = |end| -> PyResult<Option<[i64; 7]>> {
-        match boundary_fields(value, unit, end, true) {
-            Ok(fields) => Ok(Some(fields)),
-            Err(error) if error.is_instance_of::<PyOverflowError>(value.py()) => Ok(None),
-            Err(error) => Err(error),
-        }
-    };
-    let (Some(first), Some(last)) = (boundary(false)?, boundary(true)?) else {
+    let Some(bounds) = scalar_bounds(value, kind, end)? else {
         return Ok(false);
     };
-    let Some((fields, fold)) = optional_period_target(
-        value,
-        wall_us(first),
-        wall_us(last),
-        end,
-        (5..=8).contains(&kind),
-    )?
-    else {
+    let Some((fields, fold)) = optional_period_target(value, bounds, end, kind.clock())? else {
         return Ok(false);
     };
     if parts(value) != fields {
         return Ok(false);
     }
-    if fields == first && first == last || fold == i32::from(value.get_fold()) {
+    if fold == i32::from(value.get_fold()) {
         return Ok(true);
     }
     // An unused fold flag is not a different instant. Only compare offsets
@@ -405,16 +333,20 @@ fn regional_is_boundary(
     Ok(offset_us(&utc_offset(value)?)? == offset_us(&utc_offset(&candidate)?)? && !zone.is_none())
 }
 
+fn snap_unit<'a>(value: &'a Bound<'_, PyAny>) -> PyResult<&'a str> {
+    argument_text(value.cast::<PyString>()?, "unit")
+}
+
 /// Choose a shared Snap boundary and allocate a single scalar datetime.
 #[pyfunction(signature=(value,unit="s"))]
 pub(super) fn _pydt_snap<'py>(
     value: &Bound<'py, PyDateTime>,
-    unit: &str,
+    #[pyo3(from_py_with = snap_unit)] unit: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
-    if matches!(unit, "us" | "ns") {
+    let period = Period::parse(unit, true).map_err(period_error)?;
+    if matches!(period, Period::Tick(1 | 1000)) {
         return Ok(value.clone().into_any());
     }
-    let period = Period::parse(unit, true).map_err(crate::error_context::period_error)?;
     let spec = Snap::new(period);
     let wall_us = wall_us(parts(value));
     let wall = i128::from(wall_us) * 1000;
@@ -457,74 +389,66 @@ pub(super) fn _pydt_snap<'py>(
 #[pyfunction]
 pub(super) fn _pydt_round<'py>(
     value: &Bound<'py, PyDateTime>,
-    unit: &str,
+    unit: &Bound<'_, PyString>,
     mode: u8,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let factor = match unit {
-        "D" => 86_400_000_000,
-        "h" => 3_600_000_000,
-        "m" | "min" => 60_000_000,
-        "s" => 1_000_000,
-        "ms" => 1000,
-        "us" | "ns" => 1,
+    let freq = argument_text(unit, "freq")?;
+    if mode > op::ROUNDING_FLOOR {
+        return Err(crate::error_context::value_error("invalid rounding mode"));
+    }
+    // Read only the suffix that can change. Every parent clock field
+    // contains an even number of child units, so ties need one field only.
+    let us = i64::from(value.get_microsecond());
+    let minute_us = || i64::from(value.get_second()) * 1_000_000 + us;
+    let hour_us = || i64::from(value.get_minute()) * 60_000_000 + minute_us();
+    let (factor, remainder) = match Period::parse(freq, true) {
+        Ok(Period::Day) => (
+            86_400_000_000,
+            i64::from(value.get_hour()) * 3_600_000_000 + hour_us(),
+        ),
+        Ok(Period::Tick(3_600_000_000_000)) => (3_600_000_000, hour_us()),
+        Ok(Period::Tick(60_000_000_000)) => (60_000_000, minute_us()),
+        Ok(Period::Tick(1_000_000_000)) => (1_000_000, us),
+        Ok(Period::Tick(1_000_000)) => (1000, us % 1000),
+        Ok(Period::Tick(1 | 1000)) => return Ok(value.clone().into_any()),
         _ => {
             return Err(crate::error_context::value_error(
                 "freq must be D, h, m, min, s, ms, us or ns",
             ));
         }
     };
-    let clock = i64::from(value.get_hour()) * 3_600_000_000
-        + i64::from(value.get_minute()) * 60_000_000
-        + i64::from(value.get_second()) * 1_000_000
-        + i64::from(value.get_microsecond());
-    let mut q = clock / factor;
-    let r = clock % factor;
-    match mode {
-        0 => {
-            // Every sub-day factor occurs an even number of times per day.
-            // Only a noon tie needs the epoch day's parity, including pre-1970.
-            let odd = r * 2 == factor
-                && if factor == 86_400_000_000 {
-                    (crate::calendar::ordinal(
-                        i64::from(value.get_year()),
-                        i64::from(value.get_month()),
-                        i64::from(value.get_day()),
-                    ) - 719_163)
-                        % 2
-                        != 0
-                } else {
-                    q % 2 != 0
-                };
-            if r * 2 > factor || odd {
-                q += 1;
-            }
-        }
-        1 => {
-            if r != 0 {
-                q += 1;
-            }
-        }
-        2 => {}
-        _ => return Err(crate::error_context::value_error("invalid rounding mode")),
-    }
-    if r == 0 {
+    if remainder == 0 {
         return Ok(value.clone().into_any());
     }
     let mut fields = parts(value);
-    let mut rounded = q * factor;
-    if rounded == 86_400_000_000 {
-        let date = shifted_days(
-            [fields[0], fields[1], fields[2]],
-            1,
-            "Pydt rounding is outside years 1 through 9999",
-        )?;
-        fields[..3].copy_from_slice(&date);
-        rounded = 0;
+    let up = round_up(remainder as u128, factor as u128, mode, || {
+        let quotient = match factor {
+            1000 => us / 1000,
+            1_000_000 => fields[5],
+            60_000_000 => fields[4],
+            3_600_000_000 => fields[3],
+            _ => crate::calendar::ordinal(fields[0], fields[1], fields[2]) - 719_163,
+        };
+        quotient & 1 != 0
+    });
+    fields[6] += if up { factor - remainder } else { -remainder };
+    // Carry or borrow only when rounding leaves the current second.
+    if !(0..1_000_000).contains(&fields[6]) {
+        let seconds =
+            fields[3] * 3600 + fields[4] * 60 + fields[5] + fields[6].div_euclid(1_000_000);
+        fields[6] = fields[6].rem_euclid(1_000_000);
+        if seconds == 86_400 {
+            let date = shifted_days(
+                [fields[0], fields[1], fields[2]],
+                1,
+                "Pydt rounding is outside years 1 through 9999",
+            )?;
+            fields[..3].copy_from_slice(&date);
+        }
+        fields[3] = seconds / 3600 % 24;
+        fields[4] = seconds / 60 % 60;
+        fields[5] = seconds % 60;
     }
-    fields[3] = rounded / 3_600_000_000;
-    fields[4] = rounded / 60_000_000 % 60;
-    fields[5] = rounded / 1_000_000 % 60;
-    fields[6] = rounded % 1_000_000;
     let zone = _pydt_stored_timezone(value);
     if ordinary_zone(&zone) {
         return build_selected(

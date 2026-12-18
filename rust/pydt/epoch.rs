@@ -9,29 +9,23 @@ use crate::epoch::offset_us;
 use crate::parser::Truth;
 use pyo3::prelude::*;
 use pyo3::types::PyTimeAccess;
-use pyo3::types::{PyDateTime, PyInt, PyType};
+use pyo3::types::{PyDateTime, PyInt, PyString, PyType, PyTzInfo};
 use pyo3::{Borrowed, ffi};
 
-/// Split epoch microseconds into calendar fields using the shared ordinal decoder.
-pub(super) fn from_us(us: i64) -> PyResult<[i64; 7]> {
+/// Check the datetime year range before decoding or subtracting epoch ticks.
+pub(super) fn checked_ordinal(us: i64) -> PyResult<i64> {
     let ordinal = us.div_euclid(86_400_000_000) + 719_163;
     if !(1..=3_652_059).contains(&ordinal) {
         return Err(crate::error_context::overflow(
             "result is outside years 1 through 9999",
         ));
     }
-    let [y, m, d] =
-        crate::calendar::from_ordinal(ordinal).map_err(crate::error_context::overflow)?;
-    let t = us.rem_euclid(86_400_000_000);
-    Ok([
-        y,
-        m,
-        d,
-        t / 3_600_000_000,
-        t / 60_000_000 % 60,
-        t / 1_000_000 % 60,
-        t % 1_000_000,
-    ])
+    Ok(ordinal)
+}
+
+pub(super) fn from_us(us: i64) -> PyResult<[i64; 7]> {
+    crate::civil::microsecond_fields(checked_ordinal(us)?, us.rem_euclid(86_400_000_000))
+        .map_err(crate::error_context::overflow)
 }
 
 fn resolve_zone<'py>(tz: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
@@ -213,7 +207,8 @@ pub(super) fn _pydt_compare_now(
 /// Return floating-point seconds without an intermediate Python integer.
 #[pyfunction(signature=(value, utc=Truth(false)), text_signature="(value, utc=False)")]
 pub(super) fn _pydt_to_seconds(value: &Bound<'_, PyDateTime>, utc: Truth) -> PyResult<f64> {
-    epoch_microseconds(value, utc.0).map(|us| us as f64 * 1e-6)
+    epoch_microseconds(value, utc.0)
+        .map(|us| crate::temporal_output::seconds_float(i128::from(us), 1_000_000))
 }
 
 /// Reuse NumPy's checked scalar decoder and Parser's established constructor shape.
@@ -258,4 +253,138 @@ pub(super) fn _pydt_from_numpy_zoned<'py>(
         crate::parser::entry_error(py, "Pydt.fromdatetime64", "dt64", value, error)
     })?;
     factory_result(class, fields, tz)
+}
+
+fn checked_fields(us: i128) -> PyResult<[i64; 7]> {
+    from_us(
+        i64::try_from(us).map_err(|_| {
+            crate::error_context::overflow("timestamp outside years 1 through 9999")
+        })?,
+    )
+}
+
+/// Finalize validated fields once. Only a subclass needs a builtin carrier.
+fn instant_result<'py>(
+    class: &Bound<'py, PyType>,
+    fields: [i64; 7],
+    zone: &Bound<'py, PyAny>,
+    fold: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = class.py();
+    if CLASS.get(py).is_some_and(|base| class.is(base.bind(py))) {
+        return allocate(class, fields, zone, i32::from(fold));
+    }
+    let [y, m, d, h, min, s, us] = fields;
+    let tz = if zone.is_none() {
+        None
+    } else {
+        Some(zone.cast::<PyTzInfo>()?)
+    };
+    let carrier = PyDateTime::new_with_fold(
+        py, y as i32, m as u8, d as u8, h as u8, min as u8, s as u8, us as u32, tz, fold,
+    )?;
+    class
+        .call_method1("fromdatetime", (carrier,))
+        .map_err(crate::error_context::external)
+}
+
+#[pyfunction]
+pub(super) fn _pydt_from_isoformat<'py>(
+    class: &Bound<'py, PyType>,
+    text: &Bound<'py, PyString>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = class.py();
+    let view = crate::parser::text::TextView::new(text);
+    let invalid = || {
+        crate::error_context::value_error("invalid ISO date or time outside years 1 through 9999")
+    };
+    let parsed =
+        rstimes_core::parser::iso_factory::read_native_with(&view, false).map_err(|_| invalid())?;
+    let fields = checked_fields(parsed.nanos.div_euclid(1000)).map_err(|_| invalid())?;
+    let zone = match parsed.offset {
+        None => py.None(),
+        Some(0) => PyTzInfo::utc(py)?.to_owned().into_any().unbind(),
+        Some(us) => crate::epoch::zone_object(py, &crate::epoch::Zone::Offset(us))?,
+    };
+    instant_result(class, fields, zone.bind(py), false)
+}
+
+fn timestamp_us(value: &Bound<'_, PyAny>) -> PyResult<i128> {
+    use crate::numeric_epoch::{ScalarSeconds, read_scalar_seconds};
+    use rstimes_core::precision::{FloatEpochError, float_seconds_rounded_us};
+    let overflow = || crate::error_context::overflow("timestamp outside years 1 through 9999");
+    match read_scalar_seconds(value)? {
+        ScalarSeconds::Integer(seconds) => seconds.checked_mul(1_000_000).ok_or_else(overflow),
+        ScalarSeconds::Float(seconds) => {
+            float_seconds_rounded_us(seconds).map_err(|error| match error {
+                FloatEpochError::NaN => {
+                    crate::error_context::value_error("timestamp cannot be NaN")
+                }
+                FloatEpochError::Capacity => overflow(),
+            })
+        }
+    }
+}
+
+#[pyfunction]
+pub(super) fn _pydt_utcfromtimestamp<'py>(
+    class: &Bound<'py, PyType>,
+    value: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let fields = checked_fields(timestamp_us(value)?)?;
+    instant_result(class, fields, PyTzInfo::utc(class.py())?.as_any(), false)
+}
+
+#[pyfunction]
+pub(super) fn _pydt_fromtimestamp<'py>(
+    class: &Bound<'py, PyType>,
+    value: &Bound<'py, PyAny>,
+    zone: &Bound<'py, PyAny>,
+    local_timezone: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = class.py();
+    let us = timestamp_us(value)?;
+    let utc_fields = checked_fields(us)?;
+    let utc = PyTzInfo::utc(py)?;
+    // Resolving local time can publish a process-wide identity. Only a
+    // validated UTC instant needs that choice.
+    let local_zone;
+    let target = if zone.is_none() {
+        local_zone = local_timezone.call0()?;
+        &local_zone
+    } else {
+        zone
+    };
+    if crate::date_input::standard_fixed(target) {
+        let fields = if target.is(utc) {
+            utc_fields
+        } else {
+            let offset =
+                offset_us(&target.call_method1("utcoffset", (py.None(),))?)?.ok_or_else(|| {
+                    crate::error_context::value_error("fixed timezone has no UTC offset")
+                })?;
+            checked_fields(us + i128::from(offset))?
+        };
+        return instant_result(class, fields, zone, false);
+    }
+    if super::is_exact_zoneinfo(target) {
+        let carrier = super::timezone::wall_carrier(py, utc_fields, target)?;
+        let local = target.call_method1("fromutc", (carrier,))?;
+        let local = local.cast::<PyDateTime>()?;
+        return instant_result(class, parts(local), zone, local.get_fold());
+    }
+    let carrier = super::timezone::wall_carrier(py, utc_fields, utc.as_any())?;
+    super::timezone::_pydt_convert(&carrier, target, None, false, false, Some(class))?
+        .ok_or_else(|| crate::error_context::type_error("invalid timestamp output class"))
+}
+
+#[pyfunction]
+pub(super) fn _pydt_utcnow<'py>(class: &Bound<'py, PyType>) -> PyResult<Bound<'py, PyAny>> {
+    let nanos = rstimes_core::zone::clock::system_nanos(std::time::SystemTime::now());
+    instant_result(
+        class,
+        checked_fields(nanos.div_euclid(1000))?,
+        PyTzInfo::utc(class.py())?.as_any(),
+        false,
+    )
 }

@@ -27,12 +27,13 @@ fn _pddt_integers(
     column: bool,
     entry: &str,
     parameter: &str,
-    buffer: Option<&[u8]>,
+    buffer: Option<super::InputBytes<'_>>,
     kind: Option<&str>,
     mask: Option<&[u8]>,
 ) -> PyResult<Integers> {
     let py = data.py();
     if let Some(bytes) = buffer {
+        let bytes = bytes.as_slice()?;
         if bytes.len() % 8 != 0 || mask.is_some_and(|m| m.len() != bytes.len() / 8) {
             return Err(crate::error_context::runtime(
                 "invalid integer column metadata",
@@ -143,7 +144,7 @@ fn _pddt_component(
     entry: &str,
     transform: &str,
     field: usize,
-    buffer: Option<&[u8]>,
+    buffer: Option<super::InputBytes<'_>>,
     dtype: Option<&str>,
     mask: Option<&[u8]>,
 ) -> PyResult<Integers> {
@@ -166,9 +167,8 @@ fn _pddt_component(
         } else if role.selector != Selector::Numeric
             && let Ok(text) = value.cast::<PyString>()
         {
-            let text = text.to_str().map_err(value_error)?;
             let selected =
-                crate::pydt::lookup_selector(py, text, role.selector == Selector::Weekday)
+                crate::date_input::lookup_selector_py(text, role.selector == Selector::Weekday)
                     .map_err(|error| match row {
                         Some(i) => {
                             crate::error_context::item(py, error, entry, parameter, i, None, false)
@@ -182,6 +182,7 @@ fn _pddt_component(
         component_range(number, role).map_err(value_error)
     };
     if let Some(bytes) = buffer {
+        let bytes = bytes.as_slice()?;
         if bytes.len() % 8 != 0 || mask.is_some_and(|m| m.len() != bytes.len() / 8) {
             return Err(crate::error_context::runtime(
                 "invalid component buffer metadata",

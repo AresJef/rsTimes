@@ -104,9 +104,20 @@ pub(crate) fn export<'py>(
     // consumer uses ptr::read, which leaves no move marker in the original.
     // The C Stream consumer instead clears release on transfer, and the
     // target runs only after the official runtime owns the imported PySeries.
-    let capsule = stream_capsule(py, series_stream(result.clone()))?;
+    // Arrow C field names are C strings. Keep embedded NULs out of the
+    // schema callback and restore the name on the imported native shell.
+    let original_name = result.name().as_str();
+    let restore_name = original_name.as_bytes().contains(&0);
+    let mut carrier = result.clone();
+    if restore_name {
+        carrier.rename(PlSmallStr::EMPTY);
+    }
+    let capsule = stream_capsule(py, series_stream(carrier))?;
     let source = Py::new(py, SeriesStream(Mutex::new(Some(capsule.unbind()))))?;
     let imported = import.bind(py).call1((source,))?;
+    if restore_name {
+        imported.call_method1("rename", (original_name,))?;
+    }
     wrap.call1((imported,))
 }
 

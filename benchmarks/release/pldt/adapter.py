@@ -129,7 +129,7 @@ def worker():
     import numpy as np
     import polars as pl
     import rstimes
-    from rstimes._optional import PANDAS as pd
+    import pandas as pd
     from rstimes import Delta, Pydt, Configs, parse, parse_str, parse_to_epoch
     globals().update(_np=np, _pl=pl, _pd=pd, _Delta=Delta)
     try:
@@ -177,15 +177,14 @@ def worker():
     for name in ('numpy','pandas','polars','polars-runtime-32','python-dateutil','six','tzdata','pytz','pyarrow'):
         try:dependencies[name] = metadata.version(name)
         except metadata.PackageNotFoundError:dependencies[name] = None
-    payloads = {p.name:sha(p) for p in Path(rstimes.__file__).parent.iterdir() if p.is_file() and p.suffix in ('.py','.pyi','.typed')}
-    payload_sha = hashlib.sha256(json.dumps(payloads,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    payloads, payload_sha = retained.installed_payload(rstimes)
     identity = dict(pid=os.getpid(),python=sys.version,executable=sys.executable,version=metadata.version('rstimes'),
                     native=rstimes._native.__file__,native_sha256=sha(rstimes._native.__file__),
                     dependencies=dependencies,source=sources,observed=outputs,runnable=runnable,qos=qos,
                     support=payloads,entrypoint='pldt72:'+GROUP,
-                    python_implementation=payload_sha,python_implementation_role='all_installed_python_pyi_pytyped_payload_sha256',
+                    python_implementation=payload_sha,python_implementation_role='installed_non_native_payload_sha256',
                     preparation={r['id']:('same_n_then_cpu20ms'if r['id']in PREWARM else'same_n')for r in ROWS},
-                    runtime=dict(hash_seed=os.environ.get('PYTHONHASHSEED'),safe_path=sys.flags.safe_path,no_user_site=sys.flags.no_user_site,ignore_environment=sys.flags.ignore_environment,polars_threads=pl.thread_pool_size()))
+                    argv=sys.orig_argv, runtime=dict(retained.worker_runtime(), polars_threads=pl.thread_pool_size()))
     assert rstimes._native.release_build();print(json.dumps(identity),flush=True)
     for line in sys.stdin:
         request = json.loads(line)

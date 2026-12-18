@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import numpy as np
+from .._core import opcodes as _op
 from polars.plugins import register_plugin_function
 from typing import cast
 from . import _Boolean, _PLUGIN_PATH, _bindings, pl
 from .._core.localization import resolve_timezone as _resolve_zone
 from .._core.polars_interop import plain_series as _plain_series
+from .state import _arrow_input, _arrow_result, _date_input
 from .._native import (
     _pldt_nat_collision,
     _pldt_output,
@@ -27,7 +29,7 @@ def _numpy_export(source: pl.Series, writable: _Boolean, allow_copy: _Boolean,
     """Export the captured owner, retaining its exact validity/collision rules."""
     result = pl.Series.to_numpy(source, writable=writable, allow_copy=allow_copy)  # pyright: ignore[reportArgumentType] -- TY031; see tests/typing/pyright_exceptions.json.
     if not allow_nat_collision:
-        row = _pldt_nat_collision(source)
+        row = _pldt_nat_collision(_arrow_input(source))
         if row is not None:
             raise _own_error(OverflowError("valid date collides with the NumPy NaT reserved tick; use Arrow or to_physical with validity, or explicitly set allow_nat_collision=True"), f"data[{row}]", None)
     return result
@@ -41,18 +43,22 @@ def _output_operation(owner, code, method, utc: _Boolean=False, sep="T", timespe
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_output",
                                             args=[owner._expr], kwargs={"prepared": context.plugin_data()},
                                             is_elementwise=True)
-        source = _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
-        return _pldt_output(source, context, pl.Series)
+        actual = owner._series if isinstance(owner, _bindings.series) else owner
+        source = _plain_series(actual)
+        carrier = _date_input(source, actual)
+        return _arrow_result(source, carrier, _pldt_output(carrier, context, pl.Series))
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
 def _python_output(owner, clock=False):
     entry = "Pldt.timetz" if clock else "Pldt.datetime"
     try:
-        source = _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
+        actual = owner._series if isinstance(owner, _bindings.series) else owner
+        source = _plain_series(actual)
         key = cast(pl.Datetime, source.dtype).time_zone if source.dtype.base_type() is pl.Datetime else None
         zone = _resolve_zone(key) if key is not None else None
-        values = _pldt_python_output(source, Pydt, zone, clock)
+        carrier = _date_input(source, actual)
+        values = _pldt_python_output(carrier, Pydt, zone, clock)
         result = np.empty(len(values), dtype=object)
         result[:] = values
         return result
@@ -126,11 +132,13 @@ def _strftime_operation(owner, format):
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_strftime",
                                             args=[owner._expr], kwargs={"prepared": context.plugin_data()},
                                             is_elementwise=True)
-        source = _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
+        actual = owner._series if isinstance(owner, _bindings.series) else owner
+        source = _plain_series(actual)
         zone = None
         if not context.native() and source.dtype.base_type() is pl.Datetime and cast(pl.Datetime, source.dtype).time_zone is not None:
             zone = _resolve_zone(cast(pl.Datetime, source.dtype).time_zone)
-        return _pldt_strftime(source, context, zone, pl.Series)
+        carrier = _date_input(source, actual)
+        return _arrow_result(source, carrier, _pldt_strftime(carrier, context, zone, pl.Series))
     except Exception as error:
         _raise_argument_context(error, entry, "format", format)
 
@@ -202,7 +210,7 @@ class _OutputMethods:
         >>> x.toseconds(utc=True).to_list()
         [0.0]
         """
-        return _output_operation(self, 0, "toseconds", utc=utc)
+        return _output_operation(self, _op.OUTPUT_SECONDS, "toseconds", utc=utc)
 
     def tomicroseconds(self, utc: _Boolean=False) -> pl.Series | pl.Expr:
         """Return Int64 microseconds, flooring only at this explicit output.
@@ -267,7 +275,7 @@ class _OutputMethods:
         >>> Pldt(["1970-01-01 00:00:00.000001"], unit="ns").tomicroseconds().to_list()
         [1]
         """
-        return _output_operation(self, 1, "tomicroseconds", utc=utc)
+        return _output_operation(self, _op.OUTPUT_MICROSECONDS, "tomicroseconds", utc=utc)
 
     def toordinal(self) -> pl.Series | pl.Expr:
         """Return Int64 proleptic Gregorian day ordinals; missing stays null.
@@ -292,7 +300,7 @@ class _OutputMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _output_operation(self, 2, "toordinal")
+        return _output_operation(self, _op.OUTPUT_ORDINAL, "toordinal")
 
     def timestamp(self) -> pl.Series | pl.Expr:
         """Return Float64 UTC seconds; naive dates use the process local zone.
@@ -348,7 +356,7 @@ class _OutputMethods:
         >>> Pldt(["1970-01-01 08:00:00"], tz="Asia/Shanghai").timestamp().to_list()
         [0.0]
         """
-        return _output_operation(self, 3, "timestamp")
+        return _output_operation(self, _op.OUTPUT_TIMESTAMP, "timestamp")
 
     @property
     def values_naive(self) -> pl.Series | pl.Expr:
@@ -375,7 +383,7 @@ class _OutputMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _output_operation(self, 4, "values_naive")
+        return _output_operation(self, _op.OUTPUT_NAIVE, "values_naive")
 
     @property
     def date(self) -> pl.Series | pl.Expr:
@@ -402,7 +410,7 @@ class _OutputMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _output_operation(self, 5, "date")
+        return _output_operation(self, _op.OUTPUT_DATE, "date")
 
     @property
     def time(self) -> pl.Series | pl.Expr:
@@ -428,10 +436,13 @@ class _OutputMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _output_operation(self, 6, "time")
+        return _output_operation(self, _op.OUTPUT_TIME, "time")
 
     def isoformat(self, sep: str='T', timespec: str='auto') -> pl.Series | pl.Expr:
         """Return ISO strings with explicit precision and colon-separated offsets.
+
+        Years are zero-padded to at least four digits, including negative years
+        (for example, '-0001-01-01T00:00:00').
 
         Parameters
         ----------
@@ -470,7 +481,7 @@ class _OutputMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _output_operation(self, 10, "isoformat", sep=sep, timespec=timespec)
+        return _output_operation(self, _op.OUTPUT_ISOFORMAT, "isoformat", sep=sep, timespec=timespec)
 
     def strftime(self, format: str) -> pl.Series | pl.Expr:
         """Return strings using native numeric/fraction fields or an eager system adapter.
@@ -478,9 +489,11 @@ class _OutputMethods:
         Parameters
         ----------
         format : str
-            Shared strftime format. %f emits 9 digits for ns and 6 for ms/us; %.1f through %.9f emit a dot
+            Shared strftime format. Bare %Y and %G are zero-padded to at least four digits across both
+            native and eager system-fallback paths, including negative years (for example, '-0001').
+            %f emits 9 digits for ns and 6 for ms/us; %.1f through %.9f emit a dot
             plus that many truncated/padded digits, and %.0f is empty. System-locale/platform directives
-            are eager-only; numeric directives remain native in Expr.
+            are eager-only (requiring years 1 through 9999); numeric directives remain native in Expr.
 
         Returns
         -------
@@ -543,6 +556,9 @@ class _OutputMethods:
     def ctime(self) -> pl.Series | pl.Expr:
         """Return English ctime strings, independent of the process locale.
 
+        Years are zero-padded to at least four digits, including negative years
+        (for example, '-0001').
+
         Returns
         -------
         pl.Series | pl.Expr
@@ -563,7 +579,7 @@ class _OutputMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _output_operation(self, 11, "ctime")
+        return _output_operation(self, _op.OUTPUT_CTIME, "ctime")
 
     def month_name(self, locale: str | None=None) -> pl.Series | pl.Expr:
         """Return compiled CLDR month names; the default language is English.
@@ -602,7 +618,7 @@ class _OutputMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _output_operation(self, 12, "month_name", locale=locale)
+        return _output_operation(self, _op.OUTPUT_MONTH_NAME, "month_name", locale=locale)
 
     def weekday_name(self, locale: str | None=None) -> pl.Series | pl.Expr:
         """Return compiled CLDR weekday names; the default language is English.
@@ -641,7 +657,7 @@ class _OutputMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _output_operation(self, 13, "weekday_name", locale=locale)
+        return _output_operation(self, _op.OUTPUT_WEEKDAY_NAME, "weekday_name", locale=locale)
 
     def tzname(self) -> pl.Series | pl.Expr:
         """Return the native zone abbreviation at each instant, or null if naive.
@@ -666,4 +682,4 @@ class _OutputMethods:
         Polars checks its input types when planning and evaluates values in select or collect.
         An execution error can report a position within its input batch.
         """
-        return _output_operation(self, 14, "tzname")
+        return _output_operation(self, _op.OUTPUT_TZNAME, "tzname")

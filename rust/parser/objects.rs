@@ -311,35 +311,15 @@ pub(crate) fn wide_microsecond_fields(micros: i128) -> PyResult<[i64; 7]> {
     let ordinal = days
         .checked_add(719_163)
         .ok_or_else(|| crate::error_context::overflow("epoch day overflow"))?;
-    let [year, month, day] =
-        crate::calendar::from_ordinal(ordinal).map_err(crate::error_context::overflow)?;
-    let clock = micros.rem_euclid(86_400_000_000);
-    Ok([
-        year,
-        month,
-        day,
-        (clock / 3_600_000_000) as i64,
-        (clock / 60_000_000 % 60) as i64,
-        (clock / 1_000_000 % 60) as i64,
-        (clock % 1_000_000) as i64,
-    ])
+    crate::civil::microsecond_fields(ordinal, micros.rem_euclid(86_400_000_000) as i64)
+        .map_err(crate::error_context::overflow)
 }
 
 /// Decode exact epoch microseconds with the parser's established range errors.
 pub(crate) fn microsecond_fields(micros: i64) -> PyResult<[i64; 7]> {
     let days = micros.div_euclid(86_400_000_000);
     let time = micros.rem_euclid(86_400_000_000);
-    let [year, month, day] =
-        crate::calendar::from_ordinal(days + 719_163).map_err(crate::error_context::overflow)?;
-    Ok([
-        year,
-        month,
-        day,
-        time / 3_600_000_000,
-        time / 60_000_000 % 60,
-        time / 1_000_000 % 60,
-        time % 1_000_000,
-    ])
+    crate::civil::microsecond_fields(days + 719_163, time).map_err(crate::error_context::overflow)
 }
 
 /// Construct an epoch value through the same checked path used by object parse.

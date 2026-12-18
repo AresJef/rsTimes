@@ -43,7 +43,7 @@ pub(crate) fn missing(value: &Bound<'_, PyAny>) -> PyResult<bool> {
         return Ok(true);
     }
     if let Ok(text) = value.cast::<PyString>() {
-        return crate::date_input::missing_text(text);
+        return Ok(crate::date_input::missing_text(text));
     }
     if let Some((ticks, code, _)) = crate::numpy_scalar::datetime_ticks(value)? {
         crate::date_input::scalar_unit(code)?;
@@ -101,4 +101,58 @@ pub(crate) fn read(value: &Bound<'_, PyAny>, quantity: Quantity) -> PyResult<Opt
 pub(crate) fn timedelta_nanoseconds(value: &Bound<'_, PyDelta>) -> i128 {
     (i128::from(value.get_days()) * 86_400 + i128::from(value.get_seconds())) * 1_000_000_000
         + i128::from(value.get_microseconds()) * 1_000
+}
+
+/// Preserve exact integer seconds and separate them from binary rounding.
+pub(crate) enum ScalarSeconds {
+    Integer(i128),
+    Float(f64),
+}
+
+pub(crate) fn read_scalar_seconds(value: &Bound<'_, PyAny>) -> PyResult<ScalarSeconds> {
+    let invalid =
+        || crate::error_context::type_error("ts requires numeric seconds, excluding booleans");
+    if crate::numeric::is_bool(value)
+        || value.is_none()
+        || value.is_instance_of::<PyString>()
+        || value.is_instance_of::<PyBytes>()
+        || value.is_instance_of::<PyByteArray>()
+    {
+        return Err(invalid());
+    }
+    if crate::py_ffi::has_index(value) {
+        // _operator.index invokes PyNumber_Index once. Keep callback failures
+        // separate from overflow while narrowing the resulting integer.
+        let py = value.py();
+        let indexed;
+        let integer = if value.is_instance_of::<pyo3::types::PyInt>() {
+            value
+        } else {
+            indexed = py
+                .import("_operator")?
+                .call_method1("index", (value,))
+                .map_err(crate::error_context::external)?;
+            indexed.cast::<pyo3::types::PyInt>()?.as_any()
+        };
+        return integer
+            .extract::<i128>()
+            .map(ScalarSeconds::Integer)
+            .map_err(|err| {
+                if err.is_instance_of::<pyo3::exceptions::PyOverflowError>(py) {
+                    crate::error_context::overflow("timestamp outside years 1 through 9999")
+                } else {
+                    err
+                }
+            });
+    }
+    if let Ok(number) = value.cast::<pyo3::types::PyFloat>() {
+        return Ok(ScalarSeconds::Float(number.value()));
+    }
+    if !crate::py_ffi::has_float(value) {
+        return Err(invalid());
+    }
+    value
+        .extract::<f64>()
+        .map(ScalarSeconds::Float)
+        .map_err(crate::error_context::external)
 }

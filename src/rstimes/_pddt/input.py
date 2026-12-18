@@ -9,7 +9,6 @@ from .._core.optional import loaded_polars
 from .._core.polars_interop import null_bytes as _polars_null_bytes, plain_series as _plain_series
 from .._core.types import is_known_collection, validate_unit
 from .._native import (
-    _integer_arg,
     _pddt_check_native_dates,
     _pddt_check_policies,
     _pddt_component,
@@ -21,18 +20,19 @@ from .._native import (
     _pddt_strings,
 )
 from ..errors import _external_error, _own_error
-from .buffer import date_ticks as _date_ticks, pack_ticks as _pack_ticks, pack_validity as _pack_validity, snapshot_ticks as _snapshot_ticks
+from .buffer import date_ticks as _date_ticks, pack_validity as _pack_validity, snapshot_ticks as _snapshot_ticks
 from .compat import index_array as _index_array, pd, _Unit
 
 if TYPE_CHECKING:
     from polars import Datetime as _PolarsDatetime
+    from .._native import _InputBytes
+
+    _NumericLayout = tuple[_InputBytes, str, bytes | None]
 
 
 _UNITS: tuple[_Unit, ...] = ("s", "ms", "us", "ns")
 
 _NAIVE_DATETIME_UNITS = {np.dtype(f"datetime64[{unit}]"): unit for unit in _UNITS}
-
-_NumericLayout = tuple[bytes, str, bytes | None]
 
 _MIN_TICK = np.iinfo("int64").min
 
@@ -177,12 +177,6 @@ def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
             packed, selected, zone = native
     return _date_ticks(packed, selected), zone, name
 
-def _size(value, entry):
-    value = _integer_arg(value, entry, "size")
-    if value < 0:
-        raise _own_error(ValueError("must be nonnegative"), "size", value)
-    return value
-
 def _numeric_source(value, parameter="data", integer=False) -> tuple[object, bool, object, _NumericLayout | None]:
     known = is_known_collection(value)
     if not known:
@@ -213,7 +207,7 @@ def _numeric_values(prepared, value, parameter="data", integer=False) -> tuple[o
                 raise _own_error(TypeError("integer fields do not accept extended floating types, including their NaN values"), parameter, value)
             dtype = {"i":"int64", "u":"uint64", "f":"float64"}[kind]
             values = np.asarray(values, dtype=dtype)
-            return values, True, name, (_pack_ticks(values), kind, mask)
+            return values, True, name, (_snapshot_ticks(values), kind, mask)
     except Exception as error:
         raise _external_error(error)
     return values, True, name, None
@@ -235,7 +229,7 @@ def _combine_part(value, clock):
             raise _own_error(TypeError("a Polars Time column supplies time, not date fields"), "date", value)
         ticks = value.cast(pl.Int64).fill_null(_MIN_TICK).to_numpy()
         return _pddt_parts(None, _timezone, True, True, entry,
-            _pack_ticks(ticks), "ns", 1, None, True), value.name
+            _snapshot_ticks(ticks), "ns", 1, None, True), value.name
     known = is_known_collection(value)
     if not known:
         return _pddt_parts(value, _timezone, clock, False, entry), None
@@ -245,7 +239,7 @@ def _combine_part(value, clock):
         if not values.dtype.isnative:
             values = values.astype(values.dtype.newbyteorder("="))
         return _pddt_parts(None, _timezone, clock, True, entry,
-            _pack_ticks(values), source, multiplier, zone, False, validity), name
+            _snapshot_ticks(values), source, multiplier, zone, False, validity), name
     kind = getattr(getattr(values, "dtype", None), "kind", None)
     if kind in ("b", "c", "m", "S", "V"):
         raise _own_error(TypeError("this dtype does not supply date or clock fields"), "time" if clock else "date", value)

@@ -134,7 +134,7 @@ def workloads(package, groups, selected_ids, qos, process_model, warmup_ms, vari
     env = {"python": sys.version, "platform": platform.platform(), "machine": platform.machine(),
            "measurement_qos": qos, "process_model": process_model, "warmup_ms": warmup_ms,
            "gil_disabled_build": bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
-           "gil_enabled": getattr(sys, "_is_gil_enabled", lambda: True)(),
+           "gil_enabled": sys._is_gil_enabled(),
            "dependencies": {name: importlib.metadata.version(name) for name in dependencies},
            "package_file": sys.modules[package].__file__}
     native = sys.modules["rstimes._native"] if package == "rstimes" else sys.modules["cytimes.delta"]

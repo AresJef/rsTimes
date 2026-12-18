@@ -3,15 +3,15 @@ use super::finish::PythonFailure;
 use super::finish::Rows;
 use super::zones::{Context, PolicyContext};
 use crate::epoch::Unit;
-use crate::parser::config::{Configs, NativeRules};
+use crate::parser::config::{Configs, FormatRules, NativeRules};
 use crate::parser::formatted::{self, Format as PythonFormat};
 use crate::parser::native;
 use crate::parser::prepared::TextContext;
-use crate::parser::text::UNICODE;
+use crate::parser::text::{TextView, UNICODE};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::{PyBytes, PyDict, PyString};
 use pyo3_polars::PySeries;
-use rstimes_core::parser::formatted::Format;
+use rstimes_core::parser::formatted::{Format, FormatReader};
 use rstimes_polars::text::*;
 use rstimes_polars::wire::TextData;
 
@@ -34,11 +34,10 @@ impl FormatContext {
     }
     fn plugin_kwargs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         #[derive(serde::Serialize)]
-        struct Prepared<'a> {
+        struct Prepared {
             prepared: TextData,
-            format: &'a Format,
         }
-        crate::py_serde::to_dict(
+        let kwargs = crate::py_serde::to_dict(
             py,
             &Prepared {
                 prepared: TextData {
@@ -51,9 +50,14 @@ impl FormatContext {
                     strict: false,
                     rules: self.custom.then(|| self.rules.data()),
                 },
-                format: &self.format,
             },
-        )
+        )?;
+        let bytes = self
+            .format
+            .encode()
+            .map_err(crate::error_context::core_error)?;
+        kwargs.set_item("format", PyBytes::new(py, &bytes))?;
+        Ok(kwargs)
     }
 }
 #[pyfunction]
@@ -83,12 +87,27 @@ fn _pldt_prepare_format(
     })
 }
 
+#[pyclass(frozen, skip_from_py_object, name = "_PldtTextSource")]
+struct TextSource {
+    source: PySeries,
+    #[pyo3(get)]
+    needed: bool,
+    prefix: usize,
+}
+
 #[pyfunction]
-fn _pldt_text_needed(source: PySeries) -> PyResult<bool> {
+fn _pldt_text_source(source: PySeries) -> PyResult<TextSource> {
     let values = source.0.str().map_err(super::eager_error)?;
-    Ok(values
+    let prefix = values
         .iter()
-        .any(|value| value.is_some_and(|value| !missing(value))))
+        .position(|value| value.is_some_and(|value| !missing(value)))
+        .unwrap_or(values.len());
+    let needed = prefix < values.len();
+    Ok(TextSource {
+        source,
+        needed,
+        prefix,
+    })
 }
 
 #[pyfunction]
@@ -98,7 +117,7 @@ fn _pldt_text_needed(source: PySeries) -> PyResult<bool> {
 )]
 #[pyo3(signature=(source,target,prepared,format,unit,tz,policy,name=None))]
 fn _pldt_text<'py>(
-    source: PySeries,
+    source: &Bound<'py, PyAny>,
     target: &Bound<'py, PyAny>,
     prepared: Option<PyRef<'_, TextContext>>,
     format: Option<PyRef<'_, FormatContext>>,
@@ -108,9 +127,14 @@ fn _pldt_text<'py>(
     name: Option<&Bound<'py, PyString>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
+    let (source, prefix) = if let Ok(owner) = source.cast::<TextSource>() {
+        (owner.get().source.0.clone(), owner.get().prefix)
+    } else {
+        (source.extract::<PySeries>()?.0, 0)
+    };
     let requested = super::input::selected(unit)?;
     let (options, rules, strict) = if let Some(context) = prepared.as_ref() {
-        (context.options, context.rules.clone(), context.strict)
+        (context.options, &context.rules, context.strict)
     } else if let Some(context) = format.as_ref() {
         (
             native::Options {
@@ -119,7 +143,7 @@ fn _pldt_text<'py>(
                 dayfirst: None,
                 isoformat: false,
             },
-            context.rules.clone(),
+            &context.rules,
             false,
         )
     } else {
@@ -127,7 +151,7 @@ fn _pldt_text<'py>(
     };
     let zone = tz.map(|context| context.value.clone());
     let policy = policy.value.clone();
-    let format = format.map(|context| context.format.clone());
+    let format = format.as_ref().map(|context| &context.format);
     let entry = if format.is_some() {
         "Pldt.strptime"
     } else {
@@ -136,13 +160,14 @@ fn _pldt_text<'py>(
     let mut result = py
         .detach(move || {
             execute(
-                &source.0,
+                &source,
                 Run {
+                    prefix,
                     unicode: UNICODE,
                     prepared: options,
                     rules,
                     strict,
-                    format: format.as_ref(),
+                    format,
                     requested,
                     target: zone.as_ref(),
                     policy,
@@ -179,23 +204,41 @@ fn _pldt_format_objects<'py>(
     name: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let requested = super::input::selected(unit)?;
-    let context = formatted::Context::prepare(&format, cfg)?;
+    if format.native.needs_locale() {
+        return Err(crate::error_context::value_error(
+            "this format requires prepared LC_TIME templates",
+        ));
+    }
+    let rules = FormatRules::prepare(cfg)?;
+    let reader = FormatReader::new(&format.native, UNICODE);
+    let mut scratch = Vec::new();
     let mut rows = Rows::new(Unit::Microsecond);
+    if size.is_none()
+        && let Some(len) = super::input::builtin_len(data)
+    {
+        rows.reserve(len)
+            .map_err(|error| error.python(py, "Pldt.strptime"))?;
+    }
     let mut read = |value: &Bound<'py, PyAny>| -> PyResult<()> {
-        if !value.is_instance_of::<PyString>() && crate::date_input::date_missing(value)? {
-            rows.missing();
-            return Ok(());
-        }
-        let text = value.cast::<PyString>().map_err(|_| {
-            crate::error_context::type_error(
+        let Ok(text) = value.cast::<PyString>() else {
+            if crate::date_input::date_missing(value)? {
+                rows.missing();
+                return Ok(());
+            }
+            return Err(crate::error_context::type_error(
                 "strptime requires text values, not dates or numeric input",
-            )
-        })?;
-        if crate::date_input::missing_text(text)? {
+            ));
+        };
+        if crate::date_input::missing_text(text) {
             rows.missing();
             return Ok(());
         }
-        let parsed = formatted::read(&context, text)?.into_epoch()?;
+        let view = TextView::new(text);
+        let parsed = reader.read_view_with_scratch(&rules, &view, &mut scratch);
+        let parsed = formatted::finish_text(py, parsed, &format, || {
+            crate::error_context::preview(text.as_any())
+        })?
+        .into_epoch()?;
         let source = match parsed.zone {
             crate::epoch::Zone::Naive => 0,
             crate::epoch::Zone::Offset(offset) => rows
@@ -249,7 +292,8 @@ fn _pldt_format_objects<'py>(
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<FormatContext>()?;
     module.add_function(wrap_pyfunction!(_pldt_prepare_format, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_text_needed, module)?)?;
+    module.add_class::<TextSource>()?;
+    module.add_function(wrap_pyfunction!(_pldt_text_source, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_text, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_format_objects, module)?)
 }

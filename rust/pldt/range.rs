@@ -11,7 +11,6 @@ use polars::prelude::{Int64Chunked, IntoSeries, TimeZone};
 use pyo3::prelude::*;
 use pyo3_polars::PySeries;
 use rstimes_core::zone::etc_gmt::fixed_offset_to_iana;
-const NS_DAY: i128 = 86_400_000_000_000;
 
 #[derive(Clone)]
 enum Source {
@@ -250,7 +249,7 @@ fn _pldt_range_endpoints<'py>(
         let endpoint_policy = policy.value.endpoint(index == 1);
         let fresh = !endpoint.instant
             && (matches!(endpoint.zone, Source::Naive) || endpoint.zone.same(&selected));
-        let (mut wall, mut instant) = if fresh {
+        let (wall, instant) = if fresh {
             (endpoint.ns, None)
         } else {
             let instant = utc(&endpoint, &endpoint_policy, unit)
@@ -263,51 +262,37 @@ fn _pldt_range_endpoints<'py>(
             };
             (wall, Some(instant))
         };
-        if normalize {
-            wall = wall.div_euclid(NS_DAY) * NS_DAY;
-            instant = None;
-        }
-        let coordinate = if calendar {
-            wall
-        } else if let Some(instant) = instant {
-            instant
-        } else if let Some(zone) = &zone {
-            localize(wall, zone, &endpoint_policy, unit)
-                .map_err(|error| error.python(py, "Pldt.date_range"))?
-        } else {
-            wall
-        };
-        if let Some(requested) = requested {
-            let stored = if calendar {
-                if let Some(instant) = instant {
-                    instant
-                } else if let Some(zone) = &zone {
-                    let value = localize(wall, zone, &endpoint_policy, requested)
-                        .map_err(|error| error.python(py, "Pldt.date_range"))?;
-                    instant = Some(value);
-                    value
+        let (coordinate, known_instant) = range_generate::endpoint(
+            wall,
+            instant,
+            normalize,
+            calendar,
+            requested,
+            |wall| {
+                if let Some(zone) = &zone {
+                    localize(wall, zone, &endpoint_policy, unit)
+                        .map(|value| (value, true))
+                        .map_err(|error| error.python(py, "Pldt.date_range"))
                 } else {
-                    wall
+                    Ok((wall, false))
                 }
-            } else {
-                coordinate
-            };
-            let input = if index == 0 { start } else { end }
-                .ok_or_else(|| crate::error_context::runtime("endpoint input was lost"))?;
-            tick(stored, requested).map_err(|error| {
-                crate::error_context::argument(
-                    py,
-                    error.python(py, "Pldt.date_range"),
-                    "Pldt.date_range",
-                    if index == 0 { "start" } else { "end" },
-                    input,
-                )
-            })?;
-        }
+            },
+            |stored, requested| {
+                let input = if index == 0 { start } else { end }
+                    .ok_or_else(|| crate::error_context::runtime("endpoint input was lost"))?;
+                tick(stored, requested).map(|_| ()).map_err(|error| {
+                    crate::error_context::argument(
+                        py,
+                        error.python(py, "Pldt.date_range"),
+                        "Pldt.date_range",
+                        if index == 0 { "start" } else { "end" },
+                        input,
+                    )
+                })
+            },
+        )?;
         coordinates[index] = Some(coordinate);
-        if calendar {
-            known[index] = instant;
-        }
+        known[index] = known_instant;
     }
     Ok(Endpoints {
         coordinates,
@@ -350,7 +335,8 @@ fn _pldt_range<'py>(
         known_end: inputs.known[1],
     };
     if policy.value.is_scalar()
-        && inputs.zone.as_ref().is_none_or(|zone| zone.fixed_seconds() == Some(0))
+        && (plan.as_ref().is_some_and(|plan| matches!(plan.frequency.kind, Kind::Fixed(_)))
+            || inputs.zone.as_ref().is_none_or(|zone| zone.fixed_seconds() == Some(0)))
         && let Ok(closed) = inclusive(closed)
         && let Some(range) = range_generate::physical_range(&input(closed), i64::MIN)
         // Keep the original Rows capacity gate for excessive period counts.
@@ -363,7 +349,7 @@ fn _pldt_range<'py>(
             Failure::new(ErrorKind::Memory, "cannot allocate the date column")
                 .python(py, "Pldt.date_range")
         })?;
-        ticks.extend(range.ticks());
+        range.extend_ticks(&mut ticks);
         let timezone =
             TimeZone::opt_try_new(inputs.zone.as_ref().map(Zone::key)).map_err(|error| {
                 Failure::new(ErrorKind::Value, error.to_string()).python(py, "Pldt.date_range")

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import zoneinfo
-from datetime import timezone, tzinfo
+from datetime import timedelta, timezone, tzinfo
 from functools import lru_cache
 from pickle import PicklingError
 from typing import TYPE_CHECKING, cast, overload
@@ -27,6 +27,7 @@ from .._core.localization import (
     named_timezone as _named_zone, resolve_timezone,
 )
 from .._core.polars_interop import plain_series as _plain_series
+from .state import _arrow_input, _arrow_result, _date_input
 from .._core.types import is_text
 from .._native import (
     _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
@@ -34,10 +35,15 @@ from .._native import (
 )
 from ..errors import _own_error, _raise_argument_context
 
+def _timedelta_us(delta: timedelta) -> int:
+    return (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+
+
 if TYPE_CHECKING:
     from .._native import _PldtZoneContext
 
 _UTC = _pldt_zone_context("UTC", b"", 0)
+_STRICT_POLICY = _pldt_policies("raise", "raise")
 
 
 def _read_key(key: str) -> _PldtZoneContext:
@@ -86,7 +92,7 @@ def prepare_timezone(value, parameter: str | None="tz"):
             kind = type(value)
         if kind is timezone:
             offset = value.utcoffset(None)
-            offset_us = (offset.days * 86_400 + offset.seconds) * 1_000_000 + offset.microseconds
+            offset_us = _timedelta_us(offset)
             key = fixed_offset_to_iana(offset_us)
             if key is None:
                 raise _own_error(ValueError(
@@ -109,8 +115,11 @@ def prepare_timezone(value, parameter: str | None="tz"):
 
 
 def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _SeriesT:
+    kind = type(source)
+    # Only the concrete Pldt guarantees Datetime at construction and extraction.
+    exact = kind is _bindings.public
     try:
-        if source.dtype.base_type() not in (pl.Date, pl.Datetime):
+        if not exact and source.dtype.base_type() not in (pl.Date, pl.Datetime):
             raise _own_error(TypeError("as_unit requires a Date/Datetime source"), "data", source)
     except Exception as error:
         _raise_argument_context(error, entry, "data", source)
@@ -122,12 +131,24 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
         round_ok = _bool_option(round_ok, entry, "round_ok")
     except Exception as error:
         _raise_argument_context(error, entry, "round_ok", round_ok)
-    target = type(source) if isinstance(source, _bindings.public) else _bindings.public
-    native_target = _bindings.public if target is _bindings.public else pl.Series
+    target = _bindings.public
+    native_target = target
     try:
-        result = _pldt_as_unit(source, native_target, unit, round_ok, entry=entry)
+        if exact or kind is pl.Series:
+            receiver = source
+            carrier = _arrow_input(receiver)
+        else:
+            receiver = _plain_series(source)
+            # A subclass can mask nested fields behind an overridden dtype.
+            carrier = _date_input(receiver, source)
+            if isinstance(source, _bindings.public):
+                target = kind
+                native_target = pl.Series
+        result = _pldt_as_unit(carrier, native_target, unit, round_ok, entry=entry)
     except Exception as error:
         _raise_argument_context(error, entry, "data", source)
+    if carrier is not receiver:
+        result = _arrow_result(receiver, carrier, result)
     return cast(_SeriesT, result if target is _bindings.public else target(result))
 
 def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, expression):
@@ -151,18 +172,23 @@ def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, ex
         raise _own_error(TypeError("ambiguous must be one boolean policy or a one-dimensional boolean collection"), "ambiguous", ambiguous)
     if isinstance(ambiguous, pl.Series) and ambiguous.dtype != pl.Boolean:
         raise _own_error(TypeError("ambiguous Series must have Boolean dtype"), "ambiguous", ambiguous)
+    # The policy decoder iterates masks directly, without Arrow exchange.
     return _pldt_policies(ambiguous, nonexistent), None, False
 
 def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=False, ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
     entry = "Pldt." + {"localize": "tz_localize", "convert": "tz_convert", "switch": "tz_switch", "astimezone": "astimezone"}[operation]
     try:
         naive = _bool_option(naive, entry, "naive")
-        policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
+        if operation == "convert":
+            policy = _STRICT_POLICY
+        else:
+            policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
         receiver = _plain_series(source)
         dtype = receiver.dtype
-        if dtype.base_type() not in (pl.Date, pl.Datetime):
+        base_type = dtype.base_type()
+        if base_type not in (pl.Date, pl.Datetime):
             raise _own_error(TypeError("source must be a Date/Datetime column"), "data", source)
-        source_aware = dtype.base_type() == pl.Datetime and cast(pl.Datetime, dtype).time_zone is not None
+        source_aware = base_type == pl.Datetime and cast(pl.Datetime, dtype).time_zone is not None
         target = prepare_timezone(_local_zone() if operation == "astimezone" and tz is None else tz,
                                "targ_tz" if operation == "switch" else "tz")
         base = None
@@ -171,9 +197,12 @@ def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=Fal
         elif operation == "switch" and tz is not None and not source_aware and base_tz is not None:
             base = prepare_timezone(base_tz, "base_tz")
         cls = type(source) if isinstance(source, _bindings.public) else _bindings.public
-        if cls is _bindings.public:
-            return cast(_SeriesT, _pldt_timezone(receiver, _bindings.public, operation, target, base, policy, naive))
-        return cast(_SeriesT, cls(_pldt_timezone(receiver, pl.Series, operation, target, base, policy, naive)))
+        carrier = _arrow_input(receiver)
+        output = _bindings.public if cls is _bindings.public else pl.Series
+        result = _pldt_timezone(carrier, output, operation, target, base, policy, naive)
+        if carrier is not receiver:
+            result = _arrow_result(receiver, carrier, result)
+        return cast(_SeriesT, result if cls is _bindings.public else cls(result))
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 

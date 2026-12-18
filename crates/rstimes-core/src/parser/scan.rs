@@ -380,13 +380,11 @@ fn iso_time<P: Policy>(
     if !ignore {
         if matches!(input.get(p), 90 | 122) {
             if n - p == 1 {
-                f.tzoffset = 0;
-                f.tzoffset_finalized = true;
+                f.numeric_timezone_parts(0, 0)?;
                 return Ok(n);
             }
             if input.get(p + 1) == 32 {
-                f.tzoffset = 0;
-                f.tzoffset_finalized = true;
+                f.numeric_timezone_parts(0, 0)?;
                 p += 2;
             }
         } else if n - p > 4 && matches!(input.get(p), 43 | 45) {
@@ -443,7 +441,7 @@ fn iso_time<P: Policy>(
     Ok(p)
 }
 
-fn kind(t: &[u32]) -> i32 {
+pub(super) fn kind(t: &[u32]) -> i32 {
     if t.is_empty() {
         return 0;
     }
@@ -686,13 +684,13 @@ fn complete_named_calendar<P: Policy>(
         return Ok(false);
     }
     let (month, month_index, number_indices) = if let Some(month) = leading_month {
-        if kind(parts[1]) != 1 || kind(parts[2]) != 1 {
+        if ts.kind(*i + 2) != 1 || ts.kind(*i + end as usize) != 1 {
             return Ok(false);
         }
         (month, 0, [1, 2])
     } else {
-        let middle = kind(parts[1]);
-        let last = kind(parts[2]);
+        let middle = ts.kind(*i + 2);
+        let last = ts.kind(*i + end as usize);
         let month_index = if middle == 0 && last == 1 {
             1
         } else if middle == 1 && last == 0 {
@@ -1388,7 +1386,7 @@ fn tzname<P: Policy>(
     q: &mut impl RuleLookup,
     ignore: bool,
 ) -> ParseResult<bool> {
-    if ignore || (f.tzoffset != -100_000 && one(tok(ts, *i, -1), 40)) {
+    if ignore || (f.is_tzoffset_set() && one(tok(ts, *i, -1), 40)) {
         return Ok(false);
     }
     let t = tok(ts, *i, 0);
@@ -1442,6 +1440,24 @@ pub(super) fn prefix<P: Policy>(
     }
 }
 
+// Only reuse a hit for this exact token span. Lookahead and any cursor
+// movement retain the original lookup and error order.
+struct Current<'a, Q> {
+    token: &'a [u32],
+    hit: Option<super::rules::Classification>,
+    lookup: &'a mut Q,
+}
+impl<Q: RuleLookup> RuleLookup for Current<'_, Q> {
+    fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
+        if let Some(hit) = self.hit
+            && std::ptr::eq(self.token, token)
+        {
+            return Ok(hit.value(rule));
+        }
+        self.lookup.query(rule, token)
+    }
+}
+
 pub(super) fn process_tokens<P: Policy>(
     tokens: &Tokens,
     fields: &mut Fields<P>,
@@ -1452,12 +1468,18 @@ pub(super) fn process_tokens<P: Policy>(
     let mut i = 0;
     while i < tokens.len() {
         if !ctl(tok(tokens, i, 0)) {
-            let current = tok(tokens, i, 0);
-            // One numeric reader selects explicit calendar and clock roles
-            // with or without an ISO prefix.
-            let numeric_kind = kind(current);
-            let handled = numeric(tokens, &mut i, fields, lookup, reference_year, numeric_kind)?
-                || month(tokens, &mut i, fields, lookup)?
+            let numeric_kind = tokens.kind(i);
+            if numeric(tokens, &mut i, fields, lookup, reference_year, numeric_kind)? {
+                i += 1;
+                continue;
+            }
+            let token = tok(tokens, i, 0);
+            let lookup = &mut Current {
+                token,
+                hit: lookup.classify(token),
+                lookup,
+            };
+            let handled = month(tokens, &mut i, fields, lookup)?
                 || iso_week(tokens, &mut i, fields, reference_year)?
                 || weekday(tok(tokens, i, 0), fields, lookup)?
                 || ampm(tokens, i, fields, lookup)?

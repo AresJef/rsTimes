@@ -256,7 +256,7 @@ pub(super) fn pack_tick(
     unit: Unit,
     lossless: bool,
 ) -> Result<i64, crate::precision::TickError> {
-    let tick = crate::precision::epoch_tick(nanos, unit.nanos(), !lossless)?;
+    let tick = rstimes_core::precision::unit_tick(nanos, unit, !lossless)?;
     if tick == i64::MIN {
         Err(crate::precision::TickError::Capacity)
     } else {
@@ -386,6 +386,13 @@ fn finalize<'py, const LOSSLESS: bool>(
     };
     let unit = requested.unwrap_or(rows.unit);
     policy.check_len(rows.values.len())?;
+    if target.is_none() && selected == 0 && matches!(rows.zones[0], Zone::Naive) {
+        return Ok((
+            pack(py, &rows.values, unit, LOSSLESS, entry)?,
+            unit.name(),
+            py.None(),
+        ));
+    }
     let length = rows.values.len();
     let mut prepared: Vec<_> = rows
         .zones

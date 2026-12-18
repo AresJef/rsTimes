@@ -12,6 +12,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from packaging.utils import parse_wheel_filename
 from packaging.version import Version
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -21,6 +22,7 @@ finally:
     sys.path.pop(0)
 
 REPOSITORY = "AresJef/rsTimes"
+CONTRACT_FILE = Path(__file__).resolve().parents[1] / ".github/release-performance-contract.json"
 
 
 def digest_json(value):
@@ -53,25 +55,25 @@ def validate_ci(run, jobs, certificate):
         raise AssertionError()
     if jobs["total_count"] != len(jobs["jobs"]):
         raise AssertionError("Incomplete job listing")
+    rows = release_matrix()["include"]
     expected = {f"CPython {row['python']['label']} / {row['platform']['id']}"
-                for row in release_matrix()["include"]}
+                for row in rows}
     expected.update({"Select approved native matrix", "Rust quality",
                      "Independent sdist / macos-arm64 / 3.13",
                      "Independent sdist / macos-arm64 / 3.14t",
                      "Independent sdist / linux-musl-arm64 / 3.15",
-                     "Verify complete48-wheel and sdist bundle"})
+                     "Verify complete native wheel and sdist bundle"})
     pythons = {row["python"]["minor"]: row["python"]["version"]
-               for row in release_matrix()["include"]}
-    expected.update(f"Frozen-upstream comparisons / {pythons[minor]} / NumPy 2.5.3"
-                    for minor in ("3.12", "3.13"))
+               for row in rows}
+    expected.add(f"Frozen-upstream comparisons / {pythons['3.13']} / NumPy 2.5.3")
+    if len(jobs["jobs"]) != len(expected):
+        raise AssertionError("Unexpected CI job count for the approved release matrix")
     for name in expected:
         matching = [job for job in jobs["jobs"]
                     if job["name"] == name or job["name"].endswith(" / " + name)]
         job, = matching
         if not (job["status"] == "completed" and job["conclusion"] == "success"):
             raise AssertionError(name)
-    if not all(job["conclusion"] == "success" for job in jobs["jobs"]):
-        raise AssertionError()
 
 
 def validate_performance(receipt, certificate, manifest):
@@ -87,10 +89,11 @@ def validate_performance(receipt, certificate, manifest):
 
 
 def _check_performance(receipt, certificate, manifest):
+    if not CONTRACT_FILE.is_file():
+        raise AssertionError(f"No active release performance contract frozen at {CONTRACT_FILE}")
     if digest_json(receipt) != certificate["performance_sha256"]:
         raise AssertionError()
-    contract = json.loads((Path(__file__).resolve().parents[1] /
-                           ".github/release-performance-contract.json").read_text())
+    contract = json.loads(CONTRACT_FILE.read_text(encoding="utf-8"))
     if contract["schema"] != "rstimes-release-performance-contract-v1":
         raise AssertionError()
     if contract["limits_pct"] != {"precision_pct": 3, "stability_pct": 5, "max_increase_pct": 5}:
@@ -173,6 +176,12 @@ def verify_bundle(bundle, certificate):
         raise AssertionError()
     if manifest.get("is_prerelease") is not Version(certificate["version"]).is_prerelease:
         raise AssertionError()
+    for wheel in manifest["wheels"]:
+        name, version, _, tags = parse_wheel_filename(wheel["filename"])
+        if name != "rstimes" or version != Version(manifest["version"]):
+            raise AssertionError(wheel["filename"])
+        if sorted(map(str, tags)) != sorted(wheel["tags"]):
+            raise AssertionError(f"Wheel filename and tags disagree: {wheel['filename']}")
     validate_matrix(manifest["wheels"], complete=True)
     if len(manifest["sdists"]) != 1:
         raise AssertionError()
@@ -249,9 +258,13 @@ def main():
     gh("run", "download", str(run_id), "--repo", REPOSITORY,
        "--name", f"release-distributions-{run_id}-{attempt}", "--dir", str(bundle))
     manifest = verify_bundle(bundle, certificate)
+    rechecked_path = Path("evidence/source-rechecked-manifest.json")
     subprocess.run(["python3", "tools/distribution_manifest.py", "--directory", "bundle/dist",
                     "--wheels", str(len(release_matrix()["include"])), "--sdists", "1", "--complete", "--output",
-                    "evidence/source-rechecked-manifest.json"], check=True)
+                    str(rechecked_path)], check=True)
+    rechecked = json.loads(rechecked_path.read_text(encoding="utf-8"))
+    if digest_json(rechecked) != digest_json(manifest):
+        raise AssertionError("Source-rechecked manifest differs from certified manifest")
     receipt = validate_optional_performance(certificate, manifest)
     receipt_path = bundle / "performance-receipt.json"
     if receipt_path.exists():

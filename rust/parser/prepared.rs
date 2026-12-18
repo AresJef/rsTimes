@@ -69,7 +69,10 @@ impl TextContext {
 /// that snapshot. Immediate native-string callers resolve real default callbacks
 /// first and snapshot the resulting live cfg, preserving the eager contract.
 #[pyfunction]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "PyO3 binds the keyword-only parser options and expression mode individually"
+)]
 #[pyo3(signature=(*,cfg=None,default=None,yearfirst=None,dayfirst=None,isoformat=Truth(true),strict=Truth(false),expression=Truth(true)))]
 fn _pldt_prepare_text(
     py: Python<'_>,

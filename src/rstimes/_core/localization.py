@@ -5,21 +5,23 @@ from __future__ import annotations
 from datetime import timezone, tzinfo
 from functools import lru_cache
 from os import environ
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import overload
 
 from .._native import (
     _fixed_offset_to_iana, _local_timezone_identity, _local_timezone_name,
-    _localized_name, _publish_local_timezone_identity, _resolve_optional_timezone, _utc_aliases,
+    _localized_name as _localized_name, _publish_local_timezone_identity, _resolve_optional_timezone, _utc_aliases,
 )
 from ..errors import _own_error, _preview, _raise_argument_context
 
 
-def _local_from_name(name: str) -> ZoneInfo:
+def _local_from_name(name: str) -> ZoneInfo | timezone:
     """Validate this backend without reserving the shared successful identity."""
     try:
         return ZoneInfo(name)
     except (KeyError, ValueError) as error:
+        if name in ("UTC", "Etc/UTC") and isinstance(error, ZoneInfoNotFoundError):
+            return timezone.utc
         raise _own_error(ValueError(
             f"local timezone {_preview(name)} is unavailable; provide installed timezone data "
             "or set TZ to a valid IANA name such as 'Asia/Shanghai'"
@@ -27,7 +29,7 @@ def _local_from_name(name: str) -> ZoneInfo:
 
 
 @lru_cache(maxsize=1)
-def local_timezone() -> ZoneInfo:
+def local_timezone() -> ZoneInfo | timezone:
     """Resolve the shared first successful identity; failed attempts stay retryable."""
     name = _local_timezone_identity()
     if name is None:

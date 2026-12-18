@@ -1353,7 +1353,7 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-str-dtclass-type
+    https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-str-dtclass-type
     """
     ...
 
@@ -1428,7 +1428,7 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-str-dtclass-callable
+    https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-str-dtclass-callable
     """
     ...
 
@@ -1585,7 +1585,7 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-dtclass-type
+    https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-dtclass-type
     """
     ...
 
@@ -1664,7 +1664,7 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.1.2/guides/parsing.html#parse-dtclass-callable
+    https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-dtclass-callable
     """
     ...
 

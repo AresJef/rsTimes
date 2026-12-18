@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import sys
 from textwrap import dedent
+import tomllib
 from urllib.error import HTTPError
 import urllib.request
 
@@ -23,8 +24,17 @@ finally:
     sys.path.pop(0)
 
 
-CONTRACT = json.loads((ROOT / ".github/release-performance-contract.json").read_text())
-VERSION = CONTRACT["version"]
+HISTORICAL = ROOT / "docs/releases/1.1.1/records/performance-contract.json"
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+
+
+def current_contract():
+    contract = json.loads(HISTORICAL.read_bytes())
+    contract["version"] = VERSION
+    del contract["baseline_artifacts"]["cp312"]
+    contract["required_cases"] = [row for row in contract["required_cases"] if row["abi"] != "cp312"]
+    assert len(contract["baseline_artifacts"]) == 5
+    return contract
 
 
 def certificate():
@@ -40,8 +50,7 @@ def successful_ci():
     names += ["Select approved native matrix", "Rust quality",
               "Independent sdist / macos-arm64 / 3.13", "Independent sdist / linux-musl-arm64 / 3.15",
               "Independent sdist / macos-arm64 / 3.14t",
-              "Verify complete48-wheel and sdist bundle",
-              "Frozen-upstream comparisons / 3.12.10 / NumPy 2.5.3",
+              "Verify complete native wheel and sdist bundle",
               "Frozen-upstream comparisons / 3.13.17 / NumPy 2.5.3"]
     return run, {"total_count": len(names), "jobs": [
         {"name": "verify / " + name, "status": "completed", "conclusion": "success"} for name in names]}
@@ -197,10 +206,11 @@ def test_occupied_pypi_version_must_contain_only_identical_files(tmp_path, monke
     assert observed.value.code == 500
 
 
-def complete_performance_receipt():
+def complete_performance_receipt(contract=None):
     """Independent complete fixture for the explicitly frozen release contract."""
-    contract = deepcopy(CONTRACT)
-    wheels = [{"filename": f"rstimes-{VERSION}-{abi.rstrip('t')}-{abi}-macosx_11_0_arm64.whl",
+    contract = json.loads(HISTORICAL.read_bytes()) if contract is None else deepcopy(contract)
+    version = contract["version"]
+    wheels = [{"filename": f"rstimes-{version}-{abi.rstrip('t')}-{abi}-macosx_11_0_arm64.whl",
                "tags": [f"{abi.rstrip('t')}-{abi}-macosx_11_0_arm64"],
                "sha256": hashlib.sha256((abi + "wheel").encode()).hexdigest(),
                "native_sha256": hashlib.sha256((abi + "native").encode()).hexdigest()}
@@ -209,7 +219,7 @@ def complete_performance_receipt():
         "filename": row["filename"], "wheel_sha256": row["sha256"],
         "native_sha256": row["native_sha256"]} for row in wheels}
     receipt = {"schema": "rstimes-performance-completion-v2", "source_commit": "a" * 40,
-               "version": VERSION, "baseline": contract["baseline"],
+               "version": version, "baseline": contract["baseline"],
                "contract_sha256": gate.digest_json(contract),
                "baseline_artifacts": contract["baseline_artifacts"], "artifacts": artifacts,
                "case_manifest_sha256": "c" * 64, "raw_evidence_sha256": "d" * 64,
@@ -220,7 +230,7 @@ def complete_performance_receipt():
                           "precision_pct": 2.9, "stability_pct": 4.9, "max_increase_pct": 4.9}
                          for row in contract["required_cases"]]}
     cert = {"performance_sha256": gate.digest_json(receipt)}
-    manifest = {"source_commit": "a" * 40, "version": VERSION, "wheels": wheels}
+    manifest = {"source_commit": "a" * 40, "version": version, "wheels": wheels}
     return receipt, cert, manifest
 
 
@@ -228,7 +238,8 @@ def complete_performance_receipt():
     None, "speed", "precision", "stability", "samples", "identity", "receipt",
     "missing-workday", "inconclusive", "old-version",
 ])
-def test_performance_completion_is_same_final_wheel_and_original_gates(change):
+def test_performance_completion_is_same_final_wheel_and_original_gates(change, monkeypatch):
+    monkeypatch.setattr(gate, "CONTRACT_FILE", HISTORICAL)
     receipt, cert, manifest = complete_performance_receipt()
     if change in ("speed", "precision", "stability"):
         receipt["items"][0][{"speed": "max_increase_pct", "precision": "precision_pct", "stability": "stability_pct"}[change]] = 5.1
@@ -274,8 +285,9 @@ def test_github_stable_release_metadata_matches_committed_notes(change):
     "null-receipt", "empty-receipt", "null-digest", "empty-digest",
     "wrong-schema", "wrong-source", "wrong-sums", "missing-wheel", "changed-manifest",
 ])
-def test_tag_performance_policy(tmp_path, monkeypatch, stage, change):
-    run_release_stage(tmp_path, monkeypatch, stage, change)
+def test_tag_performance_policy(tmp_path, monkeypatch, stage, change, archives):
+    bundle = archives if stage == "candidate" and change in ("absent", "complete") else None
+    run_release_stage(tmp_path, monkeypatch, stage, change, bundle)
 
 
 @pytest.mark.parametrize("stage", ["github", "public"])
@@ -289,19 +301,34 @@ def test_no_extra_github_assets(tmp_path, monkeypatch, change):
     run_release_stage(tmp_path, monkeypatch, "github", change)
 
 
-def prepare_release(incoming, declared, change):
-    """Bind the six measured artifacts to their rows in a complete CI manifest."""
-    incoming.mkdir()
-    version = VERSION if declared else "1.1.2"
-    manifest = make_manifest(incoming, version)
+def prepare_release(incoming, declared, change, archives):
+    """Bind the five measured artifacts to their rows in a complete CI manifest."""
+    if archives is None:
+        incoming.mkdir()
+        manifest = make_manifest(incoming, VERSION)
+    else:
+        shutil.copytree(archives, incoming)
+        manifest = json.loads((incoming / "release-manifest.json").read_bytes())
+        wheel = manifest["wheels"][0]
+        if change == "missing-field":
+            del manifest["workspace_crate_versions"]
+        elif change == "source-hash":
+            manifest["sources_sha256"]["README.md"] = "0" * 64
+        elif change == "native-path":
+            wheel["native"] = "rstimes/_native.other.so"
+        elif change == "native-digest":
+            wheel["native_sha256"] = "0" * 64
+        elif change == "tag-conflict":
+            wheel["tags"], manifest["wheels"][1]["tags"] = manifest["wheels"][1]["tags"], wheel["tags"]
     if declared:
-        receipt, _, _ = complete_performance_receipt()
+        receipt, _, _ = complete_performance_receipt(current_contract())
         for row in manifest["wheels"]:
             if row["tags"][0].endswith("macosx_11_0_arm64"):
                 abi = row["tags"][0].split("-")[1]
                 artifact = receipt["artifacts"][abi]
-                row["native_sha256"] = artifact["native_sha256"]
-                artifact.update(filename=row["filename"], wheel_sha256=row["sha256"])
+                row.setdefault("native_sha256", artifact["native_sha256"])
+                artifact.update(filename=row["filename"], wheel_sha256=row["sha256"],
+                                native_sha256=row["native_sha256"])
         if change == "bad-measurement":
             receipt["items"][0]["precision_pct"] = 5.1
     if change == "missing-wheel":
@@ -343,12 +370,16 @@ def test_uploaded_names(path_type, wheel, sums, notes):
     assert uploaded_names(args, path_type) == {"a.whl", "SHA256SUMS"}
 
 
-def run_release_stage(tmp_path, monkeypatch, stage, change):
+def run_release_stage(tmp_path, monkeypatch, stage, change, archives=None, *, real_recheck=False):
     """Run real gates with local files and simulated GitHub transport."""
     monkeypatch.chdir(tmp_path)
     incoming = tmp_path / "incoming"
-    declared = change not in ("absent", "undeclared-asset", "extra-remote")
-    cert, manifest = prepare_release(incoming, declared, change)
+    declared = change == "complete" or (archives is None and change not in ("absent", "undeclared-asset", "extra-remote"))
+    contract = tmp_path / "contract.json"
+    monkeypatch.setattr(gate, "CONTRACT_FILE", contract)
+    if declared:
+        contract.write_text(json.dumps(current_contract()))
+    cert, manifest = prepare_release(incoming, declared, change, archives)
     version = manifest["version"]
     receipt = cert.get("performance")
     asset = "performance-receipt.json"
@@ -365,16 +396,25 @@ def run_release_stage(tmp_path, monkeypatch, stage, change):
                        "GITHUB_OUTPUT": str(output)}.items():
         monkeypatch.setenv(key, value)
     names = {row["filename"] for row in manifest["wheels"] + manifest["sdists"]}
+    if change in ("absent", "complete"):
+        assert len(names) == 41
     names.update(("release-manifest.json", "SHA256SUMS"))
+    if change in ("absent", "complete"):
+        assert len(names) == 43 and len(manifest["wheels"]) == 40
+        assert len({row["tags"][0].split("-")[1] for row in manifest["wheels"]}) == 5
     if declared:
         names.add(asset)
     if change == "extra-remote":
         names.add("extra")
     release = {"tag_name": tag, "name": "rsTimes " + version, "body": "notes", "html_url": "url",
                "draft": False, "prerelease": False, "assets": [{"name": name} for name in names]}
+    run, jobs = successful_ci()
+    if change == "old-job":
+        jobs["jobs"].append(dict(jobs["jobs"][-1], name="verify / Frozen-upstream comparisons / 3.12.10 / NumPy 2.5.3"))
+        jobs["total_count"] += 1
     responses = iter([{"object": {"type": "tag", "sha": "b" * 40}},
                       {"object": {"type": "commit", "sha": source}, "message": json.dumps(cert)},
-                      *(successful_ci() if stage == "candidate" else (None, release))])
+                      *((run, jobs) if stage == "candidate" else (None, release))])
     monkeypatch.setattr(publisher, "api", lambda *args, **kwargs: next(responses))
     monkeypatch.setattr(subprocess, "check_output", lambda *args, **kwargs: source)
     bundle = tmp_path / "bundle"
@@ -405,7 +445,15 @@ def run_release_stage(tmp_path, monkeypatch, stage, change):
         monkeypatch.setattr(gate, "validate_performance", unexpected_validation)
     if stage == "candidate":
         Path("evidence").mkdir()
-        monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
+
+        def recheck(command, *, check):
+            assert check and command[1] == "tools/distribution_manifest.py"
+            if not real_recheck:
+                Path(command[command.index("--output") + 1]).write_text(json.dumps(manifest))
+            else:
+                run_manifest(monkeypatch, command[2:])
+
+        monkeypatch.setattr(subprocess, "run", recheck)
         execute = gate.main
     elif stage == "github":
         shutil.copytree(incoming, bundle)
@@ -423,19 +471,71 @@ def run_release_stage(tmp_path, monkeypatch, stage, change):
 
     if change not in ("absent", "complete"):
         error = FileNotFoundError if stage == "public" and change == "missing-asset" else AssertionError
-        with pytest.raises(error):
+        reason = None
+        if archives is not None:
+            reason = {"tag-conflict": "Wheel filename and tags disagree",
+                      "old-job": "Unexpected CI job count"}.get(change, "Source-rechecked manifest differs")
+        with pytest.raises(error, match=reason):
             execute()
         assert not output.exists()
+        assert not Path("evidence/release-authorization.json").exists()
         return
     execute()
+    if stage == "candidate":
+        assert json.loads(Path("evidence/release-authorization.json").read_bytes()) == cert
+        assert json.loads(Path("evidence/source-rechecked-manifest.json").read_bytes()) == manifest
     if stage == "github":
         evidence = json.loads(Path("evidence/github-release.json").read_text())
         assert set(evidence["files_sha256"]) == names
-        assert len(names) == (52 if declared else 51)
+        assert len(names) == (44 if declared else 43)
     else:
-        assert len(json.loads(output.read_text().splitlines()[0].removeprefix("matrix="))["include"]) == 48
+        assert len(json.loads(output.read_text().splitlines()[0].removeprefix("matrix="))["include"]) == 40
         assert (bundle / asset).exists() == declared
         if declared:
             assert json.loads((bundle / asset).read_text()) == receipt
         if stage == "public":
             assert downloads == [["release-manifest.json", "SHA256SUMS"]] + ([[asset]] if declared else [])
+
+
+def test_missing_and_historical_contracts_cannot_authorize_current_release(tmp_path, monkeypatch):
+    receipt, cert, historical = complete_performance_receipt()
+    assert len(historical["wheels"]) == 6
+    monkeypatch.setattr(gate, "CONTRACT_FILE", tmp_path / "missing.json")
+    with pytest.raises(AssertionError, match="No active release performance contract frozen"):
+        gate.validate_performance(receipt, cert, historical)
+    monkeypatch.setattr(gate, "CONTRACT_FILE", HISTORICAL)
+    gate.validate_performance(receipt, cert, historical)
+    with pytest.raises(AssertionError):
+        gate.validate_performance(receipt, cert, make_manifest(tmp_path, VERSION))
+
+
+def run_manifest(monkeypatch, arguments):
+    from test_wave3_packaging_guards import manifest
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "argv", [manifest.__file__, *arguments])
+        patch.setattr(subprocess, "check_output", lambda *args, **kwargs: "a" * 40)
+        manifest.main()
+
+
+@pytest.fixture(scope="module")
+def archives(tmp_path_factory):
+    from test_wave3_packaging_guards import wheel_payload, write_wheel, sdist_payload, write_sdist
+
+    directory = tmp_path_factory.mktemp("archives")
+    rows = make_manifest(directory, VERSION)
+    payload = wheel_payload()
+    for wheel in rows["wheels"]:
+        write_wheel(directory / "dist" / wheel["filename"], payload)
+    write_sdist(directory / "dist" / rows["sdists"][0]["filename"], sdist_payload())
+    with pytest.MonkeyPatch.context() as patch:
+        run_manifest(patch, ["--directory", str(directory / "dist"), "--sdists", "1",
+                             "--complete", "--output", str(directory / "release-manifest.json")])
+    return directory
+
+
+@pytest.mark.parametrize("change", [
+    "absent", "complete", "missing-field", "source-hash", "native-path", "native-digest", "tag-conflict", "old-job",
+])
+def test_candidate_rechecks_complete_archives(tmp_path, monkeypatch, archives, change):
+    run_release_stage(tmp_path, monkeypatch, "candidate", change, archives, real_recheck=True)

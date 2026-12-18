@@ -86,6 +86,10 @@ def loaded_polars():
     return module
 
 
+def warn_pandas_version(pd):
+    _warn_dependency_version("pandas", pd.__version__)
+
+
 def configure_pandas(pd):
     _configure_optional(pd.Timestamp, pd.Timedelta, type(pd.NaT), None,
                         pd.__version__.split(".", 1)[0] == "2")

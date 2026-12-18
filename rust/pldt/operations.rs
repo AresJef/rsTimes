@@ -11,9 +11,9 @@ use rstimes_polars::operations::*;
 
 /// Eager preparation owns the same checked values that the native call reads.
 #[pyclass(frozen, skip_from_py_object, name = "_PldtField")]
-struct PreparedField {
-    values: Column<Option<i64>>,
-    role: Role,
+pub(super) struct PreparedField {
+    pub(super) values: Column<Option<i64>>,
+    pub(super) role: Role,
 }
 
 #[pyfunction]
@@ -87,7 +87,7 @@ fn export_field<'py>(
         .map(Bound::into_any);
     }
     let series = match column {
-        Column::Scalar(value) => Series::new(name, [value]),
+        Column::Scalar(value) => return Ok(value.into_pyobject(py)?.into_any()),
         Column::Values(values) => Series::new(name, values),
     };
     PySeries(series).into_pyobject(py).map(Bound::into_any)
@@ -137,10 +137,10 @@ fn _pldt_component_objects<'py>(
         let result = if role.optional && value.is_none() {
             None
         } else if role.selector != Selector::Numeric && value.is_instance_of::<PyString>() {
-            Some(
-                selector_name(value.cast::<PyString>()?.to_str()?, role.selector)
-                    .map_err(|e| e.python(py, entry))?,
-            )
+            Some(i64::from(crate::date_input::lookup_selector_py(
+                value.cast::<PyString>()?,
+                role.selector == Selector::Weekday,
+            )?))
         } else {
             Some(crate::numeric::index_i64(value)?)
         };

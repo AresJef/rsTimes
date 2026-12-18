@@ -384,7 +384,7 @@ def test_shared_cold_zone_provenance_keeps_real_rules_and_gil_state(workers):
     file = ZoneInfo.from_file(BytesIO(blob), key="UTC")
     passive = Passive.no_cache("UTC")
     barrier = threading.Barrier(workers)
-    before = getattr(sys, "_is_gil_enabled", lambda: True)()
+    before = sys._is_gil_enabled()
 
     def read():
         barrier.wait(timeout=10)

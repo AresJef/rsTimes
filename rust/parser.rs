@@ -13,7 +13,7 @@ pub(crate) mod text;
 pub(crate) mod zones;
 
 use config::Configs;
-use fields::{Fields, Lenient, ParseError, Policy, Strict};
+use fields::{Fields, Lenient, Nano, ParseError, Policy, Strict};
 
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -871,7 +871,33 @@ fn prepare_other_default(
         })?;
         return Ok(Some([year, fields[1] as i32, fields[2] as i32]));
     }
-    if value.is_instance_of::<PyString>() || unsafe { ffi::PyLong_Check(value.as_ptr()) != 0 } {
+    if let Ok(input) = value.cast::<PyString>() {
+        let options = ParseOptions {
+            yearfirst,
+            dayfirst,
+            ignoretz: true,
+            isoformat,
+            cfg,
+        };
+        let [year, month, day, ..] = if strict {
+            complete(
+                &read_fields::<Nano<Strict>>(input, None, options)?.fields,
+                None,
+            )?
+        } else {
+            complete(
+                &read_fields::<Nano<Lenient>>(input, None, options)?.fields,
+                None,
+            )?
+        };
+        if !(1..=12).contains(&month) || day < 1 {
+            return Err(crate::error_context::value_error(
+                "parsed date is outside the supported calendar range",
+            ));
+        }
+        return Ok(Some([year, month, day]));
+    }
+    if unsafe { ffi::PyLong_Check(value.as_ptr()) != 0 } {
         let options = crate::epoch::Options {
             default: None,
             yearfirst,

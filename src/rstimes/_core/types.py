@@ -5,9 +5,19 @@ from typing import TypeGuard, TypeVar, cast
 
 import numpy as np
 
-from .._native import _bool_option
+from .._native import _bool_option, _integer_arg
 from ..errors import _own_error
 from .optional import loaded_pandas, loaded_polars
+
+
+I64_MIN = -9223372036854775808
+
+
+def known_length(value, entry):
+    value = _integer_arg(value, entry, "size")
+    if value < 0:
+        raise _own_error(ValueError("must be nonnegative"), "size", value)
+    return value
 
 
 def is_text(value: object) -> TypeGuard[str]:

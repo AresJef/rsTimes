@@ -7,15 +7,18 @@ use polars::prelude::*;
 use pyo3::prelude::*;
 use pyo3_polars::PySeries;
 use rstimes_polars::calendar::*;
+#[pyclass(frozen, skip_from_py_object, name = "_PldtInteger")]
+struct Integer(Column<Option<i64>>);
+
 #[pyfunction]
 #[expect(
     clippy::too_many_arguments,
     reason = "Prepared integer components and final date schema"
 )]
-#[pyo3(signature=(sources,scalars,target,kind,unit,tz,policy,size=None))]
+#[pyo3(signature=(sources,name,target,kind,unit,tz,policy,size=None))]
 fn _pldt_calendar<'py>(
-    sources: Vec<PySeries>,
-    scalars: Vec<bool>,
+    sources: Vec<Py<Integer>>,
+    name: String,
     target: &Bound<'py, PyAny>,
     kind: &str,
     unit: &str,
@@ -31,25 +34,26 @@ fn _pldt_calendar<'py>(
         _ => return Err(crate::error_context::runtime("unknown calendar operation")),
     };
     let inputs = sources
-        .into_iter()
-        .map(|source| source.0)
+        .iter()
+        .map(|source| &source.get().0)
         .collect::<Vec<_>>();
     let unit = selected(unit).map_err(|error| error.python(py, operation.entry()))?;
     let zone = tz.as_ref().map(|zone| &zone.value);
     let policy = &policy.value;
     let result = py
-        .detach(|| calculate(&inputs, &scalars, size, operation, unit, zone, policy))
+        .detach(|| prepared(&inputs, name.into(), size, operation, unit, zone, policy))
         .map_err(|(error, parameter)| error.python_parameter(py, operation.entry(), parameter))?;
     super::export(py, &result, target)
 }
 #[pyfunction]
-#[pyo3(signature=(data,column,entry,parameter))]
-fn _pldt_integer_objects(
-    data: &Bound<'_, PyAny>,
+#[pyo3(signature=(data,column,entry,parameter,eager))]
+fn _pldt_integer_objects<'py>(
+    data: &Bound<'py, PyAny>,
     column: bool,
     entry: &str,
     parameter: &str,
-) -> PyResult<(PySeries, bool)> {
+    eager: bool,
+) -> PyResult<(Bound<'py, PyAny>, bool)> {
     let py = data.py();
     let integer = |value: &Bound<'_, PyAny>| -> PyResult<Option<i64>> {
         if crate::date_input::date_missing(value)? {
@@ -59,60 +63,64 @@ fn _pldt_integer_objects(
         }
     };
     let scalar = !column && crate::numeric_epoch::scalar(data)?;
-    let mut values = Vec::new();
     if scalar {
-        values.push(
-            integer(data).map_err(|error| {
-                crate::error_context::argument(py, error, entry, parameter, data)
-            })?,
-        );
-    } else {
-        for (row, item) in data
-            .try_iter()
-            .map_err(crate::error_context::external)?
-            .enumerate()
-        {
-            let item = item
-                .map_err(crate::error_context::external)
-                .map_err(|error| {
-                    crate::error_context::item(py, error, entry, parameter, row, None, true)
-                })?;
-            values.push(integer(&item).map_err(|error| {
-                crate::error_context::item(py, error, entry, parameter, row, Some(&item), false)
-            })?);
-        }
+        let value = integer(data)
+            .map_err(|error| crate::error_context::argument(py, error, entry, parameter, data))?;
+        let output = if eager {
+            Bound::new(py, Integer(Column::Scalar(value)))?.into_any()
+        } else {
+            value.into_pyobject(py)?.into_any()
+        };
+        return Ok((output, true));
     }
-    Ok((
-        PySeries(
-            Int64Chunked::from_iter_options(parameter.into(), values.into_iter()).into_series(),
-        ),
-        scalar,
-    ))
+    let mut values = Vec::new();
+    for (row, item) in data
+        .try_iter()
+        .map_err(crate::error_context::external)?
+        .enumerate()
+    {
+        let item = item
+            .map_err(crate::error_context::external)
+            .map_err(|error| {
+                crate::error_context::item(py, error, entry, parameter, row, None, true)
+            })?;
+        values.push(integer(&item).map_err(|error| {
+            crate::error_context::item(py, error, entry, parameter, row, Some(&item), false)
+        })?);
+    }
+    Ok((export_integer(py, Column::Values(values), eager)?, false))
 }
-#[pyfunction]
-fn _pldt_integer_column(
+
+fn export_integer(
     py: Python<'_>,
+    column: Column<Option<i64>>,
+    eager: bool,
+) -> PyResult<Bound<'_, PyAny>> {
+    if eager {
+        return Ok(Bound::new(py, Integer(column))?.into_any());
+    }
+    let Column::Values(values) = column else {
+        return Err(crate::error_context::runtime("expected integer column"));
+    };
+    PySeries(Series::new(PlSmallStr::EMPTY, values))
+        .into_pyobject(py)
+        .map(Bound::into_any)
+}
+
+#[pyfunction]
+fn _pldt_integer_column<'py>(
+    py: Python<'py>,
     source: PySeries,
     entry: &str,
     parameter: &str,
-) -> PyResult<PySeries> {
-    if source.0.dtype() == &DataType::Int64 {
-        let integers = source.0.i64().map_err(super::eager_error)?;
-        // Copy directly into owned Arrow data. A cloned Series alone can
-        // still share a writable external buffer with a later argument.
-        let snapshot = Int64Chunked::from_iter_options(integers.name().clone(), integers.iter());
-        return Ok(PySeries(snapshot.into_series()));
-    }
-    let values = values(&source.0, false)
+    eager: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let column = values(&source.0, false)
         .map_err(|error| error.python_parameter(py, entry, Some(parameter)))?;
-    let Column::Values(values) = values else {
-        return Err(crate::error_context::runtime("expected integer column"));
-    };
-    Ok(PySeries(
-        Int64Chunked::from_iter_options(source.0.name().clone(), values.into_iter()).into_series(),
-    ))
+    export_integer(py, column, eager)
 }
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<Integer>()?;
     module.add_function(wrap_pyfunction!(_pldt_calendar, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_integer_column, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_integer_objects, module)?)
