@@ -368,9 +368,9 @@
     },
     {
       "file": "src/rstimes/pldt.py",
-      "line_at_review": 1792,
+      "line_at_review": 1685,
       "symbol": "to_pandas",
-      "statement": "result = pl.Series.to_pandas(self, use_pyarrow_extension_array=use_pyarrow_extension_array, **kwargs)",
+      "statement": "result = pl.Series.to_pandas(receiver, use_pyarrow_extension_array=use_pyarrow_extension_array, **kwargs)",
       "rules": [
         "reportArgumentType"
       ],
