@@ -43,8 +43,9 @@ def _output_operation(owner, code, method, utc: _Boolean=False, sep="T", timespe
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_output",
                                             args=[owner._expr], kwargs={"prepared": context.plugin_data()},
                                             is_elementwise=True)
-        source = _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
-        carrier = _date_input(source, "requires a Date or Datetime source")
+        actual = owner._series if isinstance(owner, _bindings.series) else owner
+        source = _plain_series(actual)
+        carrier = _date_input(source, actual)
         return _arrow_result(source, carrier, _pldt_output(carrier, context, pl.Series))
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
@@ -52,10 +53,11 @@ def _output_operation(owner, code, method, utc: _Boolean=False, sep="T", timespe
 def _python_output(owner, clock=False):
     entry = "Pldt.timetz" if clock else "Pldt.datetime"
     try:
-        source = _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
+        actual = owner._series if isinstance(owner, _bindings.series) else owner
+        source = _plain_series(actual)
         key = cast(pl.Datetime, source.dtype).time_zone if source.dtype.base_type() is pl.Datetime else None
         zone = _resolve_zone(key) if key is not None else None
-        carrier = _date_input(source, "Python output requires Date or Datetime")
+        carrier = _date_input(source, actual)
         values = _pldt_python_output(carrier, Pydt, zone, clock)
         result = np.empty(len(values), dtype=object)
         result[:] = values
@@ -130,11 +132,12 @@ def _strftime_operation(owner, format):
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_strftime",
                                             args=[owner._expr], kwargs={"prepared": context.plugin_data()},
                                             is_elementwise=True)
-        source = _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
+        actual = owner._series if isinstance(owner, _bindings.series) else owner
+        source = _plain_series(actual)
         zone = None
         if not context.native() and source.dtype.base_type() is pl.Datetime and cast(pl.Datetime, source.dtype).time_zone is not None:
             zone = _resolve_zone(cast(pl.Datetime, source.dtype).time_zone)
-        carrier = _date_input(source, "strftime requires a Date or Datetime source")
+        carrier = _date_input(source, actual)
         return _arrow_result(source, carrier, _pldt_strftime(carrier, context, zone, pl.Series))
     except Exception as error:
         _raise_argument_context(error, entry, "format", format)

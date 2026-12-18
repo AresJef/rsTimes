@@ -79,7 +79,7 @@ def _period_operation(owner, kind, token, value, mode, query, method):
         cls = type(actual) if isinstance(actual, _bindings.public) else _bindings.public
         target = pl.Series if query or cls is not _bindings.public else _bindings.public
         source = _plain_series(actual)
-        carrier = _date_input(source, "requires a Datetime source; use parse/fromdate first")
+        carrier = _date_input(source, actual)
         result = _arrow_result(source, carrier, _pldt_period(carrier, context, target))
         return result if query or cls is _bindings.public else cls(result)
     except Exception as error:

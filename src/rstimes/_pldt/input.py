@@ -384,10 +384,10 @@ def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=
             source = _plain_series(data)
             source_name = source.name
             if source.dtype.base_type() is not pl.Object:
-                if name is not None:
-                    source = source.rename(name)
                 if source.dtype.is_nested():
                     raise _own_error(TypeError("numeric factories require numeric values, not dates, durations or booleans"))
+                if name is not None:
+                    source = source.rename(name)
                 result = _pldt_number_column(_arrow_input(source), target, kind, unit, target_zone, policy, local)
                 return _factory_result(cls, result, source.name)
             data = source
@@ -514,11 +514,11 @@ def _iso_factory(cls: type[_SeriesT], data, *, size=None, tz=None, unit=None, na
             source_name = data.name
             column = True
             if data.dtype.base_type() is not pl.Object:
-                source = data.rename(name) if name is not None else data
-                if source.dtype.base_type() not in (pl.String, pl.Null):
+                if data.dtype.base_type() not in (pl.String, pl.Null):
                     raise _own_error(TypeError(
                         "fromisoformat requires ISO String or Null input; it does not convert dates or numbers to text"
                     ))
+                source = data.rename(name) if name is not None else data
                 result = _pldt_iso_column(_arrow_input(source), output, unit, target, policy)
                 return _factory_result(cls, result, source.name)
         result = _pldt_iso_objects(data, output, unit, target, policy, size,
@@ -607,11 +607,11 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
             source = _plain_series(data)
             source_name = source.name
             if source.dtype.base_type() is not pl.Object:
-                source = source.rename(name) if name is not None else source
                 if source.dtype.is_nested():
                     detail = ("fromdate requires Date/Datetime input" if kind == "date" else
                               "fromdatetime requires Datetime input, not Date/text/numbers")
                     raise _own_error(TypeError(detail))
+                source = source.rename(name) if name is not None else source
                 result = _pldt_date_column(_arrow_input(source), target, kind, unit, zone, policy)
                 return _factory_result(cls, result, source.name)
             data = source

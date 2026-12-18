@@ -7,7 +7,7 @@ inspect business dictionaries, slots, reduction hooks or namespace caches.
 from copy import copy, deepcopy
 from typing import TYPE_CHECKING
 
-from . import pl
+from . import _bindings, pl
 from .._native import _pldt_core, _pldt_copy_core
 from .._core.protocol import definition, copy_reduction, reconstruct_copy, NATIVE_COPY
 from .._core.protocol import apply_state, reduce_ex
@@ -90,12 +90,17 @@ def _shell(cls, carrier):
 
 def _arrow_input(source: pl.Series) -> pl.Series:
     """Protect top-level C names. Callers must first exclude nested schemas."""
-    return source.rename("") if "\0" in source.name else source
+    return source.rename("") if "\0" in source._s.name() else source
 
 
-def _date_input(source: pl.Series, message: str) -> pl.Series:
-    if source.dtype.is_nested():
-        raise _own_error(TypeError(message))
+def _date_input(source: pl.Series, original: object) -> pl.Series:
+    """Keep native validation order without exporting nested field names."""
+    # Only the concrete Pldt guarantees Datetime. Inspect the captured shell
+    # for arbitrary Series and subclasses, never a user-overridden dtype.
+    if type(original) is not _bindings.public and source.dtype.is_nested():
+        # Boolean is rejected in every date role, including diff targets.
+        # Preserve length so native shape checks and target parsing still run.
+        return pl.repeat(False, len(source), eager=True)
     return _arrow_input(source)
 
 

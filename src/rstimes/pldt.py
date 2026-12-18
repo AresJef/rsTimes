@@ -1678,11 +1678,17 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         allow = _bool_option(allow_nat_collision, "Pldt.to_pandas", "allow_nat_collision")
         source = _plain_series(self)
         require_pandas("Pldt.to_pandas")
-        result = pl.Series.to_pandas(self, use_pyarrow_extension_array=use_pyarrow_extension_array, **kwargs)  # pyright: ignore[reportArgumentType] -- TY033; see tests/typing/pyright_exceptions.json.
+        # Polars calls to_arrow before creating the pandas Series. Keep the
+        # original receiver on the ordinary path, including subclass hooks.
+        carrier = _arrow_input(source)
+        receiver = self if carrier is source else carrier
+        result = pl.Series.to_pandas(receiver, use_pyarrow_extension_array=use_pyarrow_extension_array, **kwargs)  # pyright: ignore[reportArgumentType] -- TY033; see tests/typing/pyright_exceptions.json.
+        if carrier is not source and type(result.name) is str and result.name == "":
+            result.name = source.name
         # This is the actual returned representation, including user callbacks;
         # selecting an Arrow keyword alone is not evidence of preserved validity.
         target = pl.from_pandas(result)
-        _pldt_check_temporal(_arrow_input(source), _arrow_input(target), allow)
+        _pldt_check_temporal(carrier, _arrow_input(target), allow)
         return result
 
     def __array__(self, dtype: Any=None, copy: bool | None=None) -> np.ndarray:

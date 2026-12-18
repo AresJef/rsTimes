@@ -473,3 +473,87 @@ def test_nested_c_name_rejected_before_eager_exchange():
         nested.pldt.strftime("%Y")
     with pytest.raises(TypeError, match="targets require dates"):
         source.pldt.diff(nested, "D")
+
+
+@pytest.mark.parametrize("extension", [False, True])
+@pytest.mark.parametrize("ticks", [[], [None, None], [1234, None]])
+@pytest.mark.parametrize("zone", [None, "UTC"])
+@pytest.mark.parametrize("unit", ["ms", "us", "ns"])
+def test_real_pandas_c_name_boundary(unit, zone, ticks, extension, capfd):
+    pytest.importorskip("pyarrow")
+    pd = pytest.importorskip("pandas")
+
+    class Dates(Pldt):
+        pass
+
+    raw = pl.Series("a\0b", ticks, dtype=pl.Datetime(unit, zone))
+    expected = Pldt(raw.rename("plain")).to_pandas(use_pyarrow_extension_array=extension)
+    for cls in (Pldt, Dates):
+        source = cls(raw)
+        original = source._s
+        result = source.to_pandas(use_pyarrow_extension_array=extension)
+        pd.testing.assert_series_equal(result, expected.rename(raw.name))
+        assert source._s is original and source.name == raw.name
+        assert source.to_physical().to_list() == ticks
+    assert "panicked" not in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("unit", ["ms", "us", "ns"])
+def test_real_pandas_c_name_collision_and_callbacks(unit, capfd):
+    pytest.importorskip("pyarrow")
+    pd = pytest.importorskip("pandas")
+    ticks = [-(1 << 63), None, 1]
+    source = Pldt(ticks, unit=unit, name="a\0b")
+    original = source._s
+    for options in ({"use_pyarrow_extension_array": True}, {"types_mapper": pd.ArrowDtype}):
+        result = source.to_pandas(**options)
+        assert result.name == source.name
+        assert pl.from_pandas(result).to_physical().to_list() == ticks
+    with pytest.raises(OverflowError):
+        source.to_pandas()
+    allowed = source.to_pandas(allow_nat_collision=True)
+    assert allowed.name == source.name and allowed.isna().tolist() == [True, True, False]
+    failure = RuntimeError("mapper failed")
+    calls = []
+
+    def mapper(dtype):
+        calls.append(dtype)
+        raise failure
+
+    with pytest.raises(RuntimeError) as caught:
+        source.to_pandas(types_mapper=mapper)
+    assert caught.value is failure and len(calls) == 1
+    with pytest.raises(TypeError):
+        source.to_pandas(unknown_keyword=True)
+    assert source._s is original and source.name == "a\0b" and source.to_physical().to_list() == ticks
+    assert "panicked" not in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("field", ["child", "child\0name"])
+def test_diff_nested_validation_order(field):
+    from rstimes.errors import ParseError
+
+    dates = Pldt([0], unit="us")
+    nested = pl.Series("n", [{field: 1}])
+    longer = pl.Series("n", [[1], [2]])
+    before = nested._s
+    with pytest.raises(ValueError) as length:
+        dates.pldt.diff(longer, "D")
+    assert str(length.value) == (
+        "Pldt.pldt.diff(): target length must equal source length; a one-element collection is not a scalar"
+    )
+    with pytest.raises(TypeError) as target:
+        dates.pldt.diff(nested, "D")
+    assert str(target.value) == (
+        "Pldt.pldt.diff(): targets require dates, text or numeric seconds; Boolean/duration/binary values are not dates"
+    )
+    for source in (nested, pl.Series("bad", [1])):
+        with pytest.raises(TypeError) as invalid:
+            source.pldt.diff(longer, "D")
+        assert str(invalid.value) == "Pldt.pldt.diff(): boundary diff requires a Date or Datetime source"
+        with pytest.raises(ValueError) as shape:
+            source.pldt.diff([0, 1], "D")
+        assert str(shape.value) == "Pldt.pldt.diff(): target length must equal source length"
+        with pytest.raises(ParseError, match="no date/time fields"):
+            source.pldt.diff("invalid", "D")
+    assert nested._s is before and nested.to_list() == [{field: 1}]
