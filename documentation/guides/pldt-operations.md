@@ -1,6 +1,6 @@
 # Shift, round, diff, and query Pldt
 
-Calendar transforms, arithmetic, rounding, and boundary snaps on `Pldt` and `Series.pldt` preserve the column's `unit`, timezone, name, and `null` positions.
+Calendar transforms, arithmetic, rounding, and boundary snaps on `Pldt` and `Series.pldt` preserve the column's `unit`, timezone, name (including names containing embedded NUL bytes on single-column outputs, while multi-field outputs keep their defined field names), and `null` positions.
 
 ## Shift by calendar fields or move to a target period
 

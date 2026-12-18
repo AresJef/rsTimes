@@ -164,7 +164,7 @@ print(dates.to_list())
 
 ### ISO and custom string formatting
 
-`isoformat(timespec=...)` formats timestamps with explicit fractional precision, and `strftime(...)` formats with `%f` (6 digits for `ms`/`us`, 9 for `ns`) or explicit `%.0f`–`%.9f` widths. `month_name` and `weekday_name` use bundled CLDR locale data.
+`isoformat(timespec=...)` formats timestamps with explicit fractional precision, and `strftime(...)` formats with `%f` (6 digits for `ms`/`us`, 9 for `ns`) or explicit `%.0f`–`%.9f` widths. `isoformat()`, `ctime()`, and native `strftime()` (`%Y`/`%G`) zero-pad negative years to four digits (for example `"-0001"`), and bare `%Y`/`%G` zero-pad to at least four digits on every platform. `month_name` and `weekday_name` use bundled CLDR locale data.
 
 (expr-format-iso-to-text)=
 ```python

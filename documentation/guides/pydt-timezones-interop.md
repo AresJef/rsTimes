@@ -86,13 +86,17 @@ print(second.isoformat())
 
 Always convert through `value.tz_convert(zone)` or `value.astimezone(zone)` rather than passing a `Pydt` into external `ZoneInfo.fromutc(...)` or `datetime.astimezone` descriptors (which can invoke `Pydt` calendar arithmetic during repeated hours; construct a plain `datetime` when calling external timezone code). To measure true elapsed time across a DST transition, convert both endpoints to UTC before subtracting.
 
+### Shared process-local timezone discovery
+
+`astimezone(None)`, `"local"` zone arguments, and `Pydt.fromtimestamp(ts, tz=None)` share the same process-local timezone discovery service (`local_timezone()`). When `tzdata` is not installed and the discovered local timezone name is `"UTC"` or `"Etc/UTC"`, rsTimes falls back to `datetime.timezone.utc`. Other invalid or missing regional timezone names continue to raise `ValueError`.
+
 ---
 
 ## Format text and export numeric coordinates
 
 ### Local wall coordinates versus UTC coordinates
 
-`tomicroseconds()` and `toseconds()` measure from the naive 1970 wall clock by default; pass `utc=True` to use the UTC instant on aware values (`timestamp()` follows Python `datetime` Unix-second behavior):
+`tomicroseconds()` and `toseconds()` measure from the naive 1970 wall clock by default; pass `utc=True` to use the UTC instant on aware values. `toseconds()` performs a single exact rational rounding to IEEE-754 `float64` (for example, `Pydt(1970, 1, 1, microsecond=5).toseconds()` returns `5e-06`), matching `Pddt.toseconds()` and `Pldt.toseconds()` bit-for-bit, while `timestamp()` continues to inherit standard `datetime.timestamp()`:
 
 (pydt-export-wall-versus-utc-microseconds)=
 ```python
@@ -112,7 +116,7 @@ print(value.tomicroseconds(utc=True))
 
 ### Format fractional seconds (`strftime`, `isoformat`, `ctime`)
 
-In `strftime`, `%f` writes 6 microsecond digits without a dot, whereas `%.1f` through `%.9f` write the decimal point plus that exact digit count (truncating or right-padding with zeros) and `%.0f` omits the fraction without modifying the `Pydt`:
+In `strftime`, `%f` writes 6 microsecond digits without a dot, whereas `%.1f` through `%.9f` write the decimal point plus that exact digit count (truncating or right-padding with zeros) and `%.0f` omits the fraction without modifying the `Pydt`. Bare `%Y` and `%G` zero-pad to at least four digits on every platform (for example, `Pydt(1, 1, 1).strftime("%Y")` returns `'0001'`). On custom `Pydt` subclasses that override `timetuple()`, `strftime()` calls the override only once, and malformed months or short tuples follow host validation and raise the original exception:
 
 (pydt-format-three-fractional-digits)=
 ```python

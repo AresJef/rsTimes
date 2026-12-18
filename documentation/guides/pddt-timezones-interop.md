@@ -120,7 +120,7 @@ print(ticks.tolist())
 
 ### Format strings (`strftime` / `isoformat`) and field tables (`timedf`)
 
-`strftime` returns a `pandas.Index` of strings keeping `name`. `%f` writes 9 digits for `"ns"` indexes and 6 digits for `"s"`/`"ms"`/`"us"`; `%.1f` through `%.9f` write a decimal point plus that exact digit count (truncating or zero-padding), and `%.0f` omits the fraction:
+`strftime` runs on a shared native/fallback formatting plan and returns a `pandas.Index` of strings keeping `name`. `%f` writes 9 digits for `"ns"` indexes and 6 digits for `"s"`/`"ms"`/`"us"`; `%.1f` through `%.9f` write a decimal point plus that exact digit count (truncating or zero-padding), and `%.0f` omits the fraction. Bare `%Y` and `%G` zero-pad to at least four digits on every platform, including negative years (for example, year `-1` formats `%Y` as `"-0001"` and `0000-01-01` formats `%G` as `"-0001"`). The returned `dtype` dynamically follows the host `pd.DatetimeIndex([]).strftime("%Y").dtype` (`StringDtype` on pandas 3.x by default, `object` on pandas 2.x by default), falling back to `object` only when rendered output contains unpaired surrogate code points. `isoformat()` and `ctime()` also zero-pad negative years to four digits (`"-0001"`):
 
 (pddt-format-native-nanosecond-text)=
 ```python

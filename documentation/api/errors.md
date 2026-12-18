@@ -31,10 +31,14 @@ ParseError
 | <span id="rstimes.errors.DependencyWarning"></span>`DependencyWarning` | An installed pandas or Polars version is below the supported minimum. {ref}`Filter this warning <dependency-warning-filter>`. | `UserWarning` |
 
 - **`TypeError`**: unsupported argument types (including `bool` passed to numeric parameters).
-- **`ValueError`** (and `ParseError` / `ConfigError`): invalid values, fixed-unit precision loss, ambiguous/nonexistent clocks under `"raise"`, or mismatched lengths.
+- **`ValueError`** (and `ParseError` / `ConfigError`): invalid values, fixed-unit precision loss, ambiguous/nonexistent clocks under `"raise"`, mismatched lengths, or unpaired surrogate code points in string selectors and unit/frequency arguments.
 - **`OverflowError`**: arithmetic or storage capacity overflow, or a valid `i64::MIN` timestamp colliding with NumPy/pandas `NaT`.
 - **`ImportError`**: optional integration (`pandas`, `polars`, `python-dateutil`, `pyarrow`) not installed.
 - **`polars.exceptions.ComputeError`**: Polars schema-planning or evaluation-time failures from `Expr.pldt`.
+
+### Unpaired surrogate code points in selectors and units
+
+Month/weekday name selectors (`is_month`, `is_weekday`, `to_year`, `to_weekday`, and related methods) and period, snap, and rounding unit/frequency entry points (`to_start_of`…`is_last_of`, `snap`, and `round`/`ceil`/`floor` `freq`) raise an ordinary `ValueError` (never `UnicodeEncodeError`) with the entry name, parameter label, and failing position when given strings containing unpaired surrogate code points (such as `"\ud800"`). Plain `str` inputs and NumPy string (`U`) array elements render a bounded escaped preview (such as `'\ud800'`), whereas `Pldt` `freq` inputs that are custom `str` subclasses render only a safe type-name preview (such as `freq=<CustomFreq>`); neither preview calls user `__repr__`.
 
 ## Filter the optional dependency warning
 

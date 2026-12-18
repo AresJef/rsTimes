@@ -1,6 +1,6 @@
 # Known issues and external protocol limits
 
-This page records timezone, copy/reduction, callback-exception, and unit-conversion boundaries in rsTimes `1.1.2`.
+This page records timezone, copy/reduction, callback-exception, and unit-conversion boundaries in rsTimes `1.2.0`.
 
 ## Custom `ZoneInfo` subclasses cannot be Polars target timezones (RV03)
 

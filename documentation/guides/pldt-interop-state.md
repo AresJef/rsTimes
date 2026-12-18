@@ -147,7 +147,7 @@ print(dates.to_list())
 
 ### Format strings and ISO calendar Structs
 
-`isoformat(timespec=...)` selects output width: the default omits fractional seconds for whole seconds, prints 6 digits for nonzero whole microseconds, and prints 9 digits when a nanosecond tail is nonzero (for example, `[0, 1000, 123456789]` ns format with 0, 6, and 9 fractional digits). `strftime("%f")` prints 6 fractional digits for `"ms"`/`"us"` and 9 for `"ns"`; explicit `%.0f` through `%.9f` pick an exact width.
+`isoformat(timespec=...)` selects output width: the default omits fractional seconds for whole seconds, prints 6 digits for nonzero whole microseconds, and prints 9 digits when a nanosecond tail is nonzero (for example, `[0, 1000, 123456789]` ns format with 0, 6, and 9 fractional digits). `strftime("%f")` prints 6 fractional digits for `"ms"`/`"us"` and 9 for `"ns"`; explicit `%.0f` through `%.9f` pick an exact width. Bare `%Y` and `%G` zero-pad to at least four digits on every platform across both native numeric paths and eager system-fallback paths (for example, `"%Y"` and `"%A %Y"` on year `1` both format `"0001"`, within years `1..9999` for system-fallback directives). `isoformat()`, `ctime()`, and native `strftime()` zero-pad negative years to four digits (`"-0001"`, and `0000-01-01` formats `%G` as `"-0001"`).
 
 (pldt-format-exact-fraction)=
 ```python
@@ -280,6 +280,8 @@ print(restored.is_null().to_list())
 
 To ingest an Arrow `Array` or `ChunkedArray`, call `pl.from_arrow(...)` first and pass the resulting Polars `Series` to `Pldt(...)`.
 
+Eager `Pldt` and `Series.pldt` paths preserve column names containing embedded NUL bytes (`"\x00"`) on single-column results across queries, timezones, period operations, formatting/output, copies, factory inputs, and Arrow-backed `to_pandas(use_pyarrow_extension_array=True)` exports (multi-field outputs such as `isocalendar()` and `timedf()` keep their field-name contracts).
+
 ## Copy, subclass, and pickle `Pldt`
 
 A default shallow `copy()` creates an independent `Pldt` (or subclass) handle while keeping references to subclass attributes. Use `copy(deep=True)` or `copy.deepcopy(...)` to deep-copy subclass attributes with a shared memo.
@@ -305,7 +307,7 @@ EventDates [5, None]
 True
 ```
 
-In rsTimes `1.1.2`, `pickle` restores `Pldt` through `rstimes.pldt._restore_pldt`, preserving `unit`, timezone, name, valid `-(2**63)` ticks, and independent `null` validity:
+In rsTimes `1.2.0` (unchanged since `1.1.2`), `pickle` restores `Pldt` through `rstimes.pldt._restore_pldt`, preserving `unit`, timezone, name, valid `-(2**63)` ticks, and independent `null` validity:
 
 (pldt-pickle-min-tick)=
 ```python
@@ -324,7 +326,7 @@ event [-9223372036854775808, None]
 ```
 
 :::{note}
-`1.1.2` cannot unpickle `Pldt` files saved with `1.1.1` (whose restorer lived in the removed `rstimes._pldt_state` module). See the [1.1.1 → 1.1.2 migration guide](../compatibility/migration.md) to export via Arrow/Parquet in `1.1.1` and re-pickle in `1.1.2`.
+`1.2.0` (like `1.1.2`) cannot unpickle `Pldt` files saved with `1.1.1` (whose restorer lived in the removed `rstimes._pldt_state` module). See the [migration guide](../compatibility/migration.md) to export via Arrow/Parquet in `1.1.1` and re-pickle in `1.2.0`.
 :::
 
 Eager date transformations that produce a new subclass instance call the subclass constructor on the whole column; ordinary `Series.pldt` calls return `Pldt`, while `Expr.pldt` calls return Polars `Expr` objects (see [Polars expressions](expressions.md)).

@@ -171,7 +171,7 @@ print(value.isoformat())
 
 ## Match explicit formats and ISO 8601 strings
 
-When every string follows one known format, use `Pydt.strptime`, which consumes full fractional seconds to microsecond precision. For compact or extended ISO 8601 strings—including week dates like `"2024-W09-4"`—use `Pydt.fromisoformat`; the general parser's `isoformat=True` tries ISO 8601 first and falls back to the general grammar:
+When every string follows one known format, use `Pydt.strptime`, which consumes full fractional seconds to microsecond precision. For compact or extended ISO 8601 strings, use `Pydt.fromisoformat`, which uses the shared native ISO grammar (within `Pydt`'s `1..9999` year range and microsecond truncation); the general parser's `isoformat=True` tries ISO 8601 first and falls back to the general grammar. `Pydt.fromisoformat` accepts calendar dates, ordinal dates (`"2024-002"` and `"2024002"`), week dates including mixed basic/extended forms (`"2024-W09-4"` and `"2024W01-1"`), and consistent local end-of-day `24[:00[:00[.0+]]]` across Python 3.13–3.15 (for example, `Pydt.fromisoformat("20240229T24Z")` rolls over to `2024-03-01T00:00:00+00:00`; both the pre-rollover and post-rollover years must stay in `1..9999`). Column parsers (`Pddt.fromisoformat` and `Pldt.fromisoformat`) continue to reject all end-of-day `24` markers with `ValueError`:
 
 (parse-explicit-format-fraction)=
 ```python

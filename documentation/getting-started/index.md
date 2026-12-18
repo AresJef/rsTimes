@@ -1,9 +1,9 @@
 # Move your first date with rsTimes
 
-Install `rsTimes 1.1.2` and apply a calendar shift to a standard Python `date` in under five minutes. The same Rust calendar rules work across Python `datetime`, pandas `DatetimeIndex`, and Polars `Series` and `Expr`.
+Install `rsTimes 1.2.0` (requires Python 3.13 or later; on Python 3.12, pin `rsTimes==1.1.2`) and apply a calendar shift to a standard Python `date` in under five minutes. The same Rust calendar rules work across Python `datetime`, pandas `DatetimeIndex`, and Polars `Series` and `Expr`.
 
 ```sh
-python -m pip install "rsTimes==1.1.2"
+python -m pip install "rsTimes==1.2.0"
 ```
 
 The package name on PyPI is `rsTimes`; import it in Python as `rstimes`.
@@ -52,7 +52,7 @@ Pick the class that matches the object you already hold and the output type you 
 
 - Read [Install rsTimes](install.md) for optional extras (`pandas`, `polars`, `dateutil`) and free-threaded CPython 3.14t/3.15t setup.
 - Read [Core concepts](concepts.md) before working with nanosecond units, missing values, or regional timezones.
-- Upgrading from 1.1.0 or 1.1.1? Check the [1.1.2 migration guide](../compatibility/migration.md) first—in particular the `Pldt` pickle restoration change.
+- Upgrading from 1.1.0, 1.1.1, or 1.1.2? Check the [1.2.0 migration guide](../compatibility/migration.md) first—including Python 3.13+ requirements, formatting/rounding/ISO updates, and the 1.1.1 `Pldt` pickle migration.
 
 ```{toctree}
 :hidden:

@@ -1,6 +1,6 @@
 # End-to-end date workflows
 
-These recipes combine parsing, calendar shifts, fixed storage units, and cross-container interchange into complete workflows. Use them to see how `rsTimes 1.1.2` behaves when moving data between text feeds, Python scalars, pandas, Polars, and Apache Arrow.
+These recipes combine parsing, calendar shifts, fixed storage units, and cross-container interchange into complete workflows. Use them to see how `rsTimes 1.2.0` behaves when moving data between text feeds, Python scalars, pandas, Polars, and Apache Arrow.
 
 ---
 

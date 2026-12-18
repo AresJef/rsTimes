@@ -1,11 +1,11 @@
 # Install rsTimes
 
-`rsTimes 1.1.2` ships binary wheels for 64-bit CPython 3.12 through 3.15 on macOS (ARM64 and Intel), Windows (ARM64 and x86-64), and Linux (ARM64 and x86-64, glibc 2.28+ or musl 1.2+), including free-threaded CPython 3.14t and 3.15t builds.
+`rsTimes 1.2.0` ships binary wheels for 64-bit CPython 3.13 through 3.15 on macOS (ARM64 and Intel), Windows (ARM64 and x86-64), and Linux (ARM64 and x86-64, glibc 2.28+ or musl 1.2+), including free-threaded CPython 3.14t and 3.15t builds. Python 3.12 is no longer supported in `1.2.0`; on Python 3.12, pin `rsTimes==1.1.2`.
 
 Install the core package for `Delta`, `Pydt`, `Configs`, and the parsing functions. Core dependencies are `numpy>=2.5.3` and `packaging>=22.0` (plus `tzdata` on Windows).
 
 ```sh
-python -m pip install "rsTimes==1.1.2"
+python -m pip install "rsTimes==1.2.0"
 ```
 
 ---
@@ -25,7 +25,7 @@ print(installed)
 **Output**
 
 ```text
-1.1.2
+1.2.0
 ```
 
 ---
@@ -36,16 +36,16 @@ pandas, Polars, and `python-dateutil` are loaded lazily only when you use their 
 
 ```sh
 # pandas DatetimeIndex subclass (Pddt)
-python -m pip install "rsTimes[pandas]==1.1.2"
+python -m pip install "rsTimes[pandas]==1.2.0"
 
 # Polars Series subclass (Pldt) and Series.pldt / Expr.pldt namespaces
-python -m pip install "rsTimes[polars]==1.1.2"
+python -m pip install "rsTimes[polars]==1.2.0"
 
 # dateutil parserinfo and relativedelta adapters
-python -m pip install "rsTimes[dateutil]==1.1.2"
+python -m pip install "rsTimes[dateutil]==1.2.0"
 
 # Combine multiple extras in one command
-python -m pip install "rsTimes[pandas,polars]==1.1.2"
+python -m pip install "rsTimes[pandas,polars]==1.2.0"
 ```
 
 If an installed pandas or Polars version is below the supported minimum, loading its adapter emits a {ref}`DependencyWarning <dependency-warning-filter>`.

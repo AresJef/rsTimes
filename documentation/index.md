@@ -2,9 +2,9 @@
 html_theme.sidebar_secondary.remove: true
 ---
 
-# rsTimes 1.1.2
+# rsTimes 1.2.0
 
-Work with calendar dates, nanosecond timestamps, and timezones across Python `datetime`, pandas `DatetimeIndex`, and Polars `Series` / `Expr` using one shared Rust calendar kernel, fixed storage units, and full CPython 3.12–3.15 (including free-threaded 3.14t/3.15t) support.
+Work with calendar dates, nanosecond timestamps, and timezones across Python `datetime`, pandas `DatetimeIndex`, and Polars `Series` / `Expr` using one shared Rust calendar kernel, fixed storage units, and full CPython 3.13–3.15 (including free-threaded 3.14t/3.15t) support.
 
 ::::{div} rstimes-hero-actions
 :::{button-ref} getting-started/index
@@ -28,7 +28,7 @@ python -m pip install "rsTimes[pandas]"
 python -m pip install "rsTimes[polars]"
 ```
 
-**Support summary**: 64-bit CPython 3.12–3.15 and free-threaded 3.14t/3.15t · core requires NumPy 2.5.3+ and `packaging>=22.0` (`tzdata` on Windows) · optional pandas (`>=2.3.3`; `>=3.0.6` on Python 3.15 or Windows ARM64; `3.0.6` qualified for free-threaded), Polars (`>=2.0.0`; `2.1.0` qualified for free-threaded with a compatible upstream runtime), and `python-dateutil>=2.9`. See the [compatibility matrix](compatibility/index.md).
+**Support summary**: 64-bit CPython 3.13–3.15 and free-threaded 3.14t/3.15t (Python 3.12 users: pin `rsTimes==1.1.2`) · core requires NumPy 2.5.3+ and `packaging>=22.0` (`tzdata` on Windows) · optional pandas (`>=2.3.3`; `>=3.0.6` on Python 3.15 or Windows ARM64; `3.0.6` qualified for free-threaded), Polars (`>=2.0.0`; `2.1.0` qualified for free-threaded with a compatible upstream runtime), and `python-dateutil>=2.9`. See the [compatibility matrix](compatibility/index.md).
 
 ## Same calendar rule across every container
 
@@ -156,11 +156,11 @@ Parse ISO strings, custom vocabularies, formatted text, and Unix timestamps into
 Follow complete workflows: parse text feeds in Polars, align calendar moves across containers, and round-trip through Arrow.
 :::
 
-:::{grid-item-card} Upgrading to 1.1.2
+:::{grid-item-card} Upgrading to 1.2.0
 :link: compatibility/migration
 :link-type: doc
 
-Check the 1.1.1 → 1.1.2 `Pldt` pickle change, private module moves, and 1.1.0 `isocalendar()` `Int64` schema update.
+Check Python 3.13+ requirements, unified formatting/rounding/ISO updates, plus 1.1.1 `Pldt` pickle and 1.1.0 `isocalendar()` `Int64` migrations.
 :::
 
 ::::
