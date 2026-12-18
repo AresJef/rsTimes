@@ -4,7 +4,7 @@ rsTimes helps you work with calendar dates in Python, pandas, and Polars. Add a 
 
 ## Install
 
-If you use Python 3.12, pin `rsTimes==1.1.1` or upgrade to Python 3.13 or later before installing a newer release.
+If you use Python 3.12, pin `rsTimes==1.1.2` or upgrade to Python 3.13 or later before installing a newer release.
 
 ```sh
 python -m pip install rsTimes
@@ -37,8 +37,8 @@ print(renewal)
 - **pandas indexes**: Use `Pddt` (a `pandas.DatetimeIndex` subclass with explicit `s`/`ms`/`us`/`ns` units). Install with `python -m pip install "rsTimes[pandas]"`.
 - **Polars Series & expressions**: Use `Pldt` (a `polars.Series` subclass with `ms`/`us`/`ns` units) or import `rstimes.pldt` to enable `Series.pldt` and `Expr.pldt` in DataFrames and LazyFrames. Install with `python -m pip install "rsTimes[polars]"`.
 
-**Upgrading to 1.1.2?** `Pldt` pickle restoration moved from `rstimes._pldt_state.restore` to `rstimes.pldt._restore_pldt`, so 1.1.2 cannot deserialize `Pldt` pickles written by 1.1.1—export them in 1.1.1 and re-pickle in 1.1.2. If you are upgrading from 1.1.0, update any declared `isocalendar()` schema so `year` is `Int64` while `week` and `day` stay `UInt32`.
+**Upgrading to 1.2.0?** rsTimes 1.2.0 requires Python 3.13 or later (pin `rsTimes==1.1.2` on Python 3.12), standardizes four-digit year zero-padding in `strftime`/`isoformat`/`ctime` across containers, and aligns `Pddt.strftime` dtypes, `Pydt.toseconds()` rounding, and `Pydt` ISO/timestamp factories on the shared native kernel. Upgrading from 1.1.1 or 1.1.0? See the migration guide below for `Pldt` pickle export and `isocalendar()` `Int64` schema updates.
 
 Wheels are available for 64-bit CPython 3.13–3.15 on macOS, Windows, and Linux, including free-threaded 3.14t and 3.15t builds (which require compatible upstream dependencies). rsTimes is MIT-licensed.
 
-[Developer documentation](https://aresjef.github.io/rsTimes/1.1.2/index.html) · [Getting started](https://aresjef.github.io/rsTimes/1.1.2/getting-started/index.html) · [Migration guide](https://aresjef.github.io/rsTimes/1.1.2/compatibility/migration.html) · [Release notes (1.1.2)](https://github.com/AresJef/rsTimes/blob/v1.1.2/docs/releases/v1.1.2.md) · [Free-threaded setup](https://aresjef.github.io/rsTimes/1.1.2/compatibility/free-threaded.html) · [Type checking](https://aresjef.github.io/rsTimes/1.1.2/compatibility/type-checking.html) · [Report an issue](https://github.com/AresJef/rsTimes/issues)
+[Developer documentation](https://aresjef.github.io/rsTimes/1.2.0/index.html) · [Getting started](https://aresjef.github.io/rsTimes/1.2.0/getting-started/index.html) · [Migration guide](https://aresjef.github.io/rsTimes/1.2.0/compatibility/migration.html) · [Release notes (1.2.0)](https://github.com/AresJef/rsTimes/blob/v1.2.0/docs/releases/v1.2.0.md) · [Free-threaded setup](https://aresjef.github.io/rsTimes/1.2.0/compatibility/free-threaded.html) · [Type checking](https://aresjef.github.io/rsTimes/1.2.0/compatibility/type-checking.html) · [Report an issue](https://github.com/AresJef/rsTimes/issues)

@@ -1,12 +1,12 @@
 # Python type checks
 
-rsTimes 1.1.2 uses **Pyright 1.1.414** as its only Python type checker. The checked
+rsTimes 1.2.0 uses **Pyright 1.1.414** as its only Python type checker. The checked
 development profile uses Node 26.7.0, NumPy 2.5.3, pandas 3.0.6 with the matching
 3.0 family of pandas stubs, and Polars 2.1.0. This analysis profile is separate
 from the supported runtime minimum and compatibility test environments. See also
-the online [Type checking guide](https://aresjef.github.io/rsTimes/1.1.2/compatibility/type-checking.html),
-[Compatibility overview](https://aresjef.github.io/rsTimes/1.1.2/compatibility/index.html),
-and [Polars namespaces API](https://aresjef.github.io/rsTimes/1.1.2/api/namespaces.html).
+the online [Type checking guide](https://aresjef.github.io/rsTimes/1.2.0/compatibility/type-checking.html),
+[Compatibility overview](https://aresjef.github.io/rsTimes/1.2.0/compatibility/index.html),
+and [Polars namespaces API](https://aresjef.github.io/rsTimes/1.2.0/api/namespaces.html).
 
 ## Scalar compatibility and conceptual types in documentation
 

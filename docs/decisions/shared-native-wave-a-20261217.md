@@ -1,6 +1,6 @@
 # 1.2.0 Wave A 跨端共享收口与原生直出决定
 
-**状态**　已实现于 1.2.0 候选线（待 1.2.0 发版正式生效；当前仓内版本号暂维持 `1.1.2`）　**批准日期**　2026-12-17（上海）
+**状态**　已实现并合入 1.2.0 封板基线（当前仓内版本号已升至 `1.2.0`，待 1.2.0 发版正式生效）　**批准日期**　2026-12-17（上海）
 
 **决定**　为消除 `Pydt`、`Pddt`、`Pldt` 在格式化、浮点秒输出、负年补零、精确标准时区亚秒操作、周期边界、空日历工厂、严格 ISO 解析、纪元时间戳工厂与孤立代理字符诊断上的非设计割裂，将共同确定性语义下沉至零宿主开关的共享 Rust 内核（`crates/rstimes-core`），并统一各公开入口契约。以下九项裁决在 1.2.0 候选线（`S1`–`S3`）已全部落地，保留各容器既有的单位、有效位、回调与失败阶段边界。
 
@@ -11,7 +11,7 @@
 - **共享计划与原生流式出口**：`Pydt`、`Pddt`、`Pldt` 统一经共享 `strftime_plan` 解析与渲染。删除 `Plan::system_numeric()` 与 `_pddt_strftime` 的 `1000..10000` 硬编码分叉，统一覆盖 17 个无修饰符标准数字/ISO/时区指令（`%Y/%y/%m/%d/%H/%I/%M/%S/%j/%w/%u/%U/%W/%G/%V/%z/%Z`）、`%%`、`%f`/`%.0f`–`%.9f` 与普通字面量（含非 ASCII 与内嵌 `\0`）。`%z` 原生支持亚秒固定偏移（整分 `±HHMM`、含秒 `±HHMMSS`、含微秒 `±HHMMSS.ffffff`）。
 - **裸 `%Y`/`%G` 全平台一致 4 位补零**：无论原生轨还是系统回退轨，裸 `%Y` 与 `%G` 在全平台至少输出 4 位数字（如 `0` → `"0000"`、`1` → `"0001"`、`-1` → `"-0001"`、`10000` → `"10000"`；`0000-01-01` 的 `%G` 为 `"-0001"`）。系统回退轨经 `Plan::system_format` 按同一行的本地日历年与 ISO 年确定性预展开小数节点及裸 `%Y`/`%G`，消除 `Pldt` 内部 `"%Y"` 与 `"%A %Y"` 割裂；带平台修饰符的指令（如 `%-Y`、`%04Y`、`%_Y`、`%EY`、`%OG`、`%%Y`）保持原样交由宿主处理。
 - **`Pddt.strftime` 返回 dtype 与孤立代理**：输出 `dtype` 动态跟随宿主当前 `pd.DatetimeIndex([]).strftime("%Y").dtype`（感知运行时 `pd.options.mode.string_storage`：pandas 3.x 默认 `StringDtype(na_value=np.nan)`，pandas 2.x 为 `object`），缺失值为 `np.nan`。仅当实际输出含孤立代理码点（如 `"\ud800"`）时回退 `dtype=object`；孤立代理区名在原生路径经 `render_with_name_points` 直插，不把宽年限制到 `1..=9999`。固定区/无区原生路径走无 GIL 批量 UTF-8 缓冲直出；精确 `ZoneInfo` 沿用 `host_zone::utc_local` 与同秒单槽缓存；自定义 `tzinfo` 与 `ZoneInfo` 子类保留逐行真实回调。
-- **`Pydt.strftime` 协议守恒**：仅注册精确 `Pydt`（且类及实例均未覆写 `timetuple`）搭配无区、标准 `datetime.timezone` 或精确 `ZoneInfo` 进入流式原生快路。子类、覆写 `timetuple` 或自定义 `tzinfo` 走回退轨：宿主仅调用一次真实 `timetuple()`，并通过 `_FormatZone` 将懒惰 `utcoffset`/`tzname` 回调路由回原始接收者，保留原异常与存储微秒。
+- **`Pydt.strftime` 协议守恒**：仅精确 `Pydt`（且类及实例均未覆写 `timetuple`）搭配无区、标准 `datetime.timezone` 或精确 `ZoneInfo`、且指令全部原生支持（不含孤立代理区名）时进入流式原生快路；精确 `Pydt`（未覆写 `timetuple`）进入系统回退轨时直接调用标准格式化（无需经 tuple 载体）。仅 `Pydt` 子类或覆写 `timetuple` 的路径经 tuple 载体：仅调用一次真实 `timetuple()`，并在存在 `tzinfo` 时通过 `_FormatZone` 代理将懒惰 `utcoffset`/`tzname` 回调路由回原始接收者，保留宿主校验、原异常与存储微秒。
 
 ### 2. `toseconds` / `timestamp` 浮点秒单次精确舍入与硬件 `fdiv` 快路统一
 

@@ -73,7 +73,7 @@ merge the expected exact head. Do not force-push main or use an admin bypass.
 Record the merge source commit and tree. The complete matrix is defined by
 `.github/native-matrix.json` and `release_matrix()`, not by a hand-copied table.
 Derive ordinary and free-threaded wheel counts from the approved platform
-and ABI combinations. For 1.1.2, expect 40 wheels and one canonical sdist.
+and ABI combinations. For 1.2.0, expect 40 wheels and one canonical sdist.
 Check the `Verify complete native wheel and sdist bundle` job.
 
 Full CI installs the actual produced wheel in isolated environments. It checks
@@ -308,7 +308,7 @@ a performance receipt. Never fabricate a receipt.
 ## Release records
 
 [Release archive](releases/) separates prepared notes from artifact evidence.
-[Prepared v1.1.2 notes](releases/v1.1.2.md) describe the intended release.
+[Prepared v1.2.0 notes](releases/v1.2.0.md) describe the intended release.
 Check the tag, public files, installation results and Pages independently
 before reporting remote status.
 
