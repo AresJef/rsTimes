@@ -1,6 +1,6 @@
 """Versioned Pldt date cores and Python's actual business-state protocols.
 
-Only explicit copy/save operations enter here. Ordinary date kernels do not
+Ordinary date kernels reuse only the Arrow name helpers. They do not
 inspect business dictionaries, slots, reduction hooks or namespace caches.
 """
 
@@ -88,16 +88,39 @@ def _shell(cls, carrier):
     return value
 
 
+def _arrow_input(source: pl.Series) -> pl.Series:
+    """Protect top-level C names. Callers must first exclude nested schemas."""
+    return source.rename("") if "\0" in source.name else source
+
+
+def _date_input(source: pl.Series, message: str) -> pl.Series:
+    if source.dtype.is_nested():
+        raise _own_error(TypeError(message))
+    return _arrow_input(source)
+
+
+def _arrow_result(source, carrier, result):
+    """Restore only a temporarily hidden name, preserving the native result class."""
+    if carrier is not source:
+        return _named_result(source, result, source.name)
+    return result
+
+
 def _restore_copy(cls, source, deep, sorted):
     _class(cls)
-    carrier, flag = _pldt_copy_core(source, deep, sorted, pl.Series)
+    safe = _arrow_input(source)
+    carrier, flag = _pldt_copy_core(safe, deep, sorted, pl.Series)
+    carrier = _arrow_result(source, safe, carrier)
     return _shell(cls, _mark_sorted(carrier, flag))
 
 
 def recipe(value, restore):
     """Keep the independent-validity core separate from real user state."""
     column = plain_series(value)
-    core = _pldt_core(column, _sorted(column))
+    carrier = _arrow_input(column)
+    core = _pldt_core(carrier, _sorted(column))
+    if carrier is not column:
+        core = (*core[:4], column.name, core[5])
     try:
         state = value.__getstate__()
     except Exception as error:

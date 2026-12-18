@@ -7,6 +7,7 @@ from polars.plugins import register_plugin_function
 from typing import TYPE_CHECKING, Literal, SupportsIndex, overload
 from . import _PLUGIN_PATH, _PldtT, _bindings, pl
 from .._core.polars_interop import plain_series as _plain_series
+from .state import _arrow_result, _date_input
 from .._core.types import is_text
 from .._native import _integer_arg, _pldt_frequency, _pldt_period, _pldt_period_prepare
 from ..errors import _own_error, _raise_argument_context
@@ -77,7 +78,9 @@ def _period_operation(owner, kind, token, value, mode, query, method):
         actual = owner._series if isinstance(owner, _bindings.series) else owner
         cls = type(actual) if isinstance(actual, _bindings.public) else _bindings.public
         target = pl.Series if query or cls is not _bindings.public else _bindings.public
-        result = _pldt_period(_plain_series(actual), context, target)
+        source = _plain_series(actual)
+        carrier = _date_input(source, "requires a Datetime source; use parse/fromdate first")
+        result = _arrow_result(source, carrier, _pldt_period(carrier, context, target))
         return result if query or cls is _bindings.public else cls(result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)

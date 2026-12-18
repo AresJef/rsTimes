@@ -9,6 +9,7 @@ from typing import cast
 from . import _Boolean, _PLUGIN_PATH, _bindings, pl
 from .._core.localization import resolve_timezone as _resolve_zone
 from .._core.polars_interop import plain_series as _plain_series
+from .state import _arrow_input, _arrow_result, _date_input
 from .._native import (
     _pldt_nat_collision,
     _pldt_output,
@@ -28,7 +29,7 @@ def _numpy_export(source: pl.Series, writable: _Boolean, allow_copy: _Boolean,
     """Export the captured owner, retaining its exact validity/collision rules."""
     result = pl.Series.to_numpy(source, writable=writable, allow_copy=allow_copy)  # pyright: ignore[reportArgumentType] -- TY031; see tests/typing/pyright_exceptions.json.
     if not allow_nat_collision:
-        row = _pldt_nat_collision(source)
+        row = _pldt_nat_collision(_arrow_input(source))
         if row is not None:
             raise _own_error(OverflowError("valid date collides with the NumPy NaT reserved tick; use Arrow or to_physical with validity, or explicitly set allow_nat_collision=True"), f"data[{row}]", None)
     return result
@@ -43,7 +44,8 @@ def _output_operation(owner, code, method, utc: _Boolean=False, sep="T", timespe
                                             args=[owner._expr], kwargs={"prepared": context.plugin_data()},
                                             is_elementwise=True)
         source = _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
-        return _pldt_output(source, context, pl.Series)
+        carrier = _date_input(source, "requires a Date or Datetime source")
+        return _arrow_result(source, carrier, _pldt_output(carrier, context, pl.Series))
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -53,7 +55,8 @@ def _python_output(owner, clock=False):
         source = _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
         key = cast(pl.Datetime, source.dtype).time_zone if source.dtype.base_type() is pl.Datetime else None
         zone = _resolve_zone(key) if key is not None else None
-        values = _pldt_python_output(source, Pydt, zone, clock)
+        carrier = _date_input(source, "Python output requires Date or Datetime")
+        values = _pldt_python_output(carrier, Pydt, zone, clock)
         result = np.empty(len(values), dtype=object)
         result[:] = values
         return result
@@ -131,7 +134,8 @@ def _strftime_operation(owner, format):
         zone = None
         if not context.native() and source.dtype.base_type() is pl.Datetime and cast(pl.Datetime, source.dtype).time_zone is not None:
             zone = _resolve_zone(cast(pl.Datetime, source.dtype).time_zone)
-        return _pldt_strftime(source, context, zone, pl.Series)
+        carrier = _date_input(source, "strftime requires a Date or Datetime source")
+        return _arrow_result(source, carrier, _pldt_strftime(carrier, context, zone, pl.Series))
     except Exception as error:
         _raise_argument_context(error, entry, "format", format)
 

@@ -52,6 +52,7 @@ from ._pldt import (
     _Zone,
 )
 from ._pldt.input import (
+    _arrow_input,
     _NUMPY_DATE_CODES,
     _NUMPY_FLOAT_TYPES,
     _calendar_factory,
@@ -1681,7 +1682,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         # This is the actual returned representation, including user callbacks;
         # selecting an Arrow keyword alone is not evidence of preserved validity.
         target = pl.from_pandas(result)
-        _pldt_check_temporal(source, target, allow)
+        _pldt_check_temporal(_arrow_input(source), _arrow_input(target), allow)
         return result
 
     def __array__(self, dtype: Any=None, copy: bool | None=None) -> np.ndarray:
@@ -1746,7 +1747,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         if not converted and result.dtype.kind == "M":
             return result
         # The original protected flag proves the already-captured owner exists.
-        source = cast(pl.Series, source)
+        source = _arrow_input(cast(pl.Series, source))
         if result.dtype.kind == "M":
             unit, multiplier = np.datetime_data(result.dtype)
             code = _NUMPY_DATE_CODES.get(unit, _NUMPY_EXPORT_SUBNS.get(unit))

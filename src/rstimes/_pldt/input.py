@@ -54,6 +54,7 @@ from ..errors import _external_error, _location_error, _own_error, _raise_argume
 from ..parser import Configs
 from . import pandas_interop
 from .pandas_interop import pandas_types as _pandas_types
+from .state import _arrow_input as _arrow_input
 from .tz import (
     _timedelta_us,
     _timezone_policy,
@@ -77,10 +78,6 @@ def _name(value):
     if not issubclass(type(value), str):
         raise _own_error(TypeError("must be a string or None"), "name", value)
     return str.__str__(value)
-
-def _arrow_input(source: pl.Series) -> pl.Series:
-    """Protect top-level C names. Callers must first exclude nested schemas."""
-    return source.rename("") if "\0" in source.name else source
 
 def _factory_result(cls: type[_SeriesT], result: pl.Series, name: str) -> _SeriesT:
     """Restore the selected name before a subclass sees its constructor input."""

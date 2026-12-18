@@ -9,6 +9,7 @@ from polars.plugins import register_plugin_function
 from typing import TYPE_CHECKING, cast
 from . import _ExprIntegerInput, _ExprQuerySelection, _PLUGIN_PATH, _WIRE_VERSION, _bindings, pl
 from .._core.polars_interop import plain_series as _plain_series
+from .state import _arrow_input, _arrow_result, _date_input
 from .._core.types import is_text
 from .._native import (
     _DIFF_UNITS, _DIFF_INCLUSIVE,
@@ -86,6 +87,7 @@ def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
         expression = isinstance(owner, _bindings.expr)
         source = owner._expr if expression else _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
         if expression and issubclass(type(dtobj), pl.Expr):
+            column = True
             target, scalar, storage, numpy, aware = dtobj, dtobj.meta.is_scalar(), _op.STORAGE_NATIVE, None, False
         else:
             target, column, storage, numpy, aware = _diff_target(dtobj, expression)
@@ -102,17 +104,24 @@ def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
                             is_elementwise=False,
                         )
                 target = pl.lit(target, dtype=pl.Binary) if scalar else pl.lit(target)
-            elif storage == _op.STORAGE_BINARY:
-                return _pldt_diff_objects_eager(cast(pl.Series, source), target, column, unit, absolute, inclusive)
-            elif numpy is not None:
-                return _pldt_diff_numpy(cast(pl.Series, source), cast(bytes, target), unit, absolute, inclusive, numpy, aware)
         if expression:
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_diff",
                                             args=[owner._expr, target], kwargs={"version": _WIRE_VERSION, "unit": unit,
                                                 "absolute": absolute, "inclusive": inclusive, "scalar": scalar,
                                                 "storage": storage, "numpy": numpy, "aware": aware},
                                             is_elementwise=False)
-        return _pldt_diff(cast(pl.Series, source), cast(pl.Series, target), unit, absolute, inclusive, scalar, storage, numpy, aware)
+        series = cast(pl.Series, source)
+        carrier = _date_input(series, "boundary diff requires a Date or Datetime source")
+        if storage == _op.STORAGE_BINARY:
+            result = _pldt_diff_objects_eager(carrier, target, column, unit, absolute, inclusive)
+        elif numpy is not None:
+            result = _pldt_diff_numpy(carrier, cast(bytes, target), unit, absolute, inclusive, numpy, aware)
+        else:
+            other = cast(pl.Series, target)
+            if other.dtype.is_nested():
+                raise _own_error(TypeError("targets require dates, text or numeric seconds; Boolean/duration/binary values are not dates"), "dtobj", other)
+            result = _pldt_diff(carrier, _arrow_input(other), unit, absolute, inclusive, scalar, storage, numpy, aware)
+        return _arrow_result(series, carrier, result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -140,8 +149,10 @@ def _query_operation(owner, code, method, value=_NO_QUERY_TARGET, names=0, param
                                             kwargs={"version": _WIRE_VERSION, "code": code, "entry": entry,
                                                     "scalar": scalar, "reference": reference},
                                             is_elementwise=target is None)
-        result = _pldt_query(cast(pl.Series, source), code, entry, cast("_PldtField | None", target), scalar, reference)
-        return result.struct.unnest() if code in (_op.QUERY_TIMEDF, _op.QUERY_UTC_TIMEDF) else result
+        series = cast(pl.Series, source)
+        carrier = _date_input(series, "requires a Date or Datetime source")
+        result = _pldt_query(carrier, code, entry, cast("_PldtField | None", target), scalar, reference)
+        return result.struct.unnest() if code in (_op.QUERY_TIMEDF, _op.QUERY_UTC_TIMEDF) else _arrow_result(series, carrier, result)
     except Exception as error:
         _raise_argument_context(error, entry, parameter or "arguments", None if value is _NO_QUERY_TARGET else value)
 

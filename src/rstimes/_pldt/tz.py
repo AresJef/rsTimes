@@ -27,6 +27,7 @@ from .._core.localization import (
     named_timezone as _named_zone, resolve_timezone,
 )
 from .._core.polars_interop import plain_series as _plain_series
+from .state import _arrow_input, _arrow_result
 from .._core.types import is_text
 from .._native import (
     _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
@@ -130,9 +131,12 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
     target = type(source) if isinstance(source, _bindings.public) else _bindings.public
     native_target = _bindings.public if target is _bindings.public else pl.Series
     try:
-        result = _pldt_as_unit(source, native_target, unit, round_ok, entry=entry)
+        receiver = source if type(source) in (pl.Series, _bindings.public) else _plain_series(source)
+        carrier = _arrow_input(receiver)
+        result = _pldt_as_unit(carrier, native_target, unit, round_ok, entry=entry)
     except Exception as error:
         _raise_argument_context(error, entry, "data", source)
+    result = _arrow_result(receiver, carrier, result)
     return cast(_SeriesT, result if target is _bindings.public else target(result))
 
 def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, expression):
@@ -156,6 +160,7 @@ def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, ex
         raise _own_error(TypeError("ambiguous must be one boolean policy or a one-dimensional boolean collection"), "ambiguous", ambiguous)
     if isinstance(ambiguous, pl.Series) and ambiguous.dtype != pl.Boolean:
         raise _own_error(TypeError("ambiguous Series must have Boolean dtype"), "ambiguous", ambiguous)
+    # The policy decoder iterates masks directly, without Arrow exchange.
     return _pldt_policies(ambiguous, nonexistent), None, False
 
 def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=False, ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
@@ -179,9 +184,11 @@ def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=Fal
         elif operation == "switch" and tz is not None and not source_aware and base_tz is not None:
             base = prepare_timezone(base_tz, "base_tz")
         cls = type(source) if isinstance(source, _bindings.public) else _bindings.public
-        if cls is _bindings.public:
-            return cast(_SeriesT, _pldt_timezone(receiver, _bindings.public, operation, target, base, policy, naive))
-        return cast(_SeriesT, cls(_pldt_timezone(receiver, pl.Series, operation, target, base, policy, naive)))
+        carrier = _arrow_input(receiver)
+        output = _bindings.public if cls is _bindings.public else pl.Series
+        result = _pldt_timezone(carrier, output, operation, target, base, policy, naive)
+        result = _arrow_result(receiver, carrier, result)
+        return cast(_SeriesT, result if cls is _bindings.public else cls(result))
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 

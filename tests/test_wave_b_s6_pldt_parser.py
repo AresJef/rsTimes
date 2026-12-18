@@ -1,6 +1,7 @@
 """Installed-wheel checks for eager preparation, independent plugins and scalar exits."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
+import pickle
 import sys
 import sysconfig
 
@@ -327,3 +328,148 @@ def test_component_and_receiver_c_name_boundary():
             "Pldt.is_month(): month: requires integer fields, not Boolean/float/date/duration values; "
             "only optional selectors accept saved names"
         )
+
+
+def _check_named_column(actual, expected, name):
+    assert type(actual) is type(expected)
+    assert actual.name == name
+    assert actual.dtype == expected.dtype
+    assert actual.is_null().to_list() == expected.is_null().to_list()
+    assert actual.to_physical().to_list() == expected.to_physical().to_list()
+
+
+@pytest.mark.parametrize("size", [0, 2])
+@pytest.mark.parametrize("container", [pl.Series, Pldt])
+def test_eager_c_name_boundary(size, container, capfd):
+    name = "d\0x"
+    values = [1_234_567_890, None][:size]
+    raw = pl.Series(name, values, dtype=pl.Datetime("ns"))
+    source = container(raw)
+    control = container(raw.rename("d"))
+    target = pl.Series("t\0x", [0, None][:size], dtype=pl.Date)
+    months = pl.Series("m\0x", [1, 2][:size], dtype=pl.Int64)
+    mask = pl.Series("b\0x", [True, False][:size], dtype=pl.Boolean)
+    original = source._s
+    api = source if container is Pldt else source.pldt
+    plain = control if container is Pldt else control.pldt
+    for operation in (
+        lambda x: x.year, lambda x: x.is_month(1), lambda x: x.isocalendar(),
+        lambda x: x.is_start_of("M"), lambda x: x.is_end_of("M"),
+        lambda x: x.to_start_of("M"), lambda x: x.to_end_of("M"),
+        lambda x: x.strftime("%Y"), lambda x: x.toseconds(), lambda x: x.isoformat(),
+        lambda x: x.as_unit("us"), lambda x: x.tz_switch("UTC", "Asia/Shanghai"),
+    ):
+        _check_named_column(operation(api), operation(plain), name)
+    _check_named_column(api.is_month(months), plain.is_month(months.rename("m")), name)
+    aware = api.tz_localize("UTC", ambiguous=mask)
+    ordinary = plain.tz_localize("UTC", ambiguous=mask.rename("b"))
+    _check_named_column(aware, ordinary, name)
+    for method in ("tz_convert", "astimezone"):
+        left = aware if container is Pldt else pl.Series(aware).pldt
+        right = ordinary if container is Pldt else pl.Series(ordinary).pldt
+        _check_named_column(getattr(left, method)("Asia/Shanghai"),
+                            getattr(right, method)("Asia/Shanghai"), name)
+    for method in ("floor", "ceil", "round"):
+        _check_named_column(getattr(source.pldt, method)("s"), getattr(control.pldt, method)("s"), name)
+    for method in ("timedf", "utctimedf"):
+        actual = getattr(api, method)()
+        expected = getattr(plain, method)()
+        assert actual.schema == expected.schema and actual.equals(expected)
+    for other in (date(1970, 1, 2), np.array([0, 1][:size], dtype="datetime64[D]"), target):
+        reference = target.rename("t") if other is target else other
+        _check_named_column(source.pldt.diff(other, "D"), control.pldt.diff(reference, "D"), name)
+    _check_named_column(target.pldt.diff(source, "D"), target.rename("t").pldt.diff(control, "D"), target.name)
+    if container is Pldt:
+        for clone in (source.copy(), source.copy(deep=True), pickle.loads(pickle.dumps(source))):
+            assert clone is not source
+            _check_named_column(clone, control, name)
+        np.testing.assert_array_equal(source.to_numpy(), control.to_numpy())
+        np.testing.assert_array_equal(np.asarray(source, dtype="datetime64[ns]"), control.to_numpy())
+        if size:
+            _check_named_column(target - source, target.rename("t") - control, target.name)
+    assert source._s is original and source.name == name and source.to_physical().to_list() == values
+    assert (target.name, months.name, mask.name) == ("t\0x", "m\0x", "b\0x")
+    assert "panicked" not in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("size", [0, 2])
+def test_factory_c_name_boundary(size, capfd):
+    name = "input\0name"
+    text = pl.Series(name, ["2024-01-01", None][:size], dtype=pl.String)
+    dates = pl.Series(name, [0, None][:size], dtype=pl.Date)
+    times = pl.Series("time\0name", [1, None][:size], dtype=pl.Time)
+    numbers = pl.Series(name, [2024, None][:size], dtype=pl.Int64)
+    for source, factory in (
+        (text, Pldt), (text, Pldt.parse), (text, Pldt.fromisoformat),
+        (text, lambda s: Pldt.strptime(s, "%Y-%m-%d")),
+        (dates, Pldt), (dates, Pldt.fromdate),
+        (dates.cast(pl.Datetime("us")), Pldt.fromdatetime),
+        (numbers, Pldt.fromtimestamp), (numbers, Pldt.fromseconds),
+        (numbers, Pldt.frommicroseconds), (numbers, Pldt.fromordinal),
+        (numbers, lambda s: Pldt.fromisocalendar(s, 1, 1)),
+        (numbers, lambda s: Pldt.fromdayofyear(s, 1)),
+    ):
+        _check_named_column(factory(source), factory(source.rename("plain")), name)
+        assert source.name == name
+    _check_named_column(Pldt.combine(dates, times), Pldt.combine(dates.rename("d"), times.rename("t")), name)
+    assert dates.name == name and times.name == "time\0name"
+    assert "panicked" not in capfd.readouterr().err
+
+
+def test_factory_output_and_subclass_c_name_boundary(capfd):
+    name = "result\0name"
+
+    class Dates(Pldt):
+        def __init__(self, data):
+            assert data.name == name
+            super().__init__(data)
+
+    for factory in (
+        lambda cls, n: cls.fromisoformat(["2024-01-01", None], name=n),
+        lambda cls, n: cls.strptime(["2024-01-01", None], "%Y-%m-%d", name=n),
+        lambda cls, n: cls.strptime(pl.Series(["2024-01-01", None]), "%Y-%m-%d", name=n),
+        lambda cls, n: cls.fromseconds([0, None], name=n),
+        lambda cls, n: cls.fromdate([date(2024, 1, 1), None], name=n),
+        lambda cls, n: cls.fromdatetime64(np.array([0, 1], dtype="datetime64[us]"), name=n),
+        lambda cls, n: cls.fromdayofyear([2024, None], 1, name=n),
+        lambda cls, n: cls.combine(date(2024, 1, 1), datetime.min.time(), size=1, name=n),
+        lambda cls, n: cls.date_range("2024-01-01", periods=2, freq="D", name=n),
+        lambda cls, n: cls.date_range("2024-01-01", periods=2, freq="B", name=n),
+    ):
+        expected = factory(Pldt, "plain")
+        _check_named_column(factory(Pldt, name), expected, name)
+        actual = factory(Dates, name)
+        assert type(actual) is Dates
+        _check_named_column(pl.Series(actual), pl.Series(expected), name)
+    for clock in (Dates.now, Dates.today, Dates.utcnow):
+        result = clock(2, name=name)
+        assert type(result) is Dates and result.name == name and result.null_count() == 0 and len(result) == 2
+    source = Dates(pl.Series(name, [0, None], dtype=pl.Datetime("us")))
+    for result in (source.as_unit("ns"), source.tz_localize("UTC"), source.to_start_of("M"), source.pldt.floor()):
+        assert type(result) is Dates and result.name == name
+    assert "panicked" not in capfd.readouterr().err
+
+
+def test_c_name_checked_exports(monkeypatch):
+    pd = pytest.importorskip("pandas")
+    source = Pldt([1, None], unit="us", name="d\0x")
+    expected = np.array([1000, "NaT"], dtype="datetime64[ns]")
+    np.testing.assert_array_equal(np.asarray(source, dtype="datetime64[ns]"), expected)
+    # Exercise the actual returned pandas representation even without PyArrow.
+    exported = pd.Series(expected, name="other\0name")
+    monkeypatch.setattr(pl.Series, "to_pandas", lambda self, **kwargs: exported)
+    assert source.to_pandas() is exported
+    assert source.name == "d\0x" and exported.name == "other\0name"
+
+
+def test_nested_c_name_rejected_before_eager_exchange():
+    nested = pl.Series("n\0x", [{"field\0x": 1}])
+    source = Pldt([0], unit="us", name="d\0x")
+    with pytest.raises(TypeError, match="requires a Date or Datetime source"):
+        _ = nested.pldt.year
+    with pytest.raises(TypeError, match="requires a Datetime source"):
+        nested.pldt.to_start_of("D")
+    with pytest.raises(TypeError, match="requires a Date or Datetime source"):
+        nested.pldt.strftime("%Y")
+    with pytest.raises(TypeError, match="targets require dates"):
+        source.pldt.diff(nested, "D")
