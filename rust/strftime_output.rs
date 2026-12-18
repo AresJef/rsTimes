@@ -4,7 +4,8 @@ use crate::strftime_plan::{Directives, Plan, SystemFormat};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    PyAny, PyDateAccess, PyDateTime, PyDict, PyList, PyString, PyTimeAccess, PyTzInfoAccess,
+    PyAny, PyDateAccess, PyDateTime, PyDict, PyInt, PyList, PyString, PyTimeAccess, PyTuple,
+    PyTzInfoAccess,
 };
 
 static STANDARD: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
@@ -54,10 +55,13 @@ pub(crate) fn system_format<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let [year, month, day] = date;
     let iso = local_iso_year(year, month, day)?;
-    python_format(py, plan.system_format(nanos, digits, year, iso))
+    python_format(py, plan.system_format(nanos, digits, Some(year), Some(iso)))
 }
 
 fn local_iso_year(year: i64, month: i64, day: i64) -> PyResult<i64> {
+    if !(1..=12).contains(&month) {
+        return Err(crate::error_context::value_error("month out of range"));
+    }
     let ordinal = crate::calendar::checked_ordinal(year, month, day)
         .map_err(crate::error_context::overflow)?;
     Ok(crate::calendar_query::iso_at(year, ordinal)
@@ -148,6 +152,22 @@ fn format_ordinary<'py>(
         .map_err(crate::error_context::external)
 }
 
+// Only inspect stored integers within time.strftime's C int range. Leave
+// validation and any user index conversions to the system formatter.
+fn tuple_date(tuple: &Bound<'_, PyAny>) -> Option<[i64; 3]> {
+    let [year, month, day, ..] = tuple.cast::<PyTuple>().ok()?.as_slice() else {
+        return None;
+    };
+    let field = |item: &Bound<'_, PyAny>| {
+        item.cast::<PyInt>()
+            .ok()?
+            .extract::<i32>()
+            .ok()
+            .map(i64::from)
+    };
+    Some([field(year)?, field(month)?, field(day)?])
+}
+
 #[pyfunction]
 fn _pydt_strftime<'py>(
     value: &Bound<'py, PyDateTime>,
@@ -170,12 +190,27 @@ fn _pydt_strftime<'py>(
     let tuple = value
         .call_method0("timetuple")
         .map_err(crate::error_context::external)?;
-    let date = [
-        tuple.get_item(0)?.extract()?,
-        tuple.get_item(1)?.extract()?,
-        tuple.get_item(2)?.extract()?,
-    ];
-    let prepared = system_format(py, &context.plan, value.get_microsecond() * 1000, 6, date)?;
+    let plan = &context.plan;
+    let iso = plan.iso_year();
+    let needs_date = iso || plan.calendar_year();
+    let prepared = if needs_date || plan.modified() {
+        let date = if needs_date { tuple_date(&tuple) } else { None };
+        let iso_year = match date {
+            Some([year, month @ 1..=12, day]) if iso => Some(local_iso_year(year, month, day)?),
+            _ => None,
+        };
+        python_format(
+            py,
+            plan.system_format(
+                value.get_microsecond() * 1000,
+                6,
+                date.map(|d| d[0]),
+                iso_year,
+            ),
+        )?
+    } else {
+        format.clone()
+    };
     py.import("rstimes.pydt")?
         .getattr("_format_tuple")?
         .call1((value, tuple, prepared))

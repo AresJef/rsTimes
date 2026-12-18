@@ -121,7 +121,29 @@ pub(crate) fn read_scalar_seconds(value: &Bound<'_, PyAny>) -> PyResult<ScalarSe
         return Err(invalid());
     }
     if crate::py_ffi::has_index(value) {
-        return crate::numeric::index_i128(value).map(ScalarSeconds::Integer);
+        // _operator.index invokes PyNumber_Index once. Keep callback failures
+        // separate from overflow while narrowing the resulting integer.
+        let py = value.py();
+        let indexed;
+        let integer = if value.is_instance_of::<pyo3::types::PyInt>() {
+            value
+        } else {
+            indexed = py
+                .import("_operator")?
+                .call_method1("index", (value,))
+                .map_err(crate::error_context::external)?;
+            indexed.cast::<pyo3::types::PyInt>()?.as_any()
+        };
+        return integer
+            .extract::<i128>()
+            .map(ScalarSeconds::Integer)
+            .map_err(|err| {
+                if err.is_instance_of::<pyo3::exceptions::PyOverflowError>(py) {
+                    crate::error_context::overflow("timestamp outside years 1 through 9999")
+                } else {
+                    err
+                }
+            });
     }
     if let Ok(number) = value.cast::<pyo3::types::PyFloat>() {
         return Ok(ScalarSeconds::Float(number.value()));

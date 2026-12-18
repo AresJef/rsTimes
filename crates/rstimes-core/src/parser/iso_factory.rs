@@ -131,8 +131,7 @@ fn clock(
     };
     // Inspect even digits beyond retained precision before carrying midnight.
     if hour == 24
-        && (fields_len < 4
-            || minute != 0
+        && (minute != 0
             || second != 0
             || (count != 0
                 && (fields_len < 6 || (*position - count..*position).any(|i| input.get(i) != 48))))
@@ -144,7 +143,13 @@ fn clock(
 
 /// Decode one complete ISO factory value into local native fields and timezone.
 pub fn read_native(input: &impl CharacterRead) -> Result<NativeParsed, Error> {
-    let parsed = read_native_with(input, true)?;
+    read_native_with(input, true).and_then(column_date)
+}
+
+// A wide candidate must satisfy the column clock grammar before it can
+// displace a compact date. For example, -023024 can be an offset rather
+// than ordinal day 023 followed by a digit separator and hour 24.
+fn column_date(parsed: NativeParsed) -> Result<NativeParsed, Error> {
     if parsed.end_of_day {
         return Err(invalid());
     }
@@ -178,7 +183,7 @@ pub fn read_native_with(
     if !matches!(run, 7 | 8 | 10..) {
         return read_width(input, run);
     }
-    match read_width(input, run) {
+    match read_width(input, run).and_then(column_date) {
         Err(Error::Invalid) => read_date(input, 4, year),
         Err(error @ Error::Overflow(_)) => wide_overflow(input, run, error),
         result => result,
@@ -199,7 +204,7 @@ fn wide_overflow(
     let equivalent_year = (0..width).fold(0_i64, |year, i| {
         (year * 10 + i64::from(input.get(i) - 48)) % 400
     });
-    match read_date(input, width, equivalent_year) {
+    match read_date(input, width, equivalent_year).and_then(column_date) {
         Err(Error::Invalid) => Ok(short),
         _ => Err(error),
     }
@@ -392,6 +397,16 @@ mod native_tests {
             Default::default(),
         ))
     }
+    #[test]
+    fn invalid_wide_clock_does_not_mask_compact_time_or_offset() {
+        let clock = read_native("20000229-023024").unwrap();
+        assert_eq!(clock.nanos, 951_791_424_000_000_000);
+        let offset = read_native("2000022902021234567890123-023024").unwrap();
+        assert_eq!(offset.offset, Some(-9_024_000_000));
+        assert!(read_native("2024-02-29T24").is_err());
+        assert!(read_native("2024-02-29T24:00").is_err());
+    }
+
     #[test]
     fn strict_iso_and_source_width_run_without_python_on_a_worker() {
         std::thread::spawn(|| {

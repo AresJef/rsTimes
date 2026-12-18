@@ -765,9 +765,10 @@ class Pydt(_PydtBase, _CalendarMethods):
 
         Uses the shared native ISO parser restricted to years 1..9999,
         accepting basic and extended calendar, ordinal (YYYY-DDD / YYYYDDD),
-        and week dates (including mixed basic/extended week forms). Local 24:00
-        advances to midnight of the following day. Offsets must be strictly
-        less than one day in magnitude. Submicrosecond digits are truncated.
+        and week dates (including mixed basic/extended week forms). Local 24:00,
+        including hour-only T24, advances to midnight of the following day.
+        Offsets must be strictly less than one day in magnitude.
+        Submicrosecond digits are truncated.
 
         Parameters
         ----------

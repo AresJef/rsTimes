@@ -29,6 +29,9 @@ class Stored(str):
     ("2024-002", "2024-01-02T00:00:00"),
     ("2024002", "2024-01-02T00:00:00"),
     ("2024W01-1", "2024-01-01T00:00:00"),
+    ("2024-02-29T24", "2024-03-01T00:00:00"),
+    ("20240229T24Z", "2024-03-01T00:00:00+00:00"),
+    ("2024-02-29T24+05:00", "2024-03-01T00:00:00+05:00"),
     ("2024-02-29T24:00", "2024-03-01T00:00:00"),
     ("2024-02-29T24:00:00", "2024-03-01T00:00:00"),
     ("2024-02-29T24:00:00.000000", "2024-03-01T00:00:00"),
@@ -45,6 +48,8 @@ def test_native_iso(text, expected):
 
 @pytest.mark.parametrize("text", [
     "0000-01-01", "10000-01-01", "-0001-01-01", "9999-W52-6",
+    "9999-12-31T24", "0000-12-31T24:00", "2024-02-29T24.0",
+    "2024-02-29T24:00.0", "2024-01-01T00:00+24",
     "9999-12-31T24:00", "2024-02-29T24:01", "2024-02-29T24:00:00.0000000001",
     "2024-01-01T00:00+24:00", "2024-01-01T00:00-24:00", "2024-01-01T00:00+01:60",
 ])
@@ -57,6 +62,45 @@ def test_iso_offset_and_input_type():
     assert Pydt.fromisoformat("2024-01-01T00:00+00:00:00.5").utcoffset() == timedelta(milliseconds=500)
     with pytest.raises(TypeError):
         Pydt.fromisoformat(b"2024-01-01")
+
+
+@pytest.mark.parametrize("factory", [Pydt.fromtimestamp, Pydt.utcfromtimestamp])
+@pytest.mark.parametrize("number", [2**300, -(2**300)])
+def test_timestamp_integer_capacity(factory, number):
+    calls = []
+
+    class Index:
+        def __index__(self):
+            calls.append(self)
+            return number
+
+    indexed = Index()
+    for value in (number, indexed):
+        with pytest.raises(OverflowError) as observed:
+            factory(value)
+        message = str(observed.value)
+        assert f"Pydt.{factory.__name__}(): timestamp outside years 1 through 9999" in message
+        assert "128 bits" not in message
+    assert calls == [indexed]
+
+
+@pytest.mark.parametrize("factory", [Pydt.fromtimestamp, Pydt.utcfromtimestamp])
+@pytest.mark.parametrize("error_type", [OverflowError, RuntimeError])
+def test_timestamp_index_callback_error(factory, error_type):
+    calls = []
+    failure = error_type("index callback")
+    cause = LookupError("index source")
+
+    class Index:
+        def __index__(self):
+            calls.append(self)
+            raise failure from cause
+
+    value = Index()
+    with pytest.raises(error_type) as observed:
+        factory(value)
+    assert observed.value is failure and failure.__cause__ is cause
+    assert calls == [value]
 
 
 def test_timestamp_binary_round_trip_and_collisions():
@@ -136,8 +180,9 @@ def test_column_iso_and_expression_execution():
 
     texts = ["2024-002", "2024002", "2024W01-1", None]
     for cls in (Pddt, Pldt):
-        with pytest.raises(ValueError):
-            cls.fromisoformat(["2024-02-29T24:00"])
+        for text in ("2024-02-29T24", "2024-02-29T24:00"):
+            with pytest.raises(ValueError):
+                cls.fromisoformat([text])
     ticks = [1704153600000000, 1704153600000000, 1704067200000000]
     assert Pddt.fromisoformat(texts, unit="us").asi8.tolist() == [*ticks, -(2**63)]
     assert Pldt.fromisoformat(texts, unit="us").to_physical().to_list() == [*ticks, None]

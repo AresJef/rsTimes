@@ -361,9 +361,29 @@ impl Plan {
         Ok(out)
     }
 
-    /// Prepare the adjusted format for the system formatter.
+    /// Whether a bare calendar year requires expansion.
+    pub fn calendar_year(&self) -> bool {
+        self.nodes
+            .iter()
+            .any(|node| matches!(node, Node::Field(b'Y')))
+    }
+
+    /// Whether a bare ISO year requires expansion.
+    pub fn iso_year(&self) -> bool {
+        self.nodes
+            .iter()
+            .any(|node| matches!(node, Node::Field(b'G')))
+    }
+
+    /// Expand fractions and available years, preserving unresolved directives.
     #[inline]
-    pub fn system_format(&self, nanos: u32, default: u8, year: i64, iso_year: i64) -> SystemFormat {
+    pub fn system_format(
+        &self,
+        nanos: u32,
+        default: u8,
+        year: Option<i64>,
+        iso_year: Option<i64>,
+    ) -> SystemFormat {
         let mut out = SystemFormat::Utf8(String::new());
         for node in &self.nodes {
             match node {
@@ -375,15 +395,18 @@ impl Plan {
                         }
                     }
                 }
-                Node::Field(b'Y') => {
-                    crate::format::temporal_output::write_signed_year(&mut out, year)
-                }
-                Node::Field(b'G') => {
-                    crate::format::temporal_output::write_signed_year(&mut out, iso_year)
-                }
                 Node::Field(code) => {
-                    out.push('%');
-                    out.push(char::from(*code));
+                    let replacement = match code {
+                        b'Y' => year,
+                        b'G' => iso_year,
+                        _ => None,
+                    };
+                    if let Some(value) = replacement {
+                        crate::format::temporal_output::write_signed_year(&mut out, value);
+                    } else {
+                        out.push('%');
+                        out.push(char::from(*code));
+                    }
                 }
                 Node::Fraction { digits, dot } => {
                     Self::fraction(&mut out, nanos, *digits, *dot, default)
@@ -604,6 +627,29 @@ impl Plan {
 mod tests {
     use super::*;
     #[test]
+    fn optional_years_preserve_system_fields() {
+        for text in ["%%Y %%G", "%.0f", "%f", "%Y", "%G", "%Y %G %.3f"] {
+            let plan = Plan::parse(text).unwrap();
+            let scan = Directives::scan(text.chars().map(u32::from)).unwrap();
+            assert_eq!(plan.iso_year(), scan.iso_year);
+            assert_eq!(
+                plan.modified() || plan.calendar_year() || plan.iso_year(),
+                scan.rewrite
+            );
+        }
+        let plan = Plan::parse("%Y %G %.3f").unwrap();
+        for (year, iso, expected) in [
+            (None, None, "%Y %G .123"),
+            (Some(1), None, "0001 %G .123"),
+            (None, Some(2), "%Y 0002 .123"),
+        ] {
+            assert!(
+                matches!(plan.system_format(123_456_789, 6, year, iso), SystemFormat::Utf8(s) if s == expected)
+            );
+        }
+    }
+
+    #[test]
     fn python_only_literal_keeps_codepoints_and_fraction_in_host_plan() {
         let input = "%Y|"
             .chars()
@@ -613,7 +659,8 @@ mod tests {
         let plan = Plan::parse_points(input).unwrap();
         assert!(!plan.native());
         assert!(plan.validate().is_ok());
-        let SystemFormat::Codepoints(actual) = plan.system_format(123_456_789, 9, 1, 1) else {
+        let SystemFormat::Codepoints(actual) = plan.system_format(123_456_789, 9, Some(1), Some(1))
+        else {
             panic!("Python literal must retain its code point");
         };
         let expected: Vec<_> = "0001|"

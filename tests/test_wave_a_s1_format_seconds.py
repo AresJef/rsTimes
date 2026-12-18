@@ -439,3 +439,34 @@ def test_dynamic_zone_reuses_one_name_per_valid_row():
     assert result.dtype == object and pd.isna(result[1])
     assert result[0] == "\ud800%Z|000001|\ud800%Z"
     assert result[2] == "second%Y|000002|second%Y"
+
+
+@pytest.mark.parametrize("mode", ["child", "instance"])
+@pytest.mark.parametrize("calendar", [
+    (2024, month, 1, 12, 34, 0, 0, 1, -1) for month in (0, 13, -1, "Jan")
+] + [(2024, 1), None])
+@pytest.mark.parametrize("fmt", ["%H:%M", "%Y", "%G", "%Y %.3f", "%f", "%.3f", "%.0f"])
+def test_custom_calendar_system_validation(mode, calendar, fmt):
+    calls = []
+
+    class Child(Pydt):
+        def timetuple(self):
+            calls.append(self)
+            return calendar
+
+    value = (Child if mode == "child" else Pydt)(2024, 1, 1, microsecond=123456)
+    if mode == "instance":
+        value.__dict__["timetuple"] = lambda: Child.timetuple(value)
+
+    reference = fmt.replace("%.3f", ".123").replace("%.0f", "")
+    try:
+        expected = datetime.strftime(value, reference)
+    except (TypeError, ValueError) as error:
+        calls.clear()
+        with pytest.raises(type(error)) as observed:
+            value.strftime(fmt)
+        assert observed.value.args == error.args
+    else:
+        calls.clear()
+        assert value.strftime(fmt) == expected
+    assert len(calls) == 1 and calls[0] is value
