@@ -7,19 +7,28 @@ The four interactive demo scripts in this directory cover `Delta`, `Parser`, `Py
 - `demo/pydt.py`
 - `demo/pddt.py`
 
-## Prepare isolated environments
+## Runtime configuration and isolated environments
 
-For rsTimes 1.2.0, install the matching wheel in isolated environments and point [runtime.json](runtime.json) to those interpreters and the matching `release-manifest.json` (on macOS with CPython 3.13):
+The committed [runtime.json](runtime.json) is configured for the local adopted rsTimes 1.2.0 environments:
+
+- `demo/delta.py`, `demo/parser.py`, and `demo/pydt.py` use `.local/dev/1.2.0-79ad55e6/public-oracle` (includes CyTimes and Babel for comparison).
+- `demo/pddt.py` uses `.local/dev/1.2.0-79ad55e6/public-main`.
+- Both verify the installed package and native extension against the committed [release-manifest.json](../docs/releases/1.2.0/records/release-manifest.json).
+
+An external checkout does not include `.local/dev/1.2.0-79ad55e6/`. If a script exits with `Demo environment is missing`, create two isolated environments for rsTimes 1.2.0 (example on macOS/Linux with CPython 3.13):
 
 ```sh
 python3.13 -m venv .local/releases/1.2.0/demo-public/oracle
 .local/releases/1.2.0/demo-public/oracle/bin/python -m pip install -r requirements-oracle.txt "rsTimes==1.2.0"
 python3.13 -m venv .local/releases/1.2.0/demo-public/main
 .local/releases/1.2.0/demo-public/main/bin/python -m pip install -r requirements-test.txt "rsTimes==1.2.0"
-curl -fL https://github.com/AresJef/rsTimes/releases/download/v1.2.0/release-manifest.json -o .local/releases/1.2.0/demo-public/release-manifest.json
 ```
 
-`demo/delta.py`, `demo/parser.py`, and `demo/pydt.py` use the comparison (`oracle`) environment, which includes CyTimes and Babel. `demo/pddt.py` uses the separate `main` environment. Both install the rsTimes wheel for the chosen interpreter and platform. Until v1.2.0 is published and the post-release records update lands, the committed [runtime.json](runtime.json) stays pinned to the verified baseline release manifest and cannot run 1.2.0 directly; for an external checkout or pre-release trial, prepare matching environments and a `release-manifest.json` and update your local [runtime.json](runtime.json) accordingly.
+Then update your local [runtime.json](runtime.json) so `environment` points to your `oracle` environment and `environments.pddt` points to your `main` environment. Keep `release_manifest` set to `docs/releases/1.2.0/records/release-manifest.json`, or download the matching manifest from the `v1.2.0` GitHub Release and point `release_manifest` to that file:
+
+```sh
+curl -fL https://github.com/AresJef/rsTimes/releases/download/v1.2.0/release-manifest.json -o .local/releases/1.2.0/demo-public/release-manifest.json
+```
 
 ## Run the scripts
 
