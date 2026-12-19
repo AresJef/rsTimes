@@ -23,12 +23,39 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def load_tool(name):
     spec = importlib.util.spec_from_file_location(name, ROOT / "tools" / f"{name}.py")
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
 manifest = load_tool("distribution_manifest")
+
+
+def test_maturin_excludes_agent_files():
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    required = {"AGENTS.md", "CLAUDE.md", "**/CLAUDE.local.md", ".claude/**", "**/.claude/**"}
+    assert required.issubset(config["tool"]["maturin"]["exclude"])
+
+
+@pytest.mark.parametrize("prefix", ["", "src/"])
+@pytest.mark.parametrize("name", [
+    "AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", ".claude", ".claude/settings.local.json",
+])
+def test_distribution_rejects_agent_files(tmp_path, prefix, name):
+    member = prefix + name
+    with pytest.raises(AssertionError, match=re.escape(member)):
+        manifest.archive_paths([member])
+
+    sdist = tmp_path / f"rstimes-{VERSION}.tar.gz"
+    write_sdist(sdist, {member: b"fixture"})
+    with pytest.raises(AssertionError, match=re.escape(member)):
+        manifest.check_sdist(sdist, [])
+
+    wheel = tmp_path / f"rstimes-{VERSION}-cp313-cp313-macosx_11_0_arm64.whl"
+    write_wheel(wheel, {member: b"fixture"})
+    with pytest.raises(AssertionError, match=re.escape(member)):
+        manifest.check_wheel(wheel, Version(VERSION))
 
 
 def test_evidence_is_excluded_by_the_packager_and_archive_path_guard():

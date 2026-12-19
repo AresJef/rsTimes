@@ -172,6 +172,7 @@ def archive_paths(names):
     if not __debug__:
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     forbidden = {".git", ".local", ".venv", "target", "__pycache__", "experimental", "experiental",
+                 ".claude", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md",
                  "dist", "build", ".pytest_cache", ".delta-oracle", "htmlcov",
                  "tests", "docs", "tools", "tasks", "evidence", "reference", "benchmarks"}
     for name in names:

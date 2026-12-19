@@ -25,3 +25,5 @@ htmlcov/
 /docs/rsTimes-*.md
 /docs/releases/*/records/origins/
 /docs/decisions/origins/
+**/CLAUDE.local.md
+**/.claude/settings.local.json
