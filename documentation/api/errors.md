@@ -38,7 +38,7 @@ ParseError
 
 ### Unpaired surrogate code points in selectors and units
 
-Month/weekday name selectors (`is_month`, `is_weekday`, `to_year`, `to_weekday`, and related methods) and period, snap, and rounding unit/frequency entry points (`to_start_of`…`is_last_of`, `snap`, and `round`/`ceil`/`floor` `freq`) raise an ordinary `ValueError` (never `UnicodeEncodeError`) with the entry name, parameter label, and, for indexed inputs, the failing position when available when given strings containing unpaired surrogate code points (such as `"\ud800"`). Plain `str` inputs and NumPy string (`U`) array elements render a bounded escaped preview (such as `'\ud800'`), whereas `Pldt` `freq` inputs that are custom `str` subclasses render only a safe type-name preview (such as `freq=<CustomFreq>`); neither preview calls user `__repr__`.
+Month/weekday name selectors (`is_month`, `is_weekday`, `to_year`, `to_weekday`, and related methods) and period, snap, and rounding unit/frequency entry points (`to_start_of`…`is_last_of`, `snap`, and `round`/`ceil`/`floor` `freq`) raise an ordinary `ValueError` (never `UnicodeEncodeError`) with the entry name and parameter label when given strings containing unpaired surrogate code points (such as `"\ud800"`); for indexed inputs, the error also identifies the failing position when available. Plain `str` inputs and NumPy string (`U`) array elements render a bounded escaped preview (such as `'\ud800'`), whereas `Pldt` `freq` inputs that are custom `str` subclasses render only a safe type-name preview (such as `freq=<CustomFreq>`); neither preview calls user `__repr__`.
 
 ## Filter the optional dependency warning
 
