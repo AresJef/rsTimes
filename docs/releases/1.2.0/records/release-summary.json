@@ -1,0 +1,344 @@
+{
+  "schema": "rstimes-release-records-summary-v1",
+  "version": "1.2.0",
+  "tag": "v1.2.0",
+  "tag_object": "1c646ea86bf21b22dd38878fe03b0e17d4d20236",
+  "source_commit": "79ad55e680557b97314852ecde2a2641ed706e80",
+  "source_tree": "efb48efdb5a379da23b78aecb9c625c5971db9e2",
+  "performance_certification": {
+    "path": "G2-omitted",
+    "performance_included": false,
+    "performance_sha256_included": false
+  },
+  "manifest_sha256": "40b189710dd4fd57dc5679d2ed476f7391ed366dc19a468c0635d2383cf081cf",
+  "sha256sums_sha256": "50242ab215d8a4a2722b013592560f34d72a1885679bd00a825c285a9a4ea016",
+  "wheel_count": 40,
+  "sdist_count": 1,
+  "sdist_sha256": "f5b9526c210581680a828e92290856b7ceb7a750e1dee382e5245326b672cd15",
+  "full_ci": {
+    "run_id": 50295739811,
+    "attempt": 4,
+    "url": "https://github.com/AresJef/rsTimes/actions/runs/50295739811/attempts/4",
+    "conclusion": "success",
+    "jobs_succeeded": 47,
+    "jobs_total": 47,
+    "bundle_artifact_id": 17279598405,
+    "expires_at": "2026-12-26T00:13:46Z",
+    "zip_sha256": "ccfbe0f6ccb96d9c5b299b68622af6d76808aa321c70ed4f56a91aaff5a942e7",
+    "cancelled_attempts": [
+      1,
+      2,
+      3
+    ],
+    "cancellation_reason": "Hosted macOS ARM64 runner capacity",
+    "code_failures": 0,
+    "mixed_failed_job_rerun_artifacts": false
+  },
+  "local_official_wheel_platform": "macosx_11_0_arm64",
+  "local_official_wheel_regressions": {
+    "cp313": {
+      "tests": 31006,
+      "testcase_nodes": 30958,
+      "passed_cases": 30953,
+      "passed_subtests": 48,
+      "skipped": 5,
+      "failures": 0,
+      "errors": 0,
+      "passed": 31001,
+      "wheel_sha256": "0f018f2286551ff779a3b25db41a88f4a54055278dc679522483134ac9f0bef7",
+      "native_sha256": "64e09951e0cfb8bf107ad8f7a5d3fef5e8b60c93f9f24e07ad1d83bf6b50368f",
+      "gil_start_import_work": [
+        true,
+        true,
+        true
+      ],
+      "xml_sha256": "be30cd0be7d1518d23e8933550b79700fd89b43e7d0fd050fa337f949cb95265"
+    },
+    "cp314": {
+      "tests": 30800,
+      "testcase_nodes": 30752,
+      "passed_cases": 30733,
+      "passed_subtests": 48,
+      "skipped": 19,
+      "failures": 0,
+      "errors": 0,
+      "passed": 30781,
+      "wheel_sha256": "5f664b84a4b77dfd97b18f87de84bf2587198738ee7bf65d334454d09df06809",
+      "native_sha256": "eb1cc7c8dd0348e68cd39465b410395ebd0cf6a8c3a293b5a9d3f9b78c894ede",
+      "gil_start_import_work": [
+        true,
+        true,
+        true
+      ],
+      "xml_sha256": "5437a85f825b5ed30aa0ed107e3ea02c64e5bb5b422ac31a6656b18dc5ce0235"
+    },
+    "cp314t": {
+      "tests": 30800,
+      "testcase_nodes": 30752,
+      "passed_cases": 30738,
+      "passed_subtests": 48,
+      "skipped": 14,
+      "failures": 0,
+      "errors": 0,
+      "passed": 30786,
+      "wheel_sha256": "d31bb84fb7a2f64d6337b69d7b0e9bbbeffc9b93e29444b88bda035b0beaad4b",
+      "native_sha256": "17849c7a30fe336db8d529b0bb440bcc0d2435cb4c30aa4e153fa96a53533a9b",
+      "gil_start_import_work": [
+        false,
+        false,
+        false
+      ],
+      "xml_sha256": "7853d2a26c235555a828c6ffb642161e17cf83bfe2f120d876aafab6b8214c97"
+    },
+    "cp315": {
+      "tests": 30800,
+      "testcase_nodes": 30752,
+      "passed_cases": 30733,
+      "passed_subtests": 48,
+      "skipped": 19,
+      "failures": 0,
+      "errors": 0,
+      "passed": 30781,
+      "wheel_sha256": "809af0b0822033fce241dbde8c5d14fa16330db6aaab9c5354726f9600662a52",
+      "native_sha256": "5ba87efac0ca75c1a231506af8967667832fafd7b4df3dda4a896adc3bd24770",
+      "gil_start_import_work": [
+        true,
+        true,
+        true
+      ],
+      "xml_sha256": "222c96370b04f7517add8ab531941a415d8b7532051ef1b2089669e8df00bbe8"
+    },
+    "cp315t": {
+      "tests": 30800,
+      "testcase_nodes": 30752,
+      "passed_cases": 30738,
+      "passed_subtests": 48,
+      "skipped": 14,
+      "failures": 0,
+      "errors": 0,
+      "passed": 30786,
+      "wheel_sha256": "de6c8c8550b35f33d3a0028cec21f2e37dbb15b68bcb7d74b2b9b773d910efd5",
+      "native_sha256": "78b5c78a953d8cd0cb2257802b555fdf06af92efdf6a52c1536cee1f8e27bf6d",
+      "gil_start_import_work": [
+        false,
+        false,
+        false
+      ],
+      "xml_sha256": "d853ac112c8720eba63653d101e7add34cb4f8e2a3562a66d371c070e93e3fc2"
+    }
+  },
+  "r16_pages_preview": {
+    "pr_number": 24,
+    "run_id": 50420193733,
+    "attempt": 1,
+    "pr_head_commit": "c4eef6dade3a54c295e285a187f1b160cd9cb229",
+    "actual_workflow_commit": "1b41d716634391dd6386ed28d44daa64b120f3ee",
+    "recorded_at": "2026-12-19T01:14:16.762198+00:00",
+    "artifact_id": 17282711669,
+    "artifact_sha256": "95da795f987a31c25cc23c26db77e1a0bf98f5a352d7d397e929ace7a7caefef",
+    "tagger_date": "2026-12-19T01:14:54Z",
+    "h1": {
+      "nogil314": {
+        "MACOSX_DEPLOYMENT_TARGET": "11.0"
+      },
+      "nogil315": {
+        "MACOSX_DEPLOYMENT_TARGET": "11.0"
+      }
+    },
+    "site_check_sha256": "334e1231a28d9b441db895fa77e5e1bf387af271ed640065f58ca0ca60b2ac9e",
+    "approval_sha256": "8ddf52b9ca9712de524684bd3bcd67f222e899b472b8f1f27bff246f91c9860b"
+  },
+  "publication": {
+    "primary_publish_run": {
+      "run_id": 50423903797,
+      "attempt": 1,
+      "url": "https://github.com/AresJef/rsTimes/actions/runs/50423903797/attempts/1",
+      "conclusion": "failure",
+      "jobs_succeeded": 42,
+      "workflow": "publish.yml",
+      "jobs_failed": 1,
+      "failed_job": "PyPI install / windows-arm64 / 3.13",
+      "failed_job_id": 155582132318,
+      "failed_test": "tests/test_thread_case_watchdog.py::test_diagnostics_survive_a_delayed_native_timer",
+      "assessment": "Wheel download, installation, dependency checks and smoke passed. A timing race truncated watchdog diagnostics. No product defect was identified.",
+      "publication_artifact_id": 17282487689,
+      "expires_at": "2026-12-26T01:15:31Z"
+    },
+    "readonly_recovery_run": {
+      "run_id": 50425631195,
+      "attempt": 1,
+      "url": "https://github.com/AresJef/rsTimes/actions/runs/50425631195/attempts/1",
+      "conclusion": "success",
+      "jobs_succeeded": 41,
+      "workflow": "verify-published.yml",
+      "jobs_total": 41,
+      "scope": "Public PyPI installation functional subset",
+      "select": "PASS",
+      "pypi_install_passed": 40,
+      "windows_arm64_313": "PASS",
+      "free_threaded_lanes_passed": 16,
+      "smoke_profiles": [
+        "core",
+        "core-polars",
+        "pd3"
+      ],
+      "gil_start_import_work": [
+        false,
+        false,
+        false
+      ],
+      "gil_false_samples": 144,
+      "gil_total_samples": 144
+    },
+    "github_release": {
+      "id": 488665669,
+      "url": "https://github.com/AresJef/rsTimes/releases/tag/v1.2.0",
+      "draft": false,
+      "assets": 43,
+      "body_matches": true,
+      "body_source": "docs/releases/v1.2.0.md"
+    },
+    "pypi": {
+      "url": "https://pypi.org/project/rsTimes/1.2.0/",
+      "files": 41,
+      "attestations_checked": 41,
+      "pep740_publisher_and_digest_verified": true,
+      "sigstore_chain_independently_verified": false,
+      "public_sdist_sha256_verified": true
+    }
+  },
+  "pages_rollout": {
+    "stage_a": {
+      "pr": 24,
+      "pr_head_commit": "a9fdb9308c5844c7145ebc9a3aacf12fa68167bb",
+      "merge_commit": "c59efdfba7cc0c4ee75dc02252962a955c3181a5",
+      "pr_ci": {
+        "run_id": 50428527742,
+        "attempt": 1,
+        "url": "https://github.com/AresJef/rsTimes/actions/runs/50428527742/attempts/1",
+        "conclusion": "success",
+        "jobs_succeeded": 15,
+        "jobs_skipped": 1
+      },
+      "deploy": {
+        "run_id": 50429598386,
+        "attempt": 1,
+        "url": "https://github.com/AresJef/rsTimes/actions/runs/50429598386/attempts/1",
+        "conclusion": "success",
+        "jobs_succeeded": 16
+      },
+      "default_version": "1.1.2"
+    },
+    "stage_b": {
+      "pr": 25,
+      "pr_head_commit": "d0de0e4bccc2db78767801ee255eb54dc463a59f",
+      "merge_commit": "76bdd4542e9c8f5f60ce6035449e77ad1a725a83",
+      "pr_ci": {
+        "run_id": 50430878853,
+        "attempt": 1,
+        "url": "https://github.com/AresJef/rsTimes/actions/runs/50430878853/attempts/1",
+        "conclusion": "success",
+        "jobs_succeeded": 15,
+        "jobs_skipped": 1
+      },
+      "deploy": {
+        "run_id": 50432046673,
+        "attempt": 1,
+        "url": "https://github.com/AresJef/rsTimes/actions/runs/50432046673/attempts/1",
+        "conclusion": "success",
+        "jobs_succeeded": 16
+      },
+      "default_version": "1.2.0",
+      "artifact_id": 17287495446,
+      "artifact_sha256": "747e0fddf4c8aaa2444efbdcee14d0714057f68e958374292e52fda547374351",
+      "live_versions_verified": [
+        "1.2.0",
+        "1.1.2",
+        "1.1.1",
+        "1.1.0",
+        "1.0.0"
+      ]
+    }
+  },
+  "local_adoption": {
+    "adopted_path": ".local/adopted/1.2.0-79ad55e6",
+    "public_macos_arm64_wheels": 5,
+    "manifest_sha256": "b2620698689e536711a0b04c2ce026f91c5f2d8c540bd7b74c5833cd4fc7def9",
+    "dev_path": ".local/dev/1.2.0-79ad55e6",
+    "roles": {
+      "core": {
+        "abi": "cp313",
+        "polars_expr": "N/A",
+        "gil_start_import_work": [
+          true,
+          true,
+          true
+        ]
+      },
+      "public-main": {
+        "abi": "cp313",
+        "polars_expr": "PASS",
+        "gil_start_import_work": [
+          true,
+          true,
+          true
+        ]
+      },
+      "public-oracle": {
+        "abi": "cp313",
+        "polars_expr": "PASS",
+        "gil_start_import_work": [
+          true,
+          true,
+          true
+        ]
+      },
+      "cp314": {
+        "abi": "cp314",
+        "polars_expr": "PASS",
+        "gil_start_import_work": [
+          true,
+          true,
+          true
+        ]
+      },
+      "cp314t": {
+        "abi": "cp314t",
+        "polars_expr": "PASS",
+        "gil_start_import_work": [
+          false,
+          false,
+          false
+        ]
+      },
+      "cp315": {
+        "abi": "cp315",
+        "polars_expr": "PASS",
+        "gil_start_import_work": [
+          true,
+          true,
+          true
+        ]
+      },
+      "cp315t": {
+        "abi": "cp315t",
+        "polars_expr": "PASS",
+        "gil_start_import_work": [
+          false,
+          false,
+          false
+        ]
+      }
+    },
+    "demo_runtime": {
+      "environment": ".local/dev/1.2.0-79ad55e6/public-oracle",
+      "version": "1.2.0",
+      "release_manifest": "docs/releases/1.2.0/records/release-manifest.json",
+      "environments": {
+        "pddt": ".local/dev/1.2.0-79ad55e6/public-main"
+      }
+    },
+    "pages_worktree": ".local/worktrees/pages",
+    "pages_commit": "76bdd4542e9c8f5f60ce6035449e77ad1a725a83"
+  }
+}
