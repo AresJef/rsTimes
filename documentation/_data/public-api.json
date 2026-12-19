@@ -1,16 +1,16 @@
 {
   "schema": 3,
-  "version": "1.1.2",
-  "source_commit": "1d50ad4cb71be93616459fd1f5a6430225397e75",
+  "version": "1.2.0",
+  "source_commit": "79ad55e680557b97314852ecde2a2641ed706e80",
   "stubs": {
     "__init__.pyi": "ca559de535bb56754a946149dfbbc8988ec4b43899b7065101dc1425a60232ff",
     "_backend_types.pyi": "2e6089944b380143301df49dea0b56767c73138211ebce7b643e99513c025882",
-    "_native.pyi": "1487fd226b21b936e46e955aca22bdcca9178fefea60774672c155460f3380f2",
+    "_native.pyi": "d715143a2c5b33d58cb9a223b5a9f18c0160fbfa6d2c612128a1083b8aa7d28b",
     "delta.pyi": "9acdb4ca291c7538e13892568925cba52e2769e56462a8c9329fa23f8163739e",
-    "parser.pyi": "f1eada8aec5463abbcf99e9701e56375104f32856fcd7c0feb52b487417de274",
-    "pldt.pyi": "a50166ae90babb843a6136f4544ec0e6ecc5000ed28527e06f6f7edb1011efff"
+    "parser.pyi": "0e5ab3456a2f86c338d541e8aa98d5af8b8bb215f6562d709fd059cc6f903f5c",
+    "pldt.pyi": "e2ac42120b5cbc4ab77dc745795f5da543d9e70423beda0cb2c168e2411ba601"
   },
-  "origin": "Installed rsTimes 1.1.2 declarations and runtime descriptors, checked per documentation profile.",
+  "origin": "Installed rsTimes 1.2.0 declarations and runtime descriptors, checked per documentation profile.",
   "scope_note": "Inherited datetime/pandas/Polars public members and usable Datetime and Extension/Plot namespaces included, together with meaningful value, array-dispatch and exception-chain protocols. Dtype-specific non-Datetime namespaces are recorded at their accessors; their unrelated dtype API is not an rsTimes datetime API. Private helpers and generic Python object/class-authoring infrastructure (attribute lookup, dictionaries, annotations, layout, weak references, subclass hooks and size introspection) are excluded. Overloads are signatures of one entry, not extra entries.",
   "root_exports": [
     "Pddt",
@@ -284,7 +284,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8393
+        8415
       ],
       "signatures": [],
       "dependency_profiles_available": [
@@ -305,7 +305,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9529
+        9551
       ],
       "signatures": [
         "add(self, years: _ExprIntegerInput=0, quarters: _ExprIntegerInput=0, months: _ExprIntegerInput=0, weeks: _ExprIntegerInput=0, days: _ExprIntegerInput=0, hours: _ExprIntegerInput=0, minutes: _ExprIntegerInput=0, seconds: _ExprIntegerInput=0, milliseconds: _ExprIntegerInput=0, microseconds: _ExprIntegerInput=0, nanoseconds: _ExprIntegerInput=0) -> pl.Expr"
@@ -328,7 +328,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11578
+        11608
       ],
       "signatures": [
         "add_delta(self, delta: _DeltaInput) -> pl.Expr"
@@ -351,7 +351,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12562
+        12592
       ],
       "signatures": [
         "as_unit(self, unit: _Unit, round_ok: _Boolean=True) -> pl.Expr"
@@ -374,7 +374,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12712
+        12742
       ],
       "signatures": [
         "astimezone(self, tz: _Zone=None, *, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -397,7 +397,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11490
+        11520
       ],
       "signatures": [
         "ceil(self, freq: _FixedFrequency='s') -> pl.Expr"
@@ -420,7 +420,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11824
+        11854
       ],
       "signatures": [
         "combine(self, time: _CombineTime | pl.Expr=None, *, tz: _Zone=None, unit: _Unit | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -443,7 +443,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11281
+        11308
       ],
       "signatures": [
         "ctime(self) -> pl.Expr"
@@ -466,7 +466,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11158
+        11180
       ],
       "signatures": [
         "date(self) -> pl.Expr"
@@ -489,7 +489,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10139
+        10161
       ],
       "signatures": [
         "day(self) -> pl.Expr"
@@ -512,7 +512,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10591
+        10613
       ],
       "signatures": [
         "day_of_month(self) -> pl.Expr"
@@ -535,7 +535,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10549
+        10571
       ],
       "signatures": [
         "day_of_quarter(self) -> pl.Expr"
@@ -558,7 +558,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10293
+        10315
       ],
       "signatures": [
         "day_of_year(self) -> pl.Expr"
@@ -581,7 +581,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10570
+        10592
       ],
       "signatures": [
         "days_bf_month(self) -> pl.Expr"
@@ -604,7 +604,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10528
+        10550
       ],
       "signatures": [
         "days_bf_quarter(self) -> pl.Expr"
@@ -627,7 +627,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10486
+        10508
       ],
       "signatures": [
         "days_bf_year(self) -> pl.Expr"
@@ -650,7 +650,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10315
+        10337
       ],
       "signatures": [
         "days_in_month(self) -> pl.Expr"
@@ -673,7 +673,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10507
+        10529
       ],
       "signatures": [
         "days_in_quarter(self) -> pl.Expr"
@@ -696,7 +696,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10465
+        10487
       ],
       "signatures": [
         "days_in_year(self) -> pl.Expr"
@@ -719,7 +719,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11389
+        11419
       ],
       "signatures": [
         "diff(self, dtobj: _DiffInput | pl.Expr, unit: str, absolute: _Boolean=False, inclusive: str='one') -> pl.Expr"
@@ -742,7 +742,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11534
+        11564
       ],
       "signatures": [
         "floor(self, freq: _FixedFrequency='s') -> pl.Expr"
@@ -765,7 +765,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12449
+        12479
       ],
       "signatures": [
         "fromdate(self, *, tz: _Zone=None, unit: _Unit | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -788,7 +788,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12503
+        12533
       ],
       "signatures": [
         "fromdatetime(self, *, tz: _Zone=None, unit: _Unit | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -811,7 +811,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12010
+        12040
       ],
       "signatures": [
         "fromdayofyear(self, doy: _ExprCalendarInput, *, tz: _Zone=None, unit: _Unit='us', ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -834,7 +834,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11948
+        11978
       ],
       "signatures": [
         "fromisocalendar(self, week: _ExprCalendarInput, weekday: _ExprCalendarInput, *, tz: _Zone=None, unit: _Unit='us', ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -857,7 +857,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11764
+        11794
       ],
       "signatures": [
         "fromisoformat(self, *, tz: _Zone=None, unit: _Unit | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -880,7 +880,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12286
+        12316
       ],
       "signatures": [
         "frommicroseconds(self, *, tz: _Zone=None, unit: _Unit | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -903,7 +903,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11893
+        11923
       ],
       "signatures": [
         "fromordinal(self, *, tz: _Zone=None, unit: _Unit='us', ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -926,7 +926,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12225
+        12255
       ],
       "signatures": [
         "fromseconds(self, *, tz: _Zone=None, unit: _Unit | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -949,7 +949,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12352
+        12382
       ],
       "signatures": [
         "fromtimestamp(self, *, tz: _Zone=None, unit: _Unit | None=None) -> pl.Expr"
@@ -972,7 +972,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10056
+        10078
       ],
       "signatures": [
         "fsp(self, precision: SupportsIndex) -> pl.Expr"
@@ -995,7 +995,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10161
+        10183
       ],
       "signatures": [
         "hour(self) -> pl.Expr"
@@ -1018,7 +1018,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10746
+        10768
       ],
       "signatures": [
         "is_day(self, day: _ExprIntegerInput) -> pl.Expr"
@@ -1041,7 +1041,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10838
+        10860
       ],
       "signatures": [
         "is_dst(self) -> pl.Expr"
@@ -1064,7 +1064,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9952
+        9974
       ],
       "signatures": [
         "is_end_of(self, unit: str) -> pl.Expr"
@@ -1087,7 +1087,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9729
+        9751
       ],
       "signatures": [
         "is_first_of(self, unit: str) -> pl.Expr"
@@ -1110,7 +1110,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10901
+        10923
       ],
       "signatures": [
         "is_future(self) -> pl.Expr"
@@ -1133,7 +1133,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9805
+        9827
       ],
       "signatures": [
         "is_last_of(self, unit: str) -> pl.Expr"
@@ -1156,7 +1156,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10381
+        10403
       ],
       "signatures": [
         "is_leap_year(self) -> pl.Expr"
@@ -1179,7 +1179,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10781
+        10803
       ],
       "signatures": [
         "is_long_year(self) -> pl.Expr"
@@ -1202,7 +1202,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10680
+        10702
       ],
       "signatures": [
         "is_month(self, month: _ExprQuerySelection) -> pl.Expr"
@@ -1225,7 +1225,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10880
+        10902
       ],
       "signatures": [
         "is_past(self) -> pl.Expr"
@@ -1248,7 +1248,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10647
+        10669
       ],
       "signatures": [
         "is_quarter(self, quarter: _ExprIntegerInput) -> pl.Expr"
@@ -1271,7 +1271,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9876
+        9898
       ],
       "signatures": [
         "is_start_of(self, unit: str) -> pl.Expr"
@@ -1294,7 +1294,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10713
+        10735
       ],
       "signatures": [
         "is_weekday(self, weekday: _ExprQuerySelection) -> pl.Expr"
@@ -1317,7 +1317,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10612
+        10634
       ],
       "signatures": [
         "is_year(self, year: _ExprIntegerInput) -> pl.Expr"
@@ -1340,7 +1340,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10922
+        10944
       ],
       "signatures": [
         "isocalendar(self) -> pl.Expr"
@@ -1363,7 +1363,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11202
+        11224
       ],
       "signatures": [
         "isoformat(self, sep: str='T', timespec: str='auto') -> pl.Expr"
@@ -1386,7 +1386,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10423
+        10445
       ],
       "signatures": [
         "isoweek(self) -> pl.Expr"
@@ -1409,7 +1409,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10444
+        10466
       ],
       "signatures": [
         "isoweekday(self) -> pl.Expr"
@@ -1432,7 +1432,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10402
+        10424
       ],
       "signatures": [
         "isoyear(self) -> pl.Expr"
@@ -1455,7 +1455,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10802
+        10824
       ],
       "signatures": [
         "leap_bt_year(self, year: _ExprIntegerInput) -> pl.Expr"
@@ -1478,7 +1478,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10227
+        10249
       ],
       "signatures": [
         "microsecond(self) -> pl.Expr"
@@ -1501,7 +1501,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10359
+        10381
       ],
       "signatures": [
         "millisecond(self) -> pl.Expr"
@@ -1524,7 +1524,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10183
+        10205
       ],
       "signatures": [
         "minute(self) -> pl.Expr"
@@ -1547,7 +1547,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10117
+        10139
       ],
       "signatures": [
         "month(self) -> pl.Expr"
@@ -1570,7 +1570,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11302
+        11332
       ],
       "signatures": [
         "month_name(self, locale: str | None=None) -> pl.Expr"
@@ -1593,7 +1593,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10249
+        10271
       ],
       "signatures": [
         "nanosecond(self) -> pl.Expr"
@@ -1616,7 +1616,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9984
+        10006
       ],
       "signatures": [
         "normalize(self) -> pl.Expr"
@@ -1639,7 +1639,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12069
+        12099
       ],
       "signatures": [
         "parse(self, *, unit: _Unit | None=None, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -1662,7 +1662,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10337
+        10359
       ],
       "signatures": [
         "quarter(self) -> pl.Expr"
@@ -1685,7 +1685,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11664
+        11694
       ],
       "signatures": [
         "replace(self, year: _ExprOptionalField=None, month: _ExprOptionalField=None, day: _ExprOptionalField=None, hour: _ExprOptionalField=None, minute: _ExprOptionalField=None, second: _ExprOptionalField=None, microsecond: _ExprOptionalField=None, nanosecond: _ExprOptionalField=None, tzinfo: _Zone=..., *, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -1708,7 +1708,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11446
+        11476
       ],
       "signatures": [
         "round(self, freq: _FixedFrequency='s') -> pl.Expr"
@@ -1731,7 +1731,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10205
+        10227
       ],
       "signatures": [
         "second(self) -> pl.Expr"
@@ -1754,7 +1754,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10007
+        10029
       ],
       "signatures": [
         "snap(self, unit: str='s') -> pl.Expr"
@@ -1777,7 +1777,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11237
+        11262
       ],
       "signatures": [
         "strftime(self, format: str) -> pl.Expr"
@@ -1800,7 +1800,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12154
+        12184
       ],
       "signatures": [
         "strptime(self, fmt: str, *, tz: _Zone=None, unit: _Unit | None=None, cfg: Configs | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -1823,7 +1823,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9619
+        9641
       ],
       "signatures": [
         "sub(self, years: _ExprIntegerInput=0, quarters: _ExprIntegerInput=0, months: _ExprIntegerInput=0, weeks: _ExprIntegerInput=0, days: _ExprIntegerInput=0, hours: _ExprIntegerInput=0, minutes: _ExprIntegerInput=0, seconds: _ExprIntegerInput=0, milliseconds: _ExprIntegerInput=0, microseconds: _ExprIntegerInput=0, nanoseconds: _ExprIntegerInput=0) -> pl.Expr"
@@ -1846,7 +1846,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11621
+        11651
       ],
       "signatures": [
         "sub_delta(self, delta: _DeltaInput) -> pl.Expr"
@@ -1869,7 +1869,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11181
+        11203
       ],
       "signatures": [
         "time(self) -> pl.Expr"
@@ -1892,7 +1892,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10956
+        10978
       ],
       "signatures": [
         "timedf(self) -> pl.Expr"
@@ -1915,7 +1915,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11102
+        11124
       ],
       "signatures": [
         "timestamp(self) -> pl.Expr"
@@ -1938,7 +1938,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9077
+        9099
       ],
       "signatures": [
         "to_curr_month(self, day: _ExprOptionalField=None) -> pl.Expr"
@@ -1961,7 +1961,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8942
+        8964
       ],
       "signatures": [
         "to_curr_quarter(self, month: _ExprOptionalField=None, day: _ExprOptionalField=None) -> pl.Expr"
@@ -1984,7 +1984,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9208
+        9230
       ],
       "signatures": [
         "to_curr_weekday(self, weekday: _ExprSelection=None) -> pl.Expr"
@@ -2007,7 +2007,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8810
+        8832
       ],
       "signatures": [
         "to_curr_year(self, month: _ExprSelection=None, day: _ExprOptionalField=None) -> pl.Expr"
@@ -2030,7 +2030,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8482
+        8504
       ],
       "signatures": [
         "to_date(self, year: _ExprOptionalField=None, month: _ExprOptionalField=None, day: _ExprOptionalField=None) -> pl.Expr"
@@ -2053,7 +2053,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8418
+        8440
       ],
       "signatures": [
         "to_datetime(self, year: _ExprOptionalField=None, month: _ExprOptionalField=None, day: _ExprOptionalField=None, hour: _ExprOptionalField=None, minute: _ExprOptionalField=None, second: _ExprOptionalField=None, microsecond: _ExprOptionalField=None, nanosecond: _ExprOptionalField=None) -> pl.Expr"
@@ -2076,7 +2076,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8767
+        8789
       ],
       "signatures": [
         "to_day(self, offset: _ExprIntegerInput) -> pl.Expr"
@@ -2099,7 +2099,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9913
+        9935
       ],
       "signatures": [
         "to_end_of(self, unit: str) -> pl.Expr"
@@ -2122,7 +2122,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9690
+        9712
       ],
       "signatures": [
         "to_first_of(self, unit: str) -> pl.Expr"
@@ -2145,7 +2145,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9414
+        9436
       ],
       "signatures": [
         "to_friday(self) -> pl.Expr"
@@ -2168,7 +2168,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9766
+        9788
       ],
       "signatures": [
         "to_last_of(self, unit: str) -> pl.Expr"
@@ -2191,7 +2191,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9322
+        9344
       ],
       "signatures": [
         "to_monday(self) -> pl.Expr"
@@ -2214,7 +2214,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8677
+        8699
       ],
       "signatures": [
         "to_month(self, offset: _ExprIntegerInput, day: _ExprOptionalField=None) -> pl.Expr"
@@ -2237,7 +2237,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9161
+        9183
       ],
       "signatures": [
         "to_next_month(self, day: _ExprOptionalField=None) -> pl.Expr"
@@ -2260,7 +2260,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9032
+        9054
       ],
       "signatures": [
         "to_next_quarter(self, month: _ExprOptionalField=None, day: _ExprOptionalField=None) -> pl.Expr"
@@ -2283,7 +2283,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9284
+        9306
       ],
       "signatures": [
         "to_next_weekday(self, weekday: _ExprSelection=None) -> pl.Expr"
@@ -2306,7 +2306,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8898
+        8920
       ],
       "signatures": [
         "to_next_year(self, month: _ExprSelection=None, day: _ExprOptionalField=None) -> pl.Expr"
@@ -2329,7 +2329,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9119
+        9141
       ],
       "signatures": [
         "to_prev_month(self, day: _ExprOptionalField=None) -> pl.Expr"
@@ -2352,7 +2352,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8987
+        9009
       ],
       "signatures": [
         "to_prev_quarter(self, month: _ExprOptionalField=None, day: _ExprOptionalField=None) -> pl.Expr"
@@ -2375,7 +2375,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9246
+        9268
       ],
       "signatures": [
         "to_prev_weekday(self, weekday: _ExprSelection=None) -> pl.Expr"
@@ -2398,7 +2398,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8854
+        8876
       ],
       "signatures": [
         "to_prev_year(self, month: _ExprSelection=None, day: _ExprOptionalField=None) -> pl.Expr"
@@ -2421,7 +2421,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8629
+        8651
       ],
       "signatures": [
         "to_quarter(self, offset: _ExprIntegerInput, month: _ExprOptionalField=None, day: _ExprOptionalField=None) -> pl.Expr"
@@ -2444,7 +2444,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9437
+        9459
       ],
       "signatures": [
         "to_saturday(self) -> pl.Expr"
@@ -2467,7 +2467,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9837
+        9859
       ],
       "signatures": [
         "to_start_of(self, unit: str) -> pl.Expr"
@@ -2490,7 +2490,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9460
+        9482
       ],
       "signatures": [
         "to_sunday(self) -> pl.Expr"
@@ -2513,7 +2513,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9391
+        9413
       ],
       "signatures": [
         "to_thursday(self) -> pl.Expr"
@@ -2536,7 +2536,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8530
+        8552
       ],
       "signatures": [
         "to_time(self, hour: _ExprOptionalField=None, minute: _ExprOptionalField=None, second: _ExprOptionalField=None, microsecond: _ExprOptionalField=None, nanosecond: _ExprOptionalField=None) -> pl.Expr"
@@ -2559,7 +2559,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9506
+        9528
       ],
       "signatures": [
         "to_tomorrow(self) -> pl.Expr"
@@ -2582,7 +2582,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9345
+        9367
       ],
       "signatures": [
         "to_tuesday(self) -> pl.Expr"
@@ -2605,7 +2605,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9368
+        9390
       ],
       "signatures": [
         "to_wednesday(self) -> pl.Expr"
@@ -2628,7 +2628,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8722
+        8744
       ],
       "signatures": [
         "to_weekday(self, offset: _ExprIntegerInput, weekday: _ExprSelection=None) -> pl.Expr"
@@ -2651,7 +2651,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8582
+        8604
       ],
       "signatures": [
         "to_year(self, offset: _ExprIntegerInput, month: _ExprSelection=None, day: _ExprOptionalField=None) -> pl.Expr"
@@ -2674,7 +2674,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        9483
+        9505
       ],
       "signatures": [
         "to_yesterday(self) -> pl.Expr"
@@ -2697,7 +2697,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11041
+        11063
       ],
       "signatures": [
         "tomicroseconds(self, utc: _Boolean=False) -> pl.Expr"
@@ -2720,7 +2720,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11081
+        11103
       ],
       "signatures": [
         "toordinal(self) -> pl.Expr"
@@ -2743,7 +2743,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11001
+        11023
       ],
       "signatures": [
         "toseconds(self, utc: _Boolean=False) -> pl.Expr"
@@ -2766,7 +2766,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12665
+        12695
       ],
       "signatures": [
         "tz_convert(self, tz: _Zone) -> pl.Expr"
@@ -2789,7 +2789,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12609
+        12639
       ],
       "signatures": [
         "tz_localize(self, tz: _Zone, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -2812,7 +2812,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12768
+        12798
       ],
       "signatures": [
         "tz_switch(self, targ_tz: _Zone, base_tz: _Zone=None, naive: _Boolean=False, *, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr"
@@ -2835,7 +2835,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11368
+        11398
       ],
       "signatures": [
         "tzname(self) -> pl.Expr"
@@ -2858,7 +2858,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        12409
+        12439
       ],
       "signatures": [
         "utcfromtimestamp(self, *, unit: _Unit | None=None) -> pl.Expr"
@@ -2881,7 +2881,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10859
+        10881
       ],
       "signatures": [
         "utcoffset_seconds(self) -> pl.Expr"
@@ -2904,7 +2904,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10980
+        11002
       ],
       "signatures": [
         "utctimedf(self) -> pl.Expr"
@@ -2927,7 +2927,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11135
+        11157
       ],
       "signatures": [
         "values_naive(self) -> pl.Expr"
@@ -2950,7 +2950,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10271
+        10293
       ],
       "signatures": [
         "weekday(self) -> pl.Expr"
@@ -2973,7 +2973,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        11335
+        11365
       ],
       "signatures": [
         "weekday_name(self, locale: str | None=None) -> pl.Expr"
@@ -2996,7 +2996,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        10095
+        10117
       ],
       "signatures": [
         "year(self) -> pl.Expr"
@@ -3019,7 +3019,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4500
+        4514
       ],
       "signatures": [],
       "dependency_profiles_available": [
@@ -3040,7 +3040,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5470
+        5484
       ],
       "signatures": [
         "add(self, years: _IntegerInput=0, quarters: _IntegerInput=0, months: _IntegerInput=0, weeks: _IntegerInput=0, days: _IntegerInput=0, hours: _IntegerInput=0, minutes: _IntegerInput=0, seconds: _IntegerInput=0, milliseconds: _IntegerInput=0, microseconds: _IntegerInput=0, nanoseconds: _IntegerInput=0) -> _PldtT"
@@ -3063,7 +3063,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7372
+        7394
       ],
       "signatures": [
         "add_delta(self, delta: _DeltaInput) -> _PldtT"
@@ -3086,7 +3086,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8188
+        8210
       ],
       "signatures": [
         "as_unit(self, unit: _Unit, round_ok: _Boolean=True) -> _PldtT"
@@ -3109,7 +3109,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8301
+        8323
       ],
       "signatures": [
         "astimezone(self, tz: _Zone=None, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -3132,7 +3132,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7308
+        7330
       ],
       "signatures": [
         "ceil(self, freq: _FixedFrequency='s') -> _PldtT"
@@ -3155,7 +3155,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7598
+        7620
       ],
       "signatures": [
         "combine(self, time: _CombineTime=None, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -3178,7 +3178,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7033
+        7052
       ],
       "signatures": [
         "ctime(self) -> pl.Series"
@@ -3201,7 +3201,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6923
+        6937
       ],
       "signatures": [
         "date(self) -> pl.Series"
@@ -3224,7 +3224,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7129
+        7151
       ],
       "signatures": [
         "datetime(self) -> np.ndarray"
@@ -3247,7 +3247,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6013
+        6027
       ],
       "signatures": [
         "day(self) -> pl.Series"
@@ -3270,7 +3270,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6415
+        6429
       ],
       "signatures": [
         "day_of_month(self) -> pl.Series"
@@ -3293,7 +3293,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6377
+        6391
       ],
       "signatures": [
         "day_of_quarter(self) -> pl.Series"
@@ -3316,7 +3316,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6149
+        6163
       ],
       "signatures": [
         "day_of_year(self) -> pl.Series"
@@ -3339,7 +3339,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6396
+        6410
       ],
       "signatures": [
         "days_bf_month(self) -> pl.Series"
@@ -3362,7 +3362,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6358
+        6372
       ],
       "signatures": [
         "days_bf_quarter(self) -> pl.Series"
@@ -3385,7 +3385,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6320
+        6334
       ],
       "signatures": [
         "days_bf_year(self) -> pl.Series"
@@ -3408,7 +3408,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6169
+        6183
       ],
       "signatures": [
         "days_in_month(self) -> pl.Series"
@@ -3431,7 +3431,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6339
+        6353
       ],
       "signatures": [
         "days_in_quarter(self) -> pl.Series"
@@ -3454,7 +3454,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6301
+        6315
       ],
       "signatures": [
         "days_in_year(self) -> pl.Series"
@@ -3477,7 +3477,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7225
+        7247
       ],
       "signatures": [
         "diff(self, dtobj: _DiffInput, unit: str, absolute: _Boolean=False, inclusive: str='one') -> pl.Series"
@@ -3500,7 +3500,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7340
+        7362
       ],
       "signatures": [
         "floor(self, freq: _FixedFrequency='s') -> _PldtT"
@@ -3523,7 +3523,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8097
+        8119
       ],
       "signatures": [
         "fromdate(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -3546,7 +3546,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8140
+        8162
       ],
       "signatures": [
         "fromdatetime(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -3569,7 +3569,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7744
+        7766
       ],
       "signatures": [
         "fromdayofyear(self, doy: _CalendarInput, *, tz: _Zone=None, unit: _Unit='us', name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -3592,7 +3592,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7694
+        7716
       ],
       "signatures": [
         "fromisocalendar(self, week: _CalendarInput, weekday: _CalendarInput, *, tz: _Zone=None, unit: _Unit='us', name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -3615,7 +3615,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7548
+        7570
       ],
       "signatures": [
         "fromisoformat(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -3638,7 +3638,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7972
+        7994
       ],
       "signatures": [
         "frommicroseconds(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -3661,7 +3661,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7651
+        7673
       ],
       "signatures": [
         "fromordinal(self, *, tz: _Zone=None, unit: _Unit='us', name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -3684,7 +3684,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7927
+        7949
       ],
       "signatures": [
         "fromseconds(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -3707,7 +3707,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8025
+        8047
       ],
       "signatures": [
         "fromtimestamp(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None) -> _PldtT"
@@ -3730,7 +3730,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5939
+        5953
       ],
       "signatures": [
         "fsp(self, precision: SupportsIndex) -> _PldtT"
@@ -3753,7 +3753,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6033
+        6047
       ],
       "signatures": [
         "hour(self) -> pl.Series"
@@ -3776,7 +3776,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6555
+        6569
       ],
       "signatures": [
         "is_day(self, day: _IntegerInput) -> pl.Series"
@@ -3799,7 +3799,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6641
+        6655
       ],
       "signatures": [
         "is_dst(self) -> pl.Series"
@@ -3822,7 +3822,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5842
+        5856
       ],
       "signatures": [
         "is_end_of(self, unit: str) -> pl.Series"
@@ -3845,7 +3845,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5646
+        5660
       ],
       "signatures": [
         "is_first_of(self, unit: str) -> pl.Series"
@@ -3868,7 +3868,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6696
+        6710
       ],
       "signatures": [
         "is_future(self) -> pl.Series"
@@ -3891,7 +3891,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5713
+        5727
       ],
       "signatures": [
         "is_last_of(self, unit: str) -> pl.Series"
@@ -3914,7 +3914,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6227
+        6241
       ],
       "signatures": [
         "is_leap_year(self) -> pl.Series"
@@ -3937,7 +3937,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7213
+        7235
       ],
       "signatures": [
         "is_local(self) -> bool"
@@ -3960,7 +3960,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6588
+        6602
       ],
       "signatures": [
         "is_long_year(self) -> pl.Series"
@@ -3983,7 +3983,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6495
+        6509
       ],
       "signatures": [
         "is_month(self, month: _QuerySelection) -> pl.Series"
@@ -4006,7 +4006,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6679
+        6693
       ],
       "signatures": [
         "is_past(self) -> pl.Series"
@@ -4029,7 +4029,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6467
+        6481
       ],
       "signatures": [
         "is_quarter(self, quarter: _IntegerInput) -> pl.Series"
@@ -4052,7 +4052,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5775
+        5789
       ],
       "signatures": [
         "is_start_of(self, unit: str) -> pl.Series"
@@ -4075,7 +4075,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7202
+        7224
       ],
       "signatures": [
         "is_utc(self) -> bool"
@@ -4098,7 +4098,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6527
+        6541
       ],
       "signatures": [
         "is_weekday(self, weekday: _QuerySelection) -> pl.Series"
@@ -4121,7 +4121,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6434
+        6448
       ],
       "signatures": [
         "is_year(self, year: _IntegerInput) -> pl.Series"
@@ -4144,7 +4144,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6713
+        6727
       ],
       "signatures": [
         "isocalendar(self) -> pl.Series"
@@ -4167,7 +4167,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6963
+        6977
       ],
       "signatures": [
         "isoformat(self, sep: str='T', timespec: str='auto') -> pl.Series"
@@ -4190,7 +4190,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6263
+        6277
       ],
       "signatures": [
         "isoweek(self) -> pl.Series"
@@ -4213,7 +4213,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6282
+        6296
       ],
       "signatures": [
         "isoweekday(self) -> pl.Series"
@@ -4236,7 +4236,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6246
+        6260
       ],
       "signatures": [
         "isoyear(self) -> pl.Series"
@@ -4259,7 +4259,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6607
+        6621
       ],
       "signatures": [
         "leap_bt_year(self, year: _IntegerInput) -> pl.Series"
@@ -4282,7 +4282,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6093
+        6107
       ],
       "signatures": [
         "microsecond(self) -> pl.Series"
@@ -4305,7 +4305,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6209
+        6223
       ],
       "signatures": [
         "millisecond(self) -> pl.Series"
@@ -4328,7 +4328,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6053
+        6067
       ],
       "signatures": [
         "minute(self) -> pl.Series"
@@ -4351,7 +4351,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5993
+        6007
       ],
       "signatures": [
         "month(self) -> pl.Series"
@@ -4374,7 +4374,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7052
+        7074
       ],
       "signatures": [
         "month_name(self, locale: str | None=None) -> pl.Series"
@@ -4397,7 +4397,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6111
+        6125
       ],
       "signatures": [
         "nanosecond(self) -> pl.Series"
@@ -4420,7 +4420,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5869
+        5883
       ],
       "signatures": [
         "normalize(self) -> _PldtT"
@@ -4443,7 +4443,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7791
+        7813
       ],
       "signatures": [
         "parse(self, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -4466,7 +4466,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6189
+        6203
       ],
       "signatures": [
         "quarter(self) -> pl.Series"
@@ -4489,7 +4489,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7454
+        7476
       ],
       "signatures": [
         "replace(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None, tzinfo: _Zone=..., *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -4512,7 +4512,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7276
+        7298
       ],
       "signatures": [
         "round(self, freq: _FixedFrequency='s') -> _PldtT"
@@ -4535,7 +4535,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6073
+        6087
       ],
       "signatures": [
         "second(self) -> pl.Series"
@@ -4558,7 +4558,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5892
+        5906
       ],
       "signatures": [
         "snap(self, unit: str='s') -> _PldtT"
@@ -4581,7 +4581,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6994
+        7011
       ],
       "signatures": [
         "strftime(self, format: str) -> pl.Series"
@@ -4604,7 +4604,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7867
+        7889
       ],
       "signatures": [
         "strptime(self, fmt: str, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -4627,7 +4627,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5548
+        5562
       ],
       "signatures": [
         "sub(self, years: _IntegerInput=0, quarters: _IntegerInput=0, months: _IntegerInput=0, weeks: _IntegerInput=0, days: _IntegerInput=0, hours: _IntegerInput=0, minutes: _IntegerInput=0, seconds: _IntegerInput=0, milliseconds: _IntegerInput=0, microseconds: _IntegerInput=0, nanoseconds: _IntegerInput=0) -> _PldtT"
@@ -4650,7 +4650,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7420
+        7442
       ],
       "signatures": [
         "sub_delta(self, delta: _DeltaInput) -> _PldtT"
@@ -4673,7 +4673,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6944
+        6958
       ],
       "signatures": [
         "time(self) -> pl.Series"
@@ -4696,7 +4696,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6745
+        6759
       ],
       "signatures": [
         "timedf(self) -> pl.DataFrame"
@@ -4719,7 +4719,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6869
+        6883
       ],
       "signatures": [
         "timestamp(self) -> pl.Series"
@@ -4742,7 +4742,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7159
+        7181
       ],
       "signatures": [
         "timetz(self) -> np.ndarray"
@@ -4765,7 +4765,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5072
+        5086
       ],
       "signatures": [
         "to_curr_month(self, day: _OptionalField=None) -> _PldtT"
@@ -4788,7 +4788,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4961
+        4975
       ],
       "signatures": [
         "to_curr_quarter(self, month: _OptionalField=None, day: _OptionalField=None) -> _PldtT"
@@ -4811,7 +4811,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5179
+        5193
       ],
       "signatures": [
         "to_curr_weekday(self, weekday: _Selection=None) -> _PldtT"
@@ -4834,7 +4834,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4853
+        4867
       ],
       "signatures": [
         "to_curr_year(self, month: _Selection=None, day: _OptionalField=None) -> _PldtT"
@@ -4857,7 +4857,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4581
+        4595
       ],
       "signatures": [
         "to_date(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None) -> _PldtT"
@@ -4880,7 +4880,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4525
+        4539
       ],
       "signatures": [
         "to_datetime(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None) -> _PldtT"
@@ -4903,7 +4903,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4818
+        4832
       ],
       "signatures": [
         "to_day(self, offset: _IntegerInput) -> _PldtT"
@@ -4926,7 +4926,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5807
+        5821
       ],
       "signatures": [
         "to_end_of(self, unit: str) -> _PldtT"
@@ -4949,7 +4949,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5611
+        5625
       ],
       "signatures": [
         "to_first_of(self, unit: str) -> _PldtT"
@@ -4972,7 +4972,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5355
+        5369
       ],
       "signatures": [
         "to_friday(self) -> _PldtT"
@@ -4995,7 +4995,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5678
+        5692
       ],
       "signatures": [
         "to_last_of(self, unit: str) -> _PldtT"
@@ -5018,7 +5018,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5263
+        5277
       ],
       "signatures": [
         "to_monday(self) -> _PldtT"
@@ -5041,7 +5041,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4744
+        4758
       ],
       "signatures": [
         "to_month(self, offset: _IntegerInput, day: _OptionalField=None) -> _PldtT"
@@ -5064,7 +5064,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5140
+        5154
       ],
       "signatures": [
         "to_next_month(self, day: _OptionalField=None) -> _PldtT"
@@ -5087,7 +5087,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5035
+        5049
       ],
       "signatures": [
         "to_next_quarter(self, month: _OptionalField=None, day: _OptionalField=None) -> _PldtT"
@@ -5110,7 +5110,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5235
+        5249
       ],
       "signatures": [
         "to_next_weekday(self, weekday: _Selection=None) -> _PldtT"
@@ -5133,7 +5133,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4925
+        4939
       ],
       "signatures": [
         "to_next_year(self, month: _Selection=None, day: _OptionalField=None) -> _PldtT"
@@ -5156,7 +5156,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5106
+        5120
       ],
       "signatures": [
         "to_prev_month(self, day: _OptionalField=None) -> _PldtT"
@@ -5179,7 +5179,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4998
+        5012
       ],
       "signatures": [
         "to_prev_quarter(self, month: _OptionalField=None, day: _OptionalField=None) -> _PldtT"
@@ -5202,7 +5202,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5207
+        5221
       ],
       "signatures": [
         "to_prev_weekday(self, weekday: _Selection=None) -> _PldtT"
@@ -5225,7 +5225,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4889
+        4903
       ],
       "signatures": [
         "to_prev_year(self, month: _Selection=None, day: _OptionalField=None) -> _PldtT"
@@ -5248,7 +5248,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4704
+        4718
       ],
       "signatures": [
         "to_quarter(self, offset: _IntegerInput, month: _OptionalField=None, day: _OptionalField=None) -> _PldtT"
@@ -5271,7 +5271,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5378
+        5392
       ],
       "signatures": [
         "to_saturday(self) -> _PldtT"
@@ -5294,7 +5294,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5740
+        5754
       ],
       "signatures": [
         "to_start_of(self, unit: str) -> _PldtT"
@@ -5317,7 +5317,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5401
+        5415
       ],
       "signatures": [
         "to_sunday(self) -> _PldtT"
@@ -5340,7 +5340,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5332
+        5346
       ],
       "signatures": [
         "to_thursday(self) -> _PldtT"
@@ -5363,7 +5363,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4621
+        4635
       ],
       "signatures": [
         "to_time(self, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None) -> _PldtT"
@@ -5386,7 +5386,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5447
+        5461
       ],
       "signatures": [
         "to_tomorrow(self) -> _PldtT"
@@ -5409,7 +5409,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5286
+        5300
       ],
       "signatures": [
         "to_tuesday(self) -> _PldtT"
@@ -5432,7 +5432,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5309
+        5323
       ],
       "signatures": [
         "to_wednesday(self) -> _PldtT"
@@ -5455,7 +5455,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4781
+        4795
       ],
       "signatures": [
         "to_weekday(self, offset: _IntegerInput, weekday: _Selection=None) -> _PldtT"
@@ -5478,7 +5478,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4665
+        4679
       ],
       "signatures": [
         "to_year(self, offset: _IntegerInput, month: _Selection=None, day: _OptionalField=None) -> _PldtT"
@@ -5501,7 +5501,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5424
+        5438
       ],
       "signatures": [
         "to_yesterday(self) -> _PldtT"
@@ -5524,7 +5524,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6815
+        6829
       ],
       "signatures": [
         "tomicroseconds(self, utc: _Boolean=False) -> pl.Series"
@@ -5547,7 +5547,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6850
+        6864
       ],
       "signatures": [
         "toordinal(self) -> pl.Series"
@@ -5570,7 +5570,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6780
+        6794
       ],
       "signatures": [
         "toseconds(self, utc: _Boolean=False) -> pl.Series"
@@ -5593,7 +5593,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7191
+        7213
       ],
       "signatures": [
         "tz_available(self) -> set[str]"
@@ -5616,7 +5616,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8266
+        8288
       ],
       "signatures": [
         "tz_convert(self, tz: _Zone) -> _PldtT"
@@ -5639,7 +5639,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8223
+        8245
       ],
       "signatures": [
         "tz_localize(self, tz: _Zone, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -5662,7 +5662,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8344
+        8366
       ],
       "signatures": [
         "tz_switch(self, targ_tz: _Zone, base_tz: _Zone=None, naive: _Boolean=False, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT"
@@ -5685,7 +5685,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7178
+        7200
       ],
       "signatures": [
         "tzinfo(self) -> _dt.tzinfo | None"
@@ -5708,7 +5708,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7110
+        7132
       ],
       "signatures": [
         "tzname(self) -> pl.Series"
@@ -5731,7 +5731,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        8069
+        8091
       ],
       "signatures": [
         "utcfromtimestamp(self, *, unit: _Unit | None=None, name: str | None=None) -> _PldtT"
@@ -5754,7 +5754,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6660
+        6674
       ],
       "signatures": [
         "utcoffset_seconds(self) -> pl.Series"
@@ -5777,7 +5777,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6765
+        6779
       ],
       "signatures": [
         "utctimedf(self) -> pl.DataFrame"
@@ -5800,7 +5800,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6902
+        6916
       ],
       "signatures": [
         "values_naive(self) -> pl.Series"
@@ -5823,7 +5823,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        6129
+        6143
       ],
       "signatures": [
         "weekday(self) -> pl.Series"
@@ -5846,7 +5846,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        7081
+        7103
       ],
       "signatures": [
         "weekday_name(self, locale: str | None=None) -> pl.Series"
@@ -5869,7 +5869,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        5973
+        5987
       ],
       "signatures": [
         "year(self) -> pl.Series"
@@ -8376,7 +8376,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        175
+        190
       ],
       "signatures": [],
       "dependency_profiles_available": [
@@ -8432,8 +8432,8 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2388,
-        2406
+        2418,
+        2436
       ],
       "signatures": [
         "__add__(self, other: _dt.timedelta | np.timedelta64 | Delta) -> Self",
@@ -8582,7 +8582,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3624
+        3662
       ],
       "signatures": [
         "__copy__(self) -> Self"
@@ -8604,7 +8604,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3635
+        3673
       ],
       "signatures": [
         "__deepcopy__(self, memo: dict[int, object]) -> Self"
@@ -8734,7 +8734,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3651
+        3689
       ],
       "signatures": [
         "__getstate__(self) -> object"
@@ -8990,7 +8990,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        259
+        274
       ],
       "signatures": [
         "__new__(cls, data: _DateCollection, *, unit: str | None=None, name: Hashable | None=None, copy: _Boolean=False, freq: object=None, tz: _dt.tzinfo | str | None=None, default: str | _dt.date | _dt.datetime | int | float | np.datetime64 | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -9084,8 +9084,8 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2459,
-        2475
+        2489,
+        2505
       ],
       "signatures": [
         "__radd__(self, other: _dt.timedelta | np.timedelta64 | Delta) -> Self",
@@ -9144,7 +9144,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3679
+        3717
       ],
       "signatures": [
         "__reduce__(self) -> tuple[object, ...]"
@@ -9166,7 +9166,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3690
+        3728
       ],
       "signatures": [
         "__reduce_ex__(self, protocol: SupportsIndex) -> str | tuple[object, ...]"
@@ -9368,7 +9368,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3662
+        3700
       ],
       "signatures": [
         "__setstate__(self, state: object) -> None"
@@ -9408,9 +9408,9 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2520,
-        2538,
-        2556
+        2550,
+        2568,
+        2586
       ],
       "signatures": [
         "__sub__(self, other: _dt.timedelta | np.timedelta64 | Delta) -> Self",
@@ -9470,7 +9470,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1845
+        1875
       ],
       "signatures": [
         "add(self, years: _IntegerArgument=0, quarters: _IntegerArgument=0, months: _IntegerArgument=0, weeks: _IntegerArgument=0, days: _IntegerArgument=0, hours: _IntegerArgument=0, minutes: _IntegerArgument=0, seconds: _IntegerArgument=0, milliseconds: _IntegerArgument=0, microseconds: _IntegerArgument=0, nanoseconds: _IntegerArgument=0) -> Self"
@@ -9618,7 +9618,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        515
+        530
       ],
       "signatures": [
         "as_unit(self, unit: str, round_ok: _Boolean=True) -> Self"
@@ -9640,7 +9640,7 @@
       "origin": "inherited",
       "stub": "pddt.py",
       "stub_lines": [
-        244
+        259
       ],
       "signatures": [
         "asi8(self) -> NDArray[np.int64]"
@@ -9698,7 +9698,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        713
+        738
       ],
       "signatures": [
         "astimezone(self, tz: _dt.tzinfo | str | None=None, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -9738,7 +9738,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2850
+        2882
       ],
       "signatures": [
         "ceil(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self"
@@ -9760,7 +9760,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1450
+        1475
       ],
       "signatures": [
         "combine(cls, date: _CombineDate=None, time: _CombineTime=None, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -9782,7 +9782,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3592
+        3630
       ],
       "signatures": [
         "copy(self, name: Hashable | None=None, deep: _Boolean=False) -> Self"
@@ -9804,7 +9804,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3550
+        3585
       ],
       "signatures": [
         "ctime(self) -> pd.Index"
@@ -9826,7 +9826,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3506
+        3541
       ],
       "signatures": [
         "date(self) -> np.ndarray"
@@ -9848,7 +9848,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1601
+        1626
       ],
       "signatures": [
         "date_range(cls, start: _DateValue=None, *, end: _DateValue=None, periods: SupportsIndex | None=None, freq: object=None, tz: _dt.tzinfo | str | None=None, normalize: _Boolean=False, inclusive: Literal['both', 'left', 'right', 'neither']='both', unit: str | None=None, name: Hashable | None=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -9870,7 +9870,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3494
+        3529
       ],
       "signatures": [
         "datetime(self) -> np.ndarray"
@@ -9928,7 +9928,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3043
+        3073
       ],
       "signatures": [
         "day_of_month(self) -> pd.Index"
@@ -9950,7 +9950,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3021
+        3051
       ],
       "signatures": [
         "day_of_quarter(self) -> pd.Index"
@@ -10044,7 +10044,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3032
+        3062
       ],
       "signatures": [
         "days_bf_month(self) -> pd.Index"
@@ -10066,7 +10066,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3010
+        3040
       ],
       "signatures": [
         "days_bf_quarter(self) -> pd.Index"
@@ -10088,7 +10088,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2988
+        3018
       ],
       "signatures": [
         "days_bf_year(self) -> pd.Index"
@@ -10128,7 +10128,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2999
+        3029
       ],
       "signatures": [
         "days_in_quarter(self) -> pd.Index"
@@ -10150,7 +10150,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2977
+        3007
       ],
       "signatures": [
         "days_in_year(self) -> pd.Index"
@@ -10208,7 +10208,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3258
+        3290
       ],
       "signatures": [
         "diff(self, dtobj: _DateValue | _DateCollection, unit: str, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index"
@@ -10428,7 +10428,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2876
+        2908
       ],
       "signatures": [
         "floor(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self"
@@ -10498,7 +10498,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1109
+        1134
       ],
       "signatures": [
         "fromdate(cls, dt: _ActualDateInput, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -10520,7 +10520,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1152
+        1177
       ],
       "signatures": [
         "fromdatetime(cls, dt: _DatetimeInput, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -10542,7 +10542,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1200
+        1225
       ],
       "signatures": [
         "fromdatetime64(cls, dt64: _NumpyInput, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -10564,7 +10564,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1344
+        1369
       ],
       "signatures": [
         "fromdayofyear(cls, year: _IntegerInput, doy: _IntegerInput, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -10586,7 +10586,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1293
+        1318
       ],
       "signatures": [
         "fromisocalendar(cls, year: _IntegerInput, week: _IntegerInput, weekday: _IntegerInput, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -10608,7 +10608,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1392
+        1417
       ],
       "signatures": [
         "fromisoformat(cls, dtstr: _IsoInput, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -10630,7 +10630,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        984
+        1009
       ],
       "signatures": [
         "frommicroseconds(cls, us: _IntegerInput, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -10652,7 +10652,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1248
+        1273
       ],
       "signatures": [
         "fromordinal(cls, ordinal: _IntegerInput, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -10674,7 +10674,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        930
+        955
       ],
       "signatures": [
         "fromseconds(cls, seconds: _NumericInput, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -10696,7 +10696,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1033
+        1058
       ],
       "signatures": [
         "fromtimestamp(cls, ts: _NumericInput, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None) -> Self"
@@ -10718,7 +10718,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2791
+        2821
       ],
       "signatures": [
         "fsp(self, precision: SupportsIndex) -> Self"
@@ -11118,7 +11118,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3147
+        3179
       ],
       "signatures": [
         "is_day(self, day: _IntegerArgument) -> pd.Index"
@@ -11140,7 +11140,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3218
+        3250
       ],
       "signatures": [
         "is_dst(self) -> pd.Index"
@@ -11162,7 +11162,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2757
+        2787
       ],
       "signatures": [
         "is_end_of(self, unit: str) -> pd.Index"
@@ -11184,7 +11184,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2631
+        2661
       ],
       "signatures": [
         "is_first_of(self, unit: str) -> pd.Index"
@@ -11218,7 +11218,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3248
+        3280
       ],
       "signatures": [
         "is_future(self) -> pd.Index"
@@ -11264,7 +11264,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2675
+        2705
       ],
       "signatures": [
         "is_last_of(self, unit: str) -> pd.Index"
@@ -11304,7 +11304,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        599
+        614
       ],
       "signatures": [
         "is_local(self) -> bool"
@@ -11326,7 +11326,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3066
+        3098
       ],
       "signatures": [
         "is_long_year(self) -> pd.Index"
@@ -11384,7 +11384,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3111
+        3143
       ],
       "signatures": [
         "is_month(self, month: SupportsIndex | str | Iterable[SupportsIndex | str] | _Column) -> pd.Index"
@@ -11484,7 +11484,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3238
+        3270
       ],
       "signatures": [
         "is_past(self) -> pd.Index"
@@ -11506,7 +11506,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3094
+        3126
       ],
       "signatures": [
         "is_quarter(self, quarter: _IntegerArgument) -> pd.Index"
@@ -11564,7 +11564,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2713
+        2743
       ],
       "signatures": [
         "is_start_of(self, unit: str) -> pd.Index"
@@ -11604,7 +11604,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        589
+        604
       ],
       "signatures": [
         "is_utc(self) -> bool"
@@ -11626,7 +11626,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3129
+        3161
       ],
       "signatures": [
         "is_weekday(self, weekday: SupportsIndex | str | Iterable[SupportsIndex | str] | _Column) -> pd.Index"
@@ -11648,7 +11648,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3077
+        3109
       ],
       "signatures": [
         "is_year(self, year: _IntegerArgument) -> pd.Index"
@@ -11760,7 +11760,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3194
+        3226
       ],
       "signatures": [
         "isocalendar(self) -> pd.DataFrame"
@@ -11782,7 +11782,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3416
+        3448
       ],
       "signatures": [
         "isoformat(self, sep: str='T', timespec: str='auto') -> pd.Index"
@@ -11804,7 +11804,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2955
+        2985
       ],
       "signatures": [
         "isoweek(self) -> pd.Index"
@@ -11826,7 +11826,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2966
+        2996
       ],
       "signatures": [
         "isoweekday(self) -> pd.Index"
@@ -11848,7 +11848,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2944
+        2974
       ],
       "signatures": [
         "isoyear(self) -> pd.Index"
@@ -11906,7 +11906,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3164
+        3196
       ],
       "signatures": [
         "leap_bt_year(self, year: _IntegerArgument) -> pd.Index"
@@ -12018,7 +12018,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3055
+        3085
       ],
       "signatures": [
         "millisecond(self) -> pd.Index"
@@ -12094,7 +12094,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3560
+        3598
       ],
       "signatures": [
         "month_name(self, locale: str | None=None) -> pd.Index"
@@ -12224,7 +12224,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2775
+        2805
       ],
       "signatures": [
         "normalize(self) -> Self"
@@ -12282,7 +12282,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        842
+        867
       ],
       "signatures": [
         "now(cls, size: SupportsIndex, *, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None) -> Self"
@@ -12322,7 +12322,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        410
+        425
       ],
       "signatures": [
         "parse(cls, data: _DateCollection, *, unit: str | None=None, name: Hashable | None=None, copy: _Boolean=False, freq: object=None, tz: _dt.tzinfo | str | None=None, default: str | _dt.date | _dt.datetime | int | float | np.datetime64 | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -12344,7 +12344,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1731
+        1761
       ],
       "signatures": [
         "pddt(self) -> _PddtNamespace[Self]"
@@ -12366,7 +12366,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3741
+        3779
       ],
       "signatures": [
         "replace(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None, tzinfo: _dt.tzinfo | str | None=..., *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PddtT"
@@ -12526,7 +12526,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2824
+        2856
       ],
       "signatures": [
         "round(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self"
@@ -12692,7 +12692,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2903
+        2935
       ],
       "signatures": [
         "snap(self, unit: str='s') -> Self"
@@ -12798,7 +12798,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3448
+        3482
       ],
       "signatures": [
         "strftime(self, format: str) -> pd.Index"
@@ -12820,7 +12820,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1516
+        1541
       ],
       "signatures": [
         "strptime(cls, dtstr: _IsoInput, fmt: str, *, size: SupportsIndex | None=None, tz: _dt.tzinfo | str | None=None, unit: str | None=None, name: Hashable | None=None, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -12842,7 +12842,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1886
+        1916
       ],
       "signatures": [
         "sub(self, years: _IntegerArgument=0, quarters: _IntegerArgument=0, months: _IntegerArgument=0, weeks: _IntegerArgument=0, days: _IntegerArgument=0, hours: _IntegerArgument=0, minutes: _IntegerArgument=0, seconds: _IntegerArgument=0, milliseconds: _IntegerArgument=0, microseconds: _IntegerArgument=0, nanoseconds: _IntegerArgument=0) -> Self"
@@ -12900,7 +12900,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3518
+        3553
       ],
       "signatures": [
         "time(self) -> np.ndarray"
@@ -12922,7 +12922,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3392
+        3424
       ],
       "signatures": [
         "timedf(self) -> pd.DataFrame"
@@ -12944,7 +12944,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3380
+        3412
       ],
       "signatures": [
         "timestamp(self) -> pd.Index"
@@ -12966,7 +12966,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3530
+        3565
       ],
       "signatures": [
         "timetz(self) -> np.ndarray"
@@ -12988,7 +12988,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2149
+        2179
       ],
       "signatures": [
         "to_curr_month(self, day: _OptionalField=None) -> Self"
@@ -13010,7 +13010,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2089
+        2119
       ],
       "signatures": [
         "to_curr_quarter(self, month: _OptionalField=None, day: _OptionalField=None) -> Self"
@@ -13032,7 +13032,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2208
+        2238
       ],
       "signatures": [
         "to_curr_weekday(self, weekday: _StoredSelection=None) -> Self"
@@ -13054,7 +13054,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2029
+        2059
       ],
       "signatures": [
         "to_curr_year(self, month: _StoredSelection=None, day: _OptionalField=None) -> Self"
@@ -13076,7 +13076,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1784
+        1814
       ],
       "signatures": [
         "to_date(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None) -> Self"
@@ -13098,7 +13098,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1747
+        1777
       ],
       "signatures": [
         "to_datetime(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None) -> Self"
@@ -13120,7 +13120,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2011
+        2041
       ],
       "signatures": [
         "to_day(self, offset: _IntegerArgument) -> Self"
@@ -13142,7 +13142,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2735
+        2765
       ],
       "signatures": [
         "to_end_of(self, unit: str) -> Self"
@@ -13164,7 +13164,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2608
+        2638
       ],
       "signatures": [
         "to_first_of(self, unit: str) -> Self"
@@ -13222,7 +13222,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2318
+        2348
       ],
       "signatures": [
         "to_friday(self) -> Self"
@@ -13262,7 +13262,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2652
+        2682
       ],
       "signatures": [
         "to_last_of(self, unit: str) -> Self"
@@ -13302,7 +13302,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2262
+        2292
       ],
       "signatures": [
         "to_monday(self) -> Self"
@@ -13324,7 +13324,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1971
+        2001
       ],
       "signatures": [
         "to_month(self, offset: _IntegerArgument, day: _OptionalField=None) -> Self"
@@ -13346,7 +13346,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2185
+        2215
       ],
       "signatures": [
         "to_next_month(self, day: _OptionalField=None) -> Self"
@@ -13368,7 +13368,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2129
+        2159
       ],
       "signatures": [
         "to_next_quarter(self, month: _OptionalField=None, day: _OptionalField=None) -> Self"
@@ -13390,7 +13390,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2244
+        2274
       ],
       "signatures": [
         "to_next_weekday(self, weekday: _StoredSelection=None) -> Self"
@@ -13412,7 +13412,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2069
+        2099
       ],
       "signatures": [
         "to_next_year(self, month: _StoredSelection=None, day: _OptionalField=None) -> Self"
@@ -13470,7 +13470,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2167
+        2197
       ],
       "signatures": [
         "to_prev_month(self, day: _OptionalField=None) -> Self"
@@ -13492,7 +13492,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2109
+        2139
       ],
       "signatures": [
         "to_prev_quarter(self, month: _OptionalField=None, day: _OptionalField=None) -> Self"
@@ -13514,7 +13514,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2226
+        2256
       ],
       "signatures": [
         "to_prev_weekday(self, weekday: _StoredSelection=None) -> Self"
@@ -13536,7 +13536,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2049
+        2079
       ],
       "signatures": [
         "to_prev_year(self, month: _StoredSelection=None, day: _OptionalField=None) -> Self"
@@ -13576,7 +13576,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1949
+        1979
       ],
       "signatures": [
         "to_quarter(self, offset: _IntegerArgument, month: _OptionalField=None, day: _OptionalField=None) -> Self"
@@ -13598,7 +13598,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2332
+        2362
       ],
       "signatures": [
         "to_saturday(self) -> Self"
@@ -13638,7 +13638,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2691
+        2721
       ],
       "signatures": [
         "to_start_of(self, unit: str) -> Self"
@@ -13660,7 +13660,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2346
+        2376
       ],
       "signatures": [
         "to_sunday(self) -> Self"
@@ -13682,7 +13682,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2304
+        2334
       ],
       "signatures": [
         "to_thursday(self) -> Self"
@@ -13704,7 +13704,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1813
+        1843
       ],
       "signatures": [
         "to_time(self, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None) -> Self"
@@ -13726,7 +13726,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2373
+        2403
       ],
       "signatures": [
         "to_tomorrow(self) -> Self"
@@ -13748,7 +13748,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2276
+        2306
       ],
       "signatures": [
         "to_tuesday(self) -> Self"
@@ -13770,7 +13770,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2290
+        2320
       ],
       "signatures": [
         "to_wednesday(self) -> Self"
@@ -13792,7 +13792,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1991
+        2021
       ],
       "signatures": [
         "to_weekday(self, offset: _IntegerArgument, weekday: _StoredSelection=None) -> Self"
@@ -13814,7 +13814,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1927
+        1957
       ],
       "signatures": [
         "to_year(self, offset: _IntegerArgument, month: _StoredSelection=None, day: _OptionalField=None) -> Self"
@@ -13836,7 +13836,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        2360
+        2390
       ],
       "signatures": [
         "to_yesterday(self) -> Self"
@@ -13858,7 +13858,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        882
+        907
       ],
       "signatures": [
         "today(cls, size: SupportsIndex, *, unit: str | None=None, name: Hashable | None=None) -> Self"
@@ -13898,7 +13898,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3346
+        3378
       ],
       "signatures": [
         "tomicroseconds(self, utc: _Boolean=False) -> pd.Index"
@@ -13920,7 +13920,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3370
+        3402
       ],
       "signatures": [
         "toordinal(self) -> pd.Index"
@@ -13942,7 +13942,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3323
+        3355
       ],
       "signatures": [
         "toseconds(self, utc: _Boolean=False) -> pd.Index"
@@ -14000,7 +14000,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        576
+        591
       ],
       "signatures": [
         "tz_available(self) -> set[str]"
@@ -14022,7 +14022,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        616
+        631
       ],
       "signatures": [
         "tz_convert(self, tz: _dt.tzinfo | str | None) -> Self"
@@ -14044,7 +14044,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        655
+        670
       ],
       "signatures": [
         "tz_localize(self, tz: _dt.tzinfo | str | None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -14066,7 +14066,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        767
+        792
       ],
       "signatures": [
         "tz_switch(self, targ_tz: _dt.tzinfo | str | None, base_tz: _dt.tzinfo | str | None=None, naive: _Boolean=False, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -14088,7 +14088,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        565
+        580
       ],
       "signatures": [
         "tzinfo(self) -> _dt.tzinfo | None"
@@ -14110,7 +14110,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3540
+        3575
       ],
       "signatures": [
         "tzname(self) -> pd.Index"
@@ -14186,7 +14186,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        1076
+        1101
       ],
       "signatures": [
         "utcfromtimestamp(cls, ts: _NumericInput, *, size: SupportsIndex | None=None, unit: str | None=None, name: Hashable | None=None) -> Self"
@@ -14208,7 +14208,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        906
+        931
       ],
       "signatures": [
         "utcnow(cls, size: SupportsIndex, *, unit: str | None=None, name: Hashable | None=None) -> Self"
@@ -14230,7 +14230,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3228
+        3260
       ],
       "signatures": [
         "utcoffset_seconds(self) -> pd.Index"
@@ -14252,7 +14252,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3404
+        3436
       ],
       "signatures": [
         "utctimedf(self) -> pd.DataFrame"
@@ -14310,7 +14310,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3299
+        3331
       ],
       "signatures": [
         "values_naive(self) -> np.ndarray"
@@ -14368,7 +14368,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3576
+        3614
       ],
       "signatures": [
         "weekday_name(self, locale: str | None=None) -> pd.Index"
@@ -14408,7 +14408,7 @@
       "origin": "library",
       "stub": "pddt.py",
       "stub_lines": [
-        3183
+        3215
       ],
       "signatures": [
         "year(self) -> pd.Index"
@@ -14470,8 +14470,8 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4325,
-        4341
+        4339,
+        4355
       ],
       "signatures": [
         "__add__(self, other: Delta | _dt.timedelta | np.timedelta64) -> Self",
@@ -14514,7 +14514,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4256
+        4270
       ],
       "signatures": [
         "__array__(self, dtype: Any=None, copy: bool | None=None) -> np.ndarray"
@@ -14537,7 +14537,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4286
+        4300
       ],
       "signatures": [
         "__array_ufunc__(self, ufunc: Any, method: Any, *inputs: Any, **kwargs: Any) -> Any"
@@ -14617,7 +14617,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4078
+        4092
       ],
       "signatures": [
         "__copy__(self) -> Self"
@@ -14640,7 +14640,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4117
+        4131
       ],
       "signatures": [
         "__deepcopy__(self, memo: dict[int, Any] | None=None) -> Self"
@@ -14758,7 +14758,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4134
+        4148
       ],
       "signatures": [
         "__getstate__(self) -> object"
@@ -14819,7 +14819,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2809
+        2817
       ],
       "signatures": [
         "__init__(self, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, tz: _Zone=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> None"
@@ -15108,8 +15108,8 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4372,
-        4388
+        4386,
+        4402
       ],
       "signatures": [
         "__radd__(self, other: Delta | _dt.timedelta | np.timedelta64) -> Self",
@@ -15152,7 +15152,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4162
+        4176
       ],
       "signatures": [
         "__reduce__(self) -> str | tuple[object, ...]"
@@ -15175,7 +15175,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4172
+        4186
       ],
       "signatures": [
         "__reduce_ex__(self, protocol: SupportsIndex) -> str | tuple[object, ...]"
@@ -15407,7 +15407,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4145
+        4159
       ],
       "signatures": [
         "__setstate__(self, state: object) -> None"
@@ -15449,9 +15449,9 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4418,
-        4434,
-        4452
+        4432,
+        4448,
+        4466
       ],
       "signatures": [
         "__sub__(self, other: Delta | _dt.timedelta | np.timedelta64) -> Self",
@@ -15898,7 +15898,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3875
+        3889
       ],
       "signatures": [
         "as_unit(self, unit: _Unit, round_ok: _Boolean=True) -> Self"
@@ -15921,7 +15921,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3986
+        4000
       ],
       "signatures": [
         "astimezone(self, tz: _Zone=None, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -16400,7 +16400,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3671
+        3685
       ],
       "signatures": [
         "combine(cls, date: _DateInput=None, time: _CombineTime=None, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -16423,7 +16423,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4089
+        4103
       ],
       "signatures": [
         "copy(self, name: str | None=None, deep: _Boolean=False) -> Self"
@@ -16522,7 +16522,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2620
+        2625
       ],
       "signatures": [
         "ctime(self) -> pl.Series"
@@ -16701,7 +16701,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3788
+        3802
       ],
       "signatures": [
         "date_range(cls, start: _DateInput=None, *, end: _DateInput=None, periods: SupportsIndex | None=None, freq: object=None, tz: _Zone=None, normalize: _Boolean=False, inclusive: str='both', unit: _Unit | None=None, name: str | None=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -16724,7 +16724,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2716
+        2724
       ],
       "signatures": [
         "datetime(self) -> np.ndarray"
@@ -18554,7 +18554,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3335
+        3343
       ],
       "signatures": [
         "fromdate(cls, dt: _ActualDateInput, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -18577,7 +18577,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3386
+        3394
       ],
       "signatures": [
         "fromdatetime(cls, dt: _DatetimeInput, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -18600,7 +18600,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3443
+        3451
       ],
       "signatures": [
         "fromdatetime64(cls, dt64: _NumpyDateInput, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -18623,7 +18623,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3612
+        3624
       ],
       "signatures": [
         "fromdayofyear(cls, year: _CalendarInput, doy: _CalendarInput, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit='us', name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -18646,7 +18646,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3550
+        3560
       ],
       "signatures": [
         "fromisocalendar(cls, year: _CalendarInput, week: _CalendarInput, weekday: _CalendarInput, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit='us', name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -18669,7 +18669,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3731
+        3745
       ],
       "signatures": [
         "fromisoformat(cls, dtstr: _IsoInput, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -18692,7 +18692,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3195
+        3203
       ],
       "signatures": [
         "frommicroseconds(cls, us: _CalendarInput, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -18715,7 +18715,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3500
+        3508
       ],
       "signatures": [
         "fromordinal(cls, ordinal: _CalendarInput, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit='us', name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -18738,7 +18738,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3134
+        3142
       ],
       "signatures": [
         "fromseconds(cls, seconds: _NumericInput, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -18761,7 +18761,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3252
+        3260
       ],
       "signatures": [
         "fromtimestamp(cls, ts: _NumericInput, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None) -> Self"
@@ -19409,7 +19409,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2797
+        2805
       ],
       "signatures": [
         "is_local(self) -> bool"
@@ -19661,7 +19661,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2786
+        2794
       ],
       "signatures": [
         "is_utc(self) -> bool"
@@ -20359,7 +20359,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2639
+        2647
       ],
       "signatures": [
         "month_name(self, locale: str | None=None) -> pl.Series"
@@ -20599,7 +20599,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3034
+        3042
       ],
       "signatures": [
         "now(cls, size: SupportsIndex, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None) -> Self"
@@ -20641,7 +20641,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2892
+        2900
       ],
       "signatures": [
         "parse(cls, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -20721,7 +20721,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4485
+        4499
       ],
       "signatures": [
         "pldt(self) -> _SeriesNamespace[Self]"
@@ -22010,7 +22010,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2584
+        2587
       ],
       "signatures": [
         "strftime(self, format: str) -> pl.Series"
@@ -22033,7 +22033,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2970
+        2978
       ],
       "signatures": [
         "strptime(cls, dtstr: _IsoInput, fmt: str, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -22243,7 +22243,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2743
+        2751
       ],
       "signatures": [
         "timetz(self) -> np.ndarray"
@@ -22771,7 +22771,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4187
+        4201
       ],
       "signatures": [
         "to_numpy(self, *, writable: _Boolean=False, allow_copy: _Boolean=True, allow_nat_collision: _Boolean=False) -> np.ndarray"
@@ -22794,7 +22794,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4223
+        4237
       ],
       "signatures": [
         "to_pandas(self, *, use_pyarrow_extension_array: _Boolean=False, allow_nat_collision: _Boolean=False, **kwargs: Any) -> pd.Series"
@@ -23223,7 +23223,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3072
+        3080
       ],
       "signatures": [
         "today(cls, size: SupportsIndex, *, unit: _Unit | None=None, name: str | None=None) -> Self"
@@ -23372,7 +23372,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2775
+        2783
       ],
       "signatures": [
         "tz_available(self) -> set[str]"
@@ -23395,7 +23395,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3951
+        3965
       ],
       "signatures": [
         "tz_convert(self, tz: _Zone) -> Self"
@@ -23418,7 +23418,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3908
+        3922
       ],
       "signatures": [
         "tz_localize(self, tz: _Zone, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -23441,7 +23441,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        4029
+        4043
       ],
       "signatures": [
         "tz_switch(self, targ_tz: _Zone, base_tz: _Zone=None, naive: _Boolean=False, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self"
@@ -23464,7 +23464,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2762
+        2770
       ],
       "signatures": [
         "tzinfo(self) -> _dt.tzinfo | None"
@@ -23487,7 +23487,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2697
+        2705
       ],
       "signatures": [
         "tzname(self) -> pl.Series"
@@ -23567,7 +23567,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3300
+        3308
       ],
       "signatures": [
         "utcfromtimestamp(cls, ts: _NumericInput, *, size: SupportsIndex | None=None, unit: _Unit | None=None, name: str | None=None) -> Self"
@@ -23590,7 +23590,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        3103
+        3111
       ],
       "signatures": [
         "utcnow(cls, size: SupportsIndex, *, unit: _Unit | None=None, name: str | None=None) -> Self"
@@ -23743,7 +23743,7 @@
       "origin": "library",
       "stub": "pldt.pyi",
       "stub_lines": [
-        2668
+        2676
       ],
       "signatures": [
         "weekday_name(self, locale: str | None=None) -> pl.Series"
@@ -23808,7 +23808,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        153
+        155
       ],
       "signatures": [],
       "dependency_profiles_available": [
@@ -23830,7 +23830,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3092
+        3084
       ],
       "signatures": [
         "__add__(self, other: _dt.timedelta | Delta | relativedelta | np.timedelta64) -> Self"
@@ -23874,7 +23874,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3375
+        3370
       ],
       "signatures": [
         "__format__(self, fmt: str) -> str"
@@ -24058,7 +24058,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        214
+        216
       ],
       "signatures": [
         "__new__(cls, year: SupportsIndex=1, month: SupportsIndex=1, day: SupportsIndex=1, hour: SupportsIndex=0, minute: SupportsIndex=0, second: SupportsIndex=0, microsecond: SupportsIndex=0, tzinfo: _dt.tzinfo | str | None=None, *, fold: SupportsIndex | np.bool_=0) -> Self"
@@ -24082,7 +24082,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3136
+        3128
       ],
       "signatures": [
         "__radd__(self, other: _TimedeltaT | Delta | relativedelta | np.timedelta64) -> Self"
@@ -24106,7 +24106,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3432
+        3427
       ],
       "signatures": [
         "__reduce__(self) -> str | tuple[object, ...]"
@@ -24130,7 +24130,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3409
+        3404
       ],
       "signatures": [
         "__reduce_ex__(self, protocol: SupportsIndex) -> str | tuple[object, ...]"
@@ -24154,7 +24154,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1042
+        1028
       ],
       "signatures": [
         "__replace__(self, **changes: Unpack[_ReplaceFields]) -> Self"
@@ -24178,7 +24178,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3314
+        3306
       ],
       "signatures": [
         "__repr__(self) -> str"
@@ -24222,7 +24222,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3446
+        3441
       ],
       "signatures": [
         "__setstate__(self, state: dict[str, object] | tuple[dict[str, object] | None, dict[str, object] | None] | None) -> None"
@@ -24266,8 +24266,8 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3161,
-        3208
+        3153,
+        3200
       ],
       "signatures": [
         "__sub__(self, other: _dt.datetime | _dt.date | str | np.datetime64) -> _dt.timedelta",
@@ -24292,7 +24292,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2936
+        2928
       ],
       "signatures": [
         "add(self, years: SupportsIndex=0, quarters: SupportsIndex=0, months: SupportsIndex=0, weeks: SupportsIndex=0, days: SupportsIndex=0, hours: SupportsIndex=0, minutes: SupportsIndex=0, seconds: SupportsIndex=0, milliseconds: SupportsIndex=0, microseconds: SupportsIndex=0) -> Self"
@@ -24316,7 +24316,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2719
+        2711
       ],
       "signatures": [
         "astimezone(self, tz: _dt.tzinfo | str | None=None) -> Self"
@@ -24340,7 +24340,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2476
+        2468
       ],
       "signatures": [
         "ceil(self, freq: Literal['D', 'h', 'm', 'min', 's', 'ms', 'us', 'ns']) -> Self"
@@ -24364,7 +24364,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        451
+        453
       ],
       "signatures": [
         "combine(cls, date: DatetimeLike | None=None, time: DatetimeLike | _dt.time | None=None, tz: _dt.tzinfo | str | None=None) -> Self"
@@ -24448,7 +24448,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        415
+        427
       ],
       "signatures": [
         "day_of_month(self) -> int"
@@ -24472,7 +24472,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        388
+        400
       ],
       "signatures": [
         "day_of_quarter(self) -> int"
@@ -24496,7 +24496,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3486
+        3481
       ],
       "signatures": [
         "day_of_year(self) -> int"
@@ -24520,7 +24520,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        402
+        414
       ],
       "signatures": [
         "days_bf_month(self) -> int"
@@ -24544,7 +24544,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        375
+        387
       ],
       "signatures": [
         "days_bf_quarter(self) -> int"
@@ -24568,7 +24568,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        347
+        359
       ],
       "signatures": [
         "days_bf_year(self) -> int"
@@ -24592,7 +24592,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3491
+        3486
       ],
       "signatures": [
         "days_in_month(self) -> int"
@@ -24616,7 +24616,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        361
+        373
       ],
       "signatures": [
         "days_in_quarter(self) -> int"
@@ -24640,7 +24640,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        334
+        346
       ],
       "signatures": [
         "days_in_year(self) -> int"
@@ -24664,7 +24664,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3023
+        3015
       ],
       "signatures": [
         "diff(self, dtobj: DatetimeLike, unit: Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 'min', 's', 'ms', 'us'], absolute: bool | np.bool_=False, inclusive: Literal['one', 'both', 'neither']='one') -> int"
@@ -24688,7 +24688,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1154
+        1140
       ],
       "signatures": [
         "dst(self) -> _dt.timedelta | None"
@@ -24712,7 +24712,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2511
+        2503
       ],
       "signatures": [
         "floor(self, freq: Literal['D', 'h', 'm', 'min', 's', 'ms', 'us', 'ns']) -> Self"
@@ -24756,7 +24756,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        891
+        877
       ],
       "signatures": [
         "fromdate(cls, date: _dt.date, tz: _dt.tzinfo | str | None=None) -> Self"
@@ -24780,7 +24780,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        926
+        912
       ],
       "signatures": [
         "fromdatetime(cls, dt: _dt.datetime, tz: _dt.tzinfo | str | None=None) -> Self"
@@ -24804,7 +24804,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1069
+        1055
       ],
       "signatures": [
         "fromdatetime64(cls, dt64: np.datetime64, tz: _dt.tzinfo | str | None=None) -> Self"
@@ -24828,7 +24828,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        855
+        841
       ],
       "signatures": [
         "fromdayofyear(cls, year: SupportsIndex, doy: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self"
@@ -24852,7 +24852,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        815
+        801
       ],
       "signatures": [
         "fromisocalendar(cls, year: SupportsIndex, week: SupportsIndex, weekday: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self"
@@ -24876,7 +24876,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        777
+        763
       ],
       "signatures": [
         "fromisoformat(cls, dtstr: str) -> Self"
@@ -24900,7 +24900,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        644
+        646
       ],
       "signatures": [
         "frommicroseconds(cls, us: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self"
@@ -24924,7 +24924,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        551
+        553
       ],
       "signatures": [
         "fromordinal(cls, ordinal: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self"
@@ -24948,7 +24948,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        586
+        588
       ],
       "signatures": [
         "fromseconds(cls, seconds: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self"
@@ -24972,10 +24972,10 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        685
+        687
       ],
       "signatures": [
-        "fromtimestamp(cls, ts: int | float, tz: _dt.tzinfo | str | None=None) -> Self"
+        "fromtimestamp(cls, ts: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self"
       ],
       "dependency_profiles_available": [
         "full",
@@ -24996,7 +24996,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2589
+        2581
       ],
       "signatures": [
         "fsp(self, precision: SupportsIndex) -> Self"
@@ -25040,7 +25040,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        217
+        229
       ],
       "signatures": [
         "is_day(self, day: SupportsIndex) -> bool"
@@ -25064,7 +25064,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2679
+        2671
       ],
       "signatures": [
         "is_dst(self) -> bool"
@@ -25088,7 +25088,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2408
+        2400
       ],
       "signatures": [
         "is_end_of(self, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> bool"
@@ -25112,7 +25112,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2196
+        2185
       ],
       "signatures": [
         "is_first_of(self, unit: str | Literal['Y', 'Q', 'M', 'W']) -> bool"
@@ -25136,7 +25136,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3297
+        3289
       ],
       "signatures": [
         "is_future(self) -> bool"
@@ -25160,7 +25160,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2264
+        2253
       ],
       "signatures": [
         "is_last_of(self, unit: str | Literal['Y', 'Q', 'M', 'W']) -> bool"
@@ -25184,7 +25184,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3481
+        3476
       ],
       "signatures": [
         "is_leap_year(self) -> bool"
@@ -25208,7 +25208,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2652
+        2644
       ],
       "signatures": [
         "is_local(self) -> bool"
@@ -25232,7 +25232,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        310
+        322
       ],
       "signatures": [
         "is_long_year(self) -> bool"
@@ -25256,7 +25256,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        158
+        170
       ],
       "signatures": [
         "is_month(self, month: SupportsIndex | str) -> bool"
@@ -25280,7 +25280,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3280
+        3272
       ],
       "signatures": [
         "is_past(self) -> bool"
@@ -25304,7 +25304,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        132
+        144
       ],
       "signatures": [
         "is_quarter(self, quarter: SupportsIndex) -> bool"
@@ -25328,7 +25328,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2334
+        2325
       ],
       "signatures": [
         "is_start_of(self, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> bool"
@@ -25352,7 +25352,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2666
+        2658
       ],
       "signatures": [
         "is_utc(self) -> bool"
@@ -25376,7 +25376,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        187
+        199
       ],
       "signatures": [
         "is_weekday(self, weekday: SupportsIndex | str) -> bool"
@@ -25400,7 +25400,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        62
+        74
       ],
       "signatures": [
         "is_year(self, year: SupportsIndex) -> bool"
@@ -25464,7 +25464,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        48
+        60
       ],
       "signatures": [
         "isoweek(self) -> int"
@@ -25488,7 +25488,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3470
+        3465
       ],
       "signatures": [
         "isoweekday(self) -> int"
@@ -25512,7 +25512,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        26
+        38
       ],
       "signatures": [
         "isoyear(self) -> int"
@@ -25536,7 +25536,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        87
+        99
       ],
       "signatures": [
         "leap_bt_year(self, year: SupportsIndex) -> int"
@@ -25600,7 +25600,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        296
+        308
       ],
       "signatures": [
         "millisecond(self) -> int"
@@ -25684,7 +25684,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        243
+        255
       ],
       "signatures": [
         "month_name(self, locale: str | None=None) -> str"
@@ -25708,7 +25708,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1993
+        1982
       ],
       "signatures": [
         "normalize(self) -> Self"
@@ -25732,7 +25732,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        378
+        380
       ],
       "signatures": [
         "now(cls, tz: _dt.tzinfo | str | None=None) -> Self"
@@ -25756,7 +25756,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        299
+        301
       ],
       "signatures": [
         "parse(cls, dtobj: DatetimeLike, default: DatetimeLike | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None) -> Self"
@@ -25780,7 +25780,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        119
+        131
       ],
       "signatures": [
         "quarter(self) -> int"
@@ -25804,7 +25804,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        972
+        958
       ],
       "signatures": [
         "replace(self, year: SupportsIndex | None=None, month: SupportsIndex | None=None, day: SupportsIndex | None=None, hour: SupportsIndex | None=None, minute: SupportsIndex | None=None, second: SupportsIndex | None=None, microsecond: SupportsIndex | None=None, tzinfo: _dt.tzinfo | str | None=..., *, fold: SupportsIndex | np.bool_ | None=None) -> Self"
@@ -25848,7 +25848,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2438
+        2430
       ],
       "signatures": [
         "round(self, freq: Literal['D', 'h', 'm', 'min', 's', 'ms', 'us', 'ns']) -> Self"
@@ -25892,7 +25892,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2546
+        2538
       ],
       "signatures": [
         "snap(self, unit: str='s') -> Self"
@@ -25916,7 +25916,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3337
+        3329
       ],
       "signatures": [
         "strftime(self, format: str) -> str"
@@ -25940,7 +25940,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1116
+        1102
       ],
       "signatures": [
         "strptime(cls, dtstr: str, fmt: str, *, cfg: Configs | None=None) -> Self"
@@ -25964,7 +25964,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2979
+        2971
       ],
       "signatures": [
         "sub(self, years: SupportsIndex=0, quarters: SupportsIndex=0, months: SupportsIndex=0, weeks: SupportsIndex=0, days: SupportsIndex=0, hours: SupportsIndex=0, minutes: SupportsIndex=0, seconds: SupportsIndex=0, milliseconds: SupportsIndex=0, microseconds: SupportsIndex=0) -> Self"
@@ -26008,7 +26008,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1195
+        1181
       ],
       "signatures": [
         "timedict(self) -> dict[str, int]"
@@ -26052,7 +26052,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1174
+        1160
       ],
       "signatures": [
         "timetuple(self) -> _struct_time"
@@ -26096,7 +26096,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1714
+        1703
       ],
       "signatures": [
         "to_curr_month(self, day: SupportsIndex | None=None) -> Self"
@@ -26120,7 +26120,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1489
+        1478
       ],
       "signatures": [
         "to_curr_quarter(self, month: SupportsIndex | None=None, day: SupportsIndex | None=None) -> Self"
@@ -26144,7 +26144,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1623
+        1612
       ],
       "signatures": [
         "to_curr_weekday(self, weekday: SupportsIndex | str | None=None) -> Self"
@@ -26168,7 +26168,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1348
+        1337
       ],
       "signatures": [
         "to_curr_year(self, month: SupportsIndex | str | None=None, day: SupportsIndex | None=None) -> Self"
@@ -26192,7 +26192,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2069
+        2058
       ],
       "signatures": [
         "to_date(self, year: SupportsIndex | None=None, month: SupportsIndex | None=None, day: SupportsIndex | None=None) -> Self"
@@ -26216,7 +26216,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2011
+        2000
       ],
       "signatures": [
         "to_datetime(self, year: SupportsIndex | None=None, month: SupportsIndex | None=None, day: SupportsIndex | None=None, hour: SupportsIndex | None=None, minute: SupportsIndex | None=None, second: SupportsIndex | None=None, microsecond: SupportsIndex | None=None) -> Self"
@@ -26240,7 +26240,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1927
+        1916
       ],
       "signatures": [
         "to_day(self, offset: SupportsIndex) -> Self"
@@ -26264,7 +26264,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2369
+        2361
       ],
       "signatures": [
         "to_end_of(self, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> Self"
@@ -26288,7 +26288,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2163
+        2152
       ],
       "signatures": [
         "to_first_of(self, unit: str | Literal['Y', 'Q', 'M', 'W']) -> Self"
@@ -26312,7 +26312,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1872
+        1861
       ],
       "signatures": [
         "to_friday(self) -> Self"
@@ -26336,7 +26336,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2228
+        2217
       ],
       "signatures": [
         "to_last_of(self, unit: str | Literal['Y', 'Q', 'M', 'W']) -> Self"
@@ -26360,7 +26360,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1812
+        1801
       ],
       "signatures": [
         "to_monday(self) -> Self"
@@ -26384,7 +26384,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        264
+        266
       ],
       "signatures": [
         "to_month(self, offset: SupportsIndex, day: SupportsIndex | None=None) -> Self"
@@ -26408,7 +26408,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1776
+        1765
       ],
       "signatures": [
         "to_next_month(self, day: SupportsIndex | None=None) -> Self"
@@ -26432,7 +26432,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1555
+        1544
       ],
       "signatures": [
         "to_next_quarter(self, month: SupportsIndex | None=None, day: SupportsIndex | None=None) -> Self"
@@ -26456,7 +26456,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1684
+        1673
       ],
       "signatures": [
         "to_next_weekday(self, weekday: SupportsIndex | str | None=None) -> Self"
@@ -26480,7 +26480,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1414
+        1403
       ],
       "signatures": [
         "to_next_year(self, month: SupportsIndex | str | None=None, day: SupportsIndex | None=None) -> Self"
@@ -26504,7 +26504,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1745
+        1734
       ],
       "signatures": [
         "to_prev_month(self, day: SupportsIndex | None=None) -> Self"
@@ -26528,7 +26528,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1522
+        1511
       ],
       "signatures": [
         "to_prev_quarter(self, month: SupportsIndex | None=None, day: SupportsIndex | None=None) -> Self"
@@ -26552,7 +26552,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1654
+        1643
       ],
       "signatures": [
         "to_prev_weekday(self, weekday: SupportsIndex | str | None=None) -> Self"
@@ -26576,7 +26576,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1381
+        1370
       ],
       "signatures": [
         "to_prev_year(self, month: SupportsIndex | str | None=None, day: SupportsIndex | None=None) -> Self"
@@ -26600,7 +26600,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1447
+        1436
       ],
       "signatures": [
         "to_quarter(self, offset: SupportsIndex, month: SupportsIndex | None=None, day: SupportsIndex | None=None) -> Self"
@@ -26624,7 +26624,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1887
+        1876
       ],
       "signatures": [
         "to_saturday(self) -> Self"
@@ -26648,7 +26648,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2291
+        2280
       ],
       "signatures": [
         "to_start_of(self, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> Self"
@@ -26672,7 +26672,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1907
+        1896
       ],
       "signatures": [
         "to_sunday(self) -> Self"
@@ -26696,7 +26696,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1857
+        1846
       ],
       "signatures": [
         "to_thursday(self) -> Self"
@@ -26720,7 +26720,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2116
+        2105
       ],
       "signatures": [
         "to_time(self, hour: SupportsIndex | None=None, minute: SupportsIndex | None=None, second: SupportsIndex | None=None, microsecond: SupportsIndex | None=None) -> Self"
@@ -26744,7 +26744,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1974
+        1963
       ],
       "signatures": [
         "to_tomorrow(self) -> Self"
@@ -26768,7 +26768,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1827
+        1816
       ],
       "signatures": [
         "to_tuesday(self) -> Self"
@@ -26792,7 +26792,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1842
+        1831
       ],
       "signatures": [
         "to_wednesday(self) -> Self"
@@ -26816,7 +26816,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1588
+        1577
       ],
       "signatures": [
         "to_weekday(self, offset: SupportsIndex, weekday: SupportsIndex | str | None=None) -> Self"
@@ -26840,7 +26840,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1306
+        1295
       ],
       "signatures": [
         "to_year(self, offset: SupportsIndex, month: SupportsIndex | str | None=None, day: SupportsIndex | None=None) -> Self"
@@ -26864,7 +26864,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1955
+        1944
       ],
       "signatures": [
         "to_yesterday(self) -> Self"
@@ -26888,7 +26888,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        418
+        420
       ],
       "signatures": [
         "today(cls) -> Self"
@@ -26912,7 +26912,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1222
+        1208
       ],
       "signatures": [
         "tomicroseconds(self, utc: bool | np.bool_=False) -> int"
@@ -26956,7 +26956,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1255
+        1241
       ],
       "signatures": [
         "toseconds(self, utc: bool | np.bool_=False) -> float"
@@ -26980,7 +26980,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2639
+        2631
       ],
       "signatures": [
         "tz(self) -> _dt.tzinfo | None"
@@ -27004,7 +27004,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2625
+        2617
       ],
       "signatures": [
         "tz_available(self) -> set[str]"
@@ -27028,7 +27028,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2818
+        2810
       ],
       "signatures": [
         "tz_convert(self, tz: _dt.tzinfo | str | None) -> Self"
@@ -27052,7 +27052,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2767
+        2759
       ],
       "signatures": [
         "tz_localize(self, tz: _dt.tzinfo | str | None) -> Self"
@@ -27076,7 +27076,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2867
+        2859
       ],
       "signatures": [
         "tz_switch(self, targ_tz: _dt.tzinfo | str | None, base_tz: _dt.tzinfo | str | None=None, naive: bool | np.bool_=False) -> Self"
@@ -27140,10 +27140,10 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        740
+        732
       ],
       "signatures": [
-        "utcfromtimestamp(cls, ts: int | float) -> Self"
+        "utcfromtimestamp(cls, ts: SupportsFloat | SupportsIndex) -> Self"
       ],
       "dependency_profiles_available": [
         "full",
@@ -27164,7 +27164,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        432
+        434
       ],
       "signatures": [
         "utcnow(cls) -> Self"
@@ -27208,7 +27208,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        2706
+        2698
       ],
       "signatures": [
         "utcoffset_seconds(self) -> int | None"
@@ -27232,7 +27232,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        1209
+        1195
       ],
       "signatures": [
         "utctimedict(self) -> dict[str, int]"
@@ -27276,7 +27276,7 @@
       "origin": "library",
       "stub": "pydt.py",
       "stub_lines": [
-        3495
+        3490
       ],
       "signatures": [
         "weekday(self) -> int"
@@ -27300,7 +27300,7 @@
       "origin": "library",
       "stub": "_core/pydt_calendar.py",
       "stub_lines": [
-        269
+        281
       ],
       "signatures": [
         "weekday_name(self, locale: str | None=None) -> str"

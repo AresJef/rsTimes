@@ -88,7 +88,7 @@ Always convert through `value.tz_convert(zone)` or `value.astimezone(zone)` rath
 
 ### Shared process-local timezone discovery
 
-`astimezone(None)`, `"local"` zone arguments, and `Pydt.fromtimestamp(ts, tz=None)` share the same process-local timezone discovery service (`local_timezone()`). When `tzdata` is not installed and the discovered local timezone name is `"UTC"` or `"Etc/UTC"`, rsTimes falls back to `datetime.timezone.utc`. Other invalid or missing regional timezone names continue to raise `ValueError`.
+`astimezone(None)`, `"local"` zone arguments, and `Pydt.fromtimestamp(ts, tz=None)` share the same process-local timezone discovery service (`local_timezone()`). When `ZoneInfo` cannot find `UTC` or `Etc/UTC` in the available timezone data and the discovered local timezone name is `"UTC"` or `"Etc/UTC"`, rsTimes falls back to `datetime.timezone.utc`. Other invalid or missing regional timezone names continue to raise `ValueError`.
 
 ---
 
