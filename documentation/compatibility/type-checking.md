@@ -1,6 +1,6 @@
 # Type-check rsTimes with Pyright
 
-rsTimes `1.1.2` ships PEP 561 type information (inline annotations on `Pydt`, `Pddt`, and `errors`, plus explicit `.pyi` stubs for `Delta`, `Parser`/`Configs`, and `Pldt`) and uses **Pyright 1.1.414** as its only Python type checker. Always point Pyright at the same Python interpreter where your `rsTimes` wheel is installed.
+rsTimes `1.2.0` ships PEP 561 type information (inline annotations on `Pydt`, `Pddt`, and `errors`, plus explicit `.pyi` stubs for `Delta`, `Parser`/`Configs`, and `Pldt`) and uses **Pyright 1.1.414** as its only Python type checker. Always point Pyright at the same Python interpreter where your `rsTimes` wheel is installed.
 
 ## Scalar compatibility and conceptual types
 
@@ -51,6 +51,6 @@ Without pandas or its stubs, Pyright 1.1.414 can miss invalid `int` / `numpy.tim
 - `Pddt.as_unit()` accepts `"s"`, `"ms"`, `"us"`, or `"ns"` (unknown strings raise `ValueError`); `Pldt`, `Series.pldt`, and `Expr.pldt` use the three Polars unit literals (`"ms"`, `"us"`, `"ns"`).
 - `Delta.__array_priority__` is a float class attribute (`1000.0`) used by NumPy dispatch negotiation.
 - Use `rstimes.pydt.DatetimeLike` (under `if TYPE_CHECKING:`) when annotating scalar date inputs.
-- In rsTimes `1.1.2`, `src/rstimes/pldt.pyi` is generated from single-source templates in `tools/stubs/` and checked against runtime signature projections of `Pldt`, `Series.pldt`, and `Expr.pldt` via `tools/generate_pldt_stubs.py --check`, while `tools/check_typing.py` verifies `verifytypes --ignoreexternal`, 18 Pyright fixtures, and bidirectional `_native.pyi` FFI parity.
+- In rsTimes `1.2.0`, `src/rstimes/pldt.pyi` is generated from single-source templates in `tools/stubs/` and checked against runtime signature projections of `Pldt`, `Series.pldt`, and `Expr.pldt` via `tools/generate_pldt_stubs.py --check`, while `tools/check_typing.py` verifies `verifytypes --ignoreexternal`, 18 Pyright fixtures, and bidirectional `_native.pyi` FFI parity.
 
-See the [repository type-checking guide](https://github.com/AresJef/rsTimes/blob/v1.1.2/docs/type-checking.md) for the pinned Pyright setup and full verification gate.
+See the [repository type-checking guide](https://github.com/AresJef/rsTimes/blob/v1.2.0/docs/type-checking.md) for the pinned Pyright setup and full verification gate.

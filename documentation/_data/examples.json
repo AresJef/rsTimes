@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "target_status": "bound_rsTimes_1.1.2",
+  "target_status": "bound_rsTimes_1.2.0",
   "examples": [
     {
       "id": "install-check-distribution-version",
@@ -13,14 +13,14 @@
         "public-install",
         "windows-full"
       ],
-      "expectation_basis": "Installed distribution metadata of the bound 1.1.2 wheel.",
+      "expectation_basis": "Installed distribution metadata of the bound 1.2.0 wheel.",
       "scenarios": [
         "public-install",
         "version"
       ],
       "reviewed": true,
       "checks": [
-        "assert type(installed) is str and installed == '1.1.2'"
+        "assert type(installed) is str and installed == '1.2.0'"
       ]
     },
     {

@@ -1,6 +1,6 @@
 # Compatibility, platforms, and optional dependencies
 
-rsTimes `1.1.2` ships 48 prebuilt wheels plus a source distribution for 64-bit CPython `3.12`–`3.15` (including free-threaded `3.14t` and `3.15t`).
+rsTimes `1.2.0` ships 40 prebuilt wheels plus a source distribution for 64-bit CPython `3.13`–`3.15` (including free-threaded `3.14t` and `3.15t`). Python 3.12 is no longer supported; on Python 3.12, pin `rsTimes==1.1.2`.
 
 ## Supported platforms and Python ABIs
 
@@ -49,7 +49,7 @@ Where docstrings and user guides write conceptual scalar types (`int`, `int | fl
 
 - [Free-threaded Python (`3.14t` / `3.15t`)](free-threaded.md)
 - [Type checking with Pyright](type-checking.md)
-- [Upgrade to rsTimes `1.1.2`](migration.md)
+- [Upgrade to rsTimes `1.2.0`](migration.md)
 - [Known issues and external protocol limits](known-issues.md)
 
 ```{toctree}

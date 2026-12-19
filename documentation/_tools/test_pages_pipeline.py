@@ -121,6 +121,13 @@ class Pipeline(unittest.TestCase):
                 extractor["for_website"](unknown, "unknown")
 
     def test_projections(self):
+        profiles = set(json.loads((DATA / "profiles.json").read_text())["profiles"])
+        producers = profiles | {"inventory314", "inventory315"}
+        self.assertEqual(len(producers), 12)
+        projections = tool("ci_profile")["projections"]
+        self.assertEqual(set(projections), producers - {"public-install"})
+        self.assertEqual(projections["inventory314"], "314")
+        self.assertEqual(projections["inventory315"], "315")
         validate = tool("assemble_evidence")["validate_projection"]
         for profile in ("current", "optional-exports"):
             selected = tool("receiver_evidence")["profile_for"]({"id": "case", "profiles": [profile]})
@@ -219,7 +226,12 @@ class Broken(datetime):
 
     def test_links(self):
         links = tool("deeplinks")
-        contract = json.loads((DATA / "deeplink-1.1.2-contract.json").read_text())
+        target = json.loads((TOOLS.parent / "target.json").read_text())
+        load_contract = tool("check_site")["load_deeplink_contract"]
+        contract = load_contract(target)
+        self.assertEqual(contract["version"], target["version"])
+        with self.assertRaisesRegex(ValueError, "Missing deep link contract for 0.0.0"):
+            load_contract({"version": "0.0.0"})
         rules = contract["links"]
         self.assertEqual(len({r["source"] for r in rules}), 54)
         self.assertEqual(len({r["target"] for r in rules}), 56)
@@ -243,11 +255,14 @@ class Broken(datetime):
         def identity(root):
             payload = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                        for p in root.rglob("*") if p.suffix in {".py", ".pyi", ".so", ".pyd"}}
-            return dict(product_version="1.1.2", wheel_sha256="fixture", payload=payload,
+            return dict(product_version=target["version"], wheel_sha256="fixture", payload=payload,
                         native={k: v for k, v in payload.items() if k.endswith((".so", ".pyd"))})
 
         baseline = links["scan"](PACKAGE, identity(PACKAGE))
         self.assertEqual(len(baseline["occurrences"]), 174)
+        self.assertCountEqual(baseline["occurrences"], [row for rule in rules for row in rule["locations"]])
+        for rule in [*rules, *contract["page_only"]]:
+            self.assertTrue(rule["target"].startswith(f"https://aresjef.github.io/rsTimes/{target['version']}/"))
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)

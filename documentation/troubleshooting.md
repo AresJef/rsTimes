@@ -82,11 +82,11 @@ Diagnose errors by checking three things: the **failing phase** (creation, query
 
 <div class="rstimes-trouble-item" data-filter-row>
 
-**`ModuleNotFoundError: No module named 'rstimes._pldt_state'` after upgrading to 1.1.2**
+**`ModuleNotFoundError: No module named 'rstimes._pldt_state'` after upgrading from 1.1.1 to 1.1.2+ / 1.2.0**
 
-- **Trigger**: Calling `pickle.loads(...)` in `rsTimes 1.1.2` on a `Pldt` pickle written by `rsTimes 1.1.1`.
+- **Trigger**: Calling `pickle.loads(...)` in `rsTimes 1.1.2` or `1.2.0` on a `Pldt` pickle written by `rsTimes 1.1.1`.
 - **Phase**: Deserialization (`pickle.load` / `pickle.loads`).
-- **Recovery & trade-off**: In `1.1.2`, `Pldt` pickle restoration moved to `rstimes.pldt._restore_pldt` and `rstimes._pldt_state` was removed. Load the old pickle in `1.1.1`, export the column to Arrow/Parquet (recommended) or nullable physical integer ticks with `unit`/`tz`/`name` (use ISO strings only for ordinary parseable years), upgrade to `1.1.2`, and recreate the `Pldt` object. See the [Migration guide](compatibility/migration.md).
+- **Recovery & trade-off**: Since `1.1.2` (including `1.2.0`), `Pldt` pickle restoration lives in `rstimes.pldt._restore_pldt` and `rstimes._pldt_state` was removed. Load the old pickle in `1.1.1`, export the column to Arrow/Parquet (recommended) or nullable physical integer ticks with `unit`/`tz`/`name` (use ISO strings only for ordinary parseable years), upgrade to `1.2.0`, and recreate the `Pldt` object. See the [Migration guide](compatibility/migration.md).
 
 </div>
 

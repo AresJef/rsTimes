@@ -201,7 +201,7 @@ print(dates.dt.strftime('%Y-%m-%d %H:%M %z').to_list())
 
 ### Calendar coordinates and out-of-range ticks
 
-`fromordinal` uses the proleptic Gregorian calendar (`1` is `0001-01-01`; zero and negative ordinals are supported). `fromisocalendar` numbers weekdays Monday=`1`..Sunday=`7`. In `fromisocalendar` and `fromdayofyear`, values above the year's or week's maximum clamp to the final valid day, while values below `1` raise `ValueError`. Native unsigned integer Series (including `UInt128`) work when values fit in signed 64-bit storage:
+`fromordinal` uses the proleptic Gregorian calendar (`1` is `0001-01-01`; zero and negative ordinals are supported). `fromisocalendar` numbers weekdays Monday=`1`..Sunday=`7`. In `fromisocalendar` and `fromdayofyear`, values above the year's or week's maximum clamp to the final valid day, while values below `1` raise `ValueError`. When you pass explicit `size=0` to `fromordinal`, `fromisocalendar`, or `fromdayofyear`, rsTimes validates argument types, shapes, low values (such as `day < 1`), and DST policies first, then returns an empty column without raising spurious overflow errors on wide scalar years (for example, `Pldt.fromdayofyear(2**63 - 1, 1, size=0, unit="us")`). Native unsigned integer Series (including `UInt128`) work when values fit in signed 64-bit storage:
 
 (pldt-unsigned-calendar-columns)=
 ```python

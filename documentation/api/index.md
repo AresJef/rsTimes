@@ -1,6 +1,6 @@
 # API reference
 
-Find exact signatures, parameters, return types, and raised exceptions for every public `rsTimes` class, function, namespace, and host protocol extracted from the installed `1.1.2` wheel. Follow an example link on any entry to jump straight to a runnable snippet.
+Find exact signatures, parameters, return types, and raised exceptions for every public `rsTimes` class, function, namespace, and host protocol extracted from the installed `1.2.0` wheel. Follow an example link on any entry to jump straight to a runnable snippet.
 
 <div class="rstimes-filter-bar">
   <input type="search" data-filter-input placeholder="Filter API reference by module, class, namespace, or task (e.g. Pldt, Expr, pandas, errors)..." aria-label="Filter API reference entries">

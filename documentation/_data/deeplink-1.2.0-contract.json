@@ -1,0 +1,2542 @@
+{
+  "version": "1.2.0",
+  "baseline_occurrences": 174,
+  "links": [
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/api/errors.html#dependency-warning-filter",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/api/errors.html#dependency-warning-filter",
+      "receivers": [
+        [
+          "rstimes.errors.DependencyWarning",
+          "rstimes.errors.DependencyWarning"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "errors.py",
+          "line": 81,
+          "column": 5,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/api/errors.html#dependency-warning-filter",
+          "declaration": "DependencyWarning",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/api/inherited-pldt-accessors.html#ref-pldt-native-registered-accessor",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#ref-pldt-native-registered-accessor",
+      "receivers": [
+        [
+          "polars.Series.pldt",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "polars.Series.pldt.day",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.pldt",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 81,
+          "column": 5,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#ref-pldt-native-registered-accessor",
+          "declaration": "_SeriesNamespace",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 4510,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#ref-pldt-native-registered-accessor",
+          "declaration": "Pldt.pldt",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/getting-started/polars-query.html#getting-started-polars-parse-null",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#getting-started-polars-parse-null",
+      "receivers": [
+        [
+          "polars.Expr.pldt",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.parse",
+          "polars.expr.expr.Expr"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pldt.pyi",
+          "line": 8437,
+          "column": 5,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#getting-started-polars-parse-null",
+          "declaration": "_ExprNamespace",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-boundaries.html#reader-expr-month-boundaries",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+      "receivers": [
+        [
+          "polars.Expr.pldt.is_first_of",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.is_start_of",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.to_end_of",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.to_first_of",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.to_last_of",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.to_start_of",
+          "polars.expr.expr.Expr"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/period.py",
+          "line": 136,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_PeriodMethods.to_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 187,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_PeriodMethods.is_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 243,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_PeriodMethods.to_last_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 338,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_PeriodMethods.to_start_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 389,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_PeriodMethods.is_start_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 445,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_PeriodMethods.to_end_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 9747,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_ExprNamespace.to_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 9784,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_ExprNamespace.is_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 9823,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_ExprNamespace.to_last_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 9894,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_ExprNamespace.to_start_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 9931,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_ExprNamespace.is_start_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 9970,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-boundaries",
+          "declaration": "_ExprNamespace.to_end_of",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-boundaries.html#reader-expr-second-grid",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid",
+      "receivers": [
+        [
+          "polars.Expr.pldt.ceil",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.floor",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.fsp",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.round",
+          "polars.expr.expr.Expr"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1405,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid",
+          "declaration": "_ExprNamespace.round",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1450,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid",
+          "declaration": "_ExprNamespace.ceil",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1495,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid",
+          "declaration": "_ExprNamespace.floor",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 641,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid",
+          "declaration": "_PeriodMethods.fsp",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 10112,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid",
+          "declaration": "_ExprNamespace.fsp",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 11516,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid",
+          "declaration": "_ExprNamespace.round",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 11560,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid",
+          "declaration": "_ExprNamespace.ceil",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 11604,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-second-grid",
+          "declaration": "_ExprNamespace.floor",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-calendar.html#expr-apply-concrete-delta",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#expr-apply-concrete-delta",
+      "receivers": [
+        [
+          "polars.Expr.pldt.add_delta",
+          "polars.expr.expr.Expr"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1539,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#expr-apply-concrete-delta",
+          "declaration": "_ExprNamespace.add_delta",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 11647,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#expr-apply-concrete-delta",
+          "declaration": "_ExprNamespace.add_delta",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-calendar.html#reader-expr-month-and-fields",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-and-fields",
+      "receivers": [
+        [
+          "polars.Expr.pldt.to_datetime",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.to_next_month",
+          "polars.expr.expr.Expr"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/transform.py",
+          "line": 355,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-and-fields",
+          "declaration": "_TransformMethods.to_datetime",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/transform.py",
+          "line": 1168,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-and-fields",
+          "declaration": "_TransformMethods.to_next_month",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 8500,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-and-fields",
+          "declaration": "_ExprNamespace.to_datetime",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 9226,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-month-and-fields",
+          "declaration": "_ExprNamespace.to_next_month",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-calendar.html#reader-expr-subtract-delta",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-subtract-delta",
+      "receivers": [
+        [
+          "polars.Expr.pldt.sub_delta",
+          "polars.expr.expr.Expr"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1583,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-subtract-delta",
+          "declaration": "_ExprNamespace.sub_delta",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 11690,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#reader-expr-subtract-delta",
+          "declaration": "_ExprNamespace.sub_delta",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-inputs.html#reader-expr-combine-clock",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-combine-clock",
+      "receivers": [
+        [
+          "polars.Expr.pldt.combine",
+          "polars.expr.expr.Expr"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1815,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-combine-clock",
+          "declaration": "_ExprNamespace.combine",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 11919,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-combine-clock",
+          "declaration": "_ExprNamespace.combine",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-inputs.html#reader-expr-datetime-source-zone",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-datetime-source-zone",
+      "receivers": [
+        [
+          "polars.Expr.pldt.fromdatetime",
+          "polars.expr.expr.Expr"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 2494,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-datetime-source-zone",
+          "declaration": "_ExprNamespace.fromdatetime",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 12588,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-datetime-source-zone",
+          "declaration": "_ExprNamespace.fromdatetime",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-inputs.html#reader-expr-iso-text",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-iso-text",
+      "receivers": [
+        [
+          "polars.Expr.pldt.fromisoformat",
+          "polars.expr.expr.Expr"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1745,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-iso-text",
+          "declaration": "_ExprNamespace.fromisoformat",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 11850,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions.html#reader-expr-iso-text",
+          "declaration": "_ExprNamespace.fromisoformat",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-queries.html#expr-iso-field-structure",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#expr-iso-field-structure",
+      "receivers": [
+        [
+          "polars.Expr.pldt.isocalendar",
+          "polars.expr.expr.Expr"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/query.py",
+          "line": 1174,
+          "column": 29,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#expr-iso-field-structure",
+          "declaration": "_QueryMethods.isocalendar",
+          "overload": null,
+          "slot": 3
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 10964,
+          "column": 35,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-operations.html#expr-iso-field-structure",
+          "declaration": "_ExprNamespace.isocalendar",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones.html#reader-expr-timezone-choices",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices",
+      "receivers": [
+        [
+          "polars.Expr.pldt.astimezone",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.tz_convert",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.tz_localize",
+          "polars.expr.expr.Expr"
+        ],
+        [
+          "polars.Expr.pldt.tz_switch",
+          "polars.expr.expr.Expr"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 2606,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices",
+          "declaration": "_ExprNamespace.tz_localize",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 2654,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices",
+          "declaration": "_ExprNamespace.tz_convert",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 2711,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices",
+          "declaration": "_ExprNamespace.astimezone",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 2775,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices",
+          "declaration": "_ExprNamespace.tz_switch",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 12691,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices",
+          "declaration": "_ExprNamespace.tz_localize",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 12738,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices",
+          "declaration": "_ExprNamespace.tz_convert",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 12794,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices",
+          "declaration": "_ExprNamespace.astimezone",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 12857,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/expressions-timezones-output.html#reader-expr-timezone-choices",
+          "declaration": "_ExprNamespace.tz_switch",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-compact-iso-clock",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-compact-iso-clock",
+      "receivers": [
+        [
+          "rstimes.Pydt.fromisoformat",
+          "rstimes.pydt.Pydt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pydt.py",
+          "line": 793,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-compact-iso-clock",
+          "declaration": "Pydt.fromisoformat",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-explicit-format-fraction",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-explicit-format-fraction",
+      "receivers": [
+        [
+          "rstimes.Pydt.strptime",
+          "rstimes.pydt.Pydt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pydt.py",
+          "line": 1133,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-explicit-format-fraction",
+          "declaration": "Pydt.strptime",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-boundaries.html#pddt-iso-week-year",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#pddt-iso-week-year",
+      "receivers": [
+        [
+          "rstimes.Pddt.isocalendar",
+          "rstimes.pddt.Pddt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pddt.py",
+          "line": 3239,
+          "column": 42,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#pddt-iso-week-year",
+          "declaration": "Pddt.isocalendar",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-boundaries.html#reader-pddt-month-boundaries",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries",
+      "receivers": [
+        [
+          "rstimes.Pddt.is_first_of",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.is_start_of",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.to_end_of",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.to_first_of",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.to_last_of",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.to_start_of",
+          "rstimes.pddt.Pddt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pddt.py",
+          "line": 2657,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries",
+          "declaration": "Pddt.to_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pddt.py",
+          "line": 2678,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries",
+          "declaration": "Pddt.is_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pddt.py",
+          "line": 2701,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries",
+          "declaration": "Pddt.to_last_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pddt.py",
+          "line": 2739,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries",
+          "declaration": "Pddt.to_start_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pddt.py",
+          "line": 2761,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries",
+          "declaration": "Pddt.is_start_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pddt.py",
+          "line": 2783,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries",
+          "declaration": "Pddt.to_end_of",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-boundaries.html#reader-pddt-second-grid",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-second-grid",
+      "receivers": [
+        [
+          "rstimes.Pddt.ceil",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.floor",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.fsp",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.round",
+          "rstimes.pddt.Pddt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pddt.py",
+          "line": 2875,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-second-grid",
+          "declaration": "Pddt.round",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pddt.py",
+          "line": 2901,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-second-grid",
+          "declaration": "Pddt.ceil",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pddt.py",
+          "line": 2927,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-second-grid",
+          "declaration": "Pddt.floor",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-calendar.html#reader-pddt-month-and-fields",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-and-fields",
+      "receivers": [
+        [
+          "rstimes.Pddt.parse",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.to_datetime",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.to_next_month",
+          "rstimes.pddt.Pddt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pddt.py",
+          "line": 2234,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-and-fields",
+          "declaration": "Pddt.to_next_month",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-factories.html#reader-pddt-datetime-source-zone",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt.html#reader-pddt-datetime-source-zone",
+      "receivers": [
+        [
+          "rstimes.Pddt.fromdatetime",
+          "rstimes.pddt.Pddt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pddt.py",
+          "line": 1216,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt.html#reader-pddt-datetime-source-zone",
+          "declaration": "Pddt.fromdatetime",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-factories.html#reader-pddt-numpy-date-input",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt.html#reader-pddt-numpy-date-input",
+      "receivers": [
+        [
+          "rstimes.Pddt.fromdatetime64",
+          "rstimes.pddt.Pddt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pddt.py",
+          "line": 1264,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt.html#reader-pddt-numpy-date-input",
+          "declaration": "Pddt.fromdatetime64",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-timezones.html#reader-pddt-timezone-choices",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices",
+      "receivers": [
+        [
+          "rstimes.Pddt.astimezone",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.tz_convert",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.tz_localize",
+          "rstimes.pddt.Pddt"
+        ],
+        [
+          "rstimes.Pddt.tz_switch",
+          "rstimes.pddt.Pddt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pddt.py",
+          "line": 709,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices",
+          "declaration": "Pddt.tz_localize",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pddt.py",
+          "line": 773,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices",
+          "declaration": "Pddt.astimezone",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pddt.py",
+          "line": 834,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices",
+          "declaration": "Pddt.tz_switch",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-arithmetic.html#reader-series-subtract-delta",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-subtract-delta",
+      "receivers": [
+        [
+          "polars.Series.pldt.sub_delta",
+          "polars.series.series.Series"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 315,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-subtract-delta",
+          "declaration": "_SeriesNamespace.sub_delta",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 7472,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-subtract-delta",
+          "declaration": "_SeriesNamespace.sub_delta",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-boundaries.html#reader-pldt-month-boundaries",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+      "receivers": [
+        [
+          "rstimes.Pldt.is_first_of",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.is_start_of",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.to_end_of",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.to_first_of",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.to_last_of",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.to_start_of",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/period.py",
+          "line": 142,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "_PeriodMethods.to_first_of",
+          "overload": null,
+          "slot": 3
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 193,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "_PeriodMethods.is_first_of",
+          "overload": null,
+          "slot": 3
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 249,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "_PeriodMethods.to_last_of",
+          "overload": null,
+          "slot": 3
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 344,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "_PeriodMethods.to_start_of",
+          "overload": null,
+          "slot": 3
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 395,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "_PeriodMethods.is_start_of",
+          "overload": null,
+          "slot": 3
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 451,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "_PeriodMethods.to_end_of",
+          "overload": null,
+          "slot": 3
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 1241,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "Pldt.to_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 1273,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "Pldt.is_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 1308,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "Pldt.to_last_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 1370,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "Pldt.to_start_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 1402,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "Pldt.is_start_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 1437,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-boundaries",
+          "declaration": "Pldt.to_end_of",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-boundaries.html#reader-pldt-second-grid",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-second-grid",
+      "receivers": [
+        [
+          "rstimes.Pldt.fsp",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/period.py",
+          "line": 647,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-second-grid",
+          "declaration": "_PeriodMethods.fsp",
+          "overload": null,
+          "slot": 3
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 1565,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-second-grid",
+          "declaration": "Pldt.fsp",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-boundaries.html#reader-series-month-boundaries",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+      "receivers": [
+        [
+          "polars.Series.pldt.is_first_of",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.is_start_of",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.to_end_of",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.to_first_of",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.to_last_of",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.to_start_of",
+          "polars.series.series.Series"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/period.py",
+          "line": 139,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_PeriodMethods.to_first_of",
+          "overload": null,
+          "slot": 2
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 190,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_PeriodMethods.is_first_of",
+          "overload": null,
+          "slot": 2
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 246,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_PeriodMethods.to_last_of",
+          "overload": null,
+          "slot": 2
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 341,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_PeriodMethods.to_start_of",
+          "overload": null,
+          "slot": 2
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 392,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_PeriodMethods.is_start_of",
+          "overload": null,
+          "slot": 2
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 448,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_PeriodMethods.to_end_of",
+          "overload": null,
+          "slot": 2
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 5656,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_SeriesNamespace.to_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 5688,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_SeriesNamespace.is_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 5723,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_SeriesNamespace.to_last_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 5785,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_SeriesNamespace.to_start_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 5817,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_SeriesNamespace.is_start_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 5852,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-boundaries",
+          "declaration": "_SeriesNamespace.to_end_of",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-boundaries.html#reader-series-second-grid",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid",
+      "receivers": [
+        [
+          "polars.Series.pldt.ceil",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.floor",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.fsp",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.round",
+          "polars.series.series.Series"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 166,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid",
+          "declaration": "_SeriesNamespace.round",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 199,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid",
+          "declaration": "_SeriesNamespace.ceil",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 232,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid",
+          "declaration": "_SeriesNamespace.floor",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/period.py",
+          "line": 644,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid",
+          "declaration": "_PeriodMethods.fsp",
+          "overload": null,
+          "slot": 2
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 5982,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid",
+          "declaration": "_SeriesNamespace.fsp",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 7326,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid",
+          "declaration": "_SeriesNamespace.round",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 7358,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid",
+          "declaration": "_SeriesNamespace.ceil",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 7390,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-second-grid",
+          "declaration": "_SeriesNamespace.floor",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-calendar.html#reader-pldt-month-and-fields",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-and-fields",
+      "receivers": [
+        [
+          "rstimes.Pldt.parse",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.to_datetime",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.to_next_month",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/transform.py",
+          "line": 361,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-and-fields",
+          "declaration": "_TransformMethods.to_datetime",
+          "overload": null,
+          "slot": 3
+        },
+        {
+          "file": "_pldt/transform.py",
+          "line": 1174,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-and-fields",
+          "declaration": "_TransformMethods.to_next_month",
+          "overload": null,
+          "slot": 3
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 180,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-and-fields",
+          "declaration": "Pldt.to_datetime",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 778,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-pldt-month-and-fields",
+          "declaration": "Pldt.to_next_month",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-calendar.html#reader-series-month-and-fields",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-and-fields",
+      "receivers": [
+        [
+          "polars.Series.pldt.to_datetime",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.to_next_month",
+          "polars.series.series.Series"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/transform.py",
+          "line": 358,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-and-fields",
+          "declaration": "_TransformMethods.to_datetime",
+          "overload": null,
+          "slot": 2
+        },
+        {
+          "file": "_pldt/transform.py",
+          "line": 1171,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-and-fields",
+          "declaration": "_TransformMethods.to_next_month",
+          "overload": null,
+          "slot": 2
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 4591,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-and-fields",
+          "declaration": "_SeriesNamespace.to_datetime",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 5189,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#reader-series-month-and-fields",
+          "declaration": "_SeriesNamespace.to_next_month",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-factories.html#pldt-combine-precise-clock",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#pldt-combine-precise-clock",
+      "receivers": [
+        [
+          "rstimes.Pldt.combine",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pldt.py",
+          "line": 1139,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#pldt-combine-precise-clock",
+          "declaration": "Pldt.combine",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 3740,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#pldt-combine-precise-clock",
+          "declaration": "Pldt.combine",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-factories.html#reader-pldt-datetime-source-zone",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-datetime-source-zone",
+      "receivers": [
+        [
+          "rstimes.Pldt.fromdatetime",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pldt.py",
+          "line": 840,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-datetime-source-zone",
+          "declaration": "Pldt.fromdatetime",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 3446,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-datetime-source-zone",
+          "declaration": "Pldt.fromdatetime",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-factories.html#reader-pldt-iso-text",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-iso-text",
+      "receivers": [
+        [
+          "rstimes.Pldt.fromisoformat",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pldt.py",
+          "line": 1197,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-iso-text",
+          "declaration": "Pldt.fromisoformat",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 3797,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-iso-text",
+          "declaration": "Pldt.fromisoformat",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-factories.html#reader-pldt-numpy-date-input",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-numpy-date-input",
+      "receivers": [
+        [
+          "rstimes.Pldt.fromdatetime64",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pldt.py",
+          "line": 898,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-numpy-date-input",
+          "declaration": "Pldt.fromdatetime64",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 3503,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-pldt-numpy-date-input",
+          "declaration": "Pldt.fromdatetime64",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-factories.html#reader-series-combine-clock",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-combine-clock",
+      "receivers": [
+        [
+          "polars.Series.pldt.combine",
+          "polars.series.series.Series"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 517,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-combine-clock",
+          "declaration": "_SeriesNamespace.combine",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 7669,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-combine-clock",
+          "declaration": "_SeriesNamespace.combine",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-factories.html#reader-series-datetime-source-zone",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-datetime-source-zone",
+      "receivers": [
+        [
+          "polars.Series.pldt.fromdatetime",
+          "polars.series.series.Series"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1073,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-datetime-source-zone",
+          "declaration": "_SeriesNamespace.fromdatetime",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 8206,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-datetime-source-zone",
+          "declaration": "_SeriesNamespace.fromdatetime",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-factories.html#reader-series-iso-text",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-iso-text",
+      "receivers": [
+        [
+          "polars.Series.pldt.fromisoformat",
+          "polars.series.series.Series"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 461,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-iso-text",
+          "declaration": "_SeriesNamespace.fromisoformat",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 7616,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#reader-series-iso-text",
+          "declaration": "_SeriesNamespace.fromisoformat",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop.html#reader-pldt-numpy-temporal-arithmetic",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#reader-pldt-numpy-temporal-arithmetic",
+      "receivers": [
+        [
+          "rstimes.Pldt.__array_ufunc__",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pldt.py",
+          "line": 1811,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#reader-pldt-numpy-temporal-arithmetic",
+          "declaration": "Pldt.__array_ufunc__",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 4333,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#reader-pldt-numpy-temporal-arithmetic",
+          "declaration": "Pldt.__array_ufunc__",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-output.html#pldt-numpy-explicit-nat-collision",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-numpy-explicit-nat-collision",
+      "receivers": [
+        [
+          "rstimes.Pldt.to_numpy",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pldt.py",
+          "line": 1641,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-numpy-explicit-nat-collision",
+          "declaration": "Pldt.to_numpy",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 4233,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-numpy-explicit-nat-collision",
+          "declaration": "Pldt.to_numpy",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-output.html#pldt-series-isocalendar",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-series-isocalendar",
+      "receivers": [
+        [
+          "polars.Series.pldt.isocalendar",
+          "polars.series.series.Series"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/query.py",
+          "line": 1162,
+          "column": 29,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-series-isocalendar",
+          "declaration": "_QueryMethods.isocalendar",
+          "overload": null,
+          "slot": 2
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 6747,
+          "column": 36,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-series-isocalendar",
+          "declaration": "_SeriesNamespace.isocalendar",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-pandas-arrow.html#pldt-arrow-valid-endpoint-roundtrip",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-arrow-valid-endpoint-roundtrip",
+      "receivers": [
+        [
+          "rstimes.Pldt",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.to_pandas",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pldt.py",
+          "line": 1676,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-arrow-valid-endpoint-roundtrip",
+          "declaration": "Pldt.to_pandas",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 4266,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-interop-state.html#pldt-arrow-valid-endpoint-roundtrip",
+          "declaration": "Pldt.to_pandas",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-queries.html#pldt-extract-iso-week-struct",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#pldt-extract-iso-week-struct",
+      "receivers": [
+        [
+          "rstimes.Pldt.isocalendar",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/query.py",
+          "line": 1152,
+          "column": 29,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#pldt-extract-iso-week-struct",
+          "declaration": "_QueryMethods.isocalendar",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 2330,
+          "column": 34,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-operations.html#pldt-extract-iso-week-struct",
+          "declaration": "Pldt.isocalendar",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices",
+      "receivers": [
+        [
+          "rstimes.Pldt.astimezone",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.tz_convert",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.tz_localize",
+          "rstimes.pldt.Pldt"
+        ],
+        [
+          "rstimes.Pldt.tz_switch",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pldt.py",
+          "line": 1366,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices",
+          "declaration": "Pldt.tz_localize",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.py",
+          "line": 1401,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices",
+          "declaration": "Pldt.tz_convert",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.py",
+          "line": 1444,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices",
+          "declaration": "Pldt.astimezone",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.py",
+          "line": 1493,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices",
+          "declaration": "Pldt.tz_switch",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 3961,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices",
+          "declaration": "Pldt.tz_localize",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 3996,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices",
+          "declaration": "Pldt.tz_convert",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 4039,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices",
+          "declaration": "Pldt.astimezone",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 4088,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-pldt-timezone-choices",
+          "declaration": "Pldt.tz_switch",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices",
+      "receivers": [
+        [
+          "polars.Series.pldt.astimezone",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.tz_convert",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.tz_localize",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.tz_switch",
+          "polars.series.series.Series"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1153,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices",
+          "declaration": "_SeriesNamespace.tz_localize",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1189,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices",
+          "declaration": "_SeriesNamespace.tz_convert",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1233,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices",
+          "declaration": "_SeriesNamespace.astimezone",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "_pldt/namespaces.py",
+          "line": 1283,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices",
+          "declaration": "_SeriesNamespace.tz_switch",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 8284,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices",
+          "declaration": "_SeriesNamespace.tz_localize",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 8319,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices",
+          "declaration": "_SeriesNamespace.tz_convert",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 8362,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices",
+          "declaration": "_SeriesNamespace.astimezone",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pldt.pyi",
+          "line": 8411,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt-timezones.html#reader-series-timezone-choices",
+          "declaration": "_SeriesNamespace.tz_switch",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#pldt-parse-event-series",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#pldt-parse-event-series",
+      "receivers": [
+        [
+          "polars.Series.pldt",
+          "polars.series.series.Series"
+        ],
+        [
+          "polars.Series.pldt.parse",
+          "polars.series.series.Series"
+        ],
+        [
+          "rstimes.Pldt.isoformat",
+          "rstimes.pldt.Pldt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pldt.pyi",
+          "line": 4536,
+          "column": 5,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pldt.html#pldt-parse-event-series",
+          "declaration": "_SeriesNamespace",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-boundaries.html#pydt-count-crossed-midnights",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#pydt-count-crossed-midnights",
+      "receivers": [
+        [
+          "rstimes.Pydt.diff",
+          "rstimes.pydt.Pydt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pydt.py",
+          "line": 3073,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#pydt-count-crossed-midnights",
+          "declaration": "Pydt.diff",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-boundaries.html#reader-pydt-month-boundaries",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries",
+      "receivers": [
+        [
+          "rstimes.Pydt.is_first_of",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.is_start_of",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.to_end_of",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.to_first_of",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.to_last_of",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.to_start_of",
+          "rstimes.pydt.Pydt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pydt.py",
+          "line": 2178,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries",
+          "declaration": "Pydt.to_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pydt.py",
+          "line": 2210,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries",
+          "declaration": "Pydt.is_first_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pydt.py",
+          "line": 2246,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries",
+          "declaration": "Pydt.to_last_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pydt.py",
+          "line": 2354,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries",
+          "declaration": "Pydt.is_start_of",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pydt.py",
+          "line": 2393,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries",
+          "declaration": "Pydt.to_end_of",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-boundaries.html#reader-pydt-second-grid",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid",
+      "receivers": [
+        [
+          "rstimes.Pydt.ceil",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.floor",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.fsp",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.round",
+          "rstimes.pydt.Pydt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pydt.py",
+          "line": 2461,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid",
+          "declaration": "Pydt.round",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pydt.py",
+          "line": 2496,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid",
+          "declaration": "Pydt.ceil",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pydt.py",
+          "line": 2531,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid",
+          "declaration": "Pydt.floor",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pydt.py",
+          "line": 2609,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid",
+          "declaration": "Pydt.fsp",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-calendar.html#reader-pydt-month-and-fields",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-and-fields",
+      "receivers": [
+        [
+          "rstimes.Pydt.parse",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.to_datetime",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.to_next_month",
+          "rstimes.pydt.Pydt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pydt.py",
+          "line": 371,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-and-fields",
+          "declaration": "Pydt.parse",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pydt.py",
+          "line": 1794,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-and-fields",
+          "declaration": "Pydt.to_next_month",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-interop.html#pydt-read-negative-numpy-tick",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#pydt-read-negative-numpy-tick",
+      "receivers": [
+        [
+          "rstimes.Pydt.fromdatetime64",
+          "rstimes.pydt.Pydt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pydt.py",
+          "line": 1090,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#pydt-read-negative-numpy-tick",
+          "declaration": "Pydt.fromdatetime64",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-interop.html#reader-pydt-datetime-source-zone",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-datetime-source-zone",
+      "receivers": [
+        [
+          "rstimes.Pydt.fromdatetime",
+          "rstimes.pydt.Pydt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pydt.py",
+          "line": 944,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-datetime-source-zone",
+          "declaration": "Pydt.fromdatetime",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-interop.html#reader-pydt-three-epoch-inputs",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-three-epoch-inputs",
+      "receivers": [
+        [
+          "rstimes.Pydt.frommicroseconds",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.fromseconds",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.fromtimestamp",
+          "rstimes.pydt.Pydt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pydt.py",
+          "line": 724,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-three-epoch-inputs",
+          "declaration": "Pydt.fromtimestamp",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones.html#reader-pydt-timezone-choices",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices",
+      "receivers": [
+        [
+          "rstimes.Pydt.astimezone",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.tz_convert",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.tz_localize",
+          "rstimes.pydt.Pydt"
+        ],
+        [
+          "rstimes.Pydt.tz_switch",
+          "rstimes.pydt.Pydt"
+        ]
+      ],
+      "locations": [
+        {
+          "file": "pydt.py",
+          "line": 2742,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices",
+          "declaration": "Pydt.astimezone",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pydt.py",
+          "line": 2789,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices",
+          "declaration": "Pydt.tz_localize",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pydt.py",
+          "line": 2840,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices",
+          "declaration": "Pydt.tz_convert",
+          "overload": null,
+          "slot": 1
+        },
+        {
+          "file": "pydt.py",
+          "line": 2901,
+          "column": 9,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices",
+          "declaration": "Pydt.tz_switch",
+          "overload": null,
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-one-date-string",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-str-dtclass-type",
+      "receivers": [
+        [
+          "rstimes.parse_str",
+          "rstimes"
+        ]
+      ],
+      "overload": "type",
+      "locations": [
+        {
+          "file": "parser.pyi",
+          "line": 1356,
+          "column": 5,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-str-dtclass-type",
+          "declaration": "parse_str",
+          "overload": "type",
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-one-date-string",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-str-dtclass-callable",
+      "receivers": [
+        [
+          "rstimes.parse_str",
+          "rstimes"
+        ]
+      ],
+      "overload": "callable",
+      "locations": [
+        {
+          "file": "parser.pyi",
+          "line": 1431,
+          "column": 5,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-str-dtclass-callable",
+          "declaration": "parse_str",
+          "overload": "callable",
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/parser-interop.html#parser-date-to-midnight",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-dtclass-type",
+      "receivers": [
+        [
+          "rstimes.parse",
+          "rstimes"
+        ]
+      ],
+      "overload": "type",
+      "locations": [
+        {
+          "file": "parser.pyi",
+          "line": 1588,
+          "column": 5,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-dtclass-type",
+          "declaration": "parse",
+          "overload": "type",
+          "slot": 1
+        }
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/parser-interop.html#parser-date-to-midnight",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-dtclass-callable",
+      "receivers": [
+        [
+          "rstimes.parse",
+          "rstimes"
+        ]
+      ],
+      "overload": "callable",
+      "locations": [
+        {
+          "file": "parser.pyi",
+          "line": 1667,
+          "column": 5,
+          "url": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-dtclass-callable",
+          "declaration": "parse",
+          "overload": "callable",
+          "slot": 1
+        }
+      ]
+    }
+  ],
+  "page_only": [
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/parser-interop.html#parser-date-to-midnight",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parser-date-to-midnight",
+      "receivers": [
+        [
+          "rstimes.parse",
+          "rstimes"
+        ]
+      ]
+    },
+    {
+      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-one-date-string",
+      "target": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-one-date-string",
+      "receivers": [
+        [
+          "rstimes.parse_str",
+          "rstimes"
+        ]
+      ]
+    }
+  ]
+}

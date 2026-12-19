@@ -224,6 +224,8 @@ print(dates.snap('D').isoformat().tolist())
 ['1970-01-02T00:00:00']
 ```
 
+Under an exact standard `zoneinfo.ZoneInfo`, whole-second-invariant sub-second operations on `Pddt`—`millisecond`, `microsecond`, `nanosecond`, `fsp`, sub-second `floor`, `to_start_of`, `to_end_of`, `is_start_of`, and `is_end_of` for sub-second units dividing one second, as well as no-op `add(0)` / `sub(0)`—support wide years beyond `9999` without raising a spurious `OverflowError`. Non-no-op `ceil`, `round`, and `snap` continue to follow real regional timezone transitions, and custom `tzinfo` objects or `ZoneInfo` subclasses keep their per-row callbacks.
+
 ### Count crossed boundaries with `diff`
 
 `diff(dtobj, unit, absolute=False, inclusive="one")` counts unit boundaries crossed between each row and a scalar or equal-length target (aware values use UTC coordinates; numeric targets are epoch seconds). Results with `NaT` rows return a nullable `Int64` `pandas.Index`; complete results return an ordinary integer `Index`.

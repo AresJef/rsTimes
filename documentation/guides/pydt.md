@@ -44,6 +44,8 @@ print(instant.isoformat())
 1970-01-01T08:00:00+08:00
 ```
 
+`fromtimestamp` and `utcfromtimestamp` run independently of the operating system C runtime, avoiding platform `OSError` failures on negative timestamps (such as on Windows). Integer seconds are handled exactly. For float-protocol inputs (including `Decimal` and `Fraction`), both factories first convert the input to an IEEE-754 `binary64` (`float`) value and round that value once to the nearest microsecond (ties to even). Both reject `bool` and `memoryview` (as well as `None`, `str`, `bytes`, and `bytearray`) with `TypeError`, raise `ValueError` on `NaN`, and raise `OverflowError` for `±inf` or timestamps outside years `1` through `9999` (including integers wider than 128 bits). When `tz=None`, input validation completes before resolving the process-local timezone through the shared `local` timezone service (see [Pydt timezones and interop](pydt-timezones-interop.md)).
+
 ### Combine a date and a clock
 
 `Pydt.combine(date, time)` defaults a missing date to today and a missing time to midnight, keeping `time.tzinfo` and `fold` unless you pass an explicit `tz`:
@@ -219,7 +221,7 @@ print(first.is_first_of('M'), first.is_start_of('M'))
 True False
 ```
 
-Valid nonmatches on `is_first_of` / `is_last_of` / `is_start_of` / `is_end_of` return `False`; unknown or empty unit names raise `ValueError`.
+Valid nonmatches on `is_first_of` / `is_last_of` / `is_start_of` / `is_end_of` return `False`; unknown or empty unit names raise `ValueError`. On regional-timezone `Pydt` values, `to_start_of`, `to_end_of`, `is_start_of`, and `is_end_of` validate only the requested endpoint side against years `1` through `9999`. For example, `Pydt(9999, 12, 27, tzinfo="America/New_York").to_start_of("W")` returns `9999-12-27T00:00:00-05:00` and `.is_start_of("W")` returns `True` (`.is_end_of("W")` returns `False`), while only requesting the out-of-range end side via `.to_end_of("W")` raises `OverflowError`.
 
 ### Round, floor, ceil, snap, and truncate fractional seconds (`fsp`)
 
