@@ -66,20 +66,28 @@ impl EpochUnit<'_, '_> {
     fn resolve(self, py: Python<'_>, parameter: &str) -> PyResult<Unit> {
         match self {
             Self::Known(unit) => Ok(unit),
-            Self::Deferred(text) => {
-                let word = text.to_str()?;
-                parse_unit(word).map_err(|error| {
-                    crate::error_context::argument(
-                        py,
-                        error,
-                        "parse_to_epoch",
-                        parameter,
-                        &PyString::new(py, word).into_any(),
-                    )
-                })
-            }
+            Self::Deferred(text) => resolve_deferred(py, parameter, text),
         }
     }
+}
+
+#[cold]
+#[inline(never)]
+fn resolve_deferred(
+    py: Python<'_>,
+    parameter: &str,
+    text: Borrowed<'_, '_, PyString>,
+) -> PyResult<Unit> {
+    let word = text.to_str()?;
+    parse_unit(word).map_err(|error| {
+        crate::error_context::argument(
+            py,
+            error,
+            "parse_to_epoch",
+            parameter,
+            &PyString::new(py, word).into_any(),
+        )
+    })
 }
 
 /// Convert numeric ticks directly at nanosecond precision, keeping whole ticks exact.
