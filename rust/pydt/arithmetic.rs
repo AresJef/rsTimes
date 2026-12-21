@@ -172,7 +172,7 @@ pub(super) fn _pydt_add<'py>(
         crate::delta::value::AbsoluteFields::EMPTY,
     )
     .map_err(|_| crate::error_context::overflow("calendar duration overflow"))?;
-    let (out, _) = crate::calendar::apply(&fields, parts(value), 1, true)
+    let (out, _) = crate::calendar::apply_datetime(&fields, parts(value), 1)
         .map_err(crate::error_context::overflow)?;
     result(value, out, true)
 }

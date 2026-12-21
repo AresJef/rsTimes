@@ -153,3 +153,11 @@ def test_missing_numpy_duration_retains_the_duration_role_in_subtraction():
     result=x-np.timedelta64("NaT","ns")
     assert isinstance(result,Pddt) and result.isna().tolist()==[True]
     with pytest.raises(TypeError):x+np.datetime64("NaT","ns")
+
+
+def test_zero_clock_month_overflow_keeps_first_pack_error_after_nat():
+    maximum = np.datetime64(2**63 - 1, "ns")
+    source = Pddt([None, maximum, maximum], unit="ns")
+    with pytest.raises(OverflowError, match=r"result\[1\].*outside the requested unit"):
+        source + Delta(months=1)
+    assert source.asi8.tolist() == [-(2**63), 2**63 - 1, 2**63 - 1]

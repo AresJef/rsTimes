@@ -1,7 +1,7 @@
 //! Immutable exact-value operations and Python boundary completion.
 
 use super::Delta;
-use super::prepare::{self, RelativeFields};
+use super::prepare;
 use super::value::{AbsoluteField as Field, DeltaValue};
 use pyo3::prelude::*;
 use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyTimeAccess};
@@ -17,11 +17,6 @@ impl Delta {
         }
     }
 
-    /// Consume an already interpreted relativedelta source without re-reading it.
-    pub(crate) fn from_fields(fields: RelativeFields) -> PyResult<Self> {
-        Ok(Self::from_value(fields.0))
-    }
-
     /// Combine the two relative groups and independently present absolute fields.
     pub(crate) fn combine(&self, other: &Self, subtract: bool) -> PyResult<Self> {
         self.value
@@ -33,14 +28,14 @@ impl Delta {
     /// Preserve which operand supplies the preferred absolute fields.
     pub(crate) fn with_relative_fields(
         &self,
-        other: RelativeFields,
+        other: DeltaValue,
         subtract: bool,
         reverse: bool,
     ) -> PyResult<Self> {
         let value = if reverse {
-            other.0.combine(self.value, subtract)
+            other.combine(self.value, subtract)
         } else {
-            self.value.combine(other.0, subtract)
+            self.value.combine(other, subtract)
         };
         value.map(Self::from_value).map_err(prepare::python_error)
     }
@@ -208,43 +203,5 @@ impl Delta {
             .checked_add(i64::from(carry))
             .ok_or_else(|| prepare::python_error(super::value::ValueError::Overflow))?;
         crate::interop::standard_timedelta(py, i128::from(days), clock)
-    }
-}
-
-/// A batch's once-prepared right Delta, stored in its exact native value.
-pub(crate) struct PreparedAddition {
-    value: DeltaValue,
-}
-impl PreparedAddition {
-    /// Prepare a stable immutable right operand once.
-    pub(crate) fn new(value: &Delta) -> Self {
-        Self { value: value.value }
-    }
-    /// Combine an ordinary left Delta with the prepared right value.
-    pub(crate) fn add_delta(&self, left: &Delta) -> PyResult<Delta> {
-        left.value
-            .combine(self.value, false)
-            .map(Delta::from_value)
-            .map_err(prepare::python_error)
-    }
-    /// Add an already interpreted relativedelta without Python intermediates.
-    pub(crate) fn add_fields(&self, left: RelativeFields) -> PyResult<Delta> {
-        left.0
-            .combine(self.value, false)
-            .map(Delta::from_value)
-            .map_err(prepare::python_error)
-    }
-    /// Keep wide source scaling outside a temporary Python wrapper.
-    pub(crate) fn add_fixed_parts(&self, days: i128, clock_ns: u64) -> PyResult<Delta> {
-        self.value
-            .with_fixed_parts(days, clock_ns, false, false)
-            .map(Delta::from_value)
-            .map_err(prepare::python_error)
-    }
-    /// Exact builtin timedelta source; subtype protocols stay outside this helper.
-    pub(crate) fn add_duration(&self, value: &Bound<'_, PyDelta>) -> PyResult<Delta> {
-        let clock_ns =
-            value.get_seconds() as u64 * 1_000_000_000 + value.get_microseconds() as u64 * 1000;
-        self.add_fixed_parts(i128::from(value.get_days()), clock_ns)
     }
 }

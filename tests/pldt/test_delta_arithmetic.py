@@ -441,3 +441,20 @@ def test_date_difference_checks_only_the_real_final_duration_capacity():
     minimum=pl.Series([-(1<<63)],dtype=pl.Datetime("ns"))
     assert ticks(Pldt([-1],unit="ns")-minimum)==[(1<<63)-1]
     assert ticks(Pldt([0],unit="ns")-np.array([np.datetime64("NaT")]))==[None]
+
+
+def test_scalar_month_preserves_valid_minimum_and_independent_nulls():
+    minimum = -(2**63)
+    source = pl.Series("t", [None, minimum, 0], dtype=pl.Datetime("ns"))
+    frame = source.to_frame()
+    # The minimum tick falls on September 21, 1677. January 1970 has 31 days.
+    day = 86_400_000_000_000
+    expected = [None, minimum + 30 * day, 31 * day]
+    delta = Delta(months=1)
+    expr = pl.col("t").pldt.add_delta(delta)
+    query = frame.lazy().select(expr)
+    assert query.collect_schema() == frame.schema
+    for result in (source.pldt.add_delta(delta), frame.select(expr)["t"], query.collect()["t"]):
+        assert result.name == "t" and result.dtype == source.dtype
+        assert ticks(result) == expected
+    assert ticks(source) == [None, minimum, 0]

@@ -318,7 +318,7 @@ pub fn calendar_gap_targets(wall: i128, gap: i128, forward: bool) -> [Option<i12
 /// The common civil kernel retains nanoseconds; this adapter deliberately returns
 /// standard microsecond parts for datetime or the containing day for date.
 /// # Preconditions
-/// Source fields are already valid: all four callers obtain them from real
+/// Source fields are already valid. Callers obtain them from real
 /// date/datetime native storage. NumPy sources use their own checked ns boundary.
 #[inline(always)]
 pub fn apply(
@@ -344,6 +344,16 @@ pub fn apply(
         ];
         return Ok((result, result == input));
     }
+    apply_datetime(value, input, sign)
+}
+
+/// Apply a single borrowed Delta to valid datetime parts without building a batch.
+#[inline(always)]
+pub fn apply_datetime(
+    value: &DeltaValue,
+    input: [i64; 7],
+    sign: i64,
+) -> Result<([i64; 7], bool), &'static str> {
     DeltaPath::classify(value, sign)?.apply(value, sign, input)
 }
 
@@ -372,6 +382,24 @@ impl PreparedDelta {
     pub fn new(value: DeltaValue, sign: i64) -> Result<Self, &'static str> {
         let path = DeltaPath::classify(&value, sign)?;
         Ok(Self { value, sign, path })
+    }
+
+    /// Borrow the original immutable operand for exact civil arithmetic.
+    pub fn value(&self) -> &DeltaValue {
+        &self.value
+    }
+
+    /// Direction shared by narrow paths and wide fallbacks.
+    pub fn sign(&self) -> i64 {
+        self.sign
+    }
+
+    /// Unsigned clock component for the fixed-offset tick kernel.
+    pub fn whole_hours(&self) -> Option<i64> {
+        match self.path {
+            DeltaPath::WholeHour { hours, .. } => Some(hours),
+            _ => None,
+        }
     }
 
     /// Apply to valid Gregorian datetime parts and report whether they are unchanged.
@@ -493,32 +521,6 @@ fn apply_general(value: &DeltaValue, input: [i64; 7], sign: i64) -> Result<[i64;
             as u64,
     };
     crate::civil::project_microseconds(crate::civil::apply(value, civil, sign)?)
-}
-
-/// Prepare the nonzero whole-hour component of an immutable batch snapshot.
-/// Zero keeps the existing pure-day shortcut; absolute clocks use the full core.
-pub fn batch_hours(value: &crate::delta::value::DeltaValue) -> Option<i64> {
-    if value.clock_ns() != 0
-        && !value.absolute().replaces_clock()
-        && value.clock_ns().is_multiple_of(3_600_000_000_000)
-    {
-        Some((value.clock_ns() / 3_600_000_000_000) as i64)
-    } else {
-        None
-    }
-}
-
-/// Apply a batch's prepared relative date and whole-hour clock. Only proven
-/// ordinary dates take this path; the full checked kernel remains authoritative
-/// for every unproved intermediate or wide cancellation.
-#[inline(always)]
-pub fn apply_prepared_relative_hours(
-    value: &crate::delta::value::DeltaValue,
-    input: [i64; 7],
-    hours: i64,
-    movement: crate::civil::RelativeDateMove,
-) -> Result<([i64; 7], bool), &'static str> {
-    apply_whole_hours(value, input, 1, hours, Some(movement))
 }
 
 // Both hours are canonical (0..=23), so the sum lies in -23..=46.

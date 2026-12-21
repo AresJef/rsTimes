@@ -44,7 +44,7 @@ impl Operand {
                     "requires nonmissing Delta values",
                 ));
             };
-            output.append_value(CanonicalRecord::pack_fields(fields.core17()));
+            output.append_value(CanonicalRecord::from(*fields).pack());
         }
         Ok(PySeries(output.finish().into_series()))
     }
@@ -68,10 +68,7 @@ impl Operand {
                 "requires one ordinary Delta snapshot",
             ));
         }
-        Ok(PyBytes::new(
-            py,
-            &CanonicalRecord::pack_fields(fields.core17()),
-        ))
+        Ok(PyBytes::new(py, &CanonicalRecord::from(*fields).pack()))
     }
 }
 fn prepare(
@@ -103,7 +100,7 @@ fn prepare(
                     value: Value,
                     scalar: bool|
      -> PyResult<()> {
-        let current = kind(&value);
+        let current = value.kind();
         if current != op::OPERAND_UNKNOWN {
             if selected != op::OPERAND_UNKNOWN && selected != current {
                 return Err(crate::error_context::type_error(

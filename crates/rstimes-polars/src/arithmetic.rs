@@ -25,15 +25,6 @@ pub struct Data {
     /// Prepared coordinates or operands in positional order.
     pub values: Vec<Value>,
 }
-/// Identify the native temporal operand role.
-pub fn kind(value: &Value) -> u8 {
-    match value {
-        Value::Delta(_) => op::OPERAND_DELTA,
-        Value::Span(_) => op::OPERAND_SPAN,
-        Value::Date(_, _) => op::OPERAND_DATE,
-        Value::Missing(kind) => *kind,
-    }
-}
 fn selected(unit: &str) -> Result<Unit, Failure> {
     match unit {
         "s" => Ok(Unit::Second),
@@ -318,13 +309,9 @@ fn scalar_rows(
     let sign = if subtract { -1 } else { 1 };
     let offset = zone.as_ref().map_or(Some(0), Zone::fixed_seconds);
     if let (Value::Delta(fields), Some(seconds)) = (value, offset)
-        && let Some(hours) = rstimes_core::calendar::batch_hours(fields).or_else(|| {
-            // A relative month/year with no clock is also an integral hour shift.
-            (fields.clock_ns() == 0
-                && (fields.months() != 0 || fields.years != 0)
-                && !fields.absolute().replaces_clock())
-            .then_some(0)
-        })
+        && let Some(hours) = rstimes_core::calendar::PreparedDelta::new(*fields, sign)
+            .map_err(|message| Failure::new(Kind::Runtime, message))?
+            .whole_hours()
     {
         return tick_rows(source, dtype, |tick, row| {
             crate::civil::apply_fixed_hours_tick(

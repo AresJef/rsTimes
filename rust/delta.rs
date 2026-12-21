@@ -15,10 +15,9 @@ use rstimes_core::delta::fixed;
 mod prepare;
 mod runtime;
 pub(crate) use prepare::{
-    FixedFractions, RelativeFields, configure_names, normalize_relative_fields, relative_input,
+    FixedFractions, configure_names, normalize_relative_fields, python_error, relative_input,
 };
 pub(crate) use rstimes_core::delta::value;
-pub(crate) use runtime::PreparedAddition;
 
 /// Immutable calendar and clock adjustment for dates, datetimes, and rsTimes columns.
 ///
@@ -342,7 +341,7 @@ impl Delta {
         rd: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         crate::interop::relativedelta_fields(rd)
-            .and_then(Self::from_fields)
+            .map(Self::from_value)
             .map_err(|error| {
                 crate::error_context::argument(rd.py(), error, "Delta.from_relativedelta", "rd", rd)
             })

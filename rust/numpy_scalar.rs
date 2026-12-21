@@ -246,40 +246,25 @@ impl DateSource {
     // One consumer owns this decode. Inline its native result so it does not
     // introduce a parts-array transfer before the required final constructor.
     #[inline(always)]
-    fn parts(self) -> PyResult<([i64; 7], u16)> {
-        if self.unit == NumpyUnit::Microsecond
-            && let Ok(micros) = i64::try_from(self.ticks)
-        {
-            let parts = crate::parser::objects::microsecond_fields(micros)?;
-            if !(1..=9999).contains(&parts[0]) {
-                return Err(Self::source_year_error(i128::from(parts[0])));
-            }
-            return Ok((parts, 0));
-        }
-        let (year, month, day, micros, tail) =
+    fn civil(self) -> PyResult<crate::civil::CivilNs> {
+        let (year, month, day, clock_ns) =
             if let Some((year, month)) = self.unit.calendar_parts(self.ticks) {
-                (year, month, 1, 0, 0)
+                (year, month, 1, 0)
             } else {
                 let (days, clock_ns) = self.unit.split_days(self.ticks);
                 let (year, month, day) = crate::civil::from_ordinal(days + 719_163)
                     .map_err(crate::error_context::overflow)?;
-                (year, month, day, clock_ns / 1000, (clock_ns % 1000) as u16)
+                (year, month, day, clock_ns)
             };
         if !(1..=9999).contains(&year) {
             return Err(Self::source_year_error(year));
         }
-        Ok((
-            [
-                year as i64,
-                i64::from(month),
-                i64::from(day),
-                (micros / 3_600_000_000) as i64,
-                (micros / 60_000_000 % 60) as i64,
-                (micros / 1_000_000 % 60) as i64,
-                (micros % 1_000_000) as i64,
-            ],
-            tail,
-        ))
+        Ok(crate::civil::CivilNs {
+            year,
+            month,
+            day,
+            clock_ns,
+        })
     }
 
     fn source_year_error(year: i128) -> PyErr {
@@ -329,75 +314,32 @@ pub(crate) fn apply_delta_date<'py>(
     sign: i64,
     date_only: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    apply_delta_date_impl::<false>(py, fields, input, sign, date_only, None)
-}
-
-/// Apply a NumPy item using only data derived from the same immutable batch.
-/// Real ns tails still use the exact civil core and one final us projection.
-#[inline(always)]
-pub(crate) fn apply_delta_date_batch<'py>(
-    py: Python<'py>,
-    fields: &crate::delta::value::DeltaValue,
-    input: DateSource,
-    sign: i64,
-    date_only: bool,
-    hours: Option<i64>,
-) -> PyResult<Bound<'py, PyAny>> {
-    apply_delta_date_impl::<true>(py, fields, input, sign, date_only, hours)
-}
-
-/// Share exact projection while compiling batch preparation out of scalar calls.
-#[inline(always)]
-fn apply_delta_date_impl<'py, const BATCH: bool>(
-    py: Python<'py>,
-    fields: &crate::delta::value::DeltaValue,
-    input: DateSource,
-    sign: i64,
-    date_only: bool,
-    hours: Option<i64>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let (parts, tail) = input.parts()?;
-    let parts = if tail == 0 {
-        // The complete calendar adapter already handles every Delta, including
-        // subsecond values and absolute clock replacements. A source without
-        // an ns tail needs no duplicate clock-kind checks before that dispatch.
-        let result = match hours {
-            Some(hours) if BATCH => {
-                crate::calendar::apply_hours(fields, parts, sign, !date_only, hours)
-            }
-            _ => crate::calendar::apply(fields, parts, sign, !date_only),
-        };
-        result.map_err(crate::error_context::overflow)?.0
-    } else {
-        let clock = ((parts[3] * 3600 + parts[4] * 60 + parts[5]) * 1_000_000_000 + parts[6] * 1000)
-            as u64
-            + u64::from(tail);
-        let input = crate::civil::CivilNs {
-            year: i128::from(parts[0]),
-            month: parts[1] as u8,
-            day: parts[2] as u8,
-            clock_ns: clock,
-        };
-        let result =
-            crate::civil::apply(fields, input, sign).map_err(crate::error_context::overflow)?;
-        if date_only {
-            [
-                i64::try_from(result.year).map_err(|_| overflow())?,
-                i64::from(result.month),
-                i64::from(result.day),
-                0,
-                0,
-                0,
-                0,
-            ]
-        } else {
-            crate::civil::project_microseconds(result).map_err(crate::error_context::overflow)?
+    // Unit-aligned microseconds fit the narrow ordinal decoder. Other sources
+    // retain their full scaled coordinate through the civil projection.
+    if input.unit == NumpyUnit::Microsecond
+        && let Ok(micros) = i64::try_from(input.ticks)
+    {
+        const DAY_US: i64 = 86_400_000_000;
+        let parts = crate::civil::microsecond_fields(
+            micros.div_euclid(DAY_US) + 719_163,
+            micros.rem_euclid(DAY_US),
+        )
+        .map_err(crate::error_context::overflow)?;
+        if !(1..=9999).contains(&parts[0]) {
+            return Err(DateSource::source_year_error(i128::from(parts[0])));
         }
-    };
-    let year = i32::try_from(parts[0]).map_err(|_| overflow())?;
-    if date_only {
-        return PyDate::new(py, year, parts[1] as u8, parts[2] as u8).map(Bound::into_any);
+        let (output, _) = crate::calendar::apply_datetime(fields, parts, sign)
+            .map_err(crate::error_context::overflow)?;
+        return native_datetime(py, output).map(Bound::into_any);
     }
+    let result = crate::civil::apply(fields, input.civil()?, sign)
+        .map_err(crate::error_context::overflow)?;
+    if date_only {
+        let year = i32::try_from(result.year).map_err(|_| overflow())?;
+        return PyDate::new(py, year, result.month, result.day).map(Bound::into_any);
+    }
+    let parts =
+        crate::civil::project_microseconds(result).map_err(crate::error_context::overflow)?;
     native_datetime(py, parts).map(Bound::into_any)
 }
 
@@ -512,6 +454,7 @@ pub(crate) fn datetime_microseconds(value: &Bound<'_, PyAny>) -> PyResult<Option
 /// Retains Python's date bounds and allocation errors.
 #[inline(always)]
 fn native_datetime<'py>(py: Python<'py>, parts: [i64; 7]) -> PyResult<Bound<'py, PyDateTime>> {
+    i32::try_from(parts[0]).map_err(|_| overflow())?;
     crate::interop::new_datetime_with_fold(py, parts.map(|field| field as i32), None, 0)?
         .cast_into::<PyDateTime>()
         .map_err(Into::into)

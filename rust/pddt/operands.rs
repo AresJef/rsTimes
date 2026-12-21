@@ -40,15 +40,6 @@ impl General {
         }
     }
 }
-fn kind(v: &Value) -> u8 {
-    match v {
-        Value::Delta(_) => op::OPERAND_DELTA,
-        Value::Span(_) => op::OPERAND_SPAN,
-        Value::Date(_, _) => op::OPERAND_DATE,
-        Value::Missing(kind) => *kind,
-    }
-}
-
 #[pyfunction]
 fn _pddt_duration(source: pyo3_polars::PySeries, dates: &Bound<'_, PyAny>) -> PyResult<Operand> {
     let series = source.0;
@@ -189,7 +180,7 @@ fn _pddt_operand<'py>(
                     op::OPERAND_SPAN
                 }
             } else {
-                kind(&value)
+                value.kind()
             };
             return Ok(Some(Operand(Prepared::General(General {
                 values: Column::Scalar(value),
@@ -235,18 +226,8 @@ fn _pddt_operand<'py>(
         }
         let parsed=read(&value,&mut unit).map_err(|e|crate::error_context::item(py,e,entry,"other",i,Some(&value),false))?
             .ok_or_else(||crate::error_context::item(py,crate::error_context::type_error("requires actual Delta, fixed-duration or date values; strings and numeric guesses are not arithmetic operands"),entry,"other",i,Some(&value),false))?;
-        let kind = kind(&parsed);
-        let callback = if crate::py_ffi::exact_type(&value, &bases.0)
-            || crate::py_ffi::exact_type(&value, &bases.1)
-            || bases
-                .2
-                .as_ref()
-                .is_some_and(|base| crate::py_ffi::exact_type(&value, base))
-        {
-            None
-        } else {
-            column_callback(&value, &parsed, subtract, reflected, &bases)?
-        };
+        let kind = parsed.kind();
+        let callback = column_callback(&value, &parsed, subtract, reflected, &bases)?;
         if let Some(name) = callback {
             callbacks.push((i, value.clone().unbind(), name));
         }
@@ -513,7 +494,12 @@ fn binary<'py, const DYNAMIC: bool>(
     // A scalar's canonical Delta never changes across rows. Per-row operands
     // and real callback results retain their complete generic path.
     let scalar_hours = match &operand.values {
-        Column::Scalar(Value::Delta(value)) => crate::calendar::batch_hours(value),
+        // Zero-clock calendar moves must retain the wide path's packing error stage.
+        Column::Scalar(Value::Delta(value)) if value.clock_ns() != 0 => {
+            crate::calendar::PreparedDelta::new(*value, sign as i64)
+                .map_err(crate::error_context::overflow)?
+                .whole_hours()
+        }
         _ => None,
     };
     if let (Some(offset), Some(hours), Column::Scalar(Value::Delta(fields))) =

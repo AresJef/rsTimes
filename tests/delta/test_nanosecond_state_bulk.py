@@ -163,3 +163,21 @@ def test_ns_bulk_retains_current_reference_and_reads_live_length(mutation):
     if mutation=="append": expected.append(Delta(nanoseconds=4))
     assert Delta(nanoseconds=1).apply_many(items)==expected
 
+
+
+def test_batch_rechecks_live_list_after_growth_and_truncation():
+    step = Delta(days=1)
+
+    class Grow:
+        def __add__(self, other):
+            values.append(Truncate())
+            return "grew"
+
+    class Truncate:
+        def __add__(self, other):
+            values.clear()
+            return "cleared"
+
+    values = [date(2024, 2, 28), Grow(), timedelta(days=1)]
+    assert step.apply_many(values) == [date(2024, 2, 29), "grew", Delta(days=2), "cleared"]
+    assert values == []

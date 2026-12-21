@@ -134,7 +134,13 @@ pub(crate) fn column_callback(
     // genuine inherited C arithmetic slot proves no Python override needs
     // dispatch. Slot changes are observed afresh, not cached by class name.
     let actual = unsafe { pyo3::ffi::Py_TYPE(value.as_ptr()) };
-    if actual == bases.0.as_type_ptr() || actual == bases.1.as_type_ptr() {
+    if actual == bases.0.as_type_ptr()
+        || actual == bases.1.as_type_ptr()
+        || bases
+            .2
+            .as_ref()
+            .is_some_and(|base| crate::py_ffi::exact_type(value, base))
+    {
         return Ok(None);
     }
     let name = if reflected {

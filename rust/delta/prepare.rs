@@ -118,9 +118,6 @@ impl FixedInputs {
     }
 }
 
-/// A completely interpreted foreign source, already using the new exact value.
-pub(crate) struct RelativeFields(pub(crate) DeltaValue);
-
 /// Convert a native preparation error at the Python entry boundary.
 pub(crate) fn python_error(error: ValueError) -> PyErr {
     match error {
@@ -455,31 +452,25 @@ fn bind<'py>(
     components.finish(fraction).map_err(python_error)
 }
 
-/// Interpret dateutil's fifteen source fields into the new Delta value. This is
-/// its external source format, not a legacy Delta storage/serialization layer.
+/// Fold dateutil's once-read units after resolving its calendar selection rules.
 pub(crate) fn normalize_relative_fields(
-    fields: [i64; 15],
+    [years, months, days, hours, minutes, seconds, micros]: [i64; 7],
+    selections: [Option<i64>; 8],
     fraction: FixedFractions,
-) -> PyResult<RelativeFields> {
-    // Source roles and all actual Python callbacks were already resolved.
-    // Fold their fixed units directly, rather than redispatching fifteen public
-    // constructor roles. Seven signed64 fields at these factors fit i128.
-    let months = i128::from(fields[0]) * 12 + i128::from(fields[1]);
-    let fixed_ns =
-        (((i128::from(fields[2]) * 24 + i128::from(fields[3])) * 60 + i128::from(fields[4])) * 60
-            + i128::from(fields[5]))
-            * 1_000_000_000
-            + i128::from(fields[6]) * 1000;
+) -> PyResult<DeltaValue> {
+    let months = i128::from(years) * 12 + i128::from(months);
+    let seconds = ((i128::from(days) * 24 + i128::from(hours)) * 60 + i128::from(minutes)) * 60
+        + i128::from(seconds);
     let mut absolute = AbsoluteFields::EMPTY;
-    for (field, &number) in AbsoluteField::ALL[..8].iter().zip(&fields[7..]) {
-        if number != -1 {
-            absolute.set(*field, Some(number)).map_err(python_error)?;
+    for (field, number) in AbsoluteField::ALL.into_iter().zip(selections) {
+        if number.is_some() {
+            absolute.set(field, number).map_err(python_error)?;
         }
     }
-    let fixed_ns = fraction.finish(fixed_ns).map_err(python_error)?;
-    DeltaValue::from_totals(months, fixed_ns, absolute)
-        .map(RelativeFields)
-        .map_err(python_error)
+    let fixed_ns = fraction
+        .finish(seconds * 1_000_000_000 + i128::from(micros) * 1000)
+        .map_err(python_error)?;
+    DeltaValue::from_totals(months, fixed_ns, absolute).map_err(python_error)
 }
 
 #[cfg(test)]
