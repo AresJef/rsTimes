@@ -97,24 +97,45 @@ pub enum ValueError {
 /// Each lane stores value+1, or zero when absent. No lane is inferred from
 /// another field, so microsecond=1 does not imply nanosecond=0 in the value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct AbsoluteFields(u128);
+pub struct AbsoluteFields {
+    low: u64,
+    nanosecond: u16,
+}
 
-const WIDTHS: [u32; 9] = [14, 4, 6, 3, 5, 6, 6, 20, 10];
-const SHIFTS: [u32; 9] = [0, 14, 18, 24, 27, 32, 38, 44, 64];
+// The largest encoded value is maximum + 1. The ninth offset marks
+// the end of the low word, not a shift to perform on it.
+const OFFSETS: [u32; 10] = {
+    let mut offsets = [0; 10];
+    let mut index = 0;
+    while index < AbsoluteField::ALL.len() {
+        let maximum = AbsoluteField::ALL[index].bounds().1 as u64 + 1;
+        offsets[index + 1] = offsets[index] + maximum.ilog2() + 1;
+        index += 1;
+    }
+    assert!(offsets[8] == 64 && offsets[9] - offsets[8] <= 16);
+    offsets
+};
+
+const fn lane_mask(index: usize) -> u64 {
+    (1 << (OFFSETS[index + 1] - OFFSETS[index])) - 1
+}
 
 impl AbsoluteFields {
     /// No absolute replacements.
-    pub const EMPTY: Self = Self(0);
+    pub const EMPTY: Self = Self {
+        low: 0,
+        nanosecond: 0,
+    };
 
     /// Return a field, preserving absent versus explicit zero.
     #[inline]
     pub fn get(self, field: AbsoluteField) -> Option<i64> {
         let index = field as usize;
         let lane = if field == AbsoluteField::Nanosecond {
-            (self.0 >> 64) as u64 & 1023
+            u64::from(self.nanosecond)
         } else {
             // Every other lane is wholly in the low native word.
-            (self.0 as u64 >> SHIFTS[index]) & ((1_u64 << WIDTHS[index]) - 1)
+            (self.low >> OFFSETS[index]) & lane_mask(index)
         };
         (lane != 0).then_some(lane as i64 - 1)
     }
@@ -128,44 +149,34 @@ impl AbsoluteFields {
             if !(minimum..=maximum).contains(&value) {
                 return Err(ValueError::AbsoluteRange(field));
             }
-            (value + 1) as u128
+            (value + 1) as u64
         } else {
             0
         };
-        let mask = ((1_u128 << WIDTHS[index]) - 1) << SHIFTS[index];
-        self.0 = (self.0 & !mask) | (encoded << SHIFTS[index]);
+        if field == AbsoluteField::Nanosecond {
+            self.nanosecond = encoded as u16;
+        } else {
+            let shift = OFFSETS[index];
+            self.low = (self.low & !(lane_mask(index) << shift)) | (encoded << shift);
+        }
         Ok(())
     }
 
-    /// Insert a bounded constructor selection into an unset lane.
-    /// Binding rejects duplicate roles before conversion; aliases are combined
-    /// before this call. Existing-value replacements continue to use `set`.
-    #[inline]
-    pub fn insert(&mut self, field: AbsoluteField, value: i64) -> Result<(), ValueError> {
-        debug_assert!(self.get(field).is_none());
-        let (minimum, maximum) = field.bounds();
-        if !(minimum..=maximum).contains(&value) {
-            return Err(ValueError::AbsoluteRange(field));
-        }
-        if field == AbsoluteField::Nanosecond {
-            self.0 |= ((value + 1) as u128) << 64;
-        } else {
-            let low = self.0 as u64 | ((value + 1) as u64) << SHIFTS[field as usize];
-            self.0 = (self.0 & !(u64::MAX as u128)) | u128::from(low);
-        }
-        Ok(())
+    /// Whether any date or weekday replacement is present.
+    pub fn replaces_date(self) -> bool {
+        self.low & ((1 << OFFSETS[AbsoluteField::Hour as usize]) - 1) != 0
     }
 
     /// Whether any replacement, including a zero clock field, is present.
     #[inline]
     pub fn is_empty(self) -> bool {
-        self.0 == 0
+        self.low == 0 && self.nanosecond == 0
     }
 
     /// Whether any absolute clock lane is present, including explicit zero.
     #[inline]
     pub fn replaces_clock(self) -> bool {
-        self.0 >> SHIFTS[AbsoluteField::Hour as usize] != 0
+        self.low >> OFFSETS[AbsoluteField::Hour as usize] != 0 || self.nanosecond != 0
     }
 
     /// Merge each absolute field independently. Right wins for addition;
@@ -182,17 +193,17 @@ impl AbsoluteFields {
         if fallback.is_empty() {
             return preferred;
         }
-        let mut bits = 0;
-        for index in 0..9 {
-            let mask = ((1_u128 << WIDTHS[index]) - 1) << SHIFTS[index];
-            let selected = preferred.0 & mask;
-            bits |= if selected != 0 {
-                selected
-            } else {
-                fallback.0 & mask
-            };
+        let mut result = preferred;
+        for (index, shift) in OFFSETS[..8].iter().enumerate() {
+            let mask = lane_mask(index) << shift;
+            if preferred.low & mask == 0 {
+                result.low |= fallback.low & mask;
+            }
         }
-        Self(bits)
+        if result.nanosecond == 0 {
+            result.nanosecond = fallback.nanosecond;
+        }
+        result
     }
 }
 
@@ -201,12 +212,18 @@ impl AbsoluteFields {
 pub struct DeltaValue {
     /// Signed whole relative years.
     pub years: i64,
-    months: u8,
     /// Signed whole relative days.
     pub days: i64,
     clock_ns: u64,
-    absolute: AbsoluteFields,
+    abs_low: u64,
+    abs_ns: u16,
+    months: u8,
 }
+
+const _: () = {
+    assert!(core::mem::size_of::<DeltaValue>() == 40);
+    assert!(core::mem::align_of::<DeltaValue>() == 8);
+};
 
 impl DeltaValue {
     /// Empty Delta; no relative quantity and no absolute setting.
@@ -224,13 +241,13 @@ impl DeltaValue {
     ) -> Self {
         debug_assert!(months < 12);
         debug_assert!(clock_ns < NS_PER_DAY as u64);
-        debug_assert!(absolute.0 >> 74 == 0);
         Self {
             years,
             months,
             days,
             clock_ns,
-            absolute,
+            abs_low: absolute.low,
+            abs_ns: absolute.nanosecond,
         }
     }
 
@@ -249,7 +266,10 @@ impl DeltaValue {
     /// Return the independently present absolute fields without re-encoding.
     #[inline]
     pub const fn absolute(&self) -> AbsoluteFields {
-        self.absolute
+        AbsoluteFields {
+            low: self.abs_low,
+            nanosecond: self.abs_ns,
+        }
     }
 
     #[inline]
@@ -269,8 +289,8 @@ impl DeltaValue {
     #[inline]
     /// Replace the absolute field overrides of a normalized delta.
     pub const fn with_absolute(mut self, absolute: AbsoluteFields) -> Self {
-        debug_assert!(absolute.0 >> 74 == 0);
-        self.absolute = absolute;
+        self.abs_low = absolute.low;
+        self.abs_ns = absolute.nanosecond;
         self
     }
 
@@ -281,7 +301,10 @@ impl DeltaValue {
         field: AbsoluteField,
         value: Option<i64>,
     ) -> Result<(), ValueError> {
-        self.absolute.set(field, value)
+        let mut absolute = self.absolute();
+        absolute.set(field, value)?;
+        *self = self.with_absolute(absolute);
+        Ok(())
     }
 
     /// Normalize sufficiently wide totals, then check final signed64 groups.
@@ -423,10 +446,20 @@ impl DeltaValue {
         let days = left_days
             .checked_sub(right_days)
             .ok_or(ValueError::Overflow)?;
-        let calendar_sign = if reverse { -1 } else { 1 };
+        if !reverse {
+            let borrow = i128::from(clock < 0);
+            let days = days.checked_sub(borrow).ok_or(ValueError::Overflow)?;
+            return Ok(Self::from_canonical(
+                self.years,
+                self.months,
+                i64::try_from(days).map_err(|_| ValueError::Overflow)?,
+                (clock + borrow as i64 * NS_PER_DAY as i64) as u64,
+                self.absolute(),
+            ));
+        }
         Self::from_near_canonical(
-            i128::from(self.years) * calendar_sign,
-            i64::from(self.months()) * calendar_sign as i64,
+            -i128::from(self.years),
+            -i64::from(self.months),
             days,
             clock,
             self.absolute(),
@@ -437,10 +470,17 @@ impl DeltaValue {
     #[inline(always)]
     pub fn combine(self, other: Self, subtract: bool) -> Result<Self, ValueError> {
         let sign = if subtract { -1 } else { 1 };
+        let combine_wide = |left: i64, right: i64| {
+            if subtract {
+                i128::from(left) - i128::from(right)
+            } else {
+                i128::from(left) + i128::from(right)
+            }
+        };
         Self::from_near_canonical(
-            i128::from(self.years) + i128::from(sign) * i128::from(other.years),
+            combine_wide(self.years, other.years),
             i64::from(self.months()) + sign * i64::from(other.months()),
-            i128::from(self.days) + i128::from(sign) * i128::from(other.days),
+            combine_wide(self.days, other.days),
             self.clock_ns() as i64 + sign * other.clock_ns() as i64,
             self.absolute().merge(other.absolute(), subtract),
         )
@@ -465,9 +505,9 @@ impl DeltaValue {
         let calendar_sign = if self.years < 0 { -1 } else { 1 };
         let fixed_sign = if self.days < 0 { -1 } else { 1 };
         Self::from_near_canonical(
-            i128::from(self.years) * i128::from(calendar_sign),
+            i128::from(self.years).abs(),
             i64::from(self.months()) * calendar_sign,
-            i128::from(self.days) * i128::from(fixed_sign),
+            i128::from(self.days).abs(),
             self.clock_ns() as i64 * fixed_sign,
             self.absolute(),
         )
@@ -480,7 +520,7 @@ impl DeltaValue {
             || self.months != 0
             || self.days != 0
             || self.clock_ns != 0
-            || !self.absolute.is_empty()
+            || !self.absolute().is_empty()
     }
 
     /// Expand only at the explicit version-two state/representation boundary.
@@ -489,16 +529,43 @@ impl DeltaValue {
         CanonicalRecord::from(*self).fields()
     }
 
-    /// Restore a strictly canonical state; never normalize malformed state.
-    pub fn from_core17(fields: [i64; 17]) -> Result<Self, ValueError> {
-        CanonicalRecord::from_fields(fields)
-            .map(CanonicalRecord::value)
-            .map_err(|error| match error {
-                RecordError::Field { index, .. } if index >= 8 => {
-                    ValueError::AbsoluteRange(AbsoluteField::ALL[index - 8])
-                }
-                _ => ValueError::NonCanonical,
-            })
+    /// Hash the six canonical fields without reading padding or expanding a record.
+    pub fn canonical_hash(&self) -> u64 {
+        let mut hash = 0x27d4_eb2f_1656_67c5_u64;
+        for field in [
+            self.years as u64,
+            u64::from(self.months),
+            self.days as u64,
+            self.clock_ns,
+            self.abs_low,
+            u64::from(self.abs_ns),
+        ] {
+            hash = hash
+                .wrapping_add(field.wrapping_mul(0xc2b2_ae3d_27d4_eb4f))
+                .rotate_left(31)
+                .wrapping_mul(0x9e37_79b1_85eb_ca87);
+        }
+        hash ^ (hash >> 33)
+    }
+
+    /// Relative hours, minutes, seconds, microseconds and remaining nanoseconds.
+    pub fn clock_parts(&self) -> (u8, u8, u8, u32, u16) {
+        let clock = self.clock_ns;
+        (
+            (clock / 3_600_000_000_000) as u8,
+            (clock / 60_000_000_000 % 60) as u8,
+            (clock / 1_000_000_000 % 60) as u8,
+            (clock / 1000 % 1_000_000) as u32,
+            (clock % 1000) as u16,
+        )
+    }
+
+    /// Exact elapsed nanoseconds when no calendar anchor is required.
+    pub fn fixed_duration_ns(&self) -> Option<i128> {
+        if self.years != 0 || self.months != 0 || !self.absolute().is_empty() {
+            return None;
+        }
+        Some(i128::from(self.days) * NS_PER_DAY + i128::from(self.clock_ns))
     }
 }
 
@@ -543,17 +610,17 @@ impl CanonicalRecord {
 
     /// Return the normalized fields in serialized order.
     pub fn fields(self) -> [i64; 17] {
-        let clock = self.0.clock_ns();
+        let (hours, minutes, seconds, micros, nanos) = self.0.clock_parts();
         let absolute = self.0.absolute();
         let mut fields = [
             self.0.years,
             i64::from(self.0.months()),
             self.0.days,
-            (clock / 3_600_000_000_000) as i64,
-            (clock / 60_000_000_000 % 60) as i64,
-            (clock / 1_000_000_000 % 60) as i64,
-            (clock / 1000 % 1_000_000) as i64,
-            (clock % 1000) as i64,
+            i64::from(hours),
+            i64::from(minutes),
+            i64::from(seconds),
+            i64::from(micros),
+            i64::from(nanos),
             -1,
             -1,
             -1,
@@ -591,7 +658,7 @@ impl CanonicalRecord {
             let index = offset + 8;
             let value = fields[index];
             if value != -1 {
-                absolute.insert(field, value).map_err(|_| {
+                absolute.set(field, Some(value)).map_err(|_| {
                     let (minimum, maximum) = field.bounds();
                     RecordError::Field {
                         index,
@@ -617,8 +684,15 @@ impl CanonicalRecord {
     }
 
     /// Pack the validated record in fixed little-endian order.
-    pub fn pack(self) -> [u8; Self::SIZE] {
-        Self::pack_fields(self.fields())
+    pub fn pack(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0; Self::SIZE];
+        self.pack_into(&mut bytes);
+        bytes
+    }
+
+    /// Write the canonical little-endian body directly into caller storage.
+    pub fn pack_into(&self, dst: &mut [u8; Self::SIZE]) {
+        Self::write_fields(self.fields(), dst);
     }
 
     /// Read and validate exactly one packed record.
@@ -633,10 +707,14 @@ impl CanonicalRecord {
     /// Pack fields already expanded from a canonical native value.
     pub fn pack_fields(fields: [i64; 17]) -> [u8; Self::SIZE] {
         let mut bytes = [0; CanonicalRecord::SIZE];
+        Self::write_fields(fields, &mut bytes);
+        bytes
+    }
+
+    fn write_fields(fields: [i64; 17], bytes: &mut [u8; Self::SIZE]) {
         for (chunk, value) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(fields) {
             *chunk = value.to_le_bytes();
         }
-        bytes
     }
 }
 
@@ -745,7 +823,12 @@ mod tests {
             .unwrap();
         assert!(value.is_nonzero());
         assert_ne!(value, DeltaValue::ZERO);
-        assert_eq!(DeltaValue::from_core17(value.core17()).unwrap(), value);
+        assert_eq!(
+            CanonicalRecord::from_fields(value.core17())
+                .unwrap()
+                .value(),
+            value
+        );
     }
 
     #[test]
@@ -845,7 +928,12 @@ mod tests {
             assert_eq!(absolute.get(field), Some(field.bounds().1));
         }
         let value = DeltaValue::ZERO.with_absolute(absolute);
-        assert_eq!(DeltaValue::from_core17(value.core17()).unwrap(), value);
+        assert_eq!(
+            CanonicalRecord::from_fields(value.core17())
+                .unwrap()
+                .value(),
+            value
+        );
         assert!(absolute.set(AbsoluteField::Nanosecond, Some(1000)).is_err());
         assert!(absolute.set(AbsoluteField::Nanosecond, Some(-1)).is_err());
     }
@@ -869,12 +957,35 @@ mod tests {
     }
 
     #[test]
+    fn compact_fields_preserve_wire_bytes_and_anchor_requirements() {
+        let mut fields = [
+            -2, 11, -1, 23, 59, 59, 999_999, 999, 9999, 12, 31, 6, 0, 0, 0, 0, 0,
+        ];
+        let record = CanonicalRecord::from_fields(fields).unwrap();
+        let mut bytes = [0xff; 136];
+        record.pack_into(&mut bytes);
+        for (chunk, field) in bytes.as_chunks::<8>().0.iter().zip(fields) {
+            assert_eq!(*chunk, field.to_le_bytes());
+        }
+        assert_eq!(bytes, record.pack());
+        let restored = CanonicalRecord::unpack(&bytes).unwrap().value();
+        assert_eq!(restored.canonical_hash(), record.value().canonical_hash());
+        assert_eq!(restored.fixed_duration_ns(), None);
+        fields[16] = -1;
+        let absent = CanonicalRecord::from_fields(fields).unwrap().value();
+        assert_ne!(restored.canonical_hash(), absent.canonical_hash());
+        let fixed = DeltaValue::from_totals(0, -1, AbsoluteFields::EMPTY).unwrap();
+        assert_eq!(fixed.fixed_duration_ns(), Some(-1));
+        assert_eq!(fixed.clock_parts(), (23, 59, 59, 999_999, 999));
+    }
+
+    #[test]
     fn malformed_state_does_not_get_normalized() {
         let mut fields = DeltaValue::ZERO.core17();
         fields[7] = 1000;
-        assert_eq!(
-            DeltaValue::from_core17(fields),
-            Err(ValueError::NonCanonical)
-        );
+        assert!(matches!(
+            CanonicalRecord::from_fields(fields),
+            Err(RecordError::Field { index: 7, .. })
+        ));
     }
 }

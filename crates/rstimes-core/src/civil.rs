@@ -268,7 +268,7 @@ pub fn apply_date(
     {
         return Ok(date);
     }
-    let (mut year, mut month, day, weekday) = if absolute.is_empty() {
+    let (mut year, mut month, day, weekday) = if !absolute.replaces_date() {
         (input.0, i64::from(input.1), input.2, None)
     } else {
         (
@@ -329,6 +329,49 @@ pub fn apply_date(
     Ok((year, month, day))
 }
 
+#[inline]
+fn adjusted_clock(value: &DeltaValue, original: u64, sign: i64) -> i64 {
+    // Both canonical clocks are below a day. The signed combination and one
+    // carry fit i64; the large day group remains wide until the target exit.
+    let absolute = value.absolute();
+    let replaced_clock = if absolute.replaces_clock() {
+        let hour = absolute
+            .get(Field::Hour)
+            .unwrap_or((original / 3_600_000_000_000) as i64);
+        let minute = absolute
+            .get(Field::Minute)
+            .unwrap_or((original / 60_000_000_000 % 60) as i64);
+        let second = absolute
+            .get(Field::Second)
+            .unwrap_or((original / 1_000_000_000 % 60) as i64);
+        let fraction = if let Some(microsecond) = absolute.get(Field::Microsecond) {
+            microsecond * 1000 + absolute.get(Field::Nanosecond).unwrap_or(0)
+        } else {
+            (original / 1000 % 1_000_000) as i64 * 1000
+                + absolute
+                    .get(Field::Nanosecond)
+                    .unwrap_or((original % 1000) as i64)
+        };
+        hour * 3_600_000_000_000 + minute * 60_000_000_000 + second * 1_000_000_000 + fraction
+    } else {
+        original as i64
+    };
+    replaced_clock + sign * value.clock_ns() as i64
+}
+
+/// Apply to midnight, retaining only the containing date after exact clock carry.
+pub fn apply_midnight(
+    value: &DeltaValue,
+    input: (i128, u8, u8),
+    sign: i64,
+) -> Result<(i128, u8, u8), &'static str> {
+    if !matches!(sign, -1 | 1) {
+        return Err(OVERFLOW);
+    }
+    let carry = adjusted_clock(value, 0, sign).div_euclid(NS_PER_DAY as i64);
+    apply_date(value, input, sign, carry)
+}
+
 /// Apply one canonical Delta, preserving ns until a separate final projection.
 pub fn apply(value: &DeltaValue, input: CivilNs, sign: i64) -> Result<CivilNs, &'static str> {
     if !matches!(sign, -1 | 1) {
@@ -357,32 +400,7 @@ pub fn apply(value: &DeltaValue, input: CivilNs, sign: i64) -> Result<CivilNs, &
             clock_ns: input.clock_ns,
         });
     }
-    // Both canonical clocks are below a day. The signed combination and one
-    // carry fit i64; the large day group remains wide until the target exit.
-    let original = input.clock_ns;
-    let replaced_clock = if absolute.replaces_clock() {
-        let hour = absolute
-            .get(Field::Hour)
-            .unwrap_or((original / 3_600_000_000_000) as i64);
-        let minute = absolute
-            .get(Field::Minute)
-            .unwrap_or((original / 60_000_000_000 % 60) as i64);
-        let second = absolute
-            .get(Field::Second)
-            .unwrap_or((original / 1_000_000_000 % 60) as i64);
-        let fraction = if let Some(microsecond) = absolute.get(Field::Microsecond) {
-            microsecond * 1000 + absolute.get(Field::Nanosecond).unwrap_or(0)
-        } else {
-            (original / 1000 % 1_000_000) as i64 * 1000
-                + absolute
-                    .get(Field::Nanosecond)
-                    .unwrap_or((original % 1000) as i64)
-        };
-        hour * 3_600_000_000_000 + minute * 60_000_000_000 + second * 1_000_000_000 + fraction
-    } else {
-        original as i64
-    };
-    let clock = replaced_clock + sign * value.clock_ns() as i64;
+    let clock = adjusted_clock(value, input.clock_ns, sign);
     let clock_ns = clock.rem_euclid(NS_PER_DAY as i64) as u64;
     let (year, month, day) = apply_date(
         value,

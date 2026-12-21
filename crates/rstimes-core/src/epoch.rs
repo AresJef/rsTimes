@@ -179,10 +179,12 @@ impl NumpyUnit {
     /// The input is an i64 tick times a positive i32 multiplier.
     pub fn split_days(self, ticks: i128) -> (i128, u64) {
         const DAY_NS: i128 = 86_400_000_000_000;
-        let scale = self.average_duration_scale();
-        if self == Self::Week {
-            return (ticks * 7, 0);
+        match self {
+            Self::Day => return (ticks, 0),
+            Self::Week => return (ticks * 7, 0),
+            _ => {}
         }
+        let scale = self.average_duration_scale();
         if scale > DAY_NS {
             let seconds = ticks * (scale / 1_000_000_000);
             return (
@@ -282,6 +284,13 @@ pub fn decode_numpy_ticks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn day_ticks_preserve_wide_signed_counts() {
+        for ticks in [i128::from(i64::MIN) * 2, -1, 0, 1, i128::from(i64::MAX) * 2] {
+            assert_eq!(NumpyUnit::Day.split_days(ticks), (ticks, 0));
+        }
+    }
 
     #[test]
     fn wide_year_overflow_uses_the_native_error_channel() {

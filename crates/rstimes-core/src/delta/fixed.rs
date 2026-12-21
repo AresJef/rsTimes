@@ -12,50 +12,69 @@ const LIMBS: usize = 19;
 const FRACTION_BITS: usize = 1074;
 const SIGNED64_BOUND: f64 = 9_223_372_036_854_775_808.0;
 
-/// A proven integer contribution from an already admitted fractional float.
-/// The binary denominator must divide the significand times the coefficient.
-/// An integral product has magnitude below2^50, so the final f64 multiplication
-/// is exact; a rounded-looking product alone never qualifies this path.
-#[inline]
-pub fn integral_fraction(value: f64, coefficient: u64) -> Option<i64> {
-    debug_assert!(value.is_finite() && value.abs() < 1.0);
-    debug_assert!((1..=604_800_000_000_000).contains(&coefficient));
-    let bits = value.to_bits();
-    let exponent = ((bits >> 52) & 0x7ff) as u32;
-    let significand = (bits & ((1_u64 << 52) - 1)) | if exponent == 0 { 0 } else { 1_u64 << 52 };
-    let denominator = if exponent == 0 { 1074 } else { 1075 - exponent };
-    if denominator > significand.trailing_zeros() + coefficient.trailing_zeros() {
-        return None;
-    }
-    Some((value * coefficient as f64) as i64)
+/// Exact nonintegral terms left after moving whole nanoseconds into the base.
+#[derive(Default)]
+pub enum FixedFractions {
+    /// No fractional contribution.
+    #[default]
+    Empty,
+    /// One exact term or an exactly aligned sum.
+    Compact(BinaryTerm),
+    /// Exponent separation or sum exceeds compact capacity.
+    Wide(Box<FixedNsAccumulator>),
 }
 
-/// Classify the first already-admitted fractional source from one bit decode.
-/// Integral products keep their small exact f64 multiply; a genuine fraction
-/// carries the same significand forward instead of decomposing it again.
-#[inline]
-pub fn first_fraction(value: f64, coefficient: u64) -> (BinaryTerm, bool) {
-    debug_assert!(value.is_finite() && value.abs() < 1.0 && value != 0.0);
-    debug_assert!((1..=604_800_000_000_000).contains(&coefficient));
-    let bits = value.to_bits();
-    let exponent = ((bits >> 52) & 0x7ff) as u32;
-    let significand = (bits & ((1_u64 << 52) - 1)) | if exponent == 0 { 0 } else { 1_u64 << 52 };
-    let denominator = if exponent == 0 { 1074 } else { 1075 - exponent };
-    if denominator <= significand.trailing_zeros() + coefficient.trailing_zeros() {
-        return (
-            BinaryTerm::integer((value * coefficient as f64) as i64),
-            true,
-        );
+impl FixedFractions {
+    /// Validate one complete input before cancellation and accumulate its exact product.
+    pub fn add_float(
+        &mut self,
+        value: f64,
+        coefficient: u64,
+        integer_ns: &mut i128,
+    ) -> Result<(), ValueError> {
+        let term = BinaryTerm::scaled(value, coefficient)?;
+        if term.numerator == 0 {
+            return Ok(());
+        }
+        // Signed64 inputs times at most a week fit in 113 magnitude bits.
+        // A right shift is exact only when all discarded bits are zero.
+        let whole = if term.power >= 0 {
+            term.numerator << term.power
+        } else if term.numerator.trailing_zeros() >= (-term.power) as u32 {
+            term.numerator >> -term.power
+        } else {
+            return self.add_fraction(term);
+        };
+        *integer_ns = integer_ns.checked_add(whole).ok_or(ValueError::Overflow)?;
+        Ok(())
     }
-    // A53-bit significand times the bounded50-bit coefficient fits signed128.
-    let product = (u128::from(significand) * u128::from(coefficient)) as i128;
-    (
-        BinaryTerm {
-            numerator: if bits >> 63 == 0 { product } else { -product },
-            power: -(denominator as i32),
-        },
-        false,
-    )
+
+    fn add_fraction(&mut self, term: BinaryTerm) -> Result<(), ValueError> {
+        match self {
+            Self::Empty => *self = Self::Compact(term),
+            Self::Compact(previous) => {
+                if let Some(sum) = previous.combined(term) {
+                    *previous = sum;
+                } else {
+                    let mut wide = Box::<FixedNsAccumulator>::default();
+                    wide.add_term(*previous)?;
+                    wide.add_term(term)?;
+                    *self = Self::Wide(wide);
+                }
+            }
+            Self::Wide(wide) => wide.add_term(term)?,
+        }
+        Ok(())
+    }
+
+    /// Round once, using the parity of the complete integer base for ties.
+    pub fn finish(self, integer_ns: i128) -> Result<i128, ValueError> {
+        match self {
+            Self::Empty => Ok(integer_ns),
+            Self::Compact(term) => term.rounded(integer_ns),
+            Self::Wide(wide) => wide.rounded(integer_ns),
+        }
+    }
 }
 
 /// One exact dyadic term. Compact sums use checked alignment, with the same
@@ -67,15 +86,6 @@ pub struct BinaryTerm {
 }
 
 impl BinaryTerm {
-    #[inline]
-    /// Wrap an exact integer as a binary fraction.
-    pub fn integer(value: i64) -> Self {
-        Self {
-            numerator: i128::from(value),
-            power: 0,
-        }
-    }
-
     /// Convert a scaled floating-point component into exact binary parts.
     pub fn scaled(value: f64, coefficient: u64) -> Result<Self, ValueError> {
         let (product, power, negative) = scaled_parts(value, coefficient)?;
@@ -349,19 +359,63 @@ mod tests {
     use super::*;
 
     #[test]
-    fn integral_fraction_requires_exact_binary_divisibility() {
-        assert_eq!(integral_fraction(0.5, 1_000_000_000), Some(500_000_000));
-        assert_eq!(integral_fraction(-0.125, 1000), Some(-125));
-        assert_eq!(integral_fraction(0.5, 1), None);
-        assert_eq!(integral_fraction(0.1, 1_000_000_000), None);
+    fn exact_products_and_fractional_ties() {
+        fn sum(inputs: &[(f64, u64)]) -> Result<i128, ValueError> {
+            let mut fractions = FixedFractions::default();
+            let mut base = 0;
+            for &(value, scale) in inputs {
+                fractions.add_float(value, scale, &mut base)?;
+            }
+            fractions.finish(base)
+        }
+        let second = 1_000_000_000;
+        let tiny = f64::from_bits(1);
+        assert_eq!(sum(&[(0.125, 1000), (0.5, 1)]), Ok(126));
+        assert_eq!(sum(&[(tiny, second), (0.5, 1)]), Ok(1));
+        assert_eq!(sum(&[(-tiny, second), (0.5, 1)]), Ok(0));
+        assert_eq!(sum(&[(1.5, second), (-1500., 1_000_000), (-0.5, 1)]), Ok(0));
+        assert_eq!(sum(&[(-SIGNED64_BOUND, 1)]), Ok(i128::from(i64::MIN)));
         assert_eq!(
-            integral_fraction(f64::from_bits(0.5_f64.to_bits() + 1), 1_000_000_000),
-            None
+            sum(&[(SIGNED64_BOUND, 1), (-SIGNED64_BOUND, 1)]),
+            Err(ValueError::Overflow)
         );
-        assert_eq!(
-            integral_fraction(f64::from_bits(1), 604_800_000_000_000),
-            None
-        );
+        let large = (1_i128 << 53) - 1;
+        assert_eq!(sum(&[(large as f64, second)]), Ok(large * 1_000_000_000));
+        assert_eq!(sum(&[(-0.0, second)]), Ok(0));
+        assert_eq!(sum(&[(f64::NAN, 1)]), Err(ValueError::NotANumber));
+        for sign in [-1., 1.] {
+            assert_eq!(sum(&[(sign * f64::INFINITY, 1)]), Err(ValueError::Overflow));
+            assert_eq!(
+                sum(&[
+                    (large as f64, second),
+                    (-(large as f64), second),
+                    (1.5 * sign, 1)
+                ]),
+                Ok(2 * sign as i128)
+            );
+            assert_eq!(sum(&[(2.5 * sign, 1)]), Ok(2 * sign as i128));
+        }
+    }
+
+    #[test]
+    fn only_exact_products_enter_the_integer_base() {
+        for (number, scale, expected) in [
+            (0.5, 1_000_000_000, Some(500_000_000)),
+            (-0.125, 1000, Some(-125)),
+            (0.5, 1, None),
+            (0.1, 1_000_000_000, None),
+            (0.5_f64.next_up(), 1_000_000_000, None),
+            (f64::from_bits(1), 604_800_000_000_000, None),
+        ] {
+            let mut fractions = FixedFractions::default();
+            let mut base = 0;
+            fractions.add_float(number, scale, &mut base).unwrap();
+            assert_eq!(
+                matches!(fractions, FixedFractions::Empty),
+                expected.is_some()
+            );
+            assert_eq!(base, expected.unwrap_or(0));
+        }
     }
 
     #[test]

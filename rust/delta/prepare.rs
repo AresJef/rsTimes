@@ -1,6 +1,6 @@
 //! One-time public/source numeric preparation for the exact Delta value.
 
-use super::fixed::{BinaryTerm, FixedNsAccumulator, first_fraction, integral_fraction};
+use super::fixed;
 use super::value::{AbsoluteField, AbsoluteFields, DeltaValue, ValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -80,91 +80,22 @@ fn parameter_index(name: &str) -> Option<usize> {
     })
 }
 
-/// Common dyadic sums stay compact; widely separated exponents retain the
-/// bounded exact accumulator. Both representations round only once at finish.
+/// Carry whole nanoseconds alongside the core sum across dateutil's field reader.
 #[derive(Default)]
-pub(crate) struct FixedFractions {
-    state: FractionState,
+pub(crate) struct FixedInputs {
+    integer_ns: i128,
+    fractions: fixed::FixedFractions,
 }
 
-#[derive(Default)]
-enum FractionState {
-    #[default]
-    Empty,
-    Single(BinaryTerm),
-    Compact(BinaryTerm),
-    Wide(Box<FixedNsAccumulator>),
-}
+pub(crate) use FixedInputs as FixedFractions;
 
-impl FractionState {
-    #[inline]
-    fn combine(left: BinaryTerm, right: BinaryTerm) -> Result<Self, ValueError> {
-        if let Some(sum) = left.combined(right) {
-            Ok(Self::Compact(sum))
-        } else {
-            Self::wide_pair(left, right)
-        }
+impl FixedInputs {
+    fn is_empty(&self) -> bool {
+        self.integer_ns == 0 && matches!(self.fractions, fixed::FixedFractions::Empty)
     }
 
-    #[cold]
-    #[inline(never)]
-    fn wide_pair(left: BinaryTerm, right: BinaryTerm) -> Result<Self, ValueError> {
-        let mut wide = Box::new(FixedNsAccumulator::new());
-        wide.add_term(left)?;
-        wide.add_term(right)?;
-        Ok(Self::Wide(wide))
-    }
-}
-
-impl FixedFractions {
-    #[inline]
-    fn add(&mut self, number: f64, coefficient: u64) -> Result<(), ValueError> {
-        if number == 0.0 {
-            return Ok(());
-        }
-        let term = || {
-            integral_fraction(number, coefficient).map_or_else(
-                || BinaryTerm::scaled(number, coefficient),
-                |value| Ok(BinaryTerm::integer(value)),
-            )
-        };
-        match &mut self.state {
-            FractionState::Empty => {
-                let (term, integral) = first_fraction(number, coefficient);
-                self.state = if integral {
-                    FractionState::Compact(term)
-                } else {
-                    FractionState::Single(term)
-                };
-            }
-            FractionState::Single(old) => {
-                // The first source was decoded once at admission. A second
-                // nonintegral term uses the same checked compact/wide sum.
-                self.state =
-                    FractionState::combine(*old, BinaryTerm::scaled(number, coefficient)?)?;
-            }
-            FractionState::Compact(old) => {
-                self.state = FractionState::combine(*old, term()?)?;
-            }
-            FractionState::Wide(wide) => {
-                if let Some(value) = integral_fraction(number, coefficient) {
-                    wide.add_term(BinaryTerm::integer(value))?;
-                } else {
-                    wide.add(number, coefficient)?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    #[inline]
-    fn finish(self, integer_ns: i128) -> Result<i128, ValueError> {
-        match self.state {
-            FractionState::Empty => Ok(integer_ns),
-            FractionState::Single(term) => term.rounded(integer_ns),
-            FractionState::Compact(term) => term.rounded(integer_ns),
-            FractionState::Wide(wide) => wide.rounded(integer_ns),
-        }
+    fn finish(self, base: i128) -> Result<i128, ValueError> {
+        self.fractions.finish(base + self.integer_ns)
     }
 }
 
@@ -202,19 +133,12 @@ fn coefficient(index: usize) -> Option<u64> {
 /// the public constructor rejects bool before calling this helper.
 #[inline]
 fn floating_input(number: f64, coefficient: u64, fraction: &mut FixedFractions) -> PyResult<i64> {
-    if number.is_nan() {
-        return Err(python_error(ValueError::NotANumber));
-    }
-    if !number.is_finite()
-        || !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&number)
-    {
-        return Err(python_error(ValueError::Overflow));
-    }
-    let whole = number.trunc();
     fraction
-        .add(number - whole, coefficient)
+        .fractions
+        .add_float(number, coefficient, &mut fraction.integer_ns)
         .map_err(python_error)?;
-    Ok(whole as i64)
+    // The entire scaled value is already accounted for, including its whole part.
+    Ok(0)
 }
 
 /// Qualify foreign numeric types before the shared primitive float reader.
@@ -345,10 +269,8 @@ fn single_primitive(value: &Bound<'_, PyAny>, index: usize) -> Option<PyResult<D
     {
         return Some((|| {
             let mut fraction = FixedFractions::default();
-            let number = floating_input(float.value(), scale, &mut fraction)?;
-            let ns = fraction
-                .finish(i128::from(number) * i128::from(scale))
-                .map_err(python_error)?;
+            floating_input(float.value(), scale, &mut fraction)?;
+            let ns = fraction.finish(0).map_err(python_error)?;
             DeltaValue::from_totals(0, ns, AbsoluteFields::EMPTY).map_err(python_error)
         })());
     }
@@ -379,7 +301,7 @@ fn single_input(value: &Bound<'_, PyAny>, index: usize) -> PyResult<DeltaValue> 
     if index >= 10 && index != 19 && number == -1 {
         return Ok(DeltaValue::ZERO);
     }
-    if matches!(fraction.state, FractionState::Empty) {
+    if fraction.is_empty() {
         return single_integer(index, number);
     }
     let mut components = Components::default();
@@ -421,7 +343,7 @@ impl Components {
                     };
                     // Binding proved each public role unique. These lanes have
                     // never been written; microsecond aliases finish together.
-                    self.absolute.insert(field, number)?;
+                    self.absolute.set(field, Some(number))?;
                 }
             }
             _ => unreachable!("validated public or relativedelta role"),
@@ -436,10 +358,9 @@ impl Components {
         });
         if let Some(microsecond) = microsecond {
             self.absolute
-                .insert(AbsoluteField::Microsecond, microsecond)?;
+                .set(AbsoluteField::Microsecond, Some(microsecond))?;
         }
-        if self.months == 0 && self.fixed_ns == 0 && matches!(fraction.state, FractionState::Empty)
-        {
+        if self.months == 0 && self.fixed_ns == 0 && fraction.is_empty() {
             // The lanes are validated above; no relative quantity remains to
             // normalize. Explicit zero absolute clock selections stay present.
             return Ok(DeltaValue::ZERO.with_absolute(self.absolute));
@@ -708,9 +629,12 @@ mod tests {
                 for c in fractions {
                     for base in [-1001, -1, 0, 1, 1001] {
                         let mut prepared = FixedFractions::default();
-                        let mut exact = FixedNsAccumulator::new();
+                        let mut exact = fixed::FixedNsAccumulator::new();
                         for (number, coefficient) in [(a, 1_000_000_000), (b, 1000), (c, 1)] {
-                            prepared.add(number, coefficient).unwrap();
+                            prepared
+                                .fractions
+                                .add_float(number, coefficient, &mut prepared.integer_ns)
+                                .unwrap();
                             exact.add(number, coefficient).unwrap();
                         }
                         assert_eq!(
