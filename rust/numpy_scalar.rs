@@ -284,6 +284,25 @@ pub(crate) enum DeltaScalar {
     },
 }
 
+pub(crate) enum ExactDeltaScalar {
+    Matched(DeltaScalar),
+    RejectedDate,
+    NotExact,
+}
+
+/// Reject exact dates before decoding NaT or units, without entering subclass dispatch.
+#[inline]
+pub(crate) fn classify_exact_delta_scalar(
+    value: &Bound<'_, PyAny>,
+    accepts_date: bool,
+) -> PyResult<ExactDeltaScalar> {
+    match ExactTypes::prepare(value.py())?.read(value, true, true, false) {
+        None => Ok(ExactDeltaScalar::NotExact),
+        Some(raw) if raw.datetime && !accepts_date => Ok(ExactDeltaScalar::RejectedDate),
+        Some(raw) => Ok(ExactDeltaScalar::Matched(raw.delta()?)),
+    }
+}
+
 /// Resolve disjoint exact NumPy scalars before an unrelated Python type lookup.
 /// Keep the general bulk/subclass route unchanged; both paths use the same
 /// retained real types and the one validated scalar decoder.

@@ -3,6 +3,7 @@
 //! and final date/datetime/column precision. No legacy packed-us representation.
 
 pub(crate) use crate::numeric::index_integer;
+use crate::numpy_scalar::ExactDeltaScalar;
 use core::fmt::{self, Write};
 use pyo3::prelude::*;
 use pyo3::types::{
@@ -163,11 +164,12 @@ impl Delta {
         // Direct methods and inherited slots can bypass the exact Delta slot.
         // An exact NumPy scalar cannot also be a relativedelta, even when the
         // operation rejects dates. Keep subclass precedence in the fallback.
-        if let Some(types) = crate::numpy_scalar::ExactTypes::for_value(other)? {
-            return match types.delta_scalar(other, accepts_date)? {
-                Some(value) => self.apply_numpy(py, value, subtract, reverse, false),
-                None => Ok(py.NotImplemented().into_bound(py)),
-            };
+        match crate::numpy_scalar::classify_exact_delta_scalar(other, accepts_date)? {
+            ExactDeltaScalar::Matched(value) => {
+                return self.apply_numpy(py, value, subtract, reverse, false);
+            }
+            ExactDeltaScalar::RejectedDate => return Ok(py.NotImplemented().into_bound(py)),
+            ExactDeltaScalar::NotExact => {}
         }
         if crate::interop::is_relativedelta(other)? {
             return Bound::new(

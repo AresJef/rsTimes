@@ -473,16 +473,16 @@ fn bind<'py>(
 /// Fold dateutil's once-read units after resolving its calendar selection rules.
 pub(crate) fn normalize_relative_fields(
     [years, months, days, hours, minutes, seconds, micros]: [i64; 7],
-    selections: [Option<i64>; 8],
+    selections: &[Option<i64>; 8],
     fraction: FixedFractions,
 ) -> PyResult<DeltaValue> {
     let months = i128::from(years) * 12 + i128::from(months);
     let seconds = ((i128::from(days) * 24 + i128::from(hours)) * 60 + i128::from(minutes)) * 60
         + i128::from(seconds);
     let mut absolute = AbsoluteFields::EMPTY;
-    for (field, number) in AbsoluteField::ALL.into_iter().zip(selections) {
-        if number.is_some() {
-            absolute.set(field, number).map_err(python_error)?;
+    for (&field, &number) in AbsoluteField::ALL[..8].iter().zip(selections.iter()) {
+        if let Some(value) = number {
+            absolute.set(field, Some(value)).map_err(python_error)?;
         }
     }
     let fixed_ns = fraction

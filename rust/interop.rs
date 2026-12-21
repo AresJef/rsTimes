@@ -1648,7 +1648,7 @@ fn read_raw_relative_fields(
     // Clock conversion callbacks can mutate both rules after their initial check.
     check_relative_rules(source, keys[10].bind(py), keys[15].bind(py))?;
     interpret_relative_absolute(&mut relative, &mut absolute)?;
-    crate::delta::normalize_relative_fields(relative, absolute, fraction)
+    crate::delta::normalize_relative_fields(relative, &absolute, fraction)
 }
 
 /// Fold dateutil's out-of-range selections only after all live callbacks.
