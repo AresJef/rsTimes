@@ -332,12 +332,35 @@ pub(crate) fn apply_delta_date<'py>(
             .map_err(crate::error_context::overflow)?;
         return native_datetime(py, output).map(Bound::into_any);
     }
-    let result = crate::civil::apply(fields, input.civil()?, sign)
-        .map_err(crate::error_context::overflow)?;
+    let civil = input.civil()?;
     if date_only {
-        let year = i32::try_from(result.year).map_err(|_| overflow())?;
-        return PyDate::new(py, year, result.month, result.day).map(Bound::into_any);
+        debug_assert_eq!(civil.clock_ns, 0);
+        let (year, month, day) =
+            crate::civil::apply_midnight(fields, (civil.year, civil.month, civil.day), sign)
+                .map_err(crate::error_context::overflow)?;
+        let year = i64::try_from(year).map_err(|_| {
+            crate::error_context::overflow("integer overflow in Delta date arithmetic")
+        })?;
+        let year = i32::try_from(year).map_err(|_| overflow())?;
+        return PyDate::new(py, year, month, day).map(Bound::into_any);
     }
+    if civil.clock_ns == 0 {
+        // DateSource::civil already checked the source year against 1..=9999.
+        let parts = [
+            civil.year as i64,
+            i64::from(civil.month),
+            i64::from(civil.day),
+            0,
+            0,
+            0,
+            0,
+        ];
+        let (output, _) = crate::calendar::apply_datetime(fields, parts, sign)
+            .map_err(crate::error_context::overflow)?;
+        return native_datetime(py, output).map(Bound::into_any);
+    }
+    let result =
+        crate::civil::apply(fields, civil, sign).map_err(crate::error_context::overflow)?;
     let parts =
         crate::civil::project_microseconds(result).map_err(crate::error_context::overflow)?;
     native_datetime(py, parts).map(Bound::into_any)

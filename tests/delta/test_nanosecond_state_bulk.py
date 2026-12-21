@@ -241,3 +241,36 @@ def test_batch_rechecks_live_list_after_growth_and_truncation():
     values = [date(2024, 2, 28), Grow(), timedelta(days=1)]
     assert step.apply_many(values) == [date(2024, 2, 29), "grew", Delta(days=2), "cleared"]
     assert values == []
+
+
+@pytest.mark.parametrize("unit", ["Y", "M", "W", "D", "2D"])
+@pytest.mark.parametrize("operation", [
+    lambda x, d: x + d,
+    lambda x, d: d + x,
+    lambda x, d: d.apply_many([x]),
+    lambda x, d: d.__radd__(x),
+    lambda x, d: x - (-d),
+], ids=["left", "right", "batch", "explicit", "subtract"])
+@pytest.mark.parametrize("years, days, stage", [
+    (2**63 - 1, 0, "Delta date arithmetic"),
+    # Offset the positive source year to cross the negative limit as well.
+    (-(2**63 - 1), -800_000, "Delta date arithmetic"),
+    (2**31, 0, "NumPy scalar conversion"),
+    (-(2**31 + 1), -800_000, "NumPy scalar conversion"),
+])
+def test_numpy_coarse_overflow_stage(unit, operation, years, days, stage):
+    value = np.datetime64(0, unit)
+    delta = Delta(years=years, days=days)
+    with pytest.raises(OverflowError, match=rf"integer overflow in {stage}$"):
+        operation(value, delta)
+
+
+@pytest.mark.parametrize("unit", ["Y", "M", "W", "D", "2D"])
+def test_numpy_coarse_wide_year_cancellation(unit):
+    value = np.datetime64(0, unit)
+    cycles = 100_000_000
+    delta = Delta(years=400 * cycles, days=-146_097 * cycles)
+    assert value + delta == date(1970, 1, 1)
+    assert delta.apply_many([value]) == [date(1970, 1, 1)]
+    assert delta + value == datetime(1970, 1, 1)
+    assert delta.__radd__(value) == datetime(1970, 1, 1)
