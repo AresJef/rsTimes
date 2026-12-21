@@ -125,6 +125,12 @@ pub struct Delta {
 }
 
 impl Delta {
+    /// CPython reserves -1 for errors, so it alone denotes an empty cache.
+    #[inline(always)]
+    pub(crate) fn cached_hash(&self) -> isize {
+        self.hash_code.load(Ordering::Relaxed)
+    }
+
     fn binary_op<'py>(
         &self,
         other: &Bound<'py, PyAny>,
@@ -785,7 +791,7 @@ impl Delta {
     ///     Integer hash value for dictionary keys and set membership.
     #[inline]
     pub(crate) fn __hash__(&self) -> isize {
-        let cached = self.hash_code.load(Ordering::Relaxed);
+        let cached = self.cached_hash();
         if cached != -1 {
             return cached;
         }

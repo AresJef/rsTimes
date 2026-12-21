@@ -344,7 +344,7 @@ pub fn apply(
         ];
         return Ok((result, result == input));
     }
-    PreparedDelta::new(*value, sign)?.apply(input)
+    DeltaPath::classify(value, sign)?.apply(value, sign, input)
 }
 
 /// Immutable datetime operation. The direction is shared by every narrow and wide path.
@@ -370,6 +370,22 @@ enum DeltaPath {
 impl PreparedDelta {
     /// Prepare addition (+1) or subtraction (-1) once for valid datetime fields.
     pub fn new(value: DeltaValue, sign: i64) -> Result<Self, &'static str> {
+        let path = DeltaPath::classify(&value, sign)?;
+        Ok(Self { value, sign, path })
+    }
+
+    /// Apply to valid Gregorian datetime parts and report whether they are unchanged.
+    #[inline]
+    pub fn apply(&self, input: [i64; 7]) -> Result<([i64; 7], bool), &'static str> {
+        self.path.apply(&self.value, self.sign, input)
+    }
+}
+
+impl DeltaPath {
+    // Keep the single-use classification local to the caller. Only a batch
+    // retains an owned DeltaValue and its direction across multiple rows.
+    #[inline(always)]
+    fn classify(value: &DeltaValue, sign: i64) -> Result<Self, &'static str> {
         if !matches!(sign, -1 | 1) {
             return Err(OVERFLOW);
         }
@@ -390,7 +406,7 @@ impl PreparedDelta {
             DeltaPath::General
         } else if clock.is_multiple_of(3_600_000_000_000) {
             let relative_date = if absolute.is_empty() {
-                crate::civil::RelativeDateMove::prepare(&value, sign)
+                crate::civil::RelativeDateMove::prepare(value, sign)
             } else {
                 None
             };
@@ -403,62 +419,80 @@ impl PreparedDelta {
         } else {
             DeltaPath::General
         };
-        Ok(Self { value, sign, path })
+        Ok(path)
     }
 
-    /// Apply to valid Gregorian datetime parts and report whether they are unchanged.
-    pub fn apply(&self, input: [i64; 7]) -> Result<([i64; 7], bool), &'static str> {
-        let value = &self.value;
-        let sign = self.sign;
-        let mut result = input;
-        match self.path {
-            DeltaPath::Identity => return Ok((input, true)),
+    #[inline(always)]
+    fn apply(
+        self,
+        value: &DeltaValue,
+        sign: i64,
+        input: [i64; 7],
+    ) -> Result<([i64; 7], bool), &'static str> {
+        match self {
+            DeltaPath::Identity => Ok((input, true)),
             DeltaPath::SmallDays => {
                 let date = shift_small_days(input[0], input[1], input[2], sign * value.days)?;
-                result[..3].copy_from_slice(&date);
+                let unchanged = date == [input[0], input[1], input[2]];
+                Ok((
+                    [
+                        date[0], date[1], date[2], input[3], input[4], input[5], input[6],
+                    ],
+                    unchanged,
+                ))
             }
             DeltaPath::WholeHour {
                 hours,
                 relative_date,
-            } => {
-                if let Some(movement) = relative_date {
-                    return apply_relative_hours(value, input, sign, hours, movement);
-                }
-                return apply_hours(value, input, sign, true, hours);
-            }
+            } => apply_whole_hours(value, input, sign, hours, relative_date),
             DeltaPath::WholeSecond(seconds) => {
-                let clock = input[3] * 3600 + input[4] * 60 + input[5] + seconds;
-                let (year, month, day) = crate::civil::apply_date(
-                    value,
-                    (i128::from(input[0]), input[1] as u8, input[2] as u8),
-                    sign,
-                    clock.div_euclid(86_400),
-                )?;
-                let clock = clock.rem_euclid(86_400);
-                result = [
-                    i64::try_from(year).map_err(|_| OVERFLOW)?,
-                    i64::from(month),
-                    i64::from(day),
-                    clock / 3600,
-                    clock / 60 % 60,
-                    clock % 60,
-                    input[6],
-                ];
+                let result = apply_seconds(value, input, sign, seconds)?;
+                Ok((result, result == input))
             }
             DeltaPath::General => {
-                let civil = crate::civil::CivilNs {
-                    year: i128::from(input[0]),
-                    month: input[1] as u8,
-                    day: input[2] as u8,
-                    clock_ns: ((input[3] * 3600 + input[4] * 60 + input[5]) * 1_000_000_000
-                        + input[6] * 1000) as u64,
-                };
-                result =
-                    crate::civil::project_microseconds(crate::civil::apply(value, civil, sign)?)?;
+                let result = apply_general(value, input, sign)?;
+                Ok((result, result == input))
             }
         }
-        Ok((result, result == input))
     }
+}
+
+#[inline(never)]
+fn apply_seconds(
+    value: &DeltaValue,
+    input: [i64; 7],
+    sign: i64,
+    seconds: i64,
+) -> Result<[i64; 7], &'static str> {
+    let clock = input[3] * 3600 + input[4] * 60 + input[5] + seconds;
+    let [year, month, day] = resolve_date(
+        value,
+        [input[0], input[1], input[2]],
+        sign,
+        clock.div_euclid(86_400),
+    )?;
+    let clock = clock.rem_euclid(86_400);
+    Ok([
+        year,
+        month,
+        day,
+        clock / 3600,
+        clock / 60 % 60,
+        clock % 60,
+        input[6],
+    ])
+}
+
+#[inline(never)]
+fn apply_general(value: &DeltaValue, input: [i64; 7], sign: i64) -> Result<[i64; 7], &'static str> {
+    let civil = crate::civil::CivilNs {
+        year: i128::from(input[0]),
+        month: input[1] as u8,
+        day: input[2] as u8,
+        clock_ns: ((input[3] * 3600 + input[4] * 60 + input[5]) * 1_000_000_000 + input[6] * 1000)
+            as u64,
+    };
+    crate::civil::project_microseconds(crate::civil::apply(value, civil, sign)?)
 }
 
 /// Prepare the nonzero whole-hour component of an immutable batch snapshot.
@@ -484,26 +518,62 @@ pub fn apply_prepared_relative_hours(
     hours: i64,
     movement: crate::civil::RelativeDateMove,
 ) -> Result<([i64; 7], bool), &'static str> {
-    apply_relative_hours(value, input, 1, hours, movement)
+    apply_whole_hours(value, input, 1, hours, Some(movement))
 }
 
-#[inline]
-fn apply_relative_hours(
+// Both hours are canonical (0..=23), so the sum lies in -23..=46.
+#[inline(always)]
+fn hour_carry(hour: i64) -> (i64, i64) {
+    if hour >= 24 {
+        (hour - 24, 1)
+    } else if hour < 0 {
+        (hour + 24, -1)
+    } else {
+        (hour, 0)
+    }
+}
+
+#[inline(always)]
+fn apply_whole_hours(
     value: &DeltaValue,
     input: [i64; 7],
     sign: i64,
     hours: i64,
-    movement: crate::civil::RelativeDateMove,
+    movement: Option<crate::civil::RelativeDateMove>,
 ) -> Result<([i64; 7], bool), &'static str> {
-    let hour = input[3] + sign * hours;
-    let carry = hour.div_euclid(24);
-    if let Some(date) = movement.apply([input[0], input[1], input[2]], carry) {
-        let mut result = input;
-        result[..3].copy_from_slice(&date);
-        result[3] = hour.rem_euclid(24);
-        return Ok((result, result == input));
-    }
-    apply_hours(value, input, sign, true, hours)
+    let (hour, carry) = hour_carry(input[3] + sign * hours);
+    let date = [input[0], input[1], input[2]];
+    let shifted = match movement.and_then(|relative| relative.apply(date, carry)) {
+        Some(result) => result,
+        None => resolve_date(value, date, sign, carry)?,
+    };
+    let unchanged = hour == input[3] && shifted == date;
+    Ok((
+        [
+            shifted[0], shifted[1], shifted[2], hour, input[4], input[5], input[6],
+        ],
+        unchanged,
+    ))
+}
+
+#[inline(never)]
+fn resolve_date(
+    value: &DeltaValue,
+    date: [i64; 3],
+    sign: i64,
+    carry: i64,
+) -> Result<[i64; 3], &'static str> {
+    let (year, month, day) = crate::civil::apply_date(
+        value,
+        (i128::from(date[0]), date[1] as u8, date[2] as u8),
+        sign,
+        carry,
+    )?;
+    Ok([
+        i64::try_from(year).map_err(|_| OVERFLOW)?,
+        i64::from(month),
+        i64::from(day),
+    ])
 }
 
 /// Apply a proven whole-hour clock without decoding the same Delta per row.
@@ -520,37 +590,129 @@ pub fn apply_hours(
     datetime: bool,
     hours: i64,
 ) -> Result<([i64; 7], bool), &'static str> {
-    // Whole hours leave all lower fields unchanged. Use the same wide date
-    // resolver; no coarser stored model or early precision projection is used.
-    let mut hour = if datetime { input[3] } else { 0 } + sign * hours;
-    let carry = if hour >= 24 {
-        hour -= 24;
-        1
-    } else if hour < 0 {
-        hour += 24;
-        -1
-    } else {
-        0
-    };
-    let (year, month, day) = crate::civil::apply_date(
+    if datetime {
+        return apply_whole_hours(value, input, sign, hours, None);
+    }
+    let (_, carry) = hour_carry(sign * hours);
+    let mut result = input;
+    result[..3].copy_from_slice(&resolve_date(
         value,
-        (i128::from(input[0]), input[1] as u8, input[2] as u8),
+        [input[0], input[1], input[2]],
         sign,
         carry,
-    )?;
-    let mut result = input;
-    result[0] = i64::try_from(year).map_err(|_| OVERFLOW)?;
-    result[1] = i64::from(month);
-    result[2] = i64::from(day);
-    if datetime {
-        result[3] = hour;
-    }
+    )?);
     Ok((result, result == input))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_and_prepared_datetime_boundaries() {
+        use crate::delta::value::{AbsoluteField, AbsoluteFields, NS_PER_DAY};
+        const HOUR: i128 = 3_600_000_000_000;
+        let check = |value: DeltaValue, sign, input, expected| {
+            let outcome = Ok((expected, expected == input));
+            assert_eq!(apply(&value, input, sign, true), outcome);
+            assert_eq!(
+                PreparedDelta::new(value, sign).unwrap().apply(input),
+                outcome
+            );
+        };
+        let delta =
+            |months, ns| DeltaValue::from_totals(months, ns, AbsoluteFields::EMPTY).unwrap();
+        let midnight = [2024, 3, 1, 0, 0, 0, 0];
+        check(DeltaValue::ZERO, 1, midnight, midnight);
+        check(delta(0, HOUR), -1, midnight, [2024, 2, 29, 23, 0, 0, 0]);
+        check(
+            delta(1, 2 * HOUR),
+            1,
+            [2024, 1, 31, 23, 2, 3, 4],
+            [2024, 3, 1, 1, 2, 3, 4],
+        );
+        check(
+            delta(0, 27 * NS_PER_DAY + HOUR),
+            1,
+            [2024, 2, 1, 23, 0, 0, 0],
+            [2024, 2, 29, 0, 0, 0, 0],
+        );
+        check(
+            delta(0, 27 * NS_PER_DAY + HOUR),
+            -1,
+            midnight,
+            [2024, 2, 2, 23, 0, 0, 0],
+        );
+        check(
+            delta(0, 28 * NS_PER_DAY),
+            1,
+            midnight,
+            [2024, 3, 29, 0, 0, 0, 0],
+        );
+        check(
+            delta(0, 27 * NS_PER_DAY),
+            -1,
+            midnight,
+            [2024, 2, 3, 0, 0, 0, 0],
+        );
+        check(
+            delta(0, 1_000_000_000),
+            -1,
+            midnight,
+            [2024, 2, 29, 23, 59, 59, 0],
+        );
+        check(delta(0, 500), 1, midnight, midnight);
+        check(delta(0, 1500), 1, midnight, [2024, 3, 1, 0, 0, 0, 2]);
+        check(
+            delta(0, 501),
+            1,
+            [9999, 12, 31, 23, 59, 59, 999_999],
+            [10000, 1, 1, 0, 0, 0, 0],
+        );
+        let mut absolute = delta(0, HOUR);
+        absolute
+            .set_absolute_field(AbsoluteField::Weekday, Some(0))
+            .unwrap();
+        check(absolute, 1, midnight, [2024, 2, 26, 1, 0, 0, 0]);
+        absolute
+            .set_absolute_field(AbsoluteField::Hour, Some(0))
+            .unwrap();
+        check(
+            absolute,
+            1,
+            [2024, 3, 1, 12, 0, 0, 0],
+            [2024, 2, 26, 1, 0, 0, 0],
+        );
+        assert_eq!(
+            apply(&delta(0, HOUR), midnight, -1, false).unwrap().0,
+            [2024, 2, 29, 0, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn whole_hour_wide_year_cancellation_and_overflow() {
+        use crate::delta::value::AbsoluteFields;
+        let minimum = DeltaValue::from_canonical(i64::MIN, 0, 0, 0, AbsoluteFields::EMPTY);
+        let source = [i64::MIN, 1, 1, 0, 0, 0, 0];
+        let expected = Ok(([0, 1, 1, 0, 0, 0, 0], false));
+        let prepared = PreparedDelta::new(minimum, -1).unwrap();
+        assert_eq!(apply(&minimum, source, -1, true), expected);
+        assert_eq!(prepared.apply(source), expected);
+        let ordinary = [2024, 1, 1, 0, 0, 0, 0];
+        assert_eq!(apply(&minimum, ordinary, -1, true), Err(OVERFLOW));
+        assert_eq!(prepared.apply(ordinary), Err(OVERFLOW));
+        let days = DeltaValue::from_canonical(0, 0, i64::MIN, 0, AbsoluteFields::EMPTY);
+        let forward = apply(&days, ordinary, -1, true).unwrap().0;
+        assert!(forward[0] > 9999);
+        assert_eq!(
+            PreparedDelta::new(days, 1)
+                .unwrap()
+                .apply(forward)
+                .unwrap()
+                .0,
+            ordinary
+        );
+    }
 
     #[test]
     fn prepared_subtraction_keeps_direction_across_fallback() {

@@ -12,40 +12,55 @@ use pyo3::types::{
     PyTimeAccess, PyTuple, PyType, PyTzInfoAccess,
 };
 
-#[inline]
+#[inline(always)]
 fn datetime_api(py: Python<'_>) -> PyResult<&ffi::PyDateTime_CAPI> {
     // SAFETY: the imported capsule owns the table for this interpreter.
     unsafe { ffi::PyDateTimeAPI().as_ref() }.ok_or_else(|| crate::error_context::fetch(py))
 }
 
-#[inline]
+#[inline(always)]
 pub(crate) fn datetime_type_ptr(py: Python<'_>) -> PyResult<*mut ffi::PyTypeObject> {
     Ok(datetime_api(py)?.DateTimeType)
 }
 
-#[inline]
+#[inline(always)]
 pub(crate) fn new_datetime_with_fold<'py>(
     py: Python<'py>,
     fields: [i32; 7],
     tz: Option<&Bound<'py, PyAny>>,
     fold: i32,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let api = datetime_api(py)?;
     // SAFETY: the builtin class has exactly the layout initialized by the SDK.
-    unsafe { allocate_datetime(py, fields, tz, fold, datetime_type_ptr(py)?) }
+    unsafe { allocate_with_api(py, api, fields, tz, fold, api.DateTimeType) }
 }
 
 /// # Safety
 /// The class must be datetime or the registered ordinary Pydt type with no
 /// additional native payload requiring a subclass-specific constructor.
-#[inline]
+#[inline(always)]
 pub(crate) unsafe fn allocate_datetime<'py>(
     py: Python<'py>,
+    fields: [i32; 7],
+    tz: Option<&Bound<'py, PyAny>>,
+    fold: i32,
+    class: *mut ffi::PyTypeObject,
+) -> PyResult<Bound<'py, PyAny>> {
+    // SAFETY: the caller proves the layout for the current interpreter.
+    unsafe { allocate_with_api(py, datetime_api(py)?, fields, tz, fold, class) }
+}
+
+/// # Safety
+/// The class must have the SDK datetime layout required by allocate_datetime.
+#[inline(always)]
+unsafe fn allocate_with_api<'py>(
+    py: Python<'py>,
+    api: &ffi::PyDateTime_CAPI,
     [year, month, day, hour, minute, second, us]: [i32; 7],
     tz: Option<&Bound<'py, PyAny>>,
     fold: i32,
     class: *mut ffi::PyTypeObject,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let api = datetime_api(py)?;
     // SAFETY: the caller proves the layout. The checked constructor retains
     // the live timezone and returns a new reference or a Python exception.
     unsafe {
@@ -955,6 +970,46 @@ pub(crate) fn apply_datetime<'py>(
     apply_datetime_fields(&delta.native_value(), false, other, dt, sign)
 }
 
+#[inline(always)]
+fn date_result(
+    fields: &crate::delta::value::DeltaValue,
+    date: &Bound<'_, PyDate>,
+    sign: i64,
+) -> PyResult<([i64; 7], bool)> {
+    let parts = [
+        i64::from(date.get_year()),
+        i64::from(date.get_month()),
+        i64::from(date.get_day()),
+        0,
+        0,
+        0,
+        0,
+    ];
+    crate::calendar::apply(fields, parts, sign, false).map_err(crate::error_context::overflow)
+}
+
+/// Apply a single exact date using the same SDK table that proved its type.
+#[inline(always)]
+pub(crate) fn apply_builtin_date_fields<'py>(
+    api: &ffi::PyDateTime_CAPI,
+    fields: &crate::delta::value::DeltaValue,
+    date: &Bound<'py, PyDate>,
+    sign: i64,
+) -> PyResult<Bound<'py, PyAny>> {
+    let (result, unchanged) = date_result(fields, date, sign)?;
+    if unchanged {
+        return Ok(date.clone().into_any());
+    }
+    let year = i32::try_from(result[0])
+        .map_err(|_| crate::error_context::overflow("integer overflow in Delta date arithmetic"))?;
+    // SAFETY: the current interpreter's SDK owns the ready builtin date type.
+    // The checked constructor returns a new reference or sets an exception.
+    unsafe {
+        let ptr = (api.Date_FromDate)(year, result[1] as i32, result[2] as i32, api.DateType);
+        Bound::from_owned_ptr_or_err(date.py(), ptr)
+    }
+}
+
 /// Apply an already captured Delta value through the same checked date kernel.
 ///
 /// # Preconditions
@@ -978,20 +1033,65 @@ pub(crate) fn apply_datetime_fields<'py>(
     }
 }
 
-/// Apply a batch item whose exact builtin datetime type was already proved.
-/// # Preconditions
-/// other and dt refer to the same exact builtin datetime, checked by the batch.
-/// # Errors
-/// Preserves the shared calendar, bounds and builtin allocation errors.
+#[inline(always)]
+fn datetime_parts(dt: &Bound<'_, PyDateTime>) -> [i64; 7] {
+    [
+        i64::from(dt.get_year()),
+        i64::from(dt.get_month()),
+        i64::from(dt.get_day()),
+        i64::from(dt.get_hour()),
+        i64::from(dt.get_minute()),
+        i64::from(dt.get_second()),
+        i64::from(dt.get_microsecond()),
+    ]
+}
+
+#[inline(always)]
+fn finish_builtin_datetime<'py>(
+    api: &ffi::PyDateTime_CAPI,
+    dt: &Bound<'py, PyDateTime>,
+    [year, month, day, hour, minute, second, microsecond]: [i64; 7],
+) -> PyResult<Bound<'py, PyAny>> {
+    let year = i32::try_from(year)
+        .map_err(|_| crate::error_context::overflow("integer overflow in Delta date arithmetic"))?;
+    let fields = [
+        year,
+        month as i32,
+        day as i32,
+        hour as i32,
+        minute as i32,
+        second as i32,
+        microsecond as i32,
+    ];
+    // SAFETY: dt remains live through construction. The SDK borrows its
+    // timezone (or None) and retains it in the new exact builtin datetime.
+    unsafe {
+        let tz = Borrowed::from_ptr(dt.py(), ffi::PyDateTime_DATE_GET_TZINFO(dt.as_ptr()));
+        allocate_with_api(
+            dt.py(),
+            api,
+            fields,
+            Some(&tz),
+            i32::from(dt.get_fold()),
+            api.DateTimeType,
+        )
+    }
+}
+
+/// Apply a single exact datetime using the same SDK table that proved its type.
 #[inline(always)]
 pub(crate) fn apply_builtin_datetime_fields<'py>(
+    api: &ffi::PyDateTime_CAPI,
     fields: &crate::delta::value::DeltaValue,
-    empty: bool,
-    other: &Bound<'py, PyAny>,
     dt: &Bound<'py, PyDateTime>,
     sign: i64,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    apply_datetime_fields_impl::<true>(fields, empty, other, dt, sign, None, None)
+) -> PyResult<Bound<'py, PyAny>> {
+    let (result, unchanged) = crate::calendar::apply(fields, datetime_parts(dt), sign, true)
+        .map_err(crate::error_context::overflow)?;
+    if unchanged {
+        return Ok(dt.clone().into_any());
+    }
+    finish_builtin_datetime(api, dt, result)
 }
 
 /// Apply a proven builtin datetime with the immutable batch's prepared clock.
@@ -1048,15 +1148,7 @@ fn apply_datetime_fields_impl<'py, const BUILTIN: bool>(
     if !BUILTIN && is_timestamp(other)? {
         return apply_timestamp(fields, other, dt, sign).map(Some);
     }
-    let parts = [
-        i64::from(dt.get_year()),
-        i64::from(dt.get_month()),
-        i64::from(dt.get_day()),
-        i64::from(dt.get_hour()),
-        i64::from(dt.get_minute()),
-        i64::from(dt.get_second()),
-        i64::from(dt.get_microsecond()),
-    ];
+    let parts = datetime_parts(dt);
     // Finish calendar work before any Python constructor callback.
     let (result, unchanged) = match (hours, relative_date) {
         (Some(hours), Some(movement)) => {
@@ -1069,26 +1161,8 @@ fn apply_datetime_fields_impl<'py, const BUILTIN: bool>(
     if unchanged {
         return Ok(Some(other.clone()));
     }
-    let [year, month, day, hour, minute, second, microsecond] = result;
     if BUILTIN || other.is_exact_instance_of::<PyDateTime>() {
-        let year = i32::try_from(year).map_err(|_| {
-            crate::error_context::overflow("integer overflow in Delta date arithmetic")
-        })?;
-        return new_datetime_with_fold(
-            py,
-            [
-                year,
-                month as i32,
-                day as i32,
-                hour as i32,
-                minute as i32,
-                second as i32,
-                microsecond as i32,
-            ],
-            dt.get_tzinfo().as_ref().map(Bound::as_any),
-            i32::from(dt.get_fold()),
-        )
-        .map(Some);
+        return finish_builtin_datetime(datetime_api(py)?, dt, result).map(Some);
     }
     finish_datetime_subclass(other, dt, result)
 }
@@ -1298,7 +1372,7 @@ pub(crate) fn apply_date_only<'py>(
 /// fields is the immutable canonical snapshot; empty is its derived truth flag.
 /// # Errors
 /// Preserves all original arithmetic, subtype and constructor errors.
-#[inline]
+#[inline(always)]
 pub(crate) fn apply_date_only_fields<'py>(
     fields: &crate::delta::value::DeltaValue,
     empty: bool,
@@ -1309,35 +1383,15 @@ pub(crate) fn apply_date_only_fields<'py>(
     if empty {
         return Ok(Some(other.clone()));
     }
-    let parts = [
-        i64::from(date.get_year()),
-        i64::from(date.get_month()),
-        i64::from(date.get_day()),
-        0,
-        0,
-        0,
-        0,
-    ];
-    let (result, unchanged) = crate::calendar::apply(fields, parts, sign, false)
-        .map_err(crate::error_context::overflow)?;
+    if other.is_exact_instance_of::<PyDate>() {
+        return apply_builtin_date_fields(datetime_api(other.py())?, fields, date, sign).map(Some);
+    }
+    let (result, unchanged) = date_result(fields, date, sign)?;
     if unchanged {
         return Ok(Some(other.clone()));
     }
-    let year = i32::try_from(result[0])
+    i32::try_from(result[0])
         .map_err(|_| crate::error_context::overflow("integer overflow in Delta date arithmetic"))?;
-    if other.is_exact_instance_of::<PyDate>() {
-        if let Some(api) = unsafe { ffi::PyDateTimeAPI().as_ref() } {
-            // SAFETY: the GIL is held and the SDK owns its ready date type. The
-            // checked calendar result supplies normalized month/day values; the
-            // public constructor checks Python's final bounds and owns its result.
-            let result = unsafe {
-                (api.Date_FromDate)(year, result[1] as i32, result[2] as i32, api.DateType)
-            };
-            return unsafe { Bound::from_owned_ptr_or_err(other.py(), result) }.map(Some);
-        }
-        return PyDate::new(other.py(), year, result[1] as u8, result[2] as u8)
-            .map(|value| Some(value.into_any()));
-    }
     construct_subclass::<false>(other, None, result, None)
 }
 

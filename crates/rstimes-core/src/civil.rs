@@ -204,6 +204,7 @@ pub struct RelativeDateMove {
 
 impl RelativeDateMove {
     /// Prepare a delta that moves only the calendar date.
+    #[inline(always)]
     pub fn prepare(value: &DeltaValue, sign: i64) -> Option<Self> {
         debug_assert!(matches!(sign, -1 | 1));
         Some(Self {
@@ -360,6 +361,7 @@ fn adjusted_clock(value: &DeltaValue, original: u64, sign: i64) -> i64 {
 }
 
 /// Apply to midnight, retaining only the containing date after exact clock carry.
+#[inline(always)]
 pub fn apply_midnight(
     value: &DeltaValue,
     input: (i128, u8, u8),
@@ -368,6 +370,24 @@ pub fn apply_midnight(
     if !matches!(sign, -1 | 1) {
         return Err(OVERFLOW);
     }
+    // A canonical relative clock is in [0, one day). Starting at midnight,
+    // only subtraction of a nonzero clock can reach the preceding day.
+    if value.absolute().is_empty() {
+        let carry = -i64::from(sign < 0 && value.clock_ns() != 0);
+        if let Some(date) = small_relative_date(value, input, sign, carry) {
+            return Ok(date);
+        }
+    }
+    apply_midnight_wide(value, input, sign)
+}
+
+#[cold]
+#[inline(never)]
+fn apply_midnight_wide(
+    value: &DeltaValue,
+    input: (i128, u8, u8),
+    sign: i64,
+) -> Result<(i128, u8, u8), &'static str> {
     let carry = adjusted_clock(value, 0, sign).div_euclid(NS_PER_DAY as i64);
     apply_date(value, input, sign, carry)
 }

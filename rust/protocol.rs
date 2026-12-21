@@ -735,11 +735,30 @@ const METHODS: [ffi::PyMethodDef; 4] = [
 /// # Safety
 /// CPython supplies a live Delta subtype on an attached thread.
 unsafe extern "C" fn hash(receiver: *mut ffi::PyObject) -> ffi::Py_hash_t {
+    // SAFETY: CPython enters the slot on an attached thread and holds the
+    // receiver alive. A non-null receiver has Delta storage, including subtypes.
     let py = unsafe { Python::assume_attached() };
-    catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: tp_hash receives a live Delta or subclass while attached.
-        let receiver = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
-        receiver.get().__hash__()
+    // SAFETY: the slot contract above covers this borrow and unchecked cast.
+    let delta =
+        unsafe { Borrowed::from_ptr_or_opt(py, receiver).map(|obj| obj.cast_unchecked::<Delta>()) };
+    if let Some(value) = delta {
+        let cached = value.get().cached_hash();
+        if cached != -1 {
+            return cached;
+        }
+    }
+    hash_slow(py, delta)
+}
+
+#[cold]
+#[inline(never)]
+fn hash_slow(py: Python<'_>, delta: Option<Borrowed<'_, '_, Delta>>) -> ffi::Py_hash_t {
+    catch_unwind(AssertUnwindSafe(|| match delta {
+        Some(value) => value.get().__hash__(),
+        None => {
+            crate::error_context::runtime("Null Delta hash receiver").restore(py);
+            -1
+        }
     }))
     .unwrap_or_else(|_| {
         crate::error_context::runtime("Rust panic while hashing Delta").restore(py);
@@ -810,111 +829,78 @@ unsafe fn binary<const SUBTRACT: bool>(
         }
         // SAFETY: an initialized datetime API lives for the interpreter lifetime.
         if let Some(datetime_api) = unsafe { ffi::PyDateTimeAPI().as_ref() } {
-            let duration_class = datetime_api.DeltaType;
-            if (left_type == class && right_type == duration_class)
-                || (right_type == class && left_type == duration_class)
-            {
-                let (delta, duration) = if left_type == class {
-                    (left, right)
-                } else {
-                    (right, left)
-                };
-                // SAFETY: exact identities above prove both payload layouts.
-                let delta = unsafe { delta.cast_unchecked::<Delta>() };
+            // Resolve operand orientation once. A left Delta may subtract
+            // durations but not dates. Only reflected subtraction reverses
+            // the duration merge.
+            let (delta, other, actual, reverse) = if right_type == class {
+                (right, left, left_type, SUBTRACT)
+            } else if left_type == class {
+                (left, right, right_type, false)
+            } else {
+                // SAFETY: neither operand is exact. Keep subtype dispatch.
+                return unsafe { binary_foreign::<SUBTRACT>(py, left, right, class) };
+            };
+            // SAFETY: the orientation check proves exact Delta storage.
+            let delta = unsafe { delta.cast_unchecked::<Delta>() };
+            let accepts_date = !SUBTRACT || reverse;
+            let sign = if SUBTRACT { -1 } else { 1 };
+            if accepts_date && actual == datetime_api.DateTimeType {
+                // SAFETY: the actual class is the SDK's exact datetime.
+                let datetime = unsafe { other.cast_unchecked::<PyDateTime>() };
+                let fields = delta.get().native_value();
+                return crate::interop::apply_builtin_datetime_fields(
+                    datetime_api,
+                    &fields,
+                    &datetime,
+                    sign,
+                )
+                .map(Bound::into_ptr);
+            } else if accepts_date && actual == datetime_api.DateType {
+                // SAFETY: the actual class is the SDK's exact date.
+                let date = unsafe { other.cast_unchecked::<PyDate>() };
+                return crate::interop::apply_builtin_date_fields(
+                    datetime_api,
+                    &delta.get().native_value(),
+                    &date,
+                    sign,
+                )
+                .map(Bound::into_ptr);
+            } else if actual == datetime_api.DeltaType {
                 // SAFETY: exact timedelta needs no subtype precision probe.
-                let duration = unsafe { duration.cast_unchecked::<PyDelta>() };
+                let duration = unsafe { other.cast_unchecked::<PyDelta>() };
                 let result = delta.get().with_duration_parts(
                     i64::from(duration.get_days()),
                     i64::from(duration.get_seconds()),
                     i64::from(duration.get_microseconds()),
                     SUBTRACT,
-                    SUBTRACT && right_type == class,
+                    reverse,
                 )?;
                 // SAFETY: class is the ready exact Delta type.
                 return unsafe { new_delta(py, result, class) };
-            }
-            let date_class = datetime_api.DateType;
-            let datetime_class = datetime_api.DateTimeType;
-            let pair = if right_type == class {
-                Some((&right, &left, left_type, if SUBTRACT { -1 } else { 1 }))
-            } else if left_type == class && !SUBTRACT {
-                Some((&left, &right, right_type, 1))
             } else {
-                None
-            };
-            if let Some((delta, other, actual, sign)) = pair {
-                let delta = unsafe { delta.cast_unchecked::<Delta>() };
-                // Empty Delta returns a checked date subtype unchanged. This
-                // includes Pydt, and avoids unrelated foreign-type dispatch.
-                // Python's left-hand operation has already had its normal turn;
-                // subclass constructors are not called by this identity result.
-                if !delta.get().__bool__()
-                    && (actual == datetime_class
-                        || actual == date_class
-                        || unsafe { ffi::PyObject_TypeCheck(other.as_ptr(), date_class) } != 0)
+                if accepts_date && !delta.get().__bool__()
+                    // SAFETY: the live operand and SDK date type are retained.
+                    && unsafe { ffi::PyObject_TypeCheck(other.as_ptr(), datetime_api.DateType) } != 0
                 {
-                    if actual != datetime_class
-                        && actual != date_class
-                        && unsafe { ffi::PyDateTime_GET_YEAR(other.as_ptr()) } == 1
-                    {
-                        crate::interop::reject_nat(other, "Delta date arithmetic", "other")?;
+                    // SAFETY: the ancestry check proves a date payload.
+                    if unsafe { ffi::PyDateTime_GET_YEAR(other.as_ptr()) } == 1 {
+                        crate::interop::reject_nat(&other, "Delta date arithmetic", "other")?;
                     }
-                    // SAFETY: other is a live date/datetime subtype under the GIL;
-                    // the numeric slot must return an owned reference.
-                    return Ok(unsafe { ffi::Py_NewRef(other.as_ptr()) });
+                    return Ok(other.to_owned().into_ptr());
                 }
-                let result = if actual == datetime_class {
-                    let datetime = unsafe { other.cast_unchecked::<PyDateTime>() };
-                    let fields = delta.get().native_value();
-                    // The prepared relative-hour kernel is addition-only. Use
-                    // its existing calendar proof and checked fallback unchanged.
-                    if !SUBTRACT && let Some(hours) = crate::calendar::batch_hours(&fields) {
-                        let movement = if fields.absolute().is_empty() {
-                            crate::civil::RelativeDateMove::prepare(&fields, 1)
-                        } else {
-                            None
-                        };
-                        crate::interop::apply_builtin_datetime_batch(
-                            &fields,
-                            false,
-                            other,
-                            &datetime,
-                            sign,
-                            Some(hours),
-                            movement,
-                        )?
-                    } else {
-                        crate::interop::apply_builtin_datetime_fields(
-                            &fields, false, other, &datetime, sign,
-                        )?
-                    }
-                } else if actual == date_class {
-                    let date = unsafe { other.cast_unchecked::<PyDate>() };
-                    crate::interop::apply_date_only(delta.get(), other, &date, sign)?
-                } else {
-                    None
-                };
-                if let Some(result) = result {
-                    return Ok(result.into_ptr());
+                // SAFETY: subtype durations retain their native precision adapter.
+                if unsafe { ffi::PyObject_TypeCheck(other.as_ptr(), datetime_api.DeltaType) } != 0 {
+                    // SAFETY: real timedelta ancestry and exact Delta were proved above.
+                    return unsafe {
+                        duration_result::<SUBTRACT>(
+                            py,
+                            delta.get(),
+                            &other.cast_unchecked::<PyDelta>(),
+                            class,
+                            reverse,
+                        )
+                    };
                 }
-            }
-            let duration_pair = if left_type == class
-                && unsafe { ffi::PyObject_TypeCheck(right.as_ptr(), duration_class) != 0 }
-            {
-                Some((&left, &right, false))
-            } else if right_type == class
-                && unsafe { ffi::PyObject_TypeCheck(left.as_ptr(), duration_class) != 0 }
-            {
-                Some((&right, &left, SUBTRACT))
-            } else {
-                None
-            };
-            if let Some((delta, duration, reverse)) = duration_pair {
-                let delta = unsafe { delta.cast_unchecked::<Delta>() };
-                let duration = unsafe { duration.cast_unchecked::<PyDelta>() };
-                return unsafe {
-                    duration_result::<SUBTRACT>(py, delta.get(), &duration, class, reverse)
-                };
             }
         }
         unsafe { binary_foreign::<SUBTRACT>(py, left, right, class) }
