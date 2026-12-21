@@ -41,42 +41,61 @@ fn keyword_names(py: Python<'_>) -> &[Py<PyString>; 21] {
     KEYWORD_NAMES.get_or_init(py, || NAMES.map(|name| PyString::intern(py, name).unbind()))
 }
 
-const FIXED: [(usize, u64); 8] = [
-    (3, 604_800_000_000_000),
-    (4, 86_400_000_000_000),
-    (5, 3_600_000_000_000),
-    (6, 60_000_000_000),
-    (7, 1_000_000_000),
-    (8, 1_000_000),
-    (9, 1000),
-    (19, 1),
-];
+#[derive(Clone, Copy)]
+enum ParamRole {
+    Calendar(i128),
+    Fixed(u64),
+    Absolute(AbsoluteField, i64),
+    Millisecond,
+}
 
-/// Match public names once; callbacks and normalization use the captured role.
-fn parameter_index(name: &str) -> Option<usize> {
-    Some(match name {
-        "years" => 0,
-        "quarters" => 1,
-        "months" => 2,
-        "weeks" => 3,
-        "days" => 4,
-        "hours" => 5,
-        "minutes" => 6,
-        "seconds" => 7,
-        "milliseconds" => 8,
-        "microseconds" => 9,
-        "year" => 10,
-        "month" => 11,
-        "day" => 12,
-        "weekday" => 13,
-        "hour" => 14,
-        "minute" => 15,
-        "second" => 16,
-        "millisecond" => 17,
-        "microsecond" => 18,
-        "nanoseconds" => 19,
-        "nanosecond" => 20,
-        _ => return None,
+impl ParamRole {
+    fn relative(self) -> bool {
+        matches!(self, Self::Calendar(_) | Self::Fixed(_))
+    }
+}
+
+const ROLES: [ParamRole; 21] = {
+    use AbsoluteField::*;
+    use ParamRole::*;
+    [
+        Calendar(12),
+        Calendar(3),
+        Calendar(1),
+        Fixed(604_800_000_000_000),
+        Fixed(86_400_000_000_000),
+        Fixed(3_600_000_000_000),
+        Fixed(60_000_000_000),
+        Fixed(1_000_000_000),
+        Fixed(1_000_000),
+        Fixed(1000),
+        Absolute(Year, 9999),
+        Absolute(Month, 12),
+        Absolute(Day, 31),
+        Absolute(Weekday, 6),
+        Absolute(Hour, 23),
+        Absolute(Minute, 59),
+        Absolute(Second, 59),
+        Millisecond,
+        Absolute(Microsecond, 999_999),
+        Fixed(1),
+        Absolute(Nanosecond, 999),
+    ]
+};
+
+fn keyword_index(key: &Bound<'_, PyAny>) -> PyResult<usize> {
+    if let Some(index) = keyword_names(key.py())
+        .iter()
+        .position(|name| name.as_ptr() == key.as_ptr())
+    {
+        return Ok(index);
+    }
+    let text = key.cast::<PyString>()?.to_str()?;
+    NAMES.iter().position(|name| *name == text).ok_or_else(|| {
+        crate::error_context::type_error(format!(
+            "Delta() got an unexpected keyword argument {}",
+            crate::error_context::native_text_preview(text, char::from(39)),
+        ))
     })
 }
 
@@ -120,15 +139,6 @@ pub(crate) fn python_error(error: ValueError) -> PyErr {
     }
 }
 
-#[inline]
-fn coefficient(index: usize) -> Option<u64> {
-    match index {
-        3..=9 => Some(FIXED[index - 3].1),
-        19 => Some(1),
-        _ => None,
-    }
-}
-
 /// Read relative input once. Source adapters retain their meaningful bool role;
 /// the public constructor rejects bool before calling this helper.
 #[inline]
@@ -148,14 +158,14 @@ pub(crate) fn relative_input(
     fraction: &mut FixedFractions,
 ) -> PyResult<i64> {
     if value.is_instance_of::<PyInt>() {
-        return super::converted_integer(value);
+        return crate::numeric::converted_integer(value);
     }
-    if let Some(coefficient) = coefficient(index)
+    if let ParamRole::Fixed(coefficient) = ROLES[index]
         && let Some(number) = crate::numeric::try_float_value(value)?
     {
         return floating_input(number, coefficient, fraction);
     }
-    super::index_integer(value)
+    crate::numeric::index_integer(value)
 }
 
 fn absolute_input(value: &Bound<'_, PyAny>, index: usize) -> PyResult<i64> {
@@ -171,23 +181,20 @@ fn absolute_input(value: &Bound<'_, PyAny>, index: usize) -> PyResult<i64> {
             NAMES[index]
         )));
     }
-    absolute_number(super::index_integer(value)?, index)
+    absolute_number(crate::numeric::index_integer(value)?, index)
 }
 
 /// Validate the same absolute role after an already qualified integer read.
 fn absolute_number(number: i64, index: usize) -> PyResult<i64> {
-    let maximum = match index {
-        10 => 9999,
-        11 => 12,
-        12 => 31,
-        13 => 6,
-        14 => 23,
-        15 | 16 => 59,
-        17 | 20 => 999,
-        18 => 999_999,
-        _ => unreachable!("absolute input index"),
+    let (field, maximum) = match ROLES[index] {
+        ParamRole::Absolute(field, maximum) => (field, maximum),
+        ParamRole::Millisecond => (AbsoluteField::Microsecond, 999),
+        _ => unreachable!("absolute role"),
     };
-    if index <= 12 {
+    if matches!(
+        field,
+        AbsoluteField::Year | AbsoluteField::Month | AbsoluteField::Day
+    ) {
         if number <= 0 {
             return Err(crate::error_context::value_error(format!(
                 "{} must be a positive integer or None",
@@ -205,53 +212,33 @@ fn absolute_number(number: i64, index: usize) -> PyResult<i64> {
     }
 }
 
-/// Canonicalize one integer amount directly into the exact ns representation.
-/// No temporary21-field binding or fractional scratch is needed on this path.
 fn single_integer(index: usize, number: i64) -> PyResult<DeltaValue> {
     let mut value = DeltaValue::ZERO;
-    match index {
-        0 => value.years = number,
-        1 => {
-            value.years = number.div_euclid(4);
-            value.set_months((number.rem_euclid(4) * 3) as u8);
+    match ROLES[index] {
+        ParamRole::Calendar(scale) => {
+            let months = i128::from(number) * scale;
+            value.years = months.div_euclid(12) as i64;
+            value.set_months(months.rem_euclid(12) as u8);
         }
-        2 => {
-            value.years = number.div_euclid(12);
-            value.set_months(number.rem_euclid(12) as u8);
+        ParamRole::Fixed(scale) => {
+            return DeltaValue::from_totals(
+                0,
+                i128::from(number) * i128::from(scale),
+                AbsoluteFields::EMPTY,
+            )
+            .map_err(python_error);
         }
-        3 => {
-            value.days = number
-                .checked_mul(7)
-                .ok_or_else(|| python_error(ValueError::Overflow))?
-        }
-        4 => value.days = number,
-        5..=9 | 19 => {
-            let per_day = match index {
-                5 => 24,
-                6 => 1440,
-                7 => 86_400,
-                8 => 86_400_000,
-                9 => 86_400_000_000,
-                _ => 86_400_000_000_000,
-            };
-            value.days = number.div_euclid(per_day);
-            let scale = coefficient(index)
-                .ok_or_else(|| crate::error_context::runtime("missing fixed clock scale"))?;
-            value.set_clock_ns(number.rem_euclid(per_day) as u64 * scale);
-        }
-        10..=18 | 20 => {
+        role => {
             let number = absolute_number(number, index)?;
-            let (field, number) = match index {
-                17 => (AbsoluteField::Microsecond, number * 1000),
-                18 => (AbsoluteField::Microsecond, number),
-                20 => (AbsoluteField::Nanosecond, number),
-                _ => (AbsoluteField::ALL[index - 10], number),
+            let (field, number) = match role {
+                ParamRole::Millisecond => (AbsoluteField::Microsecond, number * 1000),
+                ParamRole::Absolute(field, _) => (field, number),
+                _ => unreachable!("absolute role"),
             };
             value
                 .set_absolute_field(field, Some(number))
                 .map_err(python_error)?;
         }
-        _ => unreachable!("validated public parameter role"),
     }
     Ok(value)
 }
@@ -260,12 +247,12 @@ fn single_integer(index: usize, number: i64) -> PyResult<DeltaValue> {
 fn single_primitive(value: &Bound<'_, PyAny>, index: usize) -> Option<PyResult<DeltaValue>> {
     if value.is_exact_instance_of::<PyInt>() {
         return Some(
-            super::converted_integer(value).and_then(|number| single_integer(index, number)),
+            crate::numeric::converted_integer(value)
+                .and_then(|number| single_integer(index, number)),
         );
     }
-    if (index < 10 || index == 19)
-        && let Ok(float) = value.cast::<PyFloat>()
-        && let Some(scale) = coefficient(index)
+    if let Ok(float) = value.cast::<PyFloat>()
+        && let ParamRole::Fixed(scale) = ROLES[index]
     {
         return Some((|| {
             let mut fraction = FixedFractions::default();
@@ -274,7 +261,7 @@ fn single_primitive(value: &Bound<'_, PyAny>, index: usize) -> Option<PyResult<D
             DeltaValue::from_totals(0, ns, AbsoluteFields::EMPTY).map_err(python_error)
         })());
     }
-    if index >= 10 && index != 19 && value.is_none() {
+    if !ROLES[index].relative() && value.is_none() {
         return Some(Ok(DeltaValue::ZERO));
     }
     None
@@ -293,12 +280,12 @@ fn single_input(value: &Bound<'_, PyAny>, index: usize) -> PyResult<DeltaValue> 
         ));
     }
     let mut fraction = FixedFractions::default();
-    let number = if index < 10 || index == 19 {
+    let number = if ROLES[index].relative() {
         relative_input(value, index, &mut fraction)?
     } else {
         absolute_input(value, index)?
     };
-    if index >= 10 && index != 19 && number == -1 {
+    if !ROLES[index].relative() && number == -1 {
         return Ok(DeltaValue::ZERO);
     }
     if fraction.is_empty() {
@@ -324,29 +311,18 @@ struct Components {
 impl Components {
     #[inline]
     fn add(&mut self, index: usize, number: i64) -> Result<(), ValueError> {
-        match index {
-            0 => self.months += i128::from(number) * 12,
-            1 => self.months += i128::from(number) * 3,
-            2 => self.months += i128::from(number),
-            3..=9 | 19 => {
-                let factor = if index == 19 { 1 } else { FIXED[index - 3].1 };
-                self.fixed_ns += i128::from(number) * i128::from(factor);
+        match ROLES[index] {
+            ParamRole::Calendar(scale) => self.months += i128::from(number) * scale,
+            ParamRole::Fixed(scale) => self.fixed_ns += i128::from(number) * i128::from(scale),
+            ParamRole::Millisecond => self.millisecond = (number != -1).then_some(number),
+            ParamRole::Absolute(AbsoluteField::Microsecond, _) => {
+                self.microsecond = (number != -1).then_some(number)
             }
-            17 => self.millisecond = (number != -1).then_some(number),
-            18 => self.microsecond = (number != -1).then_some(number),
-            10..=16 | 20 => {
+            ParamRole::Absolute(field, _) => {
                 if number != -1 {
-                    let field = if index == 20 {
-                        AbsoluteField::Nanosecond
-                    } else {
-                        AbsoluteField::ALL[index - 10]
-                    };
-                    // Binding proved each public role unique. These lanes have
-                    // never been written; microsecond aliases finish together.
                     self.absolute.set(field, Some(number))?;
                 }
             }
-            _ => unreachable!("validated public or relativedelta role"),
         }
         Ok(())
     }
@@ -369,184 +345,89 @@ impl Components {
     }
 }
 
-/// Reuse the proven S0 public-dictionary borrow for a callback-free primitive
-/// keyword set. All names/types are captured before declared-order conversion;
-/// arbitrary numeric protocols, bool and None use the owned binding instead.
-#[cfg(not(Py_GIL_DISABLED))]
-fn small_keywords<const COUNT: usize>(kwargs: &Bound<'_, PyDict>) -> Option<PyResult<DeltaValue>> {
-    let py = kwargs.py();
-    let names = keyword_names(py);
-    let mut entries = [(0usize, std::ptr::null_mut(), None); COUNT];
-    let mut position = 0;
-    let mut key = std::ptr::null_mut();
-    let mut value = std::ptr::null_mut();
-    for entry in &mut entries {
-        // SAFETY: the caller proved exact COUNT while holding the ordinary GIL.
-        // Qualification invokes no Python callbacks; kwargs owns every entry.
-        if unsafe { pyo3::ffi::PyDict_Next(kwargs.as_ptr(), &mut position, &mut key, &mut value) }
-            != 1
+impl super::Delta {
+    pub(crate) fn construct_tuple_dict<'py>(
+        args: &Bound<'py, PyTuple>,
+        kwargs: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Self> {
+        Self::construct_frame(
+            args.py(),
+            args.len(),
+            args.iter(),
+            kwargs.into_iter().flat_map(|dict| dict.iter()),
+        )
+    }
+
+    /// Both CPython entry points supply owned handles lazily. Bind the complete
+    /// frame before any numeric callback, even on a free-threaded interpreter.
+    #[inline]
+    pub(crate) fn construct_frame<'py>(
+        py: Python<'py>,
+        count: usize,
+        mut positional: impl Iterator<Item = Bound<'py, PyAny>>,
+        mut keywords: impl Iterator<Item = (Bound<'py, PyAny>, Bound<'py, PyAny>)>,
+    ) -> PyResult<Self> {
+        let context = |error| {
+            crate::error_context::argument(
+                py,
+                error,
+                "Delta",
+                "arguments",
+                &py.None().into_bound(py),
+            )
+        };
+        if count > 19 {
+            return Err(context(crate::error_context::type_error(format!(
+                "Delta() takes at most 19 positional arguments ({count} given)"
+            ))));
+        }
+        let first = keywords.next();
+        if first.is_none() && count <= 1 {
+            let Some(item) = positional.next() else {
+                return Ok(Self::from_value(DeltaValue::ZERO));
+            };
+            if let Some(value) = crate::state::construction_value(&item)? {
+                return Ok(value);
+            }
+            return single(&item, 0).map(Self::from_value).map_err(context);
+        }
+        let second = keywords.next();
+        if count == 0
+            && second.is_none()
+            && let Some((key, item)) = &first
         {
-            return None;
+            let index = keyword_index(key).map_err(context)?;
+            return single(item, index).map(Self::from_value).map_err(context);
         }
-        let index = if let Some(index) = names.iter().position(|name| name.as_ptr() == key) {
-            index
-        } else {
-            // SAFETY: PyDict_Next succeeded and kwargs still owns this key.
-            let key = unsafe { Borrowed::from_ptr(py, key) };
-            let text = match key.cast::<PyString>() {
-                Ok(text) => text,
-                Err(error) => return Some(Err(error.into())),
-            };
-            let text = match text.to_str() {
-                Ok(text) => text,
-                Err(error) => return Some(Err(error)),
-            };
-            let Some(index) = parameter_index(text) else {
-                return Some(Err(crate::error_context::type_error(format!(
-                    "Delta() got an unexpected keyword argument {}",
-                    crate::error_context::native_text_preview(text, '\''),
-                ))));
-            };
-            index
-        };
-        // SAFETY: PyDict_Next succeeded. kwargs owns this value throughout
-        // this callback-free qualification on the conventional build.
-        let item = unsafe { Borrowed::from_ptr(py, value) };
-        let scale = if crate::py_ffi::exact_long(&item) {
-            None
-        } else if crate::py_ffi::is_long(&item) {
-            if crate::py_ffi::is_bool(&item) {
-                return None;
-            }
-            None
-        } else if crate::py_ffi::is_float(&item) {
-            Some(coefficient(index)?)
-        } else {
-            return None;
-        };
-        *entry = (index, value, scale);
+        bind(positional, first.into_iter().chain(second).chain(keywords))
+            .map(Self::from_value)
+            .map_err(context)
     }
-    let duplicate = if COUNT == 2 {
-        if entries[0].0 == entries[1].0 {
-            Some(entries[0].0)
-        } else {
-            if entries[1].0 < entries[0].0 {
-                entries.swap(0, 1);
-            }
-            None
-        }
-    } else {
-        entries.sort_unstable_by_key(|entry| entry.0);
-        entries
-            .windows(2)
-            .find_map(|pair| (pair[0].0 == pair[1].0).then_some(pair[0].0))
-    };
-    if let Some(index) = duplicate {
-        return Some(Err(crate::error_context::type_error(format!(
-            "Delta() got multiple values for keyword argument '{}'",
-            NAMES[index]
-        ))));
-    }
-    Some((|| {
-        let mut components = Components::default();
-        let mut fraction = FixedFractions::default();
-        for (index, value, scale) in entries {
-            // SAFETY: kwargs still owns each qualified primitive. Hold this
-            // current value across fallible conversion/error formatting: a cold
-            // error can allocate or run user repr. On error we return without
-            // reading later borrowed entries; successful primitive reads have
-            // no Python callback. Arbitrary protocols use the fully owned path.
-            let value = unsafe { Borrowed::from_ptr(py, value) }.to_owned();
-            let read = if let Some(scale) = scale {
-                // SAFETY: qualification proved PyFloat_Check for this owned
-                // value; successful preceding primitives invoke no Python.
-                floating_input(
-                    unsafe { value.cast_unchecked::<PyFloat>() }.value(),
-                    scale,
-                    &mut fraction,
-                )
-            } else {
-                super::converted_integer(&value).and_then(|number| {
-                    if index < 10 || index == 19 {
-                        Ok(number)
-                    } else {
-                        absolute_number(number, index)
-                    }
-                })
-            };
-            let number = read.map_err(|error| {
-                crate::error_context::argument(py, error, "Delta", NAMES[index], &value)
-            })?;
-            components.add(index, number).map_err(python_error)?;
-        }
-        components.finish(fraction).map_err(python_error)
-    })())
 }
 
-/// Bind all names before conversion, then read each provided argument in its
-/// established declaration order, retaining its owner across actual callbacks.
-#[inline]
-pub(crate) fn construct(
-    args: &Bound<'_, PyTuple>,
-    kwargs: Option<&Bound<'_, PyDict>>,
-) -> PyResult<DeltaValue> {
-    if args.is_empty()
-        && let Some(kwargs) = kwargs.filter(|values| values.len() == 1)
-        && let Some((key, value)) = kwargs.iter().next()
-        && let Some(index) = parameter_index(key.cast::<PyString>()?.to_str()?)
-    {
-        return single_input(&value, index).map_err(|error| {
-            crate::error_context::argument(args.py(), error, "Delta", NAMES[index], &value)
-        });
-    }
-    if args.len() > 19 {
-        return Err(crate::error_context::type_error(format!(
-            "Delta() takes at most 19 positional arguments ({} given)",
-            args.len()
-        )));
-    }
-    #[cfg(not(Py_GIL_DISABLED))]
-    if args.is_empty()
-        && let Some(kwargs) = kwargs.filter(|values| (2..=4).contains(&values.len()))
-    {
-        let result = match kwargs.len() {
-            2 => small_keywords::<2>(kwargs),
-            3 => small_keywords::<3>(kwargs),
-            _ => small_keywords::<4>(kwargs),
-        };
-        if let Some(result) = result {
-            return result;
-        }
-    }
-    construct_owned(args, kwargs)
+fn single(value: &Bound<'_, PyAny>, index: usize) -> PyResult<DeltaValue> {
+    single_input(value, index).map_err(|error| {
+        crate::error_context::argument(value.py(), error, "Delta", NAMES[index], value)
+    })
 }
 
-/// Keep the callback-safe, larger argument frame off the qualified small path.
-#[inline(never)]
-fn construct_owned(
-    args: &Bound<'_, PyTuple>,
-    kwargs: Option<&Bound<'_, PyDict>>,
+fn bind<'py>(
+    positional: impl Iterator<Item = Bound<'py, PyAny>>,
+    keywords: impl Iterator<Item = (Bound<'py, PyAny>, Bound<'py, PyAny>)>,
 ) -> PyResult<DeltaValue> {
     let mut values: [Option<Bound<'_, PyAny>>; 21] = std::array::from_fn(|_| None);
-    for (index, value) in args.iter().enumerate() {
+    for (index, value) in positional.enumerate() {
         values[index] = Some(value);
     }
-    if let Some(kwargs) = kwargs {
-        for (key, value) in kwargs.iter() {
-            let name = key.cast::<PyString>()?.to_str()?;
-            let index = parameter_index(name).ok_or_else(|| {
-                crate::error_context::type_error(format!(
-                    "Delta() got an unexpected keyword argument {}",
-                    crate::error_context::native_text_preview(name, '\''),
-                ))
-            })?;
-            if values[index].is_some() {
-                return Err(crate::error_context::type_error(format!(
-                    "Delta() got multiple values for keyword argument '{name}'"
-                )));
-            }
-            values[index] = Some(value);
+    for (key, value) in keywords {
+        let index = keyword_index(&key)?;
+        if values[index].is_some() {
+            return Err(crate::error_context::type_error(format!(
+                "Delta() got multiple values for keyword argument '{}'",
+                NAMES[index]
+            )));
         }
+        values[index] = Some(value);
     }
     let mut components = Components::default();
     let mut fraction = FixedFractions::default();
@@ -560,7 +441,7 @@ fn construct_owned(
                     "boolean values are not accepted as numeric fields",
                 ));
             }
-            if index < 10 || index == 19 {
+            if ROLES[index].relative() {
                 relative_input(value, index, &mut fraction)
             } else {
                 absolute_input(value, index)

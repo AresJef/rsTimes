@@ -4,46 +4,17 @@ use super::Delta;
 use super::prepare::{self, RelativeFields};
 use super::value::{AbsoluteField as Field, DeltaValue};
 use pyo3::prelude::*;
-use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyTimeAccess, PyTuple};
+use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyTimeAccess};
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 impl Delta {
-    /// Construct a fully prepared immutable value, with an empty display cache.
+    /// Construct a fully prepared immutable value, with an empty hash cache.
     #[inline]
     pub(crate) fn from_value(value: DeltaValue) -> Self {
         Self {
             value,
             hash_code: AtomicIsize::new(-1),
         }
-    }
-
-    /// Validate public binding and source values before exposing an instance.
-    #[inline]
-    pub(crate) fn construct(
-        args: &Bound<'_, PyTuple>,
-        kwargs: Option<&Bound<'_, PyDict>>,
-    ) -> PyResult<Self> {
-        if args.is_empty() && kwargs.is_none_or(|values| values.is_empty()) {
-            return Ok(Self::from_value(DeltaValue::ZERO));
-        }
-        if args.len() == 1
-            && kwargs.is_none_or(|values| values.is_empty())
-            && let Some(item) = args.iter_borrowed().next()
-            && let Some(value) = crate::state::construction_value(&item)?
-        {
-            return Ok(value);
-        }
-        prepare::construct(args, kwargs)
-            .map(Self::from_value)
-            .map_err(|error| {
-                crate::error_context::argument(
-                    args.py(),
-                    error,
-                    "Delta",
-                    "arguments",
-                    args.as_any(),
-                )
-            })
     }
 
     /// Consume an already interpreted relativedelta source without re-reading it.
@@ -181,32 +152,6 @@ impl Delta {
         self.value
     }
 
-    /// Read one named state's canonical component without allocating a snapshot.
-    #[inline]
-    pub(crate) fn relative(&self, index: usize) -> i64 {
-        let clock = self.value.clock_ns();
-        match index {
-            0 => self.value.years,
-            1 => i64::from(self.value.months()),
-            2 => self.value.days,
-            3 => (clock / 3_600_000_000_000) as i64,
-            4 => (clock / 60_000_000_000 % 60) as i64,
-            5 => (clock / 1_000_000_000 % 60) as i64,
-            6 => i64::from((clock % 1_000_000_000) as u32 / 1000),
-            7 => (clock % 1000) as i64,
-            8..=16 => self
-                .value
-                .absolute()
-                .get(Field::ALL[index - 8])
-                .unwrap_or(-1),
-            _ => unreachable!("validated native Delta field index"),
-        }
-    }
-
-    pub(super) fn absolute(&self, index: usize) -> Option<i64> {
-        self.value.absolute().get(Field::ALL[index - 8])
-    }
-
     /// Compare the complete immutable value, including nanosecond presence.
     #[inline]
     pub(crate) fn native_eq(&self, other: &Self) -> bool {
@@ -243,14 +188,7 @@ impl Delta {
     /// Mix the canonical fields with fixed constants independent of Python's hash seed.
     #[cold]
     pub(super) fn compute_hash(&self) -> isize {
-        let mut hash = 0x27d4_eb2f_1656_67c5_u64;
-        for field in self.snapshot() {
-            hash = hash
-                .wrapping_add((field as u64).wrapping_mul(0xc2b2_ae3d_27d4_eb4f))
-                .rotate_left(31)
-                .wrapping_mul(0x9e37_79b1_85eb_ca87);
-        }
-        let hash = (hash ^ (hash >> 33)) as isize;
+        let hash = self.value.canonical_hash() as isize;
         let hash = if hash == -1 { -2 } else { hash };
         self.hash_code.store(hash, Ordering::Relaxed);
         hash

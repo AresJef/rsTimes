@@ -2,11 +2,11 @@
 //! Storage and arithmetic have one native model; target adapters decide capacity
 //! and final date/datetime/column precision. No legacy packed-us representation.
 
-use pyo3::exceptions::PyOverflowError;
+pub(crate) use crate::numeric::index_integer;
+use core::fmt::{self, Write};
 use pyo3::prelude::*;
 use pyo3::types::{
-    PyBool, PyDate, PyDateAccess, PyDateTime, PyDelta, PyDict, PyInt, PyList, PyString, PyTuple,
-    PyType,
+    PyBool, PyDate, PyDateAccess, PyDateTime, PyDelta, PyDict, PyList, PyString, PyTuple, PyType,
 };
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -123,74 +123,6 @@ pub struct Delta {
     value: value::DeltaValue,
     hash_code: AtomicIsize,
 }
-/// Read an integer without accepting truncating float or text conversions.
-///
-/// Native integers keep the direct extraction path. Other values may implement
-/// Python's integer index protocol; its callback completes before native work.
-#[inline]
-pub(crate) fn index_integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
-    if value.is_instance_of::<PyInt>() {
-        return converted_integer(value);
-    }
-    // No callback exists in this case; this is our unsupported-input error.
-    if !crate::py_ffi::has_index(value) {
-        return Err(crate::error_context::type_error("an integer is required"));
-    }
-    index_protocol_integer(value)
-}
-
-/// Run an already-proven index protocol once and preserve its original failure.
-#[inline]
-fn index_protocol_integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
-    // SAFETY: the live input is borrowed while attached. PyNumber_Index returns
-    // a new owned integer or an exception; Bound takes that ownership exactly once.
-    let integer = unsafe {
-        Bound::from_owned_ptr_or_err(value.py(), pyo3::ffi::PyNumber_Index(value.as_ptr()))
-    }
-    .map_err(crate::error_context::external)?;
-    converted_integer(&integer)
-}
-
-/// Extract an already-qualified integer using the frozen width and error text.
-///
-/// The caller established PyInt membership or completed the numeric conversion.
-/// # Errors
-/// Propagates conversion errors and rejects inputs outside signed 64-bit range.
-#[inline(always)]
-pub(crate) fn converted_integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
-    // SAFETY: the caller qualified this live value as an integer while attached.
-    // The public API checks signed 64-bit range without reading private payloads.
-    let number = unsafe { pyo3::ffi::PyLong_AsLongLong(value.as_ptr()) };
-    // SAFETY: still attached to the same thread state immediately after conversion.
-    if number == -1 && unsafe { !pyo3::ffi::PyErr_Occurred().is_null() } {
-        let error = crate::error_context::fetch(value.py());
-        if error.is_instance_of::<PyOverflowError>(value.py()) {
-            return Err(crate::error_context::overflow(
-                "Python int too large to convert to C long",
-            ));
-        }
-        return Err(error);
-    }
-    Ok(number as i64)
-}
-
-fn append_integer(text: &mut String, value: i64) {
-    let mut digits = [0_u8; 20];
-    let mut cursor = digits.len();
-    let mut number = value.unsigned_abs();
-    loop {
-        cursor -= 1;
-        digits[cursor] = b'0' + (number % 10) as u8;
-        number /= 10;
-        if number == 0 {
-            break;
-        }
-    }
-    if value < 0 {
-        text.push('-');
-    }
-    text.extend(digits[cursor..].iter().map(|digit| char::from(*digit)));
-}
 
 impl Delta {
     fn binary_op<'py>(
@@ -223,9 +155,6 @@ impl Delta {
             return Bound::new(py, self.with_duration(rhs, subtract, subtract && reverse)?)
                 .map(Bound::into_any);
         }
-        if let Some(value) = crate::numpy_scalar::exact_delta_scalar(other, accepts_date)? {
-            return self.apply_numpy(py, value, subtract, reverse, false);
-        }
         if crate::interop::is_relativedelta(other)? {
             return Bound::new(
                 py,
@@ -244,50 +173,93 @@ impl Delta {
     }
 }
 
-/// Format through the exact native path or the subclass's observable lookup.
-#[cold]
-#[inline(never)]
-fn representation<'py>(slf: &Bound<'py, Delta>) -> PyResult<Bound<'py, PyString>> {
-    let py = slf.py();
-    let exact = slf.is_exact_instance_of::<Delta>();
-    let fields = slf.get().snapshot();
-    let names = &value::FIELD_NAMES;
-    let class_name;
-    let class = if exact {
-        Cow::Borrowed("Delta")
-    } else {
-        // Preserve observable class and name lookups for subclasses.
-        class_name = slf
-            .as_any()
-            .getattr(pyo3::intern!(py, "__class__"))
-            .map_err(crate::error_context::external)?
-            .getattr(pyo3::intern!(py, "__name__"))
-            .map_err(crate::error_context::external)?;
-        class_name.extract::<Cow<'_, str>>()?
-    };
-    let mut text = String::with_capacity(256);
-    text.push_str("<'");
-    text.push_str(&class);
-    text.push_str("' (");
-    let mut separated = false;
-    for (index, (&name, &value)) in names.iter().zip(&fields).enumerate() {
-        if (index < 8 && value == 0) || (index >= 8 && value == -1) {
-            continue;
-        }
-        if separated {
-            text.push_str(", ");
-        }
-        separated = true;
-        if index == 11 {
-            text.push_str("weekday=");
-            text.push_str(["MO", "TU", "WE", "TH", "FR", "SA", "SU"][value as usize]);
-        } else {
-            text.push_str(name);
-            text.push('=');
-            append_integer(&mut text, value);
+struct ReprBuffer {
+    bytes: [u8; 320],
+    used: usize,
+}
+
+impl Write for ReprBuffer {
+    #[inline]
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let end = self.used + text.len();
+        self.bytes
+            .get_mut(self.used..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(text.as_bytes());
+        self.used = end;
+        Ok(())
+    }
+}
+
+fn write_fields(text: &mut impl Write, value: &value::DeltaValue) -> fmt::Result {
+    let (hours, minutes, seconds, micros, nanos) = value.clock_parts();
+    let relative = [
+        value.years,
+        i64::from(value.months()),
+        value.days,
+        i64::from(hours),
+        i64::from(minutes),
+        i64::from(seconds),
+        i64::from(micros),
+        i64::from(nanos),
+    ];
+    let mut separator = "";
+    for (name, number) in value::FIELD_NAMES.iter().zip(relative) {
+        if number != 0 {
+            text.write_str(separator)?;
+            text.write_str(name)?;
+            text.write_char('=')?;
+            write!(text, "{number}")?;
+            separator = ", ";
         }
     }
-    text.push_str(")>");
+    let absolute = value.absolute();
+    if !absolute.is_empty() {
+        for (name, field) in value::FIELD_NAMES[relative.len()..]
+            .iter()
+            .zip(value::AbsoluteField::ALL)
+        {
+            let Some(number) = absolute.get(field) else {
+                continue;
+            };
+            text.write_str(separator)?;
+            text.write_str(name)?;
+            text.write_char('=')?;
+            if field == value::AbsoluteField::Weekday {
+                text.write_str(["MO", "TU", "WE", "TH", "FR", "SA", "SU"][number as usize])?;
+            } else {
+                write!(text, "{number}")?;
+            }
+            separator = ", ";
+        }
+    }
+    text.write_str(")>")
+}
+
+fn representation<'py>(slf: &Bound<'py, Delta>) -> PyResult<Bound<'py, PyString>> {
+    let py = slf.py();
+    let failure = |_| crate::error_context::runtime("Delta representation exceeds buffer");
+    if slf.is_exact_instance_of::<Delta>() {
+        let mut text = ReprBuffer {
+            bytes: [0; 320],
+            used: 0,
+        };
+        text.write_str("<'Delta' (").map_err(failure)?;
+        write_fields(&mut text, &slf.get().value).map_err(failure)?;
+        // SAFETY: write_str is the only writer. It appends complete UTF-8
+        // strings and advances used only after copying all their bytes.
+        let output = unsafe { std::str::from_utf8_unchecked(&text.bytes[..text.used]) };
+        return Ok(PyString::new(py, output));
+    }
+    let class_name = slf
+        .as_any()
+        .getattr(pyo3::intern!(py, "__class__"))
+        .map_err(crate::error_context::external)?
+        .getattr(pyo3::intern!(py, "__name__"))
+        .map_err(crate::error_context::external)?;
+    let class = class_name.extract::<Cow<'_, str>>()?;
+    let mut text = format!("<'{class}' (");
+    write_fields(&mut text, &slf.get().value).map_err(failure)?;
     Ok(PyString::new(py, &text))
 }
 
@@ -545,7 +517,7 @@ impl Delta {
     #[new]
     #[pyo3(signature = (*args, **kwargs), text_signature = "(years=0, quarters=0, months=0, weeks=0, days=0, hours=0, minutes=0, seconds=0, milliseconds=0, microseconds=0, year=None, month=None, day=None, weekday=None, hour=None, minute=None, second=None, millisecond=None, microsecond=None, *, nanoseconds=0, nanosecond=None)")]
     fn new(args: &Bound<'_, PyTuple>, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
-        Self::construct(args, kwargs)
+        Self::construct_tuple_dict(args, kwargs)
     }
 
     /// Leave an already constructed immutable Delta unchanged.
@@ -628,7 +600,9 @@ impl Delta {
         let Ok(rhs) = other.cast::<Self>() else {
             return Ok(py.NotImplemented().into_bound(py));
         };
-        if !crate::protocol::same_value_semantics(slf, rhs, pyo3::ffi::Py_EQ)? {
+        if !(slf.is_exact_instance_of::<Self>() && rhs.is_exact_instance_of::<Self>())
+            && !crate::protocol::same_value_semantics(slf, rhs, pyo3::ffi::Py_EQ)?
+        {
             return Ok(py.NotImplemented().into_bound(py));
         }
         Ok(PyBool::new(py, slf.get().native_eq(rhs.get()))
@@ -666,7 +640,8 @@ impl Delta {
         // Ordinary inherited values need only their existing semantic check.
         // Delegate to Python equality only when that native path does not apply.
         if let Ok(rhs) = other.cast::<Self>()
-            && crate::protocol::same_value_semantics(slf, rhs, pyo3::ffi::Py_NE)?
+            && ((slf.is_exact_instance_of::<Self>() && rhs.is_exact_instance_of::<Self>())
+                || crate::protocol::same_value_semantics(slf, rhs, pyo3::ffi::Py_NE)?)
         {
             return Ok(PyBool::new(py, !slf.get().native_eq(rhs.get()))
                 .to_owned()
@@ -856,7 +831,7 @@ impl Delta {
     /// >>> -Delta(days=2, hours=3, hour=9)
     /// <'Delta' (days=-3, hours=21, hour=9)>
     #[inline(always)]
-    fn __neg__(slf: &Bound<'_, Self>) -> PyResult<Self> {
+    pub(crate) fn __neg__(slf: &Bound<'_, Self>) -> PyResult<Self> {
         slf.get()
             .value
             .negated()
@@ -899,7 +874,7 @@ impl Delta {
     /// >>> abs(Delta(months=-1, days=2))
     /// <'Delta' (months=1, days=2)>
     #[inline(always)]
-    fn __abs__(slf: &Bound<'_, Self>) -> PyResult<Self> {
+    pub(crate) fn __abs__(slf: &Bound<'_, Self>) -> PyResult<Self> {
         slf.get()
             .value
             .magnitude()
@@ -925,7 +900,7 @@ impl Delta {
     ///     Signed whole years.
     #[getter]
     fn years(&self) -> i64 {
-        self.relative(0)
+        self.value.years
     }
     /// Normalized relative months remaining after whole years (0..11).
     ///
@@ -937,7 +912,7 @@ impl Delta {
     ///     Integer from 0 through 11.
     #[getter]
     fn months(&self) -> i64 {
-        self.relative(1)
+        i64::from(self.value.months())
     }
     /// Normalized relative days, including weeks and whole days carried from clock units.
     ///
@@ -950,7 +925,7 @@ impl Delta {
     ///     Signed whole days.
     #[getter]
     fn days(&self) -> i64 {
-        self.relative(2)
+        self.value.days
     }
     /// Normalized relative hours remaining after whole days (0..23).
     ///
@@ -960,7 +935,7 @@ impl Delta {
     ///     Integer from 0 through 23.
     #[getter]
     fn hours(&self) -> i64 {
-        self.relative(3)
+        i64::from(self.value.clock_parts().0)
     }
     /// Normalized relative minutes remaining after whole hours (0..59).
     ///
@@ -970,7 +945,7 @@ impl Delta {
     ///     Integer from 0 through 59.
     #[getter]
     fn minutes(&self) -> i64 {
-        self.relative(4)
+        i64::from(self.value.clock_parts().1)
     }
     /// Normalized relative seconds remaining after whole minutes (0..59).
     ///
@@ -980,7 +955,7 @@ impl Delta {
     ///     Integer from 0 through 59.
     #[getter]
     fn seconds(&self) -> i64 {
-        self.relative(5)
+        i64::from(self.value.clock_parts().2)
     }
     /// Normalized relative microseconds remaining after whole seconds (0..999999).
     ///
@@ -990,7 +965,7 @@ impl Delta {
     ///     Integer from 0 through 999999.
     #[getter]
     fn microseconds(&self) -> i64 {
-        self.relative(6)
+        i64::from(self.value.clock_parts().3)
     }
     /// Absolute year replacement (1..9999), or None when unset.
     ///
@@ -1000,7 +975,7 @@ impl Delta {
     ///     Positive integer up to 9999 when set, or None when unset.
     #[getter]
     fn year(&self) -> Option<i64> {
-        self.absolute(8)
+        self.value.absolute().get(value::AbsoluteField::Year)
     }
     /// Absolute month replacement (1..12), or None when unset.
     ///
@@ -1010,7 +985,7 @@ impl Delta {
     ///     Integer from 1 through 12 when set, or None when unset.
     #[getter]
     fn month(&self) -> Option<i64> {
-        self.absolute(9)
+        self.value.absolute().get(value::AbsoluteField::Month)
     }
     /// Absolute day-of-month replacement (1..31), or None when unset.
     ///
@@ -1020,7 +995,7 @@ impl Delta {
     ///     Integer from 1 through 31 when set, or None when unset.
     #[getter]
     fn day(&self) -> Option<i64> {
-        self.absolute(10)
+        self.value.absolute().get(value::AbsoluteField::Day)
     }
     /// Absolute ISO weekday replacement (0=Monday through 6=Sunday), or None.
     ///
@@ -1030,7 +1005,7 @@ impl Delta {
     ///     Integer from 0 through 6 when set, or None when unset.
     #[getter]
     fn weekday(&self) -> Option<i64> {
-        self.absolute(11)
+        self.value.absolute().get(value::AbsoluteField::Weekday)
     }
     /// Absolute hour replacement (0..23), or None when unset.
     ///
@@ -1040,7 +1015,7 @@ impl Delta {
     ///     Integer from 0 through 23 when set, or None when unset.
     #[getter]
     fn hour(&self) -> Option<i64> {
-        self.absolute(12)
+        self.value.absolute().get(value::AbsoluteField::Hour)
     }
     /// Absolute minute replacement (0..59), or None when unset.
     ///
@@ -1050,7 +1025,7 @@ impl Delta {
     ///     Integer from 0 through 59 when set, or None when unset.
     #[getter]
     fn minute(&self) -> Option<i64> {
-        self.absolute(13)
+        self.value.absolute().get(value::AbsoluteField::Minute)
     }
     /// Absolute second replacement (0..59), or None when unset.
     ///
@@ -1060,7 +1035,7 @@ impl Delta {
     ///     Integer from 0 through 59 when set, or None when unset.
     #[getter]
     fn second(&self) -> Option<i64> {
-        self.absolute(14)
+        self.value.absolute().get(value::AbsoluteField::Second)
     }
     /// Absolute microsecond replacement (0..999999), or None when unset.
     ///
@@ -1070,7 +1045,7 @@ impl Delta {
     ///     Integer from 0 through 999999 when set, or None when unset.
     #[getter]
     fn microsecond(&self) -> Option<i64> {
-        self.absolute(15)
+        self.value.absolute().get(value::AbsoluteField::Microsecond)
     }
     /// Normalized relative nanoseconds remaining after whole microseconds (0..999).
     ///
@@ -1091,7 +1066,7 @@ impl Delta {
     /// (-1, 999)
     #[getter]
     fn nanoseconds(&self) -> i64 {
-        self.relative(7)
+        i64::from(self.value.clock_parts().4)
     }
     /// Absolute nanosecond replacement after the microsecond digits (0..999), or None.
     ///
@@ -1114,7 +1089,7 @@ impl Delta {
     /// True
     #[getter]
     fn nanosecond(&self) -> Option<i64> {
-        self.absolute(16)
+        self.value.absolute().get(value::AbsoluteField::Nanosecond)
     }
 }
 

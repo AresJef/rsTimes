@@ -1,8 +1,10 @@
 //! Shared, role-specific scalar preparation at Python API boundaries.
 
+use pyo3::exceptions::PyOverflowError;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
+use pyo3::types::PyInt;
 use pyo3::types::{PyFloat, PyType};
 
 struct NumpyFloat {
@@ -28,7 +30,7 @@ pub(crate) fn is_bool(value: &Bound<'_, PyAny>) -> bool {
     }
     NUMPY
         .get(value.py())
-        .is_some_and(|types| value.get_type().is(types.boolean.bind(value.py())))
+        .is_some_and(|types| value.get_type_ptr() == types.boolean.bind(value.py()).as_type_ptr())
 }
 
 /// Read only Python/NumPy boolean scalars, without arbitrary truth callbacks.
@@ -57,7 +59,7 @@ pub(crate) fn index_i64(value: &Bound<'_, PyAny>) -> PyResult<i64> {
     // Exact int excludes both boolean families and cannot invoke an index hook.
     // Keep its checked full-width conversion, without reclassifying it twice.
     if crate::py_ffi::exact_long(value) {
-        return crate::delta::converted_integer(value);
+        return converted_integer(value);
     }
     if is_bool(value) {
         return Err(crate::error_context::type_error(
@@ -65,7 +67,7 @@ pub(crate) fn index_i64(value: &Bound<'_, PyAny>) -> PyResult<i64> {
         ));
     }
     // Reuse the checked converter, including its original callback exceptions.
-    crate::delta::index_integer(value)
+    index_integer(value)
 }
 
 /// Read wide factory integers once; final date-buffer capacity is checked later.
@@ -175,4 +177,55 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_bool_option, module)?)?;
     module.add_function(wrap_pyfunction!(_integer_arg, module)?)?;
     Ok(())
+}
+
+/// Read an integer without accepting truncating float or text conversions.
+///
+/// Native integers keep the direct extraction path. Other values may implement
+/// Python's integer index protocol; its callback completes before native work.
+#[inline]
+pub(crate) fn index_integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
+    if value.is_instance_of::<PyInt>() {
+        return converted_integer(value);
+    }
+    // No callback exists in this case; this is our unsupported-input error.
+    if !crate::py_ffi::has_index(value) {
+        return Err(crate::error_context::type_error("an integer is required"));
+    }
+    index_protocol_integer(value)
+}
+
+/// Run an already-proven index protocol once and preserve its original failure.
+#[inline]
+fn index_protocol_integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
+    // SAFETY: the live input is borrowed while attached. PyNumber_Index returns
+    // a new owned integer or an exception; Bound takes that ownership exactly once.
+    let integer = unsafe {
+        Bound::from_owned_ptr_or_err(value.py(), pyo3::ffi::PyNumber_Index(value.as_ptr()))
+    }
+    .map_err(crate::error_context::external)?;
+    converted_integer(&integer)
+}
+
+/// Extract an already-qualified integer using the frozen width and error text.
+///
+/// The caller established PyInt membership or completed the numeric conversion.
+/// # Errors
+/// Propagates conversion errors and rejects inputs outside signed 64-bit range.
+#[inline(always)]
+pub(crate) fn converted_integer(value: &Bound<'_, PyAny>) -> PyResult<i64> {
+    // SAFETY: the caller qualified this live value as an integer while attached.
+    // The public API checks signed 64-bit range without reading private payloads.
+    let number = unsafe { pyo3::ffi::PyLong_AsLongLong(value.as_ptr()) };
+    // SAFETY: still attached to the same thread state immediately after conversion.
+    if number == -1 && unsafe { !pyo3::ffi::PyErr_Occurred().is_null() } {
+        let error = crate::error_context::fetch(value.py());
+        if error.is_instance_of::<PyOverflowError>(value.py()) {
+            return Err(crate::error_context::overflow(
+                "Python int too large to convert to C long",
+            ));
+        }
+        return Err(error);
+    }
+    Ok(number as i64)
 }
