@@ -347,6 +347,24 @@ impl super::Delta {
         args: &Bound<'py, PyTuple>,
         kwargs: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Self> {
+        // NEWOBJ passes the private payload as the sole positional argument.
+        // Borrow it from the immutable tuple before creating owned iterators.
+        if kwargs.is_none()
+            && args.len() == 1
+            && let Some(item) = args.iter_borrowed().next()
+            && let Some(value) = crate::state::construction_value(&item)?
+        {
+            return Ok(value);
+        }
+        Self::construct_tuple_dict_frame(args, kwargs)
+    }
+
+    // Keep the full binding frame off the successful NEWOBJ path.
+    #[inline(never)]
+    fn construct_tuple_dict_frame<'py>(
+        args: &Bound<'py, PyTuple>,
+        kwargs: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Self> {
         Self::construct_frame(
             args.py(),
             args.len(),

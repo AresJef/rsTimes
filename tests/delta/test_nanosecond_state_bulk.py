@@ -4,6 +4,7 @@ import copy
 from datetime import date, datetime, timedelta
 import pickle
 import struct
+import weakref
 
 import numpy as np
 import pytest
@@ -22,6 +23,65 @@ def assert_core(value,expected=CORE):
     actual=tuple(-1 if getattr(value,name) is None else getattr(value,name) for name in FIELDS)
     assert actual==expected
     assert value.__getstate__()[2]==expected
+
+
+def test_newobj_payload_requires_one_argument_and_valid_canonical_fields():
+    class Payload(bytes):
+        pass
+
+    assert_core(Delta.__new__(Delta, PAYLOAD))
+    assert_core(Delta.__new__(Delta, PAYLOAD, **{}))
+    assert_core(Delta.__new__(Delta, Payload(PAYLOAD)))
+    with pytest.raises(TypeError, match=r"years=.*an integer is required"):
+        Delta.__new__(Delta, PAYLOAD, days=1)
+
+    wrong_version = MAGIC[:7] + b"\x03" + PAYLOAD[8:]
+    for invalid in (PAYLOAD[:-1], wrong_version):
+        with pytest.raises(ValueError, match="requires version 2"):
+            Delta.__new__(Delta, invalid)
+    invalid_field = PAYLOAD[:-8] + struct.pack("<q", 1000)
+    with pytest.raises(ValueError, match=r"state.fields.nanosecond=1000"):
+        Delta.__new__(Delta, Payload(invalid_field))
+
+
+def test_newobj_numeric_fallback_binds_before_reentrant_index():
+    events = []
+
+    class Years:
+        def __index__(self):
+            events.append("enter")
+            assert_core(Delta.__new__(Delta, PAYLOAD))
+            events.append("exit")
+            return 2
+
+    assert Delta.__new__(Delta, 2) == Delta(years=2)
+    years = Years()
+    assert Delta.__new__(Delta, years) == Delta(years=2)
+    assert events == ["enter", "exit"]
+    with pytest.raises(TypeError, match="multiple values for keyword argument 'years'"):
+        Delta.__new__(Delta, years, years=3)
+    assert events == ["enter", "exit"]
+
+
+class RestoredChild(Delta):
+    allocations = 0
+
+    def __new__(cls, years):
+        cls.allocations += 1
+        return super().__new__(cls, years)
+
+
+def test_newobj_subclass_restores_dictionary_and_weakref_support_without_new():
+    value = RestoredChild(2)
+    value.label = "restored"
+    count = RestoredChild.allocations
+    original = weakref.ref(value)
+    for result in (copy.copy(value), pickle.loads(pickle.dumps(value))):
+        assert type(result) is RestoredChild and result == value
+        assert result.__dict__ == {"label": "restored"}
+        assert result.__dict__ is not value.__dict__
+        assert original() is value and weakref.ref(result)() is result
+    assert RestoredChild.allocations == count
 
 
 def test_version_two_known_little_endian_vector_all_fields_and_getters():
