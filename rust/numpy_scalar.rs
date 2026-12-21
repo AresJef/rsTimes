@@ -18,6 +18,20 @@ pub(crate) struct ExactTypes {
 }
 
 impl ExactTypes {
+    /// Reject exact dates before decoding NaT or units, without entering subclass dispatch.
+    #[inline]
+    pub(crate) fn classify_exact_delta_scalar(
+        &self,
+        value: &Bound<'_, PyAny>,
+        accepts_date: bool,
+    ) -> PyResult<ExactDeltaScalar> {
+        match self.read(value, true, true, false) {
+            None => Ok(ExactDeltaScalar::NotExact),
+            Some(raw) if raw.datetime && !accepts_date => Ok(ExactDeltaScalar::RejectedDate),
+            Some(raw) => Ok(ExactDeltaScalar::Matched(raw.delta()?)),
+        }
+    }
+
     /// Read a proven exact temporal scalar into the Delta ns model. The caller
     /// decides direction and date-only output without using item conversion.
     pub(crate) fn delta_scalar(
@@ -290,17 +304,13 @@ pub(crate) enum ExactDeltaScalar {
     NotExact,
 }
 
-/// Reject exact dates before decoding NaT or units, without entering subclass dispatch.
+/// Prepare NumPy identities only after the builtin operand checks miss.
 #[inline]
 pub(crate) fn classify_exact_delta_scalar(
     value: &Bound<'_, PyAny>,
     accepts_date: bool,
 ) -> PyResult<ExactDeltaScalar> {
-    match ExactTypes::prepare(value.py())?.read(value, true, true, false) {
-        None => Ok(ExactDeltaScalar::NotExact),
-        Some(raw) if raw.datetime && !accepts_date => Ok(ExactDeltaScalar::RejectedDate),
-        Some(raw) => Ok(ExactDeltaScalar::Matched(raw.delta()?)),
-    }
+    ExactTypes::prepare(value.py())?.classify_exact_delta_scalar(value, accepts_date)
 }
 
 /// Resolve disjoint exact NumPy scalars before an unrelated Python type lookup.

@@ -228,6 +228,24 @@ def test_unary_slots_and_maximum_width_repr():
     )
 
 
+def test_builtin_direct_add_does_not_prepare_numpy_or_dateutil():
+    script = """
+import sys
+from datetime import date, datetime, timedelta
+from rstimes import Delta
+
+# Package initialization may already have loaded NumPy. Block a fresh
+# lookup of its scalar API while the native scalar cache is still cold.
+sys.modules["numpy._core._multiarray_umath"] = None
+d = Delta(days=1)
+assert d.__add__(date(2024, 1, 1)) == date(2024, 1, 2)
+assert d.__add__(datetime(2024, 1, 1)) == datetime(2024, 1, 2)
+assert d.__add__(timedelta(days=1)) == Delta(days=2)
+assert "dateutil" not in sys.modules and "dateutil.relativedelta" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
+
+
 @pytest.mark.parametrize(
     ("expression", "expected"),
     [
@@ -247,6 +265,7 @@ def test_unary_slots_and_maximum_width_repr():
         ("t + d", "date(2024, 1, 2)"),
         ("d.__add__(t)", "datetime(2024, 1, 2)"),
         ("d.__sub__(t)", "NotImplemented"),
+        ("d.__sub__(np.datetime64('NaT', 'D'))", "NotImplemented"),
         ("d.__radd__(t)", "datetime(2024, 1, 2)"),
         ("d.__rsub__(t)", "datetime(2023, 12, 31)"),
         ("Child() + t", "datetime(2024, 1, 1)"),

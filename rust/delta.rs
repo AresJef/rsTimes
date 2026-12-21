@@ -3,7 +3,7 @@
 //! and final date/datetime/column precision. No legacy packed-us representation.
 
 pub(crate) use crate::numeric::index_integer;
-use crate::numpy_scalar::ExactDeltaScalar;
+use crate::numpy_scalar::{ExactDeltaScalar, ExactTypes};
 use core::fmt::{self, Write};
 use pyo3::prelude::*;
 use pyo3::types::{
@@ -139,6 +139,19 @@ impl Delta {
     ) -> PyResult<Bound<'py, PyAny>> {
         let py = other.py();
         let accepts_date = !subtract || reverse;
+        // Exact scalar types are disjoint from the builtin and dateutil operands.
+        // On a cold cache, let builtin operations finish without importing NumPy.
+        let checked_exact_numpy = if let Some(types) = ExactTypes::cached(py) {
+            match types.classify_exact_delta_scalar(other, accepts_date)? {
+                ExactDeltaScalar::Matched(value) => {
+                    return self.apply_numpy(py, value, subtract, reverse, false);
+                }
+                ExactDeltaScalar::RejectedDate => return Ok(py.NotImplemented().into_bound(py)),
+                ExactDeltaScalar::NotExact => true,
+            }
+        } else {
+            false
+        };
         if !accepts_date
             && let Ok(date) = other.cast::<PyDateTime>()
             && date.get_year() == 1
@@ -161,15 +174,15 @@ impl Delta {
             return Bound::new(py, self.with_duration(rhs, subtract, subtract && reverse)?)
                 .map(Bound::into_any);
         }
-        // Direct methods and inherited slots can bypass the exact Delta slot.
-        // An exact NumPy scalar cannot also be a relativedelta, even when the
-        // operation rejects dates. Keep subclass precedence in the fallback.
-        match crate::numpy_scalar::classify_exact_delta_scalar(other, accepts_date)? {
-            ExactDeltaScalar::Matched(value) => {
-                return self.apply_numpy(py, value, subtract, reverse, false);
+        // Even rejected exact dates must bypass the optional dateutil lookup.
+        if !checked_exact_numpy {
+            match crate::numpy_scalar::classify_exact_delta_scalar(other, accepts_date)? {
+                ExactDeltaScalar::Matched(value) => {
+                    return self.apply_numpy(py, value, subtract, reverse, false);
+                }
+                ExactDeltaScalar::RejectedDate => return Ok(py.NotImplemented().into_bound(py)),
+                ExactDeltaScalar::NotExact => {}
             }
-            ExactDeltaScalar::RejectedDate => return Ok(py.NotImplemented().into_bound(py)),
-            ExactDeltaScalar::NotExact => {}
         }
         if crate::interop::is_relativedelta(other)? {
             return Bound::new(
