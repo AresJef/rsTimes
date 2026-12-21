@@ -161,6 +161,15 @@ impl Delta {
             return Bound::new(py, self.with_duration(rhs, subtract, subtract && reverse)?)
                 .map(Bound::into_any);
         }
+        // Direct methods and inherited slots can bypass the exact Delta slot.
+        // An exact NumPy scalar cannot also be a relativedelta, even when the
+        // operation rejects dates. Keep subclass precedence in the fallback.
+        if let Some(types) = crate::numpy_scalar::ExactTypes::for_value(other)? {
+            return match types.delta_scalar(other, accepts_date)? {
+                Some(value) => self.apply_numpy(py, value, subtract, reverse, false),
+                None => Ok(py.NotImplemented().into_bound(py)),
+            };
+        }
         if crate::interop::is_relativedelta(other)? {
             return Bound::new(
                 py,

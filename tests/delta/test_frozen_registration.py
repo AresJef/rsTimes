@@ -1,6 +1,7 @@
 """Delta's immutable type must expose direct methods and numeric slots together."""
 import ctypes
 import operator
+import subprocess
 import sys
 from datetime import timedelta
 from types import MethodDescriptorType
@@ -225,3 +226,54 @@ def test_unary_slots_and_maximum_width_repr():
         "year=9999, month=12, day=31, weekday=SU, hour=23, minute=59, second=59, "
         "microsecond=999999, nanosecond=999)>"
     )
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("d + x", "Delta(days=1, nanoseconds=2)"),
+        ("d - x", "Delta(days=1, nanoseconds=-2)"),
+        ("x + d", "Delta(days=1, nanoseconds=2)"),
+        ("x - d", "Delta(days=-1, nanoseconds=2)"),
+        ("d.__add__(x)", "Delta(days=1, nanoseconds=2)"),
+        ("d.__sub__(x)", "Delta(days=1, nanoseconds=-2)"),
+        ("d.__radd__(x)", "Delta(days=1, nanoseconds=2)"),
+        ("d.__rsub__(x)", "Delta(days=-1, nanoseconds=2)"),
+        ("Child() + x", "Delta(nanoseconds=2)"),
+        ("Child() - x", "Delta(nanoseconds=-2)"),
+        ("x + Child()", "Delta(nanoseconds=2)"),
+        ("x - Child()", "Delta(nanoseconds=2)"),
+        ("d + t", "datetime(2024, 1, 2)"),
+        ("t + d", "date(2024, 1, 2)"),
+        ("d.__add__(t)", "datetime(2024, 1, 2)"),
+        ("d.__sub__(t)", "NotImplemented"),
+        ("d.__radd__(t)", "datetime(2024, 1, 2)"),
+        ("d.__rsub__(t)", "datetime(2023, 12, 31)"),
+        ("Child() + t", "datetime(2024, 1, 1)"),
+        ("t + Child()", "datetime(2024, 1, 1)"),
+        ("t - Child()", "datetime(2024, 1, 1)"),
+        ("t - d", "date(2023, 12, 31)"),
+    ],
+)
+def test_numpy_arithmetic_leaves_dateutil_unloaded(expression, expected):
+    # Each operation must be the first one to populate the native type caches.
+    script = f"""
+import sys
+from datetime import date, datetime
+
+import numpy as np
+from rstimes import Delta
+
+class Child(Delta):
+    pass
+
+d = Delta(days=1)
+x = np.timedelta64(2, "ns")
+t = np.datetime64("2024-01-01")
+assert "dateutil" not in sys.modules and "dateutil.relativedelta" not in sys.modules
+result = {expression}
+expected = {expected}
+assert type(result) is type(expected) and result == expected, (result, expected)
+assert "dateutil" not in sys.modules and "dateutil.relativedelta" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
