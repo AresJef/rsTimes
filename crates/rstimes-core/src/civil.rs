@@ -22,6 +22,23 @@ pub struct CivilNs {
     pub clock_ns: u64,
 }
 
+/// Split signed Unix microseconds into Gregorian fields without imposing a host year range.
+#[inline]
+pub fn epoch_microsecond_fields(micros: i128) -> Result<[i64; 7], &'static str> {
+    const DAY: i64 = 86_400_000_000;
+    let (days, clock) = if let Ok(value) = i64::try_from(micros) {
+        (value.div_euclid(DAY), value.rem_euclid(DAY))
+    } else {
+        let days = i64::try_from(micros.div_euclid(i128::from(DAY)))
+            .map_err(|_| "epoch day exceeds the supported calendar range")?;
+        (days, micros.rem_euclid(i128::from(DAY)) as i64)
+    };
+    microsecond_fields(
+        days.checked_add(719_163).ok_or("epoch day overflow")?,
+        clock,
+    )
+}
+
 /// Decode a validated ordinal and clock without scaling wide epoch microseconds.
 #[inline]
 pub fn microsecond_fields(ordinal: i64, clock: i64) -> Result<[i64; 7], &'static str> {
@@ -506,6 +523,41 @@ pub fn apply_wall_delta(value: &DeltaValue, wall: i128, sign: i64) -> Result<i12
 mod tests {
     use super::*;
     use crate::delta::value::AbsoluteFields;
+
+    #[test]
+    fn epoch_microseconds_preserve_proleptic_dates_and_negative_clocks() {
+        for (micros, fields) in [
+            (-62_135_596_800_000_001, [0, 12, 31, 23, 59, 59, 999_999]),
+            (-62_135_596_800_000_000, [1, 1, 1, 0, 0, 0, 0]),
+            (-1, [1969, 12, 31, 23, 59, 59, 999_999]),
+            (951_782_400_000_000, [2000, 2, 29, 0, 0, 0, 0]),
+            (253_402_300_799_999_999, [9999, 12, 31, 23, 59, 59, 999_999]),
+            (253_402_300_800_000_000, [10000, 1, 1, 0, 0, 0, 0]),
+        ] {
+            assert_eq!(epoch_microsecond_fields(micros), Ok(fields));
+        }
+    }
+
+    #[test]
+    fn epoch_microseconds_cross_native_width_and_day_limits() {
+        for edge in [i64::MIN, i64::MAX] {
+            for offset in -1..=1 {
+                let micros = i128::from(edge) + offset;
+                let fields = epoch_microsecond_fields(micros).unwrap();
+                assert_eq!(fields_nanos(fields, 0), Ok(micros * 1000));
+            }
+        }
+        for micros in [i128::MIN, i128::MAX] {
+            assert_eq!(
+                epoch_microsecond_fields(micros),
+                Err("epoch day exceeds the supported calendar range")
+            );
+        }
+        assert_eq!(
+            epoch_microsecond_fields(i128::from(i64::MAX) * 86_400_000_000),
+            Err("epoch day overflow")
+        );
+    }
 
     #[test]
     fn small_relative_dates_match_independent_ordinal_movement() {

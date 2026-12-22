@@ -116,8 +116,38 @@ fn exponent_end(input: &impl CharacterRead, pos: usize) -> Option<usize> {
     (end > digits).then_some(end)
 }
 
+// Only complete matches bypass the grammar, which owns all error positions.
+#[inline]
+fn strict_ascii_integer(bytes: &[u8]) -> Option<i64> {
+    let (negative, digits) = match bytes {
+        [b'-', digits @ ..] => (true, digits),
+        [b'+', digits @ ..] => (false, digits),
+        _ => (false, bytes),
+    };
+    if !(1..=18).contains(&digits.len()) {
+        return None;
+    }
+    // Even eighteen nines fit a signed word.
+    let mut value = 0_i64;
+    for &byte in digits {
+        let digit = byte.wrapping_sub(b'0');
+        if digit >= 10 {
+            return None;
+        }
+        value = value * 10 + i64::from(digit);
+    }
+    Some(if negative { -value } else { value })
+}
+
 /// Read a signed integer with the requested strictness and grouping rule.
 pub fn integer(input: &impl CharacterRead, strict: bool, grouping: bool) -> Result<i128> {
+    if strict
+        && !grouping
+        && let Some(bytes) = input.byte_slice()
+        && let Some(value) = strict_ascii_integer(bytes)
+    {
+        return Ok(i128::from(value));
+    }
     let start = start(input, strict, false)?;
     let (body, negative) = body(input, start);
     let first = input.get(body);
@@ -517,6 +547,48 @@ pub fn direct_float(bytes: &[u8]) -> Option<Result<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn strict_integers_fit_eighteen_digits_with_an_optional_sign() {
+        for width in [1, 9, 10, 13, 16, 18, 19] {
+            for sign in ["", "+", "-"] {
+                let token = format!("{sign}{}", "9".repeat(width));
+                let expected = token.parse::<i128>().unwrap();
+                assert_eq!(
+                    strict_ascii_integer(token.as_bytes()),
+                    i64::try_from(expected).ok()
+                );
+                assert_eq!(
+                    integer(&Bytes(token.as_bytes()), true, false).unwrap(),
+                    expected
+                );
+            }
+        }
+        assert_eq!(strict_ascii_integer(b"-000000000000000001"), Some(-1));
+        assert_eq!(strict_ascii_integer(b"0000000000000000001"), None);
+    }
+
+    #[test]
+    fn strict_misses_preserve_grammar_positions_and_extraction() {
+        for (token, pos) in [
+            (" 1", 0),
+            ("+", 1),
+            ("-12x", 3),
+            ("12 ", 2),
+            ("1,234", 1),
+            ("1.0", 1),
+            ("1e2", 1),
+        ] {
+            assert_eq!(strict_ascii_integer(token.as_bytes()), None);
+            assert!(matches!(integer(&Bytes(token.as_bytes()), true, false),
+                Err(Failure::Value(actual, _)) if actual == pos));
+        }
+        assert_eq!(
+            integer(&Bytes(b"qty -1,234 kg"), false, true).unwrap(),
+            -1234
+        );
+        assert_eq!(integer(&Bytes(b" 12.5"), false, false).unwrap(), 12);
+    }
+
     #[test]
     fn signed128_endpoints_and_overflow_are_checked() {
         assert_eq!(

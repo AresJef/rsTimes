@@ -112,21 +112,6 @@ fn parse_to_integer<'py>(
     let input = text(py, token, "parse_to_integer")?;
     let view = TextView::new(input);
     let value = if let Some(bytes) = view.byte_slice() {
-        if strict.0 && !allow_grouping.0 {
-            let sign = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
-            let digits = bytes.len() - sign;
-            if (1..=9).contains(&digits) {
-                let value = Bytes(bytes).number(sign, digits, 0, 999_999_999);
-                if value >= 0 {
-                    let signed = if bytes.first() == Some(&b'-') {
-                        -value
-                    } else {
-                        value
-                    };
-                    return Ok(signed.into_pyobject(py)?);
-                }
-            }
-        }
         integer(&Bytes(bytes), strict.0, allow_grouping.0)
     } else {
         integer(&view, strict.0, allow_grouping.0)
