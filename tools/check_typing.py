@@ -579,10 +579,20 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
     for name, variants in sorted(functions.items()):
         for node in variants:
             _compare_signature(name, objects[name], node)
-    # Only the thin Python class owns declarations outside the native base.
+    # Validate the entire private stub before projecting public descriptors onto it.
     base = classes["_PydtBase"]
-    if _definition_groups(base):
-        raise ValueError("_PydtBase public declarations belong only in pydt.pyi")
+    if (len(base.bases) != 1 or not isinstance(base.bases[0], ast.Name)
+            or base.bases[0].id != "datetime" or base.keywords):
+        raise ValueError("_PydtBase must inherit only datetime in _native.pyi")
+    for index, node in enumerate(base.body):
+        if index == 0 and ast.get_docstring(base) is not None:
+            continue
+        if isinstance(node, ast.Pass) or (
+            isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+            and node.value.value is Ellipsis
+        ):
+            continue
+        raise ValueError(f"_PydtBase public declarations belong only in pydt.pyi: {ast.unparse(node)}")
     public = import_module("rstimes.pydt").Pydt
     if public.__base__ is not objects["_PydtBase"]:
         raise ValueError("Pydt no longer inherits the installed native base")

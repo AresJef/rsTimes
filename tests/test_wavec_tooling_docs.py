@@ -106,6 +106,36 @@ def test_native_datetime_constructor_signature(tmp_path, monkeypatch, text):
         check(package, native)
 
 
+@pytest.mark.parametrize(("bases", "body", "error"), [
+    ("(datetime)", "...", None),
+    ("(datetime)", "pass", None),
+    ("(datetime)", '"""Native datetime base."""\n    ...', None),
+    ("(datetime)", "quarter: int\n    ...", "quarter: int"),
+    ("(datetime)", "quarter = ...", "quarter ="),
+    ("(datetime)", "def snap(self): ...", "def snap"),
+    ("(datetime)", "async def snap(self): ...", "async def snap"),
+    ("(datetime)", "class Nested: ...", "class Nested"),
+    ("", "...", "must inherit only datetime"),
+    ("(datetime, object)", "...", "must inherit only datetime"),
+])
+def test_native_pydt_base_is_an_empty_datetime_stub(tmp_path, bases, body, error):
+    import rstimes._native as native
+
+    package = tmp_path / "rstimes"
+    shutil.copytree(PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__"))
+    stub = package / "_native.pyi"
+    source = stub.read_text(encoding="utf-8")
+    original = "class _PydtBase(datetime):\n    ..."
+    assert source.count(original) == 1
+    stub.write_text(source.replace(original, f"class _PydtBase{bases}:\n    {body}"), encoding="utf-8")
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_native"]
+    if error is None:
+        check(package, native)
+    else:
+        with pytest.raises(ValueError, match=f"_PydtBase.*{error}"):
+            check(package, native)
+
+
 @pytest.mark.parametrize("params", ["self", "self, other", "self, other, /, *args"])
 def test_native_checks_each_delta_binary_overload(params):
     import rstimes._native as native
