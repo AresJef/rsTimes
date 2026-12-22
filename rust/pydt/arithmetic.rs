@@ -240,11 +240,31 @@ fn naive_difference<'py>(
 #[pyfunction]
 pub(super) fn _pydt_diff(
     value: &Bound<'_, PyDateTime>,
-    other: &Bound<'_, PyDateTime>,
-    unit: &str,
-    absolute: bool,
-    inclusive: &str,
+    dtobj: &Bound<'_, PyAny>,
+    unit: &Bound<'_, PyAny>,
+    absolute: &Bound<'_, PyAny>,
+    inclusive: &Bound<'_, PyAny>,
 ) -> PyResult<i64> {
+    let py = dtobj.py();
+    let parsed;
+    let other = if super::is_exact(dtobj) || dtobj.is_exact_instance_of::<PyDateTime>() {
+        dtobj
+    } else {
+        parsed = crate::parser::pydt_diff_input(py, dtobj)
+            .map_err(|err| crate::error_context::argument(py, err, "Pydt.diff", "dtobj", dtobj))?;
+        parsed.bind(py)
+    };
+    let absolute = crate::numeric::boolean(absolute).map_err(|err| {
+        crate::error_context::argument(py, err, "Pydt.diff", "absolute", absolute)
+    })?;
+    // Delay PyO3 argument extraction until both earlier public checks have run.
+    let other = other.cast::<PyDateTime>()?;
+    let unit = unit
+        .extract::<&str>()
+        .map_err(|err| pyo3::impl_::extract_argument::argument_extraction_error(py, "unit", err))?;
+    let inclusive = inclusive.extract::<&str>().map_err(|err| {
+        pyo3::impl_::extract_argument::argument_extraction_error(py, "inclusive", err)
+    })?;
     // A custom tzinfo can observe the type of its callback argument. Keep
     // the parser's builtin carrier for that case only.
     let carrier;

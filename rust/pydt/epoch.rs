@@ -9,7 +9,7 @@ use crate::epoch::offset_us;
 use crate::parser::Truth;
 use pyo3::prelude::*;
 use pyo3::types::PyTimeAccess;
-use pyo3::types::{PyDateTime, PyInt, PyString, PyType, PyTzInfo};
+use pyo3::types::{PyByteArray, PyBytes, PyDateTime, PyInt, PyString, PyType, PyTzInfo};
 use pyo3::{Borrowed, ffi};
 
 /// Check the datetime year range before decoding or subtracting epoch ticks.
@@ -309,8 +309,54 @@ pub(super) fn _pydt_from_isoformat<'py>(
     instant_result(class, fields, zone.bind(py), false)
 }
 
+/// Preserve exact integer seconds and separate them from binary rounding.
+enum ScalarSeconds {
+    Integer(i128),
+    Float(f64),
+}
+
+fn read_scalar_seconds(value: &Bound<'_, PyAny>) -> PyResult<ScalarSeconds> {
+    let invalid =
+        || crate::error_context::type_error("ts requires numeric seconds, excluding booleans");
+    if crate::numeric::is_bool(value)
+        || value.is_none()
+        || value.is_instance_of::<PyString>()
+        || value.is_instance_of::<PyBytes>()
+        || value.is_instance_of::<PyByteArray>()
+    {
+        return Err(invalid());
+    }
+    if crate::py_ffi::has_index(value) {
+        let py = value.py();
+        // SAFETY: value is live while attached. PyNumber_Index returns an owned
+        // integer or the original callback error, before any range conversion.
+        let integer =
+            unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyNumber_Index(value.as_ptr())) }
+                .map_err(crate::error_context::external)?;
+        return integer
+            .extract::<i128>()
+            .map(ScalarSeconds::Integer)
+            .map_err(|err| {
+                if err.is_instance_of::<pyo3::exceptions::PyOverflowError>(py) {
+                    crate::error_context::overflow("timestamp outside years 1 through 9999")
+                } else {
+                    err
+                }
+            });
+    }
+    if let Ok(number) = value.cast::<pyo3::types::PyFloat>() {
+        return Ok(ScalarSeconds::Float(number.value()));
+    }
+    if !crate::py_ffi::has_float(value) {
+        return Err(invalid());
+    }
+    value
+        .extract::<f64>()
+        .map(ScalarSeconds::Float)
+        .map_err(crate::error_context::external)
+}
+
 fn timestamp_us(value: &Bound<'_, PyAny>) -> PyResult<i128> {
-    use crate::numeric_epoch::{ScalarSeconds, read_scalar_seconds};
     use rstimes_core::precision::{FloatEpochError, float_seconds_rounded_us};
     let overflow = || crate::error_context::overflow("timestamp outside years 1 through 9999");
     match read_scalar_seconds(value)? {

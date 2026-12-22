@@ -40,12 +40,6 @@ def validate_unit(
     return cast(_UnitT, value)
 
 
-def is_integer(value: object) -> TypeGuard[int]:
-    """Accept actual integer subclasses while excluding bool."""
-    kind = type(value)
-    return kind is int or (kind is not bool and issubclass(kind, int))
-
-
 def is_known_collection(value: object) -> bool:
     """Recognize concrete collection families without probing iteration."""
     kind = type(value)

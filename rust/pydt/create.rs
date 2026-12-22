@@ -570,47 +570,76 @@ pub(super) fn _pydt_combine<'py>(
 
 /// Replace base Pydt fields in one native entry, sharing the stored field snapshot.
 #[pyfunction]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Pass replacement fields directly without allocating a Python tuple"
+)]
 pub(super) fn _pydt_replace<'py>(
     value: &Bound<'py, PyDateTime>,
-    supplied: &Bound<'py, PyTuple>,
+    year: &Bound<'py, PyAny>,
+    month: &Bound<'py, PyAny>,
+    day: &Bound<'py, PyAny>,
+    hour: &Bound<'py, PyAny>,
+    minute: &Bound<'py, PyAny>,
+    second: &Bound<'py, PyAny>,
+    microsecond: &Bound<'py, PyAny>,
     zone: &Bound<'py, PyAny>,
     fold: &Bound<'py, PyAny>,
     unset: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    replace_fields(value, supplied, zone, fold, unset, None)
+    replace_fields(
+        value,
+        [year, month, day, hour, minute, second, microsecond],
+        zone,
+        fold,
+        unset,
+        None,
+    )
 }
 
 /// Prepare replacement fields natively while preserving dynamic constructor hooks.
 /// Index values remain Python integers until construction so timezone and fold
 /// validation retain their established precedence over calendar range errors.
 #[pyfunction]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Pass replacement fields directly without allocating a Python tuple"
+)]
 pub(super) fn _pydt_replace_general<'py>(
     value: &Bound<'py, PyDateTime>,
-    supplied: &Bound<'py, PyTuple>,
+    year: &Bound<'py, PyAny>,
+    month: &Bound<'py, PyAny>,
+    day: &Bound<'py, PyAny>,
+    hour: &Bound<'py, PyAny>,
+    minute: &Bound<'py, PyAny>,
+    second: &Bound<'py, PyAny>,
+    microsecond: &Bound<'py, PyAny>,
     zone: &Bound<'py, PyAny>,
     fold: &Bound<'py, PyAny>,
     unset: &Bound<'py, PyAny>,
     resolve_timezone: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    replace_fields(value, supplied, zone, fold, unset, Some(resolve_timezone))
+    replace_fields(
+        value,
+        [year, month, day, hour, minute, second, microsecond],
+        zone,
+        fold,
+        unset,
+        Some(resolve_timezone),
+    )
 }
 
 /// Read each replacement field once, then validate timezone and fold before
 /// checking the final calendar range. Child classes keep their constructor.
 fn replace_fields<'py>(
     value: &Bound<'py, PyDateTime>,
-    supplied: &Bound<'py, PyTuple>,
+    supplied: [&Bound<'py, PyAny>; 7],
     zone: &Bound<'py, PyAny>,
     fold: &Bound<'py, PyAny>,
     unset: &Bound<'py, PyAny>,
     resolve_timezone: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = value.py();
-    if supplied.len() != 7 {
-        return Err(crate::error_context::type_error(
-            "replacement requires seven fields",
-        ));
-    }
     let class = value.get_type();
     let exact = CLASS.get(py).is_some_and(|base| class.is(base.bind(py)));
     let original = parts(value);
@@ -618,17 +647,17 @@ fn replace_fields<'py>(
     let mut normalized = std::array::from_fn::<_, 7, _>(|_| None);
     let mut wide = false;
     let mut unchanged = true;
-    for (i, item) in supplied.iter().enumerate() {
+    for (i, item) in supplied.into_iter().enumerate() {
         if item.is_none() || item.is(unset) {
             continue;
         }
-        if crate::numeric::is_bool(&item) {
+        if crate::numeric::is_bool(item) {
             return Err(crate::error_context::type_error(
                 "replacement fields must be integers; boolean values are not accepted",
             ));
         }
         let number = if item.is_exact_instance_of::<PyInt>() {
-            item
+            item.clone()
         } else {
             // SAFETY: item is live and PyNumber_Index returns an owned integer or exception.
             unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyNumber_Index(item.as_ptr())) }

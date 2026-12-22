@@ -546,8 +546,10 @@ fn parse<'py>(
 }
 
 /// Apply exactly the parser options fixed by Pydt.diff's input conversion.
-#[pyfunction]
-fn _pydt_diff_input<'py>(py: Python<'py>, dtobj: &Bound<'py, PyAny>) -> PyResult<Py<PyAny>> {
+pub(crate) fn pydt_diff_input<'py>(
+    py: Python<'py>,
+    dtobj: &Bound<'py, PyAny>,
+) -> PyResult<Py<PyAny>> {
     parse(
         py,
         dtobj,
@@ -980,7 +982,6 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
         .map_err(crate::error_context::external)?
         .setattr("__module__", "rstimes.parser")?;
     module.add_function(wrap_pyfunction!(parse, module)?)?;
-    module.add_function(wrap_pyfunction!(_pydt_diff_input, module)?)?;
     module
         .getattr("parse")
         .map_err(crate::error_context::external)?

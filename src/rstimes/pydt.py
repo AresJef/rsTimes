@@ -62,7 +62,7 @@ from ._native import (
 )
 from ._native import parse as _parse, _pydt_strftime
 from ._native import _PydtBase, _pydt_binary, _pydt_clock, _pydt_copy_fold, _pydt_reduce
-from ._native import _pydt_create, _pydt_diff_input
+from ._native import _pydt_create
 from ._native import _pydt_day_of_year, _pydt_days_in_month, _pydt_is_leap_year
 from .errors import _raise_argument_context, _own_error, _external_error
 
@@ -1018,10 +1018,13 @@ class Pydt(_PydtBase, _CalendarMethods):
         True
         """
         try:
-            supplied = (year, month, day, hour, minute, second, microsecond)
             if type(self) is Pydt:
-                return _pydt_replace(self, supplied, tzinfo, fold, _UNSET)
-            return _pydt_replace_general(self, supplied, tzinfo, fold, _UNSET, _timezone)
+                return _pydt_replace(
+                    self, year, month, day, hour, minute, second, microsecond, tzinfo, fold, _UNSET
+                )
+            return _pydt_replace_general(
+                self, year, month, day, hour, minute, second, microsecond, tzinfo, fold, _UNSET, _timezone
+            )
         except Exception as error:
             _raise_argument_context(error, "Pydt.replace", "arguments", None)
 
@@ -3073,11 +3076,7 @@ class Pydt(_PydtBase, _CalendarMethods):
         https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#pydt-count-crossed-midnights
         """
         try:
-            try:
-                value = dtobj if type(dtobj) is Pydt or type(dtobj) is datetime else _pydt_diff_input(dtobj)
-            except Exception as error:
-                _raise_argument_context(error, "Pydt.diff", "dtobj", dtobj)
-            return _pydt_diff(self, value, unit, absolute if type(absolute) is bool else _boolean(absolute, "Pydt.diff", "absolute"), inclusive)
+            return _pydt_diff(self, dtobj, unit, absolute, inclusive)
         except Exception as error:
             _raise_argument_context(error, "Pydt.diff", "arguments", None)
 
