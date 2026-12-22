@@ -7,6 +7,8 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::PyTimeAccess;
 use pyo3::types::{PyDateTime, PyTuple, PyType};
 
+pub(super) static DEFAULT_TIMETUPLE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+pub(super) static DEFAULT_FROMDATETIME: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(super) static CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 pub(super) static DATETIME_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(super) static REPLACE_TIMEZONE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
@@ -21,6 +23,18 @@ pub(super) fn _pydt_register(
         return Err(crate::error_context::type_error(
             "Pydt must inherit datetime",
         ));
+    }
+    // Only immutable base definitions are cached. The public class is mutable.
+    let base = class.getattr("__base__")?.cast_into::<PyType>()?;
+    for (name, cache) in [
+        ("fromdatetime", &DEFAULT_FROMDATETIME),
+        ("timetuple", &DEFAULT_TIMETUPLE),
+    ] {
+        crate::python_cache::get_or_prepare(cache, class.py(), || -> PyResult<_> {
+            Ok(crate::protocol::method_definition(&base, name)?
+                .ok_or_else(|| crate::error_context::runtime("missing Pydt descriptor"))?
+                .unbind())
+        })?;
     }
     let _ = CLASS.set(class.py(), class.clone().unbind());
     crate::state::object_getstate(class.py())?;

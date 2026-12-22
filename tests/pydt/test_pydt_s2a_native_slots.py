@@ -1,0 +1,260 @@
+"""Exercise the installed scalar descriptors, their frames and Python hooks."""
+
+import ast
+from concurrent.futures import ThreadPoolExecutor
+import ctypes
+from datetime import UTC, datetime, timedelta, tzinfo
+import inspect
+import multiprocessing
+from pathlib import Path
+import pickle
+import sys
+import types
+
+import pytest
+
+from rstimes import Pydt, _native, pydt
+
+
+PYTHON = set("""
+    __new__ replace weekday isoweekday is_leap_year day_of_year days_in_month
+    tz_available today combine strptime is_local is_past is_future __replace__
+    __repr__ __format__ __reduce_ex__ __reduce__ __setstate__ __add__ __radd__ __sub__
+""".split())
+
+
+def test_storage_and_descriptors():
+    base = Pydt.__base__
+    assert base is _native._PydtBase and base.__base__ is datetime
+    assert base.__basicsize__ == datetime.__basicsize__
+    assert Pydt.__rsub__ is datetime.__rsub__
+    assert not {"__new__", "__vectorcall__", "__add__", "__radd__", "__sub__"} & vars(base).keys()
+    assert PYTHON <= vars(Pydt).keys()
+    with pytest.raises(TypeError):
+        base.days_in_year = None
+
+    class Child(Pydt):
+        pass
+
+    value = Child(2024)
+    value.custom = 2
+    assert value.to_tomorrow().__class__ is Child
+    assert value.custom == 2
+    with pytest.raises(TypeError):
+        Pydt.isoyear(datetime(2020, 1, 1))
+    for name in ("quarter", "millisecond", "tz"):
+        with pytest.raises(AttributeError):
+            setattr(value, name, 0)
+    assert Pydt.is_leap_year.fget(datetime(2024, 1, 1))
+    assert inspect.signature(Pydt.replace).parameters["tzinfo"].default is pydt._UNSET
+    assert not Path(pydt.__file__).with_name("_core").joinpath("pydt_calendar.py").exists()
+
+
+def test_installed_signatures_and_summaries():
+    stub = Path(pydt.__file__).with_suffix(".pyi").read_text(encoding="utf8")
+    assert "_PydtBase" not in stub
+    cls = next(n for n in ast.parse(stub).body if isinstance(n, ast.ClassDef) and n.name == "Pydt")
+    methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
+    assert len(methods) == 118
+    native = methods.keys() - PYTHON
+    assert native == {name for name in vars(Pydt.__base__) if not name.startswith("_")}
+    assert not native.intersection(vars(Pydt))
+    counts = [0, 0, 0, 0]
+    for name in native:
+        node = methods[name]
+        descriptor = vars(Pydt.__base__)[name]
+        assert descriptor.__doc__.strip().splitlines()[0] == ast.get_docstring(node).splitlines()[0], name
+        if isinstance(descriptor, types.GetSetDescriptorType):
+            counts[2] += 1
+            continue
+        parameters = list(inspect.signature(getattr(Pydt, name)).parameters.values())
+        if isinstance(descriptor, types.ClassMethodDescriptorType):
+            counts[3] += 1
+        else:
+            receiver = parameters.pop(0)
+            assert receiver.name == "self" and receiver.kind is inspect.Parameter.POSITIONAL_ONLY
+            counts[bool(parameters)] += 1
+        assert [p.name for p in parameters] == [a.arg for a in node.args.args], name
+        defaults = [ast.literal_eval(x) for x in node.args.defaults]
+        assert [p.default for p in parameters if p.default is not inspect.Parameter.empty] == defaults
+        assert all(p.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD for p in parameters)
+    assert counts == [27, 51, 3, 14]
+
+
+def test_private_exports():
+    expected = set("""
+        register create replace day_of_year days_in_month is_leap_year strptime
+        reduce compare_now repr_fields stored_timezone is_local normalize copy_date
+        combine calendar_date copy_fold clock binary
+    """.split())
+    assert {name[6:] for name in dir(_native) if name.startswith("_pydt_")} == expected
+
+
+def test_real_empty_keyword_tuple_and_keyword_only_frame():
+    vectorcall = ctypes.pythonapi.PyObject_Vectorcall
+    vectorcall.argtypes = (ctypes.py_object, ctypes.POINTER(ctypes.py_object),
+                           ctypes.c_size_t, ctypes.py_object)
+    vectorcall.restype = ctypes.py_object
+    value = Pydt(2024, 1, 31)
+    assert vectorcall(value.to_curr_month, None, 0, ()) is value
+    values = (ctypes.py_object * 2)(29, 1)
+    assert vectorcall(value.to_month, values, 0, ("day", "offset")) == datetime(2024, 2, 29)
+    with pytest.raises(TypeError):
+        vectorcall(value.to_month, values, 0, ("offset", "offset"))
+
+
+def test_binding_precedes_business_conversion():
+    seen = []
+
+    class Index:
+        def __init__(self, label, number):
+            self.label = label
+            self.number = number
+
+        def __index__(self):
+            seen.append(self.label)
+            return self.number
+
+    value = Pydt(2024)
+    offset = Index("offset", 1)
+    for call in (lambda: value.to_year(offset, offset=0),
+                 lambda: value.to_year(offset, surprise=1),
+                 lambda: value.to_year(offset, 1, 1, 1),
+                 lambda: Pydt.fromordinal(offset, object())):
+        with pytest.raises(TypeError):
+            call()
+    assert not seen
+    with pytest.raises(ValueError):
+        value.to_year(offset, Index("month", 1), Index("day", 32))
+    assert seen == ["offset", "day", "month"]
+
+
+class DynamicZone(tzinfo):
+    def utcoffset(self, dt):
+        return timedelta(0)
+
+    def dst(self, dt):
+        return timedelta(0)
+
+
+def test_lazy_zones_and_diff(monkeypatch):
+    events = []
+
+    class Observed(DynamicZone):
+        def utcoffset(self, dt):
+            events.append("offset")
+            return timedelta(0)
+
+    value = Pydt(2024, tzinfo=Observed())
+    events.clear()
+    with pytest.raises(TypeError):
+        value.diff(datetime(2023, 1, 1), object(), absolute=1)
+    assert events == []
+    with pytest.raises(TypeError):
+        value.tz_convert(object())
+    assert events == ["offset"]
+    with pytest.raises(TypeError):
+        value.tz_switch(None, object(), naive=1)
+    assert value.tz_switch(None, object()).tz is None
+    assert value.tz_switch(UTC, object()).tz is UTC
+    monkeypatch.setattr(pydt, "_local_timezone", lambda: events.append("local") or UTC)
+    with pytest.raises(OverflowError):
+        Pydt.fromtimestamp(253402300800)
+    assert "local" not in events
+    assert Pydt.fromtimestamp(0) == datetime(1970, 1, 1)
+    assert events[-1] == "local"
+
+
+def test_live_base_copy(monkeypatch):
+    class Child(Pydt):
+        @classmethod
+        def fromdatetime(cls, *args):
+            raise AssertionError("base conversion must bypass this override")
+
+    seen = []
+    failure = RuntimeError("live hook")
+
+    def hook(cls, *args):
+        seen.append((cls, len(args)))
+        raise failure
+
+    monkeypatch.setattr(pydt, "_local_timezone", lambda: UTC)
+    assert Child(2024).astimezone(UTC).tz is UTC
+    monkeypatch.setattr(Pydt, "fromdatetime", classmethod(hook))
+    for source, target in ((Child(2024), UTC), (Child(2024, tzinfo=UTC), DynamicZone())):
+        with pytest.raises(RuntimeError) as caught:
+            source.astimezone(target)
+        assert caught.value is failure
+    assert seen == [(Child, 2), (Child, 1)]
+
+
+def test_timetuple_overrides_and_utc_identity(monkeypatch):
+    class FakeUTC(DynamicZone):
+        def __eq__(self, other):
+            raise AssertionError("timezone identity only")
+
+    value = Pydt(2024, tzinfo=FakeUTC())
+    assert not value.is_utc()
+    assert value.tz_convert(UTC).tz is UTC
+    monkeypatch.setattr(Pydt, "timetuple", lambda self: datetime(2001, 1, 1).timetuple())
+    assert value.strftime("%Y") == "2001"
+    value.timetuple = lambda: datetime(2002, 1, 1).timetuple()
+    assert value.strftime("%Y") == "2002"
+
+
+def test_spawn_and_version_one():
+    fields = (2024, 2, 29, 1, 2, 3, 4)
+    value = pydt._restore_pydt(Pydt, 1, fields, UTC, 1)
+    value.marker = "preserved"
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        restored = pool.apply_async(pickle.loads, (pickle.dumps(value),)).get(timeout=30)
+    assert type(restored) is Pydt
+    assert restored == datetime(*fields, tzinfo=UTC, fold=1)
+    assert restored.fold == 1 and restored.marker == "preserved"
+
+
+def test_concurrent_frames():
+    start = sys._is_gil_enabled()
+    value = Pydt(2024, 1, 31)
+
+    def work(i):
+        result = value.to_month(day=1, offset=i % 12)
+        return result.month, result.quarter, result.strftime("%d")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert list(pool.map(work, range(512))) == [
+            (i % 12 + 1, i % 12 // 3 + 1, "01") for i in range(512)
+        ]
+    assert sys._is_gil_enabled() == start
+
+
+def test_live_namespace_and_missing_resolver(monkeypatch):
+    value = Pydt(2024)
+    failure = ArithmeticError("membership")
+
+    class Namespace(dict):
+        def __contains__(self, name):
+            assert name == "timetuple"
+            raise failure
+
+    value.__dict__ = Namespace()
+    with pytest.raises(ArithmeticError) as caught:
+        value.strftime("%Y")
+    assert caught.value is failure
+    monkeypatch.delattr(pydt, "_local_timezone")
+    assert Pydt.fromtimestamp(0, UTC) == datetime(1970, 1, 1, tzinfo=UTC)
+    with pytest.raises(OverflowError):
+        Pydt.fromtimestamp(253402300800)
+    with pytest.raises(NameError):
+        Pydt.fromtimestamp(0)
+
+
+def test_conversion_notes():
+    for call, error, field in (
+        (lambda: Pydt.frommicroseconds(10**100), OverflowError, "us"),
+        (lambda: Pydt(2020).add(hours="bad"), TypeError, "hours"),
+        (lambda: Pydt(2020).to_date(day=object()), TypeError, "day"),
+    ):
+        with pytest.raises(error) as caught:
+            call()
+        assert f"while processing '{field}'" in caught.value.__notes__

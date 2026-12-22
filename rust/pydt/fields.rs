@@ -14,7 +14,6 @@ pub(super) fn _pydt_stored_timezone<'py>(value: &Bound<'py, PyDateTime>) -> Boun
 }
 
 /// Read and divide the stored microseconds in one native call.
-#[pyfunction]
 pub(super) fn _pydt_millisecond(value: &Bound<'_, PyDateTime>) -> u32 {
     value.get_microsecond() / 1000
 }

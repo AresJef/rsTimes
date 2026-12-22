@@ -133,7 +133,6 @@ pub(super) fn _pydt_binary<'py>(
 }
 
 /// Normalize relative integers before sharing Delta's checked calendar algorithm.
-#[pyfunction]
 #[expect(
     clippy::too_many_arguments,
     reason = "Mirrors the existing calendar-duration interface"
@@ -238,7 +237,6 @@ fn naive_difference<'py>(
 }
 
 /// Apply the frozen boundary-count inclusive rule without datetime subtraction.
-#[pyfunction]
 pub(super) fn _pydt_diff(
     value: &Bound<'_, PyDateTime>,
     dtobj: &Bound<'_, PyAny>,

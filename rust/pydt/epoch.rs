@@ -30,7 +30,13 @@ pub(super) fn from_us(us: i64) -> PyResult<[i64; 7]> {
         .map_err(crate::error_context::overflow)
 }
 
-fn resolve_zone<'py>(tz: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+pub(super) fn resolve_zone<'py>(tz: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    if tz.is_none()
+        || crate::date_input::standard_fixed(tz)
+        || crate::host_zone::is_exact_zoneinfo(tz)
+    {
+        return Ok(tz.clone());
+    }
     let py = tz.py();
     REPLACE_TIMEZONE
         .get(py)
@@ -82,7 +88,7 @@ fn factory_result<'py>(
     replace_zone(&naive, &zone)
 }
 
-fn replace_zone<'py>(
+pub(super) fn replace_zone<'py>(
     value: &Bound<'py, PyAny>,
     zone: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -95,25 +101,12 @@ fn replace_zone<'py>(
 }
 
 /// Build ordinary numeric factories directly; child classes keep the parser route.
-#[pyfunction]
 pub(super) fn _pydt_from_seconds<'py>(
     class: &Bound<'py, PyType>,
     value: &Bound<'py, PyAny>,
     tz: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = class.py();
-    // Python's public adapter preserves the original numeric coercion policy.
-    let numeric = unsafe {
-        ffi::PyLong_Check(value.as_ptr()) != 0 || ffi::PyFloat_Check(value.as_ptr()) != 0
-    };
-    if !numeric {
-        let parsed =
-            crate::parser::objects::convert(py, value, Some(class.as_any()))?.into_bound(py);
-        if tz.is_none() {
-            return Ok(parsed);
-        }
-        return replace_zone(&parsed, &resolve_zone(tz)?);
-    }
     let fields = (|| -> PyResult<_> {
         let micros = crate::parser::objects::numeric_microseconds(value)?;
         crate::parser::objects::microsecond_fields(micros)
@@ -123,7 +116,6 @@ pub(super) fn _pydt_from_seconds<'py>(
 }
 
 /// Create an epoch-wall-clock value without floating point or a Python timedelta.
-#[pyfunction]
 pub(super) fn _pydt_from_us<'py>(
     class: &Bound<'py, PyType>,
     us: WideInteger,
@@ -142,7 +134,6 @@ pub(super) fn epoch_microseconds(value: &Bound<'_, PyDateTime>, utc: bool) -> Py
 }
 
 /// Return exact epoch microseconds, consulting timezone callbacks only when requested.
-#[pyfunction(signature=(value, utc=Truth(false)), text_signature="(value, utc=False)")]
 pub(super) fn _pydt_to_us(value: &Bound<'_, PyDateTime>, utc: Truth) -> PyResult<i64> {
     epoch_microseconds(value, utc.0)
 }
@@ -207,14 +198,12 @@ pub(super) fn _pydt_compare_now(
 }
 
 /// Return floating-point seconds without an intermediate Python integer.
-#[pyfunction(signature=(value, utc=Truth(false)), text_signature="(value, utc=False)")]
 pub(super) fn _pydt_to_seconds(value: &Bound<'_, PyDateTime>, utc: Truth) -> PyResult<f64> {
     epoch_microseconds(value, utc.0)
         .map(|us| crate::temporal_output::seconds_float(i128::from(us), 1_000_000))
 }
 
 /// Reuse NumPy's checked scalar decoder and Parser's established constructor shape.
-#[pyfunction]
 pub(super) fn _pydt_from_numpy<'py>(
     py: Python<'py>,
     class: &Bound<'py, PyAny>,
@@ -235,7 +224,6 @@ pub(super) fn _pydt_from_numpy<'py>(
 }
 
 /// Apply an explicit timezone without adding arguments to the ordinary NumPy entry.
-#[pyfunction]
 pub(super) fn _pydt_from_numpy_zoned<'py>(
     py: Python<'py>,
     class: &Bound<'py, PyType>,
@@ -290,7 +278,6 @@ fn instant_result<'py>(
         .map_err(crate::error_context::external)
 }
 
-#[pyfunction]
 pub(super) fn _pydt_from_isoformat<'py>(
     class: &Bound<'py, PyType>,
     text: &Bound<'py, PyString>,
@@ -384,7 +371,6 @@ fn timestamp_us(value: &Bound<'_, PyAny>) -> PyResult<i128> {
     }
 }
 
-#[pyfunction]
 pub(super) fn _pydt_utcfromtimestamp<'py>(
     class: &Bound<'py, PyType>,
     value: &Bound<'py, PyAny>,
@@ -393,12 +379,10 @@ pub(super) fn _pydt_utcfromtimestamp<'py>(
     instant_result(class, fields, PyTzInfo::utc(class.py())?.as_any(), false)
 }
 
-#[pyfunction]
 pub(super) fn _pydt_fromtimestamp<'py>(
     class: &Bound<'py, PyType>,
     value: &Bound<'py, PyAny>,
     zone: &Bound<'py, PyAny>,
-    local_timezone: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = class.py();
     let us = timestamp_us(value)?;
@@ -408,7 +392,7 @@ pub(super) fn _pydt_fromtimestamp<'py>(
     // validated UTC instant needs that choice.
     let local_zone;
     let target = if zone.is_none() {
-        local_zone = local_timezone.call0()?;
+        local_zone = super::slots::local_timezone(py)?;
         &local_zone
     } else {
         zone
@@ -436,7 +420,6 @@ pub(super) fn _pydt_fromtimestamp<'py>(
         .ok_or_else(|| crate::error_context::type_error("invalid timestamp output class"))
 }
 
-#[pyfunction]
 pub(super) fn _pydt_utcnow<'py>(class: &Bound<'py, PyType>) -> PyResult<Bound<'py, PyAny>> {
     let nanos = rstimes_core::zone::clock::system_nanos(std::time::SystemTime::now());
     instant_result(

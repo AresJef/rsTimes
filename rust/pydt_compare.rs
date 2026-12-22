@@ -495,6 +495,8 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let _ = SUBTRACT
         .set(unsafe { std::mem::transmute::<*mut std::ffi::c_void, ffi::binaryfunc>(subtraction) });
     let mut slots = [
+        crate::pydt::slots::methods(),
+        crate::pydt::slots::properties(),
         ffi::PyType_Slot {
             slot: ffi::Py_tp_richcompare,
             pfunc: compare as *mut std::ffi::c_void,
@@ -512,7 +514,8 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
         name: c"rstimes._native._PydtBase".as_ptr(),
         basicsize: 0,
         itemsize: 0,
-        flags: (ffi::Py_TPFLAGS_DEFAULT | ffi::Py_TPFLAGS_BASETYPE) as u32,
+        flags: (ffi::Py_TPFLAGS_DEFAULT | ffi::Py_TPFLAGS_BASETYPE | ffi::Py_TPFLAGS_IMMUTABLETYPE)
+            as u32,
         slots: slots.as_mut_ptr(),
     };
     let bases = PyTuple::new(py, [datetime])?;

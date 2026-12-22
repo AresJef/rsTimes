@@ -14,7 +14,6 @@ pub(super) fn weekday(fields: &[i64; 7]) -> i64 {
 /// Match a real Unicode name or integer selector against stored calendar fields.
 /// Native dispatch avoids a second Python type test; fake displayed classes
 /// never authorize name handling or change the existing integer protocol.
-#[pyfunction]
 pub(super) fn _pydt_name_matches(
     value: &Bound<'_, PyDateTime>,
     token: &Bound<'_, PyAny>,
@@ -52,7 +51,6 @@ pub(super) fn _pydt_name_matches(
 }
 
 /// Read one ISO calendar field without allocating the complete Python result.
-#[pyfunction]
 pub(super) fn _pydt_iso(value: &Bound<'_, PyDateTime>, year_field: bool) -> PyResult<i64> {
     let year = i64::from(value.get_year());
     let ordinal = crate::calendar::ordinal(
@@ -107,7 +105,6 @@ pub(super) fn _pydt_is_leap_year(value: &Bound<'_, PyAny>) -> PyResult<bool> {
 }
 
 /// Read calendar facts from the same Gregorian helpers used by Delta and Parser.
-#[pyfunction]
 #[inline]
 pub(super) fn _pydt_calendar(value: &Bound<'_, PyDateTime>, query: u8) -> PyResult<i64> {
     let year = i64::from(value.get_year());
@@ -128,7 +125,6 @@ pub(super) fn _pydt_calendar(value: &Bound<'_, PyDateTime>, query: u8) -> PyResu
 }
 
 /// Count Gregorian leap years in the half-open interval between two years.
-#[pyfunction]
 pub(super) fn _pydt_leaps(value: &Bound<'_, PyDateTime>, year: Integer) -> PyResult<i64> {
     if !(1..=9999).contains(&year.0) {
         return Err(crate::error_context::value_error("year must be in 1..9999"));
@@ -139,7 +135,6 @@ pub(super) fn _pydt_leaps(value: &Bound<'_, PyDateTime>, year: Integer) -> PyRes
 }
 
 /// Return calendar predicates directly without an intermediate Python integer.
-#[pyfunction]
 pub(super) fn _pydt_flag(value: &Bound<'_, PyDateTime>, query: u8) -> PyResult<bool> {
     let year = i64::from(value.get_year());
     match query {
@@ -151,19 +146,16 @@ pub(super) fn _pydt_flag(value: &Bound<'_, PyDateTime>, query: u8) -> PyResult<b
 }
 
 /// Compare a checked integer with the stored Gregorian year.
-#[pyfunction]
 pub(super) fn _pydt_is_year(value: &Bound<'_, PyDateTime>, expected: Integer) -> bool {
     i64::from(value.get_year()) == expected.0
 }
 
 /// Compare a checked integer with the shared Gregorian quarter.
-#[pyfunction]
 pub(super) fn _pydt_is_quarter(value: &Bound<'_, PyDateTime>, expected: Integer) -> PyResult<bool> {
     Ok((i64::from(value.get_month()) - 1) / 3 + 1 == expected.0)
 }
 
 /// Compare a checked integer with the stored day of the month.
-#[pyfunction]
 pub(super) fn _pydt_is_day(value: &Bound<'_, PyDateTime>, expected: Integer) -> bool {
     i64::from(value.get_day()) == expected.0
 }

@@ -128,7 +128,6 @@ pub(super) fn shifted_days(
 }
 
 /// Shift calendar months/days, clamping the final day only after selecting the month.
-#[pyfunction(signature=(value, month_delta=Integer(0), day_delta=Integer(0), month=None, day=None))]
 pub(super) fn _pydt_shift<'py>(
     value: &Bound<'py, PyDateTime>,
     month_delta: Integer,
@@ -180,20 +179,23 @@ fn shift_date<'py>(
 
 /// Resolve an optional field once, before native calendar arithmetic.
 fn optional_field(value: Option<FieldIndex>, role: Role) -> PyResult<Option<i64>> {
-    let name = role.parameter;
-    // The shared year is unbounded. Only the scalar carrier caps it.
+    let Some(value) = value else {
+        return Ok(None);
+    };
     let (minimum, maximum) = role.bounds.unwrap_or((1, 9999));
-    value
-        .map(|value| {
-            let number = value.0;
-            if !(minimum..=maximum).contains(&number) {
-                return Err(crate::error_context::value_error(format!(
-                    "{name} must be from {minimum} through {maximum}, inclusive, or None; got {number}"
-                )));
-            }
-            Ok(number)
-        })
-        .transpose()
+    if !(minimum..=maximum).contains(&value.0) {
+        return Err(field_error(role, minimum, maximum, value.0));
+    }
+    Ok(Some(value.0))
+}
+
+#[cold]
+#[inline(never)]
+fn field_error(role: Role, minimum: i64, maximum: i64, number: i64) -> PyErr {
+    let name = role.parameter;
+    crate::error_context::value_error(format!(
+        "{name} must be from {minimum} through {maximum}, inclusive, or None; got {number}"
+    ))
 }
 
 /// Resolve a stored name or integer selector; only None preserves the field.
@@ -242,7 +244,6 @@ pub(super) fn stored_weekday(value: &Bound<'_, PyDateTime>) -> i64 {
 }
 
 /// Apply a year, quarter, month, week or day movement in one native operation.
-#[pyfunction(signature=(value, kind, offset, selection=None, day=None))]
 pub(super) fn _pydt_move<'py>(
     value: &Bound<'py, PyDateTime>,
     kind: u8,
@@ -294,7 +295,6 @@ pub(super) fn _pydt_move<'py>(
 }
 
 /// Set optional fields and clamp only a valid requested day to the target month.
-#[pyfunction(signature=(value, year=None, month=None, day=None, hour=None, minute=None, second=None, microsecond=None))]
 #[expect(
     clippy::too_many_arguments,
     reason = "Mirrors the public date/time field interface"

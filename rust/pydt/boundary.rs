@@ -154,7 +154,6 @@ fn boundary_fields(mut f: [i64; 7], period: Period, end: bool, clock: bool) -> P
 }
 
 /// Build the same native period definition used by the boundary predicates.
-#[pyfunction]
 pub(super) fn _pydt_boundary<'py>(
     value: &Bound<'py, PyDateTime>,
     unit: &Bound<'_, PyString>,
@@ -216,7 +215,6 @@ fn scalar_bounds(source: [i64; 7], period: Period, end: bool) -> PyResult<Option
 }
 
 /// Inspect native fields directly; regional boundaries additionally confirm validity.
-#[pyfunction]
 pub(super) fn _pydt_is_boundary(
     value: &Bound<'_, PyDateTime>,
     unit: &Bound<'_, PyString>,
@@ -317,15 +315,14 @@ fn regional_is_boundary(value: &Bound<'_, PyDateTime>, end: bool, kind: Period) 
     Ok(offset_us(&utc_offset(value)?)? == offset_us(&utc_offset(&candidate)?)? && !zone.is_none())
 }
 
-fn snap_unit<'a>(value: &'a Bound<'_, PyAny>) -> PyResult<&'a str> {
+pub(super) fn snap_unit<'a>(value: &'a Bound<'_, PyAny>) -> PyResult<&'a str> {
     argument_text(value.cast::<PyString>()?, "unit")
 }
 
 /// Choose a shared Snap boundary and allocate a single scalar datetime.
-#[pyfunction(signature=(value,unit="s"))]
 pub(super) fn _pydt_snap<'py>(
     value: &Bound<'py, PyDateTime>,
-    #[pyo3(from_py_with = snap_unit)] unit: &str,
+    unit: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let period = Period::parse(unit, true).map_err(period_error)?;
     if matches!(period, Period::Tick(1 | 1000)) {
@@ -370,7 +367,6 @@ pub(super) fn _pydt_snap<'py>(
 }
 
 /// Round wall-clock epoch microseconds with integer half-to-even arithmetic.
-#[pyfunction]
 pub(super) fn _pydt_round<'py>(
     value: &Bound<'py, PyDateTime>,
     unit: &Bound<'_, PyString>,
@@ -448,7 +444,6 @@ pub(super) fn _pydt_round<'py>(
 }
 
 /// Trim fractional second digits directly, retaining date/timezone/fold.
-#[pyfunction]
 pub(super) fn _pydt_fsp<'py>(
     value: &Bound<'py, PyDateTime>,
     precision: Integer,

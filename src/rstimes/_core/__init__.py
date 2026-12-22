@@ -7,5 +7,4 @@
 * ``formatting`` prepares format strings and locale data for native ``strptime`` parsing.
 * ``protocol`` handles copy and pickle protocols, reconstruction and state restoration.
 * ``polars_interop`` provides plain Series views and extracts null masks.
-* ``pydt_calendar`` implements scalar calendar queries for Pydt.
 """

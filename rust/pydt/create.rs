@@ -259,7 +259,6 @@ pub(crate) fn try_from_fields<'py>(
 /// Copy the result of a standard instant factory without wall-time repair.
 /// The Python wrapper selects only the exact base Pydt and standard factory
 /// sources; user subclasses and custom timezone protocols retain their hooks.
-#[pyfunction]
 pub(crate) fn _pydt_from_instant<'py>(
     value: &Bound<'py, PyDateTime>,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -277,8 +276,6 @@ pub(crate) fn _pydt_from_instant<'py>(
 }
 
 /// Copy stored datetime fields without creating seven Python integers first.
-#[pyfunction]
-#[pyo3(signature=(class, value, tz=None, preserve_instant=false))]
 pub(super) fn _pydt_copy_datetime<'py>(
     class: &Bound<'py, PyType>,
     value: &Bound<'py, PyDateTime>,
@@ -759,7 +756,6 @@ pub(super) fn _pydt_strptime<'py>(
 }
 
 /// Create midnight from an ordinal, keeping the original integer conversion.
-#[pyfunction]
 pub(super) fn _pydt_from_ordinal<'py>(
     class: &Bound<'py, PyType>,
     ordinal: Integer,
@@ -775,7 +771,6 @@ pub(super) fn _pydt_from_ordinal<'py>(
     build(class, [y, m, d, 0, 0, 0, 0], tz, 0)
 }
 /// Clamp a day-of-year only after validating the requested calendar year.
-#[pyfunction]
 pub(super) fn _pydt_from_doy<'py>(
     class: &Bound<'py, PyType>,
     year: Integer,
@@ -797,7 +792,6 @@ pub(super) fn _pydt_from_doy<'py>(
 }
 
 /// Select the final ISO week/day for high convenience inputs; reject low values.
-#[pyfunction]
 pub(super) fn _pydt_from_iso<'py>(
     class: &Bound<'py, PyType>,
     year: Integer,

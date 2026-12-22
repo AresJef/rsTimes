@@ -169,8 +169,7 @@ fn tuple_date(tuple: &Bound<'_, PyAny>) -> Option<[i64; 3]> {
     Some([field(year)?, field(month)?, field(day)?])
 }
 
-#[pyfunction]
-fn _pydt_strftime<'py>(
+pub(crate) fn _pydt_strftime<'py>(
     value: &Bound<'py, PyDateTime>,
     format: &Bound<'py, PyAny>,
     ordinary: bool,
@@ -384,6 +383,5 @@ fn _pddt_strftime<'py>(
 }
 pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_strftime_prepare, module)?)?;
-    module.add_function(wrap_pyfunction!(_pydt_strftime, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_strftime, module)?)
 }
