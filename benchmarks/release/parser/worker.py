@@ -29,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 from parser_timing import clocks, measure
 from parser_quality import clock_bound
+sys.path.pop(0)
 
 
 def identity(wheel):
@@ -40,6 +41,9 @@ def identity(wheel):
             or not package.is_relative_to(Path(sys.prefix).resolve())
             or native.parent != package.parent):
         raise ValueError("unexpected runtime or package path")
+    version = metadata.version("rstimes")
+    if wheel.name.split("-")[1] != version:
+        raise ValueError("installed product version mismatch")
     with ZipFile(wheel) as archive:
         for name in archive.namelist():
             if name.startswith("rstimes/") and not name.endswith("/"):
@@ -56,7 +60,8 @@ def identity(wheel):
                 package=str(package), native=str(native),
                 wheel_sha256=sha256(wheel.read_bytes()).hexdigest(),
                 native_sha256=sha256(native.read_bytes()).hexdigest(),
-                dependencies={d.name: d.version for d in metadata.distributions()})
+                version=version, dependencies={d.name: d.version for d in metadata.distributions()
+                                               if d.name.lower() != "rstimes"})
 
 
 class CustomInfo(parserinfo):
@@ -113,7 +118,7 @@ def canonical(value):
         offset = value.utcoffset()
         return [kind.__module__, kind.__qualname__, value.year, value.month, value.day,
                 value.hour, value.minute, value.second, value.microsecond,
-                getattr(value, "nanosecond", 0), value.fold, type(tz).__module__,
+                getattr(value, "nanosecond", 0), value.fold, tz is UTC, type(tz).__module__,
                 type(tz).__qualname__, getattr(tz, "key", None), value.tzname(),
                 None if offset is None else offset // timedelta(microseconds=1)]
     raise TypeError(kind.__name__)
@@ -122,8 +127,8 @@ def canonical(value):
 def failure(error):
     notes = getattr(error, "__notes__", [])
     note = notes[-1] if notes else None
-    if type(error) is OverflowError and type(note) is not _EntryNote:
-        raise ValueError("missing terminal _EntryNote")
+    if type(error) is OverflowError and (type(note) is not _EntryNote or len(notes) != 1):
+        raise ValueError("expected exactly one _EntryNote")
     detail = None
     if type(note) is _EntryNote:
         detail = [str.__str__(note), note.field, note.preview, note.has_value, note.position, note.active]

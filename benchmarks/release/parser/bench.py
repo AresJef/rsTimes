@@ -4,7 +4,7 @@ from contextlib import ExitStack
 from hashlib import sha256
 import json
 from pathlib import Path
-from statistics import median
+from statistics import geometric_mean, mean, median, pstdev
 import subprocess
 import sys
 import time
@@ -12,6 +12,11 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 from parser_quality import quality, clock_bound
+sys.path.pop(0)
+
+MIN_CYCLES = 4
+RESOLUTION = 0.05
+BIAS = 0.02
 
 
 def require(ok, message):
@@ -50,11 +55,12 @@ def compare(key, left, right):
             "output mismatch " + key)
 
 
-def start(stack, plan, rows):
+def start(stack, plan, rows, order):
     workers = {}
     identities = {}
     results = {}
-    for side, spec in plan["sides"].items():
+    for side in order:
+        spec = plan["sides"][side]
         command = [spec["python"], "-I", "-B", str(HERE / "worker.py"), spec["wheel"]]
         worker = stack.enter_context(subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
@@ -85,7 +91,7 @@ def check_pair(pair, bounds, n):
     return valid
 
 
-def acquire(workers, path, ids, bounds, cycles, counts):
+def acquire(workers, path, ids, bounds, cycle, counts):
     with path.open("x") as log:
         for key in ids:
             if key not in counts:
@@ -99,68 +105,109 @@ def acquire(workers, path, ids, bounds, cycles, counts):
             n = counts[key]
             for worker in workers.values():
                 request(worker, [key, n])
-            for cycle in range(cycles):
-                for order in ("AB", "BA"):
-                    deadline = time.monotonic() + 10
-                    while True:
-                        pair = []
-                        for side in order:
-                            sample = request(workers[side], [key, n])
-                            pair.append(dict(sample, side=side, pid=workers[side].pid))
-                        valid = check_pair(pair, bounds, n)
-                        record = dict(id=key, cycle=cycle, order=order, pair=pair, valid=valid)
-                        print(json.dumps(record), file=log, flush=True)
-                        if valid:
-                            break
-                        require(time.monotonic() < deadline, f"quality timeout {key} {order}")
+            for order in orders(cycle):
+                deadline = time.monotonic() + 10
+                while True:
+                    pair = []
+                    for side in order:
+                        sample = request(workers[side], [key, n])
+                        pair.append(dict(sample, side=side, pid=workers[side].pid))
+                    valid = check_pair(pair, bounds, n)
+                    record = dict(id=key, cycle=cycle, order=order, pair=pair, valid=valid)
+                    print(json.dumps(record), file=log, flush=True)
+                    if valid:
+                        break
+                    require(time.monotonic() < deadline, f"quality timeout {key} {order}")
+
+
+def orders(cycle):
+    return ("AB", "BA") if cycle % 2 == 0 else ("BA", "AB")
+
+
+def validate_pids(pids, seen):
+    require(set(pids) == set("AB") and len(set(pids.values())) == 2, "invalid PID pair")
+    require(seen.isdisjoint(pids.values()), "reused worker PID")
+    seen.update(pids.values())
+
+
+def summarize(pairs, n, self_check):
+    ratios = {"AB": [], "BA": []}
+    times = {"A": [], "B": []}
+    for pair in pairs:
+        order = "".join(item["side"] for item in pair)
+        elapsed = {item["side"]: item["T"] for item in pair}
+        ratios[order].append(elapsed["A"] / elapsed["B"])
+        for side in "AB":
+            times[side].append(elapsed[side] / n)
+    cycles = [geometric_mean(pair) for pair in zip(ratios["AB"], ratios["BA"], strict=True)]
+    low, high = min(cycles), max(cycles)
+    center = median(cycles)
+    spread = high / low - 1
+    reasons = []
+    if spread >= RESOLUTION:
+        reasons.append("cycle spread")
+    if self_check:
+        if abs(center - 1) > BIAS or max(abs(low - 1), abs(high - 1)) >= RESOLUTION:
+            reasons.append("self bias")
+    else:
+        if low <= 1 <= high:
+            reasons.append("direction unresolved")
+        if low < 1 + RESOLUTION <= high:
+            reasons.append("5% threshold unresolved")
+    stats = {side: dict(median=median(values), mean=mean(values), sd=pstdev(values),
+                        minimum=min(values), maximum=max(values))
+             for side, values in times.items()}
+    return dict(n=n, coverage=dict(cycles=len(cycles), pairs=len(pairs)), quality="VALID",
+                ratios=ratios, cycle_ratios=cycles, range_ratio=[low, high], median_ratio=center,
+                spread=spread, stable=spread < RESOLUTION, ns=stats, reasons=reasons,
+                status="INCONCLUSIVE" if reasons else "COMPARABLE")
 
 
 def report(root, ids, plan):
     counts = read(root / "pilot.json")
-    bounds = {s: clock_bound(read(root / f"collect-{s}.json")) for s in "AB"}
     groups = {key: [] for key in ids}
+    seen = set()
     attempts = 0
-    pids = read(root / "collect-pids.json")
-    for line in (root / "collect.jsonl").read_text().splitlines():
-        record = json.loads(line)
-        attempts += 1
-        key = record["id"]
-        pair = record["pair"]
-        require(all(v["pid"] == pids[v["side"]] for v in pair), "worker identity")
-        order = "".join(sample["side"] for sample in pair)
-        require(order == record["order"] and pair[0]["pid"] != pair[1]["pid"], "process pairing")
-        require(check_pair(pair, bounds, counts[key]) == record["valid"], "quality mismatch")
-        if record["valid"]:
-            slot = len(groups[key])
-            require(record["cycle"] == slot // 2 and order == ("AB", "BA")[slot % 2], "slot")
-            groups[key].append(pair)
-    rows = {}
-    accepted = []
-    for key, pairs in groups.items():
-        require(len(pairs) == 2 * plan["cycles"], "missing pairs " + key)
-        samples = [item for pair in pairs for item in pair]
-        accepted.extend(samples)
-        ratios = []
-        for pair in pairs:
-            times = {item["side"]: item["T"] for item in pair}
-            ratios.append(times["A"] / times["B"])
-        rows[key] = dict(n=counts[key], ratios=ratios, median_ratio=median(ratios),
-                         AB=median(ratios[::2]), BA=median(ratios[1::2]),
-                         range_ratio=[min(ratios), max(ratios)],
-                         ns={s: median(v["T"] / v["n"] for v in samples if v["side"] == s)
-                             for s in "AB"})
+    processes = []
+    expected = read(root / "equivalence.json")["identities"]
+    for cycle in range(plan["cycles"]):
+        folder = root / f"cycle-{cycle}"
+        pids = read(folder / "pids.json")
+        validate_pids(pids, seen)
+        compare("cycle identities", read(folder / "identities.json"), expected)
+        processes.append(pids)
+        bounds = {s: clock_bound(read(folder / f"{s}.json")) for s in "AB"}
+        slots = [(key, order) for key in ids for order in orders(cycle)]
+        slot = 0
+        for line in (folder / "pairs.jsonl").read_text().splitlines():
+            record = json.loads(line)
+            attempts += 1
+            key = record["id"]
+            pair = record["pair"]
+            order = "".join(v["side"] for v in pair)
+            require(record["cycle"] == cycle and order == record["order"], "cycle or order")
+            require(slot < len(slots) and slots[slot] == (key, order), "wrong slot")
+            require(all(v["pid"] == pids[v["side"]] for v in pair), "worker identity")
+            require(check_pair(pair, bounds, counts[key]) == record["valid"], "quality mismatch")
+            if record["valid"]:
+                groups[key].append(pair)
+                slot += 1
+        require(slot == len(slots), f"incomplete cycle {cycle}")
+    rows = {key: summarize(groups[key], counts[key], plan["self_check"]) for key in ids}
+    accepted = [v for pairs in groups.values() for pair in pairs for v in pair]
     center = median(row["median_ratio"] for row in rows.values())
+    unresolved = [key for key in ids if rows[key]["status"] == "INCONCLUSIVE"]
     summary = dict(rows=len(rows), attempts=attempts, accepted_pairs=len(accepted) // 2,
                    min_ns=min(v["T"] for v in accepted),
                    max_boundary=max(v["boundary"] / v["T"] for v in accepted),
                    max_off_cpu=max(v["quality"]["q"] + v["quality"]["e"] for v in accepted),
-                   median_ratio=center,
-                   AB=median(row["AB"] for row in rows.values()),
-                   BA=median(row["BA"] for row in rows.values()))
+                   median_ratio=center, inconclusive=unresolved,
+                   AB=median(median(row["ratios"]["AB"]) for row in rows.values()),
+                   BA=median(median(row["ratios"]["BA"]) for row in rows.values()))
     print(json.dumps(summary))
+    save(root / "report.json", dict(summary=summary, processes=processes, rows=rows))
     if plan["self_check"]:
-        require(abs(center - 1) <= 0.02, "systematic self-comparison bias")
-    save(root / "report.json", dict(summary=summary, rows=rows))
+        require(abs(center - 1) <= BIAS, "systematic self-comparison bias")
 
 
 def main():
@@ -169,7 +216,7 @@ def main():
     parser.add_argument("root", type=Path)
     parser.add_argument("--ids", help="comma-separated row IDs")
     parser.add_argument("--abi", choices=["cp315", "cp315t"])
-    parser.add_argument("--cycles", type=int, default=3)
+    parser.add_argument("--cycles", type=int, default=MIN_CYCLES)
     parser.add_argument("--self-check", action="store_true")
     for side in "AB":
         parser.add_argument("--" + side, nargs=4, metavar=("PYTHON", "WHEEL", "SHA", "NATIVE_SHA"))
@@ -179,7 +226,8 @@ def main():
     index = {r["id"]: r for r in manifest}
     ids = args.ids.split(",") if args.ids else list(index)
     if args.stage == "prepare":
-        require(args.abi and args.A and args.B and args.cycles > 0, "missing identity or cycles")
+        require(args.abi and args.A and args.B and args.cycles >= MIN_CYCLES and args.cycles % 2 == 0,
+                "require both identities and an even number of cycles >= 4")
         require(len(set(ids)) == len(ids) and set(ids) <= index.keys(), "invalid selection")
         sides = {}
         for side in "AB":
@@ -194,29 +242,37 @@ def main():
     else:
         plan = read(root / "plan.json")
         require(plan["code"] == fingerprint(), "runner changed")
+        require(plan["cycles"] >= MIN_CYCLES and plan["cycles"] % 2 == 0, "invalid cycles")
         require(not args.ids or ids == plan["ids"], "selection changed")
         ids = plan["ids"]
     if args.stage == "report":
         return report(root, ids, plan)
-    with ExitStack() as stack:
-        workers, proof = start(stack, plan, [index[key] for key in ids])
-        if args.stage == "prepare":
-            save(root / "equivalence.json", proof)
-            save(root / "plan.json", plan)
-            return
-        require(proof == read(root / "equivalence.json"), "installation or results changed")
-        save(root / f"{args.stage}-pids.json", {s: w.pid for s, w in workers.items()})
-        bounds = {}
-        for side, worker in workers.items():
-            bound, proof = request(worker, "clock")
-            save(root / f"{args.stage}-{side}.json", proof)
-            bounds[side] = bound
-        pilot = args.stage == "pilot"
-        counts = {} if pilot else read(root / "pilot.json")
-        acquire(workers, root / f"{args.stage}.jsonl", ids, bounds,
-                1 if pilot else plan["cycles"], counts)
-        if pilot:
-            save(root / "pilot.json", counts)
+    rows = [index[key] for key in ids]
+    pilot = args.stage == "pilot"
+    counts = read(root / "pilot.json") if args.stage == "collect" else {}
+    seen = set()
+    for cycle in range(plan["cycles"] if args.stage == "collect" else 1):
+        with ExitStack() as stack:
+            workers, proof = start(stack, plan, rows, orders(cycle)[0])
+            if args.stage == "prepare":
+                save(root / "equivalence.json", proof)
+                save(root / "plan.json", plan)
+                return
+            compare("prepared installation and outputs", proof, read(root / "equivalence.json"))
+            folder = root / ("pilot" if pilot else f"cycle-{cycle}")
+            folder.mkdir()
+            pids = {s: w.pid for s, w in workers.items()}
+            validate_pids(pids, seen)
+            save(folder / "pids.json", pids)
+            save(folder / "identities.json", proof["identities"])
+            bounds = {}
+            for side, worker in workers.items():
+                bound, clock = request(worker, "clock")
+                save(folder / f"{side}.json", clock)
+                bounds[side] = bound
+            acquire(workers, folder / "pairs.jsonl", ids, bounds, cycle, counts)
+    if pilot:
+        save(root / "pilot.json", counts)
 
 
 if __name__ == "__main__":
