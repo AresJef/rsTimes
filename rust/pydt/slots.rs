@@ -156,7 +156,7 @@ fn zone<'py>(py: Python<'py>, value: Option<&Bound<'py, PyAny>>) -> PyResult<Bou
 }
 
 pub(super) fn local_timezone(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
-    let dict = py.import("rstimes.pydt")?.dict();
+    let dict = super::state::registration(py)?.namespace.bind(py);
     let key = intern!(py, "_local_timezone");
     let mut result = ptr::null_mut();
     // SAFETY: both inputs are live. On success CPython returns one owned reference.
@@ -210,8 +210,8 @@ pub(super) fn base_copy<'py>(
         return from_datetime(class, dt, tz);
     }
     let function = definition
-        .call_method1("__get__", (py.None(), base))?
-        .getattr("__func__")?;
+        .call_method1(intern!(py, "__get__"), (py.None(), base))?
+        .getattr(intern!(py, "__func__"))?;
     match tz {
         Some(zone) => function.call1((class, dt, zone)),
         None => function.call1((class, dt)),
@@ -244,10 +244,10 @@ fn now<'py>(
             return create::_pydt_from_instant(value.cast()?);
         }
         return class
-            .call_method1("fromdatetime", (value,))
+            .call_method1(intern!(py, "fromdatetime"), (value,))
             .map_err(external);
     }
-    let value = datetime.call_method1("now", (PyTzInfo::utc(py)?,))?;
+    let value = datetime.call_method1(intern!(py, "now"), (PyTzInfo::utc(py)?,))?;
     timezone::_pydt_convert(value.cast()?, &target, None, false, false, Some(class))?
         .ok_or_else(|| runtime("invalid now class"))
 }

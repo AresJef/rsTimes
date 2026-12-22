@@ -10,10 +10,10 @@ use crate::host_zone::{
     utc_offset, zone_fromutc,
 };
 use crate::interop::datetime_parts as parts;
-use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyTimeAccess;
 use pyo3::types::{PyDateTime, PyType, PyTzInfo};
+use pyo3::{ffi, intern};
 
 /// Apply the local-time policy to an explicitly localized convenience value.
 #[pyfunction]
@@ -143,7 +143,7 @@ pub(super) fn _pydt_convert<'py>(
         } else {
             offset_us(
                 &target
-                    .call_method1("utcoffset", (py.None(),))
+                    .call_method1(intern!(py, "utcoffset"), (py.None(),))
                     .map_err(crate::error_context::external)?,
             )?
             .ok_or_else(|| crate::error_context::value_error("fixed timezone has no UTC offset"))?
@@ -184,7 +184,7 @@ pub(super) fn _pydt_convert<'py>(
         offset_us(&utc_offset(local)?)?;
         if output_class.is_some() {
             return class
-                .call_method1("fromdatetime", (local,))
+                .call_method1(intern!(py, "fromdatetime"), (local,))
                 .map_err(crate::error_context::external)
                 .map(Some);
         }
@@ -225,9 +225,9 @@ fn replace_zone<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = value.py();
     let kwargs = pyo3::types::PyDict::new(py);
-    kwargs.set_item("tzinfo", zone)?;
+    kwargs.set_item(intern!(py, "tzinfo"), zone)?;
     py.get_type::<PyDateTime>()
-        .call_method("replace", (value,), Some(&kwargs))
+        .call_method(intern!(py, "replace"), (value,), Some(&kwargs))
 }
 
 fn strip<'py>(value: &Bound<'py, PyDateTime>) -> PyResult<Bound<'py, PyAny>> {
@@ -239,8 +239,16 @@ fn strip<'py>(value: &Bound<'py, PyDateTime>) -> PyResult<Bound<'py, PyAny>> {
 
 fn offset<'py>(value: &Bound<'py, PyDateTime>) -> PyResult<Bound<'py, PyAny>> {
     let py = value.py();
+    let stored = borrowed_timezone(value);
+    if stored.is_none() {
+        return Ok(py.None().into_bound(py));
+    }
+    if crate::date_input::standard_fixed(&stored) || is_exact_zoneinfo(&stored) {
+        return utc_offset(value);
+    }
+    // datetime validates both the return type and the range of a custom offset.
     py.get_type::<PyDateTime>()
-        .call_method1(pyo3::intern!(py, "utcoffset"), (value,))
+        .call_method1(intern!(py, "utcoffset"), (value,))
         .map_err(crate::error_context::external)
 }
 
@@ -253,19 +261,18 @@ pub(super) fn localize<'py>(
     }
     let zone = super::epoch::resolve_zone(tz)?;
     let py = value.py();
-    if super::is_exact(value)
-        && is_exact_zoneinfo(&zone)
-        && borrowed_timezone(value).is_none()
-        && value
-            .get_type()
-            .getattr("__new__")?
-            .is(&py.import("rstimes.pydt")?.getattr("_DEFAULT_PYDT_NEW")?)
-        && value
-            .get_type()
-            .getattr("__init__")?
-            .is(&py.get_type::<PyDateTime>().getattr("__init__")?)
-    {
-        return super::create::_pydt_copy_datetime(&value.get_type(), value, Some(&zone), false);
+    if super::is_exact(value) && is_exact_zoneinfo(&zone) && borrowed_timezone(value).is_none() {
+        let class = value.get_type();
+        let defaults = super::state::registration(py)?;
+        if class
+            .getattr(intern!(py, "__new__"))?
+            .is(defaults.default_new.bind(py))
+            && class
+                .getattr(intern!(py, "__init__"))?
+                .is(defaults.datetime_init.bind(py))
+        {
+            return super::create::_pydt_copy_datetime(&class, value, Some(&zone), false);
+        }
     }
     if !offset(value)?.is_none() {
         return Err(crate::error_context::value_error(
@@ -287,14 +294,20 @@ pub(super) fn convert<'py>(
         ));
     }
     let zone = super::epoch::resolve_zone(tz)?;
-    let utc = PyTzInfo::utc(py)?;
-    let target = if zone.is_none() { utc.as_any() } else { &zone };
+    let utc;
+    let target = if zone.is_none() {
+        utc = PyTzInfo::utc(py)?;
+        utc.as_any()
+    } else {
+        &zone
+    };
     if let Some(result) =
         _pydt_convert(value, target, Some(&original), zone.is_none(), false, None)?
     {
         return Ok(result);
     }
-    let result = super::slots::public(py)?.call_method1("astimezone", (value, target))?;
+    let result =
+        super::slots::public(py)?.call_method1(intern!(py, "astimezone"), (value, target))?;
     if zone.is_none() {
         replace_zone(&result, &zone)
     } else {
@@ -330,13 +343,13 @@ pub(super) fn switch<'py>(
                 "a naive value requires base_tz before timezone conversion",
             ));
         }
-        let localized = value.call_method1("tz_localize", (base,))?;
-        super::slots::public(py)?.call_method1("astimezone", (localized, target))?
+        let localized = value.call_method1(intern!(py, "tz_localize"), (base,))?;
+        super::slots::public(py)?.call_method1(intern!(py, "astimezone"), (localized, target))?
     } else if let Some(result) = _pydt_convert(value, &target, Some(&original), false, false, None)?
     {
         result
     } else {
-        super::slots::public(py)?.call_method1("astimezone", (value, target))?
+        super::slots::public(py)?.call_method1(intern!(py, "astimezone"), (value, target))?
     };
     if naive {
         replace_zone(&result, py.None().bind(py))

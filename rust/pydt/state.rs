@@ -5,13 +5,29 @@ use crate::interop::datetime_parts as parts;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::PyTimeAccess;
-use pyo3::types::{PyDateTime, PyTuple, PyType};
+use pyo3::types::{PyDateTime, PyDict, PyTuple, PyType};
 
 pub(super) static DEFAULT_TIMETUPLE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(super) static DEFAULT_FROMDATETIME: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(super) static CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 pub(super) static DATETIME_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(super) static REPLACE_TIMEZONE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+
+/// Keep the original constructor identities and the live module namespace together.
+/// The constructor attributes and local timezone resolver may change after import.
+pub(super) struct Registration {
+    pub(super) namespace: Py<PyDict>,
+    pub(super) default_new: Py<PyAny>,
+    pub(super) datetime_init: Py<PyAny>,
+}
+
+static REGISTRATION: PyOnceLock<Registration> = PyOnceLock::new();
+
+pub(super) fn registration(py: Python<'_>) -> PyResult<&'static Registration> {
+    REGISTRATION
+        .get(py)
+        .ok_or_else(|| crate::error_context::runtime("Pydt not registered"))
+}
 
 /// Register the ordinary Python subclass; no PyO3 object tail is allocated.
 #[pyfunction]
@@ -36,6 +52,15 @@ pub(super) fn _pydt_register(
                 .unbind())
         })?;
     }
+    let py = class.py();
+    crate::python_cache::get_or_prepare(&REGISTRATION, py, || -> PyResult<_> {
+        let module = py.import("rstimes.pydt")?;
+        Ok(Registration {
+            namespace: module.dict().unbind(),
+            default_new: module.getattr("_DEFAULT_PYDT_NEW")?.unbind(),
+            datetime_init: py.get_type::<PyDateTime>().getattr("__init__")?.unbind(),
+        })
+    })?;
     let _ = CLASS.set(class.py(), class.clone().unbind());
     crate::state::object_getstate(class.py())?;
     crate::python_cache::get_or_prepare(&REPLACE_TIMEZONE, class.py(), || -> PyResult<_> {

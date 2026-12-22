@@ -10,6 +10,7 @@ from pathlib import Path
 import pickle
 import sys
 import types
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -45,7 +46,12 @@ def test_storage_and_descriptors():
     for name in ("quarter", "millisecond", "tz"):
         with pytest.raises(AttributeError):
             setattr(value, name, 0)
-    assert Pydt.is_leap_year.fget(datetime(2024, 1, 1))
+    leap_day = datetime(2024, 2, 29)
+    for name, expected in (("is_leap_year", True), ("day_of_year", 60), ("days_in_month", 29)):
+        descriptor = vars(Pydt)[name]
+        assert isinstance(descriptor, property)
+        assert descriptor.fget is getattr(_native, "_pydt_" + name)
+        assert descriptor.fget(leap_day) == expected
     assert inspect.signature(Pydt.replace).parameters["tzinfo"].default is pydt._UNSET
     assert not Path(pydt.__file__).with_name("_core").joinpath("pydt_calendar.py").exists()
 
@@ -258,3 +264,44 @@ def test_conversion_notes():
         with pytest.raises(error) as caught:
             call()
         assert f"while processing '{field}'" in caught.value.__notes__
+
+
+@pytest.mark.parametrize("hook", ["__new__", "__init__"])
+def test_localize_observes_constructor_replacement(monkeypatch, hook):
+    value = Pydt(2024, 2, 29, 12)
+    zone = ZoneInfo("America/New_York")
+    expected = datetime(2024, 2, 29, 12, tzinfo=zone)
+    assert value.tz_localize(zone) == expected
+    failure = RuntimeError(hook)
+
+    def replaced(*args, **kwargs):
+        raise failure
+
+    with monkeypatch.context() as patches:
+        patches.setattr(Pydt, hook, staticmethod(replaced) if hook == "__new__" else replaced)
+        with pytest.raises(RuntimeError) as caught:
+            value.tz_localize(zone)
+        assert caught.value is failure
+    assert value.tz_localize(zone) == expected
+
+
+def test_local_timezone_reads_current_module_entry(monkeypatch):
+    value = Pydt(2024, 2, 29, 12)
+    for key, hour in (("America/New_York", 17), ("Asia/Shanghai", 4)):
+        zone = ZoneInfo(key)
+        monkeypatch.setattr(pydt, "_local_timezone", lambda: zone)
+        assert value.astimezone(UTC) == datetime(2024, 2, 29, hour, tzinfo=UTC)
+        assert Pydt.fromtimestamp(0) == datetime.fromtimestamp(0, zone).replace(tzinfo=None)
+
+
+@pytest.mark.parametrize("invalid, error", [(1, TypeError), (timedelta(days=1), ValueError)])
+def test_custom_offset_validation_before_target_lookup(invalid, error):
+    class InvalidOffset(DynamicZone):
+        def utcoffset(self, dt):
+            return invalid
+
+    value = Pydt(2024, tzinfo=InvalidOffset())
+    with pytest.raises(error, match="offset"):
+        value.tz_convert(object())
+    with pytest.raises(error, match="offset"):
+        value.tz_switch(UTC)
