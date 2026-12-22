@@ -54,18 +54,6 @@ impl Unit {
                 Self::Nanosecond => nanos,
             });
         }
-        if self == Self::Microsecond
-            && let Ok(high) = i64::try_from(nanos >> 10)
-            && let Some(correction) = high
-                .checked_mul(24)
-                .and_then(|value| value.checked_add((nanos & 1023) as i64))
-        {
-            // n = 1024*high + low = 1000*high + (24*high + low).
-            // This exact floor identity also holds for negative n. Ordinary
-            // wide calendar outputs need only one constant native division;
-            // failed intermediate checks retain the original full-width path.
-            return i128::from(high) + i128::from(correction.div_euclid(1000));
-        }
         nanos.div_euclid(self.nanos())
     }
     /// NumPy/pandas spelling for this resolution.
@@ -284,6 +272,50 @@ pub fn decode_numpy_ticks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_projection_floors_signed_remainders_at_every_resolution() {
+        for nanos in [
+            i128::MIN,
+            i128::MIN + 1,
+            i128::from(i64::MIN) - 1,
+            i128::from(i64::MIN),
+            -1001,
+            -1000,
+            -999,
+            -1,
+            0,
+            1,
+            999,
+            1000,
+            1001,
+            i128::from(i64::MAX),
+            i128::from(i64::MAX) + 1,
+            i128::MAX,
+        ] {
+            for (unit, scale) in [
+                (Unit::Second, 1_000_000_000),
+                (Unit::Millisecond, 1_000_000),
+                (Unit::Microsecond, 1000),
+                (Unit::Nanosecond, 1),
+            ] {
+                let expected = nanos / scale - i128::from(nanos % scale < 0);
+                assert_eq!(unit.ticks(nanos), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn wide_leap_day_preserves_the_last_nanosecond() {
+        let days = crate::calendar::ordinal(2400, 2, 29) - 719_163;
+        let midnight = i128::from(days + 1) * 86_400_000_000_000;
+        assert_eq!(midnight, 13_574_649_600_000_000_000);
+        assert_eq!(
+            Unit::Microsecond.ticks(midnight - 1),
+            13_574_649_599_999_999
+        );
+        assert_eq!(Unit::Nanosecond.ticks(midnight - 1), midnight - 1);
+    }
 
     #[test]
     fn day_ticks_preserve_wide_signed_counts() {

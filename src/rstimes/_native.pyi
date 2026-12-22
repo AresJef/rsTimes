@@ -4,6 +4,7 @@ from time import struct_time
 from typing import Callable, Literal, SupportsFloat, SupportsIndex, TypeAlias, TypeVar, type_check_only
 import numpy as np
 import polars as pl
+from . import from_unix_ms as from_unix_ms, to_unix_ms as to_unix_ms
 from .delta import Delta as Delta
 from .parser import Configs as Configs, parse as parse, parse_str as parse_str, parse_to_epoch as parse_to_epoch
 from .parser import parse_to_integer as parse_to_integer, parse_to_float as parse_to_float

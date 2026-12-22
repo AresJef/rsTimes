@@ -390,7 +390,12 @@ pub(crate) fn argument_text<'a>(
     match text.to_str() {
         Ok(value) => Ok(value),
         Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(text.py()) => {
-            Err(invalid_unicode(text, parameter)?)
+            Err(unicode_argument(
+                text,
+                value_error("contains an unpaired surrogate"),
+                "",
+                parameter,
+            ))
         }
         Err(error) => Err(error),
     }
@@ -405,12 +410,22 @@ pub(crate) fn unicode_preview(text: &Bound<'_, pyo3::types::PyString>) -> PyResu
     helper(py, 5)?.call1((fragment, view.len()))?.extract()
 }
 
+/// Supply a bounded builtin fragment even when the source overrides display hooks.
 #[cold]
-fn invalid_unicode(text: &Bound<'_, pyo3::types::PyString>, parameter: &str) -> PyResult<PyErr> {
+pub(crate) fn unicode_argument(
+    text: &Bound<'_, pyo3::types::PyString>,
+    error: PyErr,
+    entry: &str,
+    parameter: &str,
+) -> PyErr {
     let py = text.py();
-    let preview = unicode_preview(text)?;
-    let error = value_error("contains an unpaired surrogate");
-    let contextual =
-        helper(py, 2)?.call1((error.value(py), "", parameter, py.None(), true, preview))?;
-    Ok(PyErr::from_value(contextual))
+    if fast_critical(py, &error) {
+        return error;
+    }
+    match unicode_preview(text).and_then(|preview| {
+        helper(py, 2)?.call1((error.value(py), entry, parameter, py.None(), true, preview))
+    }) {
+        Ok(value) => PyErr::from_value(value),
+        Err(secondary) => secondary,
+    }
 }

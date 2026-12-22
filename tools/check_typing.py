@@ -510,11 +510,12 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
         isinstance(decorator, ast.Name) and decorator.id == "type_check_only"
         for decorator in node.decorator_list
     )}
-    for module in ("delta", "parser"):
+    for module in ("delta", "parser", "__init__"):
+        expected_module = None if module == "__init__" else module
         public = _read_ast(package / f"{module}.pyi")
         # The native stub re-exports these public declarations by explicit alias.
         for node in stub.body:
-            if not isinstance(node, ast.ImportFrom) or node.level != 1 or node.module != module:
+            if not isinstance(node, ast.ImportFrom) or node.level != 1 or node.module != expected_module:
                 continue
             for alias in node.names:
                 name = alias.asname or alias.name
