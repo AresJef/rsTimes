@@ -25,17 +25,27 @@ pub struct CivilNs {
 /// Split signed Unix microseconds into Gregorian fields without imposing a host year range.
 #[inline]
 pub fn epoch_microsecond_fields(micros: i128) -> Result<[i64; 7], &'static str> {
-    const DAY: i64 = 86_400_000_000;
-    let (days, clock) = if let Ok(value) = i64::try_from(micros) {
-        (value.div_euclid(DAY), value.rem_euclid(DAY))
-    } else {
-        let days = i64::try_from(micros.div_euclid(i128::from(DAY)))
-            .map_err(|_| "epoch day exceeds the supported calendar range")?;
-        (days, micros.rem_euclid(i128::from(DAY)) as i64)
-    };
+    if let Ok(value) = i64::try_from(micros) {
+        return epoch_microsecond_fields_i64(value);
+    }
+    let day = i128::from(MICROS_PER_DAY);
+    let days = i64::try_from(micros.div_euclid(day))
+        .map_err(|_| "epoch day exceeds the supported calendar range")?;
     microsecond_fields(
         days.checked_add(719_163).ok_or("epoch day overflow")?,
-        clock,
+        micros.rem_euclid(day) as i64,
+    )
+}
+
+const MICROS_PER_DAY: i64 = 86_400_000_000;
+
+/// Split signed 64-bit epoch microseconds without widening the clock.
+#[inline]
+pub fn epoch_microsecond_fields_i64(micros: i64) -> Result<[i64; 7], &'static str> {
+    // Even the extreme i64 ticks are fewer than 107 million days from 1970.
+    microsecond_fields(
+        micros.div_euclid(MICROS_PER_DAY) + 719_163,
+        micros.rem_euclid(MICROS_PER_DAY),
     )
 }
 

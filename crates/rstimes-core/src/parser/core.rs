@@ -127,7 +127,17 @@ pub fn read<P: Policy, T: CharacterRead, R: Recognition>(
 ) -> ParseResult<Option<Parsed<P, R::Region>>> {
     let mut fields = Fields::<P>::new();
     let mut region = None;
-    let start = scan::prefix(input, &mut fields, ignoretz, isoformat)?;
+    // A byte slice has one element per code point. Only specialize the
+    // prefix so the tail keeps the original reader and its Unicode tables.
+    let start = match input.byte_slice() {
+        Some(bytes) => scan::prefix(
+            &text::ByteView(bytes, input.unicode()),
+            &mut fields,
+            ignoretz,
+            isoformat,
+        )?,
+        None => scan::prefix(input, &mut fields, ignoretz, isoformat)?,
+    };
     if start == input.len() && fields.resolved {
         // A complete ISO prefix has already resolved the date. Ordering flags
         // and the two-digit-year reference cannot change these fields.

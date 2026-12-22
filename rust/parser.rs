@@ -19,9 +19,9 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyAny, PyString, PyTuple};
 use pyo3::{Borrowed, ffi};
-use rstimes_core::parser::text_utf8::{ByteView, Tokens};
+use rstimes_core::parser::text_utf8::Tokens;
 use std::sync::Arc;
-use text::{CharacterRead, TextView};
+use text::TextView;
 
 /// Native fields plus an optional, already registered regional boundary.
 pub(crate) struct ParsedFields<P: Policy> {
@@ -367,24 +367,35 @@ impl<'a, 'py> From<Option<&'a Bound<'py, PyAny>>> for ConfigArg<'a, 'py> {
 }
 
 impl<'a, 'py> ConfigArg<'a, 'py> {
+    #[inline]
     fn resolve(self, entry: &str) -> PyResult<Option<&'a Bound<'py, Configs>>> {
         match self {
             Self::Checked(cfg) => Ok(cfg),
-            Self::Pending(cfg) => cfg
-                .filter(|c| !c.is_none())
-                .map(|value| {
-                    value.cast::<Configs>().map_err(|_| {
-                        crate::error_context::expected_type(
-                            value,
-                            entry,
-                            "cfg",
-                            "a Configs instance or None",
-                        )
-                    })
-                })
-                .transpose(),
+            Self::Pending(None) => Ok(None),
+            Self::Pending(Some(value)) => check_config(value, entry),
         }
     }
+}
+
+// Keep the explicit argument check shared across the scalar policies.
+#[inline(never)]
+fn check_config<'a, 'py>(
+    value: &'a Bound<'py, PyAny>,
+    entry: &str,
+) -> PyResult<Option<&'a Bound<'py, Configs>>> {
+    if value.is_none() {
+        return Ok(None);
+    }
+    value
+        .cast::<Configs>()
+        .map(Some)
+        .map_err(|_| invalid_config(value, entry))
+}
+
+#[cold]
+#[inline(never)]
+fn invalid_config(value: &Bound<'_, PyAny>, entry: &str) -> PyErr {
+    crate::error_context::expected_type(value, entry, "cfg", "a Configs instance or None")
 }
 
 #[derive(Clone, Copy)]
@@ -693,7 +704,7 @@ pub(crate) fn read_collection_fields<P: Policy>(
     scratch: &mut native::Scratch,
 ) -> PyResult<ParsedFields<P>> {
     scan_with_rules::<P, _>(
-        input,
+        TextView::new(input),
         options,
         false,
         &mut rules.native_view(),
@@ -722,19 +733,21 @@ fn scan_prepared<'py, P: Policy>(
         dayfirst,
         isoformat,
     };
+    let view = TextView::new(input);
     let result = if let Some(configuration) = cfg.resolve("")? {
-        config::with_scalar_rules(configuration, |rules| {
-            scan_with_rules::<P, _>(input, options, ignoretz, rules, None)
-        })?
+        // Recognition only reads native data. The registry retains every zone
+        // until the borrow ends, before error conversion or Python callbacks.
+        let config = config::read(configuration)?;
+        scan_with_rules::<P, _>(view, options, ignoretz, &mut config.native_view(), None)
     } else {
-        scan_with_rules::<P, _>(input, options, ignoretz, &mut config::DefaultView, None)
+        scan_with_rules::<P, _>(view, options, ignoretz, &mut config::DefaultView, None)
     };
     result.map_err(native_error)
 }
 
 #[inline(always)]
 fn scan_with_rules<P: Policy, R>(
-    input: &Bound<'_, PyString>,
+    mut view: TextView<'_>,
     options: native::Options,
     ignoretz: bool,
     rules: &mut R,
@@ -749,23 +762,9 @@ where
         dayfirst,
         isoformat,
     } = options;
-    let mut view = TextView::new(input);
-    let parsed = if let Some(bytes) = view.byte_slice() {
-        core::read::<P, _, _>(
-            &mut ByteView(bytes, text::UNICODE),
-            rules,
-            default,
-            yearfirst,
-            dayfirst,
-            ignoretz,
-            isoformat,
-            scratch,
-        )
-    } else {
-        core::read::<P, _, _>(
-            &mut view, rules, default, yearfirst, dayfirst, ignoretz, isoformat, scratch,
-        )
-    }?;
+    let parsed = core::read::<P, _, _>(
+        &mut view, rules, default, yearfirst, dayfirst, ignoretz, isoformat, scratch,
+    )?;
     Ok(parsed.map(|parsed| ParsedFields {
         fields: parsed.fields,
         region: parsed.region,
@@ -781,7 +780,7 @@ fn prepare_snapshot_default<P: Policy>(
     cfg: &Configs,
 ) -> PyResult<Option<[i32; 3]>> {
     let parsed = scan_with_rules::<P, _>(
-        input,
+        TextView::new(input),
         native::Options {
             default: None,
             yearfirst,

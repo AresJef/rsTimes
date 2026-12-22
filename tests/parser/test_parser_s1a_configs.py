@@ -180,6 +180,8 @@ def test_cold_reads_first_reset_and_overlapping_edit():
         try:
             assert entered.wait(15)
             with pytest.raises(RuntimeError, match="concurrent business"):
+                parse_str("7 May 2024", cfg=cfg)
+            with pytest.raises(RuntimeError, match="concurrent business"):
                 cfg.reset_settings()
             with pytest.raises(RuntimeError, match="concurrent business"):
                 cfg.del_tzone(1)

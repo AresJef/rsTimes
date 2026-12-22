@@ -29,15 +29,13 @@ fn convert_inner(
     let api = crate::interop::datetime_api(py)?;
     let builtin = api.DateTimeType.cast::<ffi::PyObject>();
     let target = dtclass.filter(|class| !class.is_none() && class.as_ptr() != builtin);
-    let epoch = |micros: i128| {
-        construct(
-            py,
-            wide_microsecond_fields(micros)?,
-            py.None().bind(py),
-            0,
-            target,
-        )
-        .map(Some)
+    let narrow_epoch = |micros: i64| {
+        let fields = microsecond_fields(micros)?;
+        construct(py, fields, py.None().bind(py), 0, target).map(Some)
+    };
+    let epoch = |micros: i128| match i64::try_from(micros) {
+        Ok(value) => narrow_epoch(value),
+        Err(_) => wide_epoch(py, micros, target).map(Some),
     };
     // SAFETY: parser registration initializes the datetime capsule. These real
     // native predicates validate layout before any date/time payload is read;
@@ -131,7 +129,7 @@ fn convert_inner(
                 if overflow == 0
                     && let Some(micros) = seconds.checked_mul(1_000_000)
                 {
-                    return epoch(i128::from(micros));
+                    return narrow_epoch(micros);
                 }
                 return epoch(integer_microseconds_wide(value)?);
             }
@@ -148,7 +146,7 @@ fn convert_inner(
     // module aliases cannot authorize reading a native scalar payload.
     if crate::numpy_scalar::is_datetime(value)? {
         match crate::numpy_scalar::microseconds(value, true) {
-            Ok(Some((micros, true))) => return epoch(i128::from(micros)),
+            Ok(Some((micros, true))) => return narrow_epoch(micros),
             Err(error) if error.is_instance_of::<PyOverflowError>(py) => {
                 if let Some(parsed) = crate::epoch::read_numpy(value)? {
                     return epoch(parsed.nanos.div_euclid(1000));
@@ -255,7 +253,18 @@ pub(crate) fn seconds_to_us(seconds: f64) -> PyResult<i64> {
 }
 
 fn projected_microseconds(seconds: f64) -> Result<i128, FloatEpochError> {
-    float_epoch_nanos(seconds, 1_000_000_000).map(|nanos| nanos.div_euclid(1_000))
+    let nanos = float_epoch_nanos(seconds, 1_000_000_000)?;
+    // Keep nanosecond rounding before flooring negative epochs to microseconds.
+    Ok(
+        match rstimes_core::precision::unit_tick(
+            nanos,
+            rstimes_core::epoch::Unit::Microsecond,
+            true,
+        ) {
+            Ok(value) => i128::from(value),
+            Err(_) => nanos.div_euclid(1_000),
+        },
+    )
 }
 
 /// Decode exact wide integer seconds only after the ordinary i64 path overflows.
@@ -292,8 +301,20 @@ pub(crate) fn wide_microsecond_fields(micros: i128) -> PyResult<[i64; 7]> {
 }
 
 /// Decode exact epoch microseconds with the parser's established range errors.
+#[inline]
 pub(crate) fn microsecond_fields(micros: i64) -> PyResult<[i64; 7]> {
-    wide_microsecond_fields(i128::from(micros))
+    crate::civil::epoch_microsecond_fields_i64(micros).map_err(crate::error_context::overflow)
+}
+
+#[cold]
+#[inline(never)]
+fn wide_epoch(
+    py: Python<'_>,
+    micros: i128,
+    target: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    let fields = wide_microsecond_fields(micros)?;
+    construct(py, fields, py.None().bind(py), 0, target)
 }
 
 /// Construct an epoch value through the same checked path used by object parse.

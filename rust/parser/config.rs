@@ -259,7 +259,7 @@ fn editing_conflict() -> PyErr {
 }
 
 /// Read native rules without retaining a borrow across a Python callback.
-fn read<'py>(receiver: &Bound<'py, Configs>) -> PyResult<PyRef<'py, Configs>> {
+pub(super) fn read<'py>(receiver: &Bound<'py, Configs>) -> PyResult<PyRef<'py, Configs>> {
     let cfg = receiver.try_borrow().map_err(|_| editing_conflict())?;
     #[cfg(Py_GIL_DISABLED)]
     {
@@ -270,6 +270,7 @@ fn read<'py>(receiver: &Bound<'py, Configs>) -> PyResult<PyRef<'py, Configs>> {
         // SAFETY: the current caller is attached to this interpreter. The live
         // thread-state identity cannot be reused while its edit frame is active.
         if !editor.is_null() && editor != unsafe { ffi::PyThreadState_Get() } {
+            drop(cfg);
             return Err(editing_conflict());
         }
     }
@@ -413,20 +414,6 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     slot::verify(module.py())?;
     module.add_function(wrap_pyfunction!(state::_restore_configs, module)?)?;
     Ok(())
-}
-
-/// Borrow the live rules for a scalar native scan.
-#[inline]
-pub(super) fn with_scalar_rules<T>(
-    receiver: &Bound<'_, Configs>,
-    scan: impl FnOnce(&mut NativeView<'_>) -> T,
-) -> PyResult<T> {
-    // The host scan can materialize a Python error. Release the borrow first.
-    let snapshot = {
-        let cfg = read(receiver)?;
-        FormatRules::capture(&cfg)
-    };
-    Ok(scan(&mut snapshot.native_view()))
 }
 
 /// Freeze a separate Configs for resolving an Expr's default against its snapshot.
