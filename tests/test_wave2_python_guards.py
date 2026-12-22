@@ -455,13 +455,28 @@ assert attempts == []
     assert result.returncode == 0, (result.stdout, result.stderr)
 
 
+def test_pydt_version_one_instance_pickle_contract():
+    from datetime import UTC
+    import pickle
+    from rstimes.pydt import _restore_pydt
+
+    fields = (2020, 2, 29, 23, 59, 59, 123456)
+    value = Pydt(*fields, tzinfo=UTC, fold=1)
+    value.marker = {"roundtrip": 42}
+    # The frozen M2 instance format restores the fields before applying metadata.
+    assert value.__reduce_ex__(5) == (_restore_pydt, (Pydt, 1, fields, UTC, 1), {"marker": value.marker})
+    restored = pickle.loads(pickle.dumps(value, protocol=5))
+    assert type(restored) is Pydt and restored == value
+    assert restored.fold == 1 and restored.tzinfo is UTC and restored.marker == value.marker
+
+
 def test_public_python_methods_use_their_public_pickle_paths(tmp_path):
     result = _run_isolated("""
 from concurrent.futures import ProcessPoolExecutor
-from inspect import getattr_static
+from inspect import getattr_static, isgetsetdescriptor, ismethoddescriptor
 from multiprocessing import get_context
 import pickle
-from types import FunctionType
+from types import ClassMethodDescriptorType, FunctionType
 
 import polars as pl
 from rstimes import Pddt, Pldt, Pydt
@@ -496,8 +511,27 @@ for owner, expected_module in (
             assert restored is method, (owner, name)
     assert checked > 0, owner
 
+base = Pydt.__base__
+for name, descriptor in vars(base).items():
+    if name in {"__hash__", "__lt__", "__le__", "__eq__", "__ne__", "__gt__", "__ge__"}:
+        continue
+    if isgetsetdescriptor(descriptor):
+        assert getattr_static(Pydt, name) is descriptor
+    elif ismethoddescriptor(descriptor):
+        method = getattr(Pydt, name)
+        restored = pickle.loads(pickle.dumps(method))
+        if isinstance(descriptor, ClassMethodDescriptorType):
+            assert restored.__self__ is Pydt and restored == method
+        else:
+            assert restored is descriptor
+
 with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
     scalar = Pydt(2024, 1, 15)
+    scalar.marker = {"roundtrip": 42}
+    assert pool.submit(Pydt.fromordinal, scalar.toordinal()).result(10) == scalar
+    assert pool.submit(scalar.days_in_year).result(10) == 366
+    restored = pool.submit(pickle.loads, pickle.dumps(scalar)).result(10)
+    assert type(restored) is Pydt and restored == scalar and restored.marker == scalar.marker
     column = Pldt(["2024-01-15", None])
     assert pool.submit(Pydt.days_in_year, scalar).result(10) == 366
     assert pool.submit(Pydt.is_month, scalar, 1).result(10) is True

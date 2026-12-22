@@ -5,7 +5,6 @@ import pytest
 
 from rstimes import Delta, Pddt, Pldt, Pydt, parse_to_epoch
 from rstimes.errors import _preview
-from rstimes._native import _pydt_from_ordinal
 
 
 CALLS = (
@@ -84,15 +83,8 @@ def test_critical_callback_error_gets_no_preview_or_added_entry_note(exception, 
     value = bad_value("raises", calls, original)
     expected_notes = ["already present"]
     if entry == "Pydt.fromordinal":
-        # PyO3's argument extraction adds its own note before the Python error
-        # layer receives the exception. Preserve that real boundary behavior.
-        native_error = exception("critical callback")
-        native_error.add_note("already present")
-        native_calls = []
-        with pytest.raises(exception) as native_caught:
-            _pydt_from_ordinal(Pydt, bad_value("raises", native_calls, native_error), None)
-        assert native_caught.value is native_error and native_calls == ["index"]
-        expected_notes = native_error.__notes__.copy()
+        # The frozen public factory adds exactly one argument extraction note.
+        expected_notes.append("while processing 'ordinal'")
     with pytest.raises(exception) as caught:
         call(value)
     assert caught.value is original and original.__notes__ == expected_notes

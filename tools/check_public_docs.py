@@ -12,10 +12,17 @@ import inspect
 import json
 from pathlib import Path
 import re
+import sys
 import tomllib
 from types import ModuleType
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    from check_typing import check_pydt_signature
+finally:
+    sys.path.pop(0)
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS_VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
@@ -83,14 +90,18 @@ def runtime_definitions(module: str, imported: ModuleType) -> dict[str, type | N
     if module == "__init__":
         # Re-exported classes and functions are documented in their owning modules.
         return expected
+    base = import_module("rstimes._native")._PydtBase
     for name, value in roots.items():
         if not isinstance(value, type):
             continue
         for owner in value.__mro__:
-            if not owner.__module__.startswith("rstimes.") or owner.__module__ == "rstimes._native":
-                continue  # Host APIs and the native datetime bridge are inherited.
+            if not owner.__module__.startswith("rstimes."):
+                continue  # Host APIs are inherited.
             for member, descriptor in vars(owner).items():
-                if member.startswith("_") and member not in PUBLIC_PROTOCOLS:
+                if owner is base:
+                    if member in {"__hash__", "__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__"}:
+                        continue
+                elif member.startswith("_") and member not in PUBLIC_PROTOCOLS:
                     continue
                 if (inspect.isroutine(descriptor) or inspect.isgetsetdescriptor(descriptor)
                         or isinstance(descriptor, (property, classmethod, staticmethod))):
@@ -227,6 +238,14 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
         for name, source, node in definitions:
             filename = source.relative_to(package).as_posix()
             doc = ast.get_docstring(node)
+            if (module == "pydt" and isinstance(node, ast.FunctionDef)
+                    and expected.get(name) is imported.Pydt.__base__):
+                descriptor = vars(imported.Pydt.__base__)[node.name]
+                # CPython strips the Argument Clinic header when exposing __doc__.
+                summary = (descriptor.__doc__ or "").strip().partition("\n")[0]
+                if not summary or summary != (doc or "").strip().partition("\n")[0]:
+                    missing.append((filename, name, "runtime summary"))
+                check_pydt_signature(node, imported.Pydt)
             if not doc:
                 missing.append((filename, name, "docstring"))
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):

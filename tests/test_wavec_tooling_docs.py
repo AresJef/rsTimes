@@ -314,19 +314,41 @@ class Public:
     assert result["example_failures"] == 1
 
 
-def test_public_docs_rejects_a_deleted_runtime_method(tmp_path):
+def test_pydt_replace_requires_named_default_and_runtime_identity(monkeypatch):
+    from rstimes import pydt
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_pydt_signature"]
+    tree = ast.parse((PACKAGE / "pydt.pyi").read_text(encoding="utf-8"))
+    owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Pydt")
+    node = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "replace")
+    check(node, pydt.Pydt)
+    sentinel = node.args.defaults[-1]
+    assert isinstance(sentinel, ast.Name) and sentinel.id == "_UNSET"
+    node.args.defaults[-1] = ast.Constant(value=Ellipsis)
+    with pytest.raises(ValueError, match="_UNSET"):
+        check(node, pydt.Pydt)
+    node.args.defaults[-1] = sentinel
+    monkeypatch.setattr(pydt, "_UNSET", object())
+    with pytest.raises(ValueError, match="_UNSET"):
+        check(node, pydt.Pydt)
+
+
+@pytest.mark.parametrize("reason", ["public declaration", "runtime summary"])
+def test_public_docs_rejects_native_drift(tmp_path, reason):
     import rstimes
 
     package = tmp_path / "rstimes"
     shutil.copytree(Path(rstimes.__file__).parent, package, ignore=shutil.ignore_patterns("__pycache__"))
     path = package / "pydt.pyi"
-    if not path.is_file():
-        path = path.with_suffix(".py")
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     owner = next(node for node in ast.parse("".join(lines)).body
                  if isinstance(node, ast.ClassDef) and node.name == "Pydt")
     method = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "snap")
-    del lines[method.lineno - 1:method.end_lineno]
+    if reason == "public declaration":
+        del lines[method.lineno - 1:method.end_lineno]
+    else:
+        first = method.body[0].lineno - 1
+        lines[first] = lines[first].replace('"""', '"""Incorrect summary. ', 1)
     path.write_text("".join(lines), encoding="utf-8")
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c",
@@ -344,7 +366,7 @@ raise SystemExit(bool(result["missing"] or result["example_failures"]))
         cwd=tmp_path, text=True, capture_output=True, check=False,
     )
     assert result.returncode == 1, result.stderr
-    assert f"('{path.name}', 'Pydt.snap', 'public declaration')" in result.stdout
+    assert f"('{path.name}', 'Pydt.snap', '{reason}')" in result.stdout
 
 
 def test_generator_reads_runtime_docstrings():
@@ -492,9 +514,14 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
                 "exportedSymbolCounts": {"withUnknownType": 0, "withAmbiguousType": 0},
                 "completenessScore": 1,
             }}
-        lines = fixtures[Path(command[-1]).name]
+        filename = Path(command[-1]).name
+        lines = fixtures[filename]
+        reasons = {}
+        if filename == "native_boundary_invalid.py":
+            reasons = {7: {"rule": "reportArgumentType", "message": "SupportsIndex"},
+                       8: {"rule": "reportCallIssue", "message": "Expected 1 more positional argument"}}
         return int(bool(lines)), {"generalDiagnostics": [
-            {"severity": "error", "range": {"start": {"line": line - 1}}} for line in lines
+            {"severity": "error", "range": {"start": {"line": line - 1}}, **reasons.get(line, {})} for line in lines
         ]}
 
     # Exercise the JSON writer without requiring Node or npm in the release suite.

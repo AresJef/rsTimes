@@ -1,5 +1,6 @@
 """Check the installed inline types and shared public error boundaries."""
 
+import ast
 from datetime import datetime
 import inspect
 from pathlib import Path
@@ -64,13 +65,17 @@ def test_pddt_wrappers_preserve_the_business_error_and_public_boundaries():
 
 def test_inline_modules_keep_runtime_signatures_docs_and_inherited_descriptors():
     package = Path(errors.__file__).parent
-    assert all(not (package / name).exists() for name in ("pydt.pyi", "pddt.pyi", "errors.pyi"))
+    assert all(not (package / name).exists() for name in ("pddt.pyi", "errors.pyi"))
     assert Pddt.asi8 is pd.DatetimeIndex.asi8
     assert Pydt.weekday is datetime.weekday
     assert errors.ParseError("bad date").args == ("bad date",)
     assert "interpret text" in errors.ParseError.__doc__
     assert "offset" in Pddt.to_month.__doc__
-    assert "Examples" in Pydt.combine.__doc__
+    stub = ast.parse((package / "pydt.pyi").read_text(encoding="utf-8"))
+    owner = next(node for node in stub.body if isinstance(node, ast.ClassDef) and node.name == "Pydt")
+    combine = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "combine")
+    doc = ast.get_docstring(combine)
+    assert "Examples" in doc and Pydt.combine.__doc__ == doc.splitlines()[0]
     parameters = inspect.signature(Pddt.to_month).parameters
     assert list(parameters) == ["self", "offset", "day"]
     assert parameters["offset"].default is inspect.Parameter.empty

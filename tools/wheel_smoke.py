@@ -18,6 +18,7 @@ if sys.version_info < (3, 13):
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from distribution_manifest import LICENSES
+    from check_typing import check_native
 finally:
     sys.path.pop(0)
 
@@ -82,10 +83,11 @@ def main() -> None:
             if contents != source.read_bytes():
                 raise AssertionError(relative)
             payload_sha256[relative.as_posix()] = hashlib.sha256(contents).hexdigest()
-    for filename in ("__init__.pyi", "delta.pyi", "parser.pyi", "pldt.pyi", "pydt.py",
+    for filename in ("__init__.pyi", "delta.pyi", "parser.pyi", "pldt.pyi", "pydt.py", "pydt.pyi", "_native.pyi",
                      "pddt.py", "errors.py", "py.typed", "_localization_sources.json"):
         if not (package / filename).is_file():
             raise AssertionError(filename)
+    check_native(package, native)
     distribution_files = distribution("rsTimes").files
     if distribution_files is None:
         raise AssertionError("Installed wheel is missing its file manifest")

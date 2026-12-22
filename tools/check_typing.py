@@ -60,7 +60,6 @@ _RUST_DEFAULTS = {
     "_pldt_objects": {"isoformat", "strict"},
     "_pldt_policies": {"expression_mask"},
     "_pldt_prepare_text": {"isoformat", "strict", "expression"},
-    "_pydt_shift": {"month_delta", "day_delta"},
 }
 # These overloads use an ellipsis because None is not in their narrowed
 # annotation. The actual omitted dtclass value is None.
@@ -161,6 +160,8 @@ def _read_ast(path: Path) -> ast.Module:
 def _literal_default(node: ast.expr | None) -> object:
     if node is None:
         return inspect.Parameter.empty
+    if isinstance(node, ast.Name) and node.id == "_UNSET":
+        return import_module("rstimes.pydt")._UNSET
     if isinstance(node, ast.Name) and node.id == "Ellipsis":
         return Ellipsis
     try:
@@ -291,6 +292,39 @@ def _slot_matches_base(location: str, value: object, base: type, key: str) -> bo
     reference = getattr(base, key)
     return (_signature_shape(_runtime_signature(location, value))
             == _signature_shape(_runtime_signature(f"{base.__name__}.{key}", reference)))
+
+
+def check_pydt_signature(node: ast.FunctionDef, public: type) -> None:
+    """Check both views of a native descriptor, or the Python replace sentinel."""
+    key = node.name
+    location = f"Pydt.{key}"
+    expected = _declared_signature(node.args)
+    if key == "replace":
+        sentinel = import_module("rstimes.pydt")._UNSET
+        actual = _runtime_signature(location, public.replace)
+        if (expected.parameters["tzinfo"].default is not sentinel
+                or actual.parameters["tzinfo"].default is not sentinel):
+            raise ValueError("Pydt.replace.tzinfo must default to _UNSET")
+        _compare_signature(location, public.replace, node)
+        return
+
+    descriptor = vars(public.__base__)[key]
+    class_method = isinstance(descriptor, ClassMethodDescriptorType)
+    receiver = "cls" if class_method else "self"
+    if not node.args.posonlyargs or node.args.posonlyargs[0].arg != receiver:
+        raise ValueError(f"{location}: expected positional-only {receiver}")
+    if inspect.isgetsetdescriptor(descriptor):
+        if _stub_binding(node) != "property" or len(expected.parameters) != 1:
+            raise ValueError(f"{location}: expected a property")
+        return
+    raw = _runtime_signature(location, descriptor)
+    parameters = list(raw.parameters.values())
+    if (parameters[0].kind != inspect.Parameter.POSITIONAL_ONLY
+            or parameters[0].name != ("type" if class_method else "self")
+            or list(raw.parameters)[1:] != list(expected.parameters)[1:]):
+        raise ValueError(f"{location}: unexpected receiver or business parameters {raw}")
+    _compare_signature(location, descriptor, node)
+    _compare_signature(location, getattr(public(2024, 1, 1), key), node, stub_receiver=True)
 
 
 def _check_native_class(name: str, value: type, declaration: ast.ClassDef) -> dict[str, int]:
@@ -545,8 +579,25 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
     for name, variants in sorted(functions.items()):
         for node in variants:
             _compare_signature(name, objects[name], node)
+    # Only the thin Python class owns declarations outside the native base.
+    base = classes["_PydtBase"]
+    if _definition_groups(base):
+        raise ValueError("_PydtBase public declarations belong only in pydt.pyi")
+    public = import_module("rstimes.pydt").Pydt
+    if public.__base__ is not objects["_PydtBase"]:
+        raise ValueError("Pydt no longer inherits the installed native base")
+    pydt = next(node for node in _read_ast(package / "pydt.pyi").body
+                if isinstance(node, ast.ClassDef) and node.name == "Pydt")
+    groups = _definition_groups(pydt)
+    replace, = groups["replace"]
+    check_pydt_signature(replace, public)
+    base.body = [node for key, variants in groups.items() if key not in vars(public)
+                 for node in variants]
     class_results = {name: _check_native_class(name, objects[name], classes[name])
                      for name in sorted(runtime_classes)}
+    for member in base.body:
+        if isinstance(member, ast.FunctionDef):
+            check_pydt_signature(member, public)
     opaque_results = {}
     for name, cls in opaque.items():
         declaration = classes[name]
@@ -606,6 +657,14 @@ def _installed(command: list[str], output: Path, env: dict[str, str], language: 
             if "range" not in item:
                 raise AssertionError((filename, item))
             actual.add(item["range"]["start"]["line"] + 1)
+        if filename == "native_boundary_invalid.py":
+            reasons = {7: ("reportArgumentType", "SupportsIndex"),
+                       8: ("reportCallIssue", "Expected 1 more positional argument")}
+            for line, (rule, detail) in reasons.items():
+                matches = [item for item in errors if "range" in item
+                           and item["range"]["start"]["line"] + 1 == line]
+                if len(matches) != 1 or matches[0].get("rule") != rule or detail not in matches[0]["message"]:
+                    raise AssertionError((filename, line, matches))
         if status != (1 if expected else 0):
             raise AssertionError((filename, status, errors))
         if actual != expected:

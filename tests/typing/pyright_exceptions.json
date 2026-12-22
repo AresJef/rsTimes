@@ -438,8 +438,8 @@
       "id": "TY039"
     },
     {
-      "file": "src/rstimes/pydt.py",
-      "line_at_review": 456,
+      "file": "src/rstimes/pydt.pyi",
+      "line_at_review": 648,
       "symbol": "combine",
       "statement": "def combine(cls, date: DatetimeLike | None=None, time: DatetimeLike | _dt.time | None=None, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
@@ -455,10 +455,10 @@
       "id": "TY040"
     },
     {
-      "file": "src/rstimes/pydt.py",
-      "line_at_review": 686,
+      "file": "src/rstimes/pydt.pyi",
+      "line_at_review": 802,
       "symbol": "fromtimestamp",
-      "statement": "def fromtimestamp(cls, ts: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:",
+      "statement": "def fromtimestamp(cls, /, ts: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -472,10 +472,10 @@
       "id": "TY041"
     },
     {
-      "file": "src/rstimes/pydt.py",
-      "line_at_review": 812,
+      "file": "src/rstimes/pydt.pyi",
+      "line_at_review": 907,
       "symbol": "fromisocalendar",
-      "statement": "def fromisocalendar(cls, year: SupportsIndex, week: SupportsIndex, weekday: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:",
+      "statement": "def fromisocalendar(cls, /, year: SupportsIndex, week: SupportsIndex, weekday: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],

@@ -48,7 +48,7 @@
 | 批量缓冲、Expr、错误 | [error](../crates/rstimes-core/src/error.rs)、[Polars 内核](../crates/rstimes-polars/src/)、[error_context](../rust/error_context.rs) | 同步核对下方 ISO 表、17B/行 `timedf` 与插件版本。Pddt 统一 `InputBytes` 直读与无 GIL 批写；Pldt eager 查询/日历分量/时区/标量广播/`pl.Null`/带 `default` 字符串走单次提取直出，Expr worker 独立解码线协议、零 Python 接触。 |
 | Delta 纳秒值与三种载体 | [CanonicalRecord](../crates/rstimes-core/src/delta/value.rs)、[宿主 Delta](../rust/delta/)、[Polars 打包](../rust/pldt/arithmetic.rs) | 共用 17 字段顺序与范围，各入口独立校验载体，见下方 C22.2 对照。 |
 | 状态、复制、子类协议 | [Python 协议](../src/rstimes/_core/protocol.py)、`rust/{protocol,state}.rs`、`_pddt/state.py` 与 `_pldt/state.py` | 区分新日期构造和恢复。深复制保留 memo 图关系，核心载荷与业务状态分开。 |
-| 时间字段变换与比较 | [date_transform::roles](../crates/rstimes-core/src/date_transform.rs)、`rust/{date_input,date_parts,temporal_operand,temporal_target,pydt_compare}.rs`、`_core/pydt_calendar.py` | 共享分量角色与顺序，保留各端目标资格、精度和反向比较协议。 |
+| 时间字段变换与比较 | [date_transform::roles](../crates/rstimes-core/src/date_transform.rs)、`rust/{date_input,date_parts,temporal_operand,temporal_target,pydt_compare}.rs` | 共享分量角色与顺序，保留各端目标资格、精度和反向比较协议。 |
 
 ## 跨语言修改要成对核对
 
@@ -77,11 +77,13 @@
 | --- | --- | --- |
 | Delta | [公开接口](../src/rstimes/delta.pyi) | [宿主状态](../rust/delta/) · [共享时长运算](../crates/rstimes-core/src/delta/) |
 | Parser 与 Configs | [公开解析函数、配置与存根](../src/rstimes/parser.pyi) | [宿主入口](../rust/parser.rs) · [词表、扫描、ISO 与解析结果](../crates/rstimes-core/src/parser/) |
-| Pydt | [Python 接口](../src/rstimes/pydt.py) | [标量日期适配](../rust/pydt/mod.rs) |
+| Pydt | [公开存根](../src/rstimes/pydt.pyi) · [Python 薄壳](../src/rstimes/pydt.py) | [标量日期适配](../rust/pydt/mod.rs) |
 | Pddt | [pandas 日期索引与访问器](../src/rstimes/pddt.py) | [Python 容器适配](../src/rstimes/_pddt/) · [整列准备、运算和查询](../rust/pddt/) |
 | Pldt、Series.pldt、Expr.pldt | [Polars 类与命名空间](../src/rstimes/pldt.py) | [Python 容器与命名空间适配](../src/rstimes/_pldt/) · [Polars 宿主层](../rust/pldt/) · [原生计算](../crates/rstimes-polars/src/) |
 
 改一个日历规则时，先确认它适用的接收者，再查[共享日历](../crates/rstimes-core/src/calendar.rs)、[字段查询](../crates/rstimes-core/src/calendar_query.rs)或[单位精度](../crates/rstimes-core/src/precision.rs)。eager 调用交付结果列，惰性表达式需要在 `select` 或 `collect` 中物化。公开返回类型、有效位、时区和错误阶段见[批准契约](decisions/README.md)。测试在 [tests](../tests/)，正式性能所用的公开调用在 [benchmarks/release](../benchmarks/release/)。
 
-根包（`__init__`）、Delta、Parser 和 Pldt 通过存根描述扩展或动态接口（其中 Pldt 存根由生成器维护）；Pydt、Pddt 和 errors 当前使用内联注解。入口迁入存根时同步更新声明来源、链接与运行期核验。
+根包（`__init__`）、Delta、Parser、Pydt 和 Pldt 通过存根描述扩展或动态接口（其中 Pldt 存根由生成器维护）；Pddt 和 errors 当前使用内联注解。入口迁入存根时同步更新声明来源、链接与运行期核验。
+
+`Pydt` 通过不可变的原生基类 `_PydtBase` 真继承 `datetime`。基类直接提供方法、类工厂和只读属性，`pydt.py` 保留构造、协议委托和实例状态恢复等 Python 边界。`pydt.pyi` 是公开签名与完整示例的唯一声明来源，`_native.pyi` 只声明基类继承关系和活跃私有桥。文档与类型门禁按实际描述符核对摘要、绑定和参数，比较与哈希槽按 `datetime` 签名单独核验。
 修改签名、生成存根和核对安装包时按[类型检查指南](type-checking.md)执行。

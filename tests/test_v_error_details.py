@@ -306,7 +306,23 @@ def test_invalid_unicode_zone_key_is_a_configuration_error_with_real_cause():
     assert 'key' in str(caught.value) and cfg.__reduce__()[2]==before
 
 
-@pytest.mark.parametrize('query',['_pydt_calendar','_pydt_flag'])
-def test_invalid_private_fixed_query_is_an_internal_runtime_error(query):
+def test_invalid_raw_calendar_opcode_is_an_internal_runtime_error():
     from rstimes import _native
-    with pytest.raises(RuntimeError):getattr(_native,query)(Pydt(2024,1,1),255)
+
+    with pytest.raises(RuntimeError, match="unknown native query"):
+        _native._pddt_query(bytes(8), "us", None, 255, "test")
+
+
+def test_pydt_fixed_calendar_queries_use_their_public_names():
+    from rstimes import _native
+
+    # Native descriptors replaced both raw scalar dispatchers.
+    assert not hasattr(_native, "_pydt_calendar")
+    assert not hasattr(_native, "_pydt_flag")
+    value = Pydt(2024, 2, 29)
+    for name, expected in (("days_in_year", 366), ("day_of_quarter", 60),
+                           ("is_long_year", False), ("is_month", True)):
+        method = getattr(Pydt, name)
+        assert method.__name__ == name
+        result = method(value, 2) if name == "is_month" else method(value)
+        assert type(result) is type(expected) and result == expected

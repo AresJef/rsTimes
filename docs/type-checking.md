@@ -20,7 +20,7 @@ npm --prefix tools/typing ci --ignore-scripts --omit=optional
 python -I tools/check_typing.py
 ```
 
-Pydt, Pddt and errors ship inline PEP 561 annotations. Delta, Parser and the
+Pddt and errors ship inline PEP 561 annotations. Delta, Parser, Pydt and the
 dynamic Pldt namespace surfaces ship explicit stubs. Generate `pldt.pyi` from
 the declarations in `tools/stubs/pldt.pyi.in`, runtime docstrings and the
 receiver-specific changes in `tools/stubs/pldt_docs.toml`. The guide version
@@ -29,7 +29,7 @@ generated output to match the committed `src/rstimes/pldt.pyi` byte for byte,
 including guide-version links. It also checks the runtime signature projections
 for `Pldt`, `Series.pldt`, and `Expr.pldt`.
 
-The installed check runs all 18 Pyright fixtures with exact rejection locations.
+The installed check runs all 18 Pyright fixtures with 79 exact rejection locations.
 `verifytypes --ignoreexternal` must resolve the package inside the selected
 Python environment and report zero unknown and ambiguous exported types.
 Source-directory resolution is disabled for these checks.
@@ -41,6 +41,15 @@ It checks constructors with explicit declarations and the methods and
 properties owned by exported classes. It also binds direct Python FFI calls
 to their declared shapes. The gate records callable coverage and the exact
 installed native extension's SHA-256 in `native-signatures.json`.
+The immutable `_PydtBase` inherits from `datetime`. Its public descriptors
+are declared only in `pydt.pyi`, alongside the public methods retained in the
+thin `pydt.py` implementation. The native stub declares the base and active
+private bridges. The gate compares raw and bound signatures, positional-only
+receivers, parameter kinds and defaults. For `Pydt.replace`, the stub must
+name `_UNSET` and the runtime default must be the module's sentinel by identity.
+The documentation gate compares each native descriptor's exposed summary
+with the first line of the stub docstring and runs the full stub examples.
+
 Opaque types returned by native factories are marked type-only in the stub.
 
 To check all active implementation files, tools, and four demos, use the same
