@@ -147,3 +147,58 @@ assert not sys._is_gil_enabled()
         check=True,
         timeout=90,
     )
+
+
+def test_vectorcall_frames_in_fresh_interpreter():
+    # A failed Rust slice precondition aborts the process even for length zero.
+    # Exercise the public C API in isolation so pytest can report the failure.
+    subprocess.run(
+        [sys.executable, "-I", "-B", "-c", VECTORCALL_PROBE],
+        check=True,
+        timeout=30,
+    )
+
+
+VECTORCALL_PROBE = """
+import ctypes
+from rstimes import Configs
+
+def check(cfg, expected):
+    assert type(cfg) is Configs
+    assert (cfg.yearfirst, cfg.dayfirst) == expected
+
+defaults = (True, False)
+reversed_flags = (False, True)
+keywords = ("yearfirst", "dayfirst")
+try:
+    import _testcapi
+except ImportError:
+    # Some CPython distributions omit test modules. The ctypes probe below
+    # covers every frame independently, including the explicit OFFSET flag.
+    pass
+else:
+    call = _testcapi.pyobject_vectorcall
+    check(call(Configs, None, None), defaults)
+    check(call(Configs, None, ()), defaults)
+    check(call(Configs, reversed_flags, keywords), reversed_flags)
+    check(call(Configs, reversed_flags, ()), reversed_flags)
+
+value = ctypes.py_object
+array = ctypes.POINTER(value)
+vectorcall = ctypes.pythonapi.PyObject_Vectorcall
+vectorcall.argtypes = (value, array, ctypes.c_size_t, ctypes.c_void_p)
+vectorcall.restype = value
+empty = ()
+check(vectorcall(Configs, None, 0, None), defaults)
+check(vectorcall(Configs, None, 0, id(empty)), defaults)
+args = (value * 2)(*reversed_flags)
+check(vectorcall(Configs, args, 0, id(keywords)), reversed_flags)
+
+# OFFSET requires a writable args[-1] which the callee must restore.
+offset = 1 << (8 * ctypes.sizeof(ctypes.c_size_t) - 1)
+sentinel = object()
+frame = (value * 3)(sentinel, *reversed_flags)
+args = ctypes.cast(ctypes.byref(frame, ctypes.sizeof(value)), array)
+check(vectorcall(Configs, args, offset | 2, id(empty)), reversed_flags)
+assert frame[0] is sentinel
+"""

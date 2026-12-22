@@ -86,18 +86,30 @@ unsafe fn bind(
         keyword_only_parameters: &[],
     };
     let mut values = [None; 2];
-    // SAFETY: the trampoline passes count positional pointers followed by
-    // one per name in the optional immutable tuple. Zero arguments permit
-    // NULL. All references stay borrowed within this call, including on
-    // free-threaded builds where each invocation has its own output array.
-    unsafe {
-        NEW.extract_arguments_fastcall::<NoVarargs, NoVarkeywords>(
-            py,
-            args,
-            count,
-            names,
-            &mut values,
-        )?;
+    // SAFETY: a non-null PEP 590 names pointer borrows an immutable tuple
+    // retained by the caller for the entire call, including without the GIL.
+    let names = if !names.is_null() && unsafe { ffi::PyTuple_GET_SIZE(names) } == 0 {
+        std::ptr::null_mut()
+    } else {
+        names
+    };
+    // PyO3 0.29.3 constructs a slice even for an empty names tuple. Skip
+    // extraction for every empty frame, where CPython permits NULL args.
+    if count != 0 || !names.is_null() {
+        // SAFETY: after normalization at least one argument exists. PEP 590
+        // guarantees a non-null, aligned array of count + len(names) live
+        // borrowed pointers (zero names for NULL), even for keyword-only
+        // calls. The caller retains them until return. No borrow escapes
+        // this call and each thread writes only its own two output slots.
+        unsafe {
+            NEW.extract_arguments_fastcall::<NoVarargs, NoVarkeywords>(
+                py,
+                args,
+                count,
+                names,
+                &mut values,
+            )?;
+        }
     }
     let config = Configs::new(values[0].as_deref(), values[1].as_deref())?;
     // Transfer the new reference to CPython only after successful allocation.
