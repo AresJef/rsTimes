@@ -87,7 +87,6 @@ impl<'a, 'py> Reader<'a, 'py> {
             ignoretz: true,
             isoformat: true,
             strict: false,
-            iso_only: false,
             cfg: None,
             input_unit: Unit::Second,
         };

@@ -636,7 +636,7 @@ impl NativeRules {
 }
 
 impl RuleLookup for NativeRules {
-    fn classify(&mut self, token: &[u32]) -> Option<Classification> {
+    fn classify(&self, token: &[u32]) -> Option<Classification> {
         NativeRules::classify(self, token)
     }
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
@@ -654,10 +654,10 @@ impl super::core::Recognition for NativeRules {
             .as_ref()
             .is_some_and(|snapshot| !snapshot.regions.is_empty())
     }
+    fn may_match_region(&self, token: &[u32]) -> bool {
+        NativeRules::may_match_region(self, token)
+    }
     fn region(&self, token: &[u32]) -> Option<Self::Region> {
-        if !self.may_match_region(token) {
-            return None;
-        }
         self.snapshot.as_ref()?.regions.get(token).cloned()
     }
     fn region_key(region: &Self::Region) -> &str {
@@ -752,7 +752,7 @@ impl RuleLookup for &NativeRules {
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
         Ok(self.lookup(rule, token))
     }
-    fn classify(&mut self, token: &[u32]) -> Option<Classification> {
+    fn classify(&self, token: &[u32]) -> Option<Classification> {
         NativeRules::classify(self, token)
     }
 }
@@ -763,6 +763,9 @@ impl super::core::Recognition for &NativeRules {
     }
     fn has_regions(&self) -> bool {
         NativeRules::has_regions(self)
+    }
+    fn may_match_region(&self, token: &[u32]) -> bool {
+        NativeRules::may_match_region(self, token)
     }
     fn region(&self, token: &[u32]) -> Option<Self::Region> {
         <NativeRules as super::core::Recognition>::region(self, token)

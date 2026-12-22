@@ -374,7 +374,6 @@ fn _pddt_strings<'py>(
         ignoretz: false,
         isoformat,
         strict,
-        iso_only: false,
         cfg,
         input_unit: requested.unwrap_or(Unit::Nanosecond),
     };
@@ -427,7 +426,6 @@ fn _pddt_prepare<'py>(
         ignoretz: false,
         isoformat,
         strict,
-        iso_only: false,
         cfg,
         input_unit: numeric,
     };

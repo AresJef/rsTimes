@@ -12,6 +12,10 @@ pub trait Recognition: RuleLookup {
     fn flags(&self) -> (bool, bool);
     /// Report whether a regional token lookup can succeed.
     fn has_regions(&self) -> bool;
+    /// Reject only complete keys that cannot be registered.
+    fn may_match_region(&self, _token: &[u32]) -> bool {
+        true
+    }
     /// Look up an exact registered region token.
     fn region(&self, token: &[u32]) -> Option<Self::Region>;
     /// Borrow the canonical key of a registered region.
@@ -75,7 +79,12 @@ fn suffix<T: CharacterRead, R: Recognition>(
             owned = input.range(first, key_end);
             &owned
         };
-        let registered = rules.region(name);
+        // The entire key, including slashes and underscores, is one candidate.
+        let registered = if rules.may_match_region(name) {
+            rules.region(name)
+        } else {
+            None
+        };
         if registered.is_none() && !region_form {
             break;
         }
@@ -125,11 +134,6 @@ pub fn read<P: Policy, T: CharacterRead, R: Recognition>(
         return Ok(Some(Parsed { fields, region }));
     }
     if start != input.len() {
-        if P::ISO_ONLY {
-            return Err(ParseError::Value(
-                "expected a complete ISO date/time string".into(),
-            ));
-        }
         region = scan_tail(
             input,
             rules,

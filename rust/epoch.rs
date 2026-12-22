@@ -1,6 +1,6 @@
 //! Shared nanosecond parser result, before Python datetime/array construction.
 use crate::parser::Truth;
-use crate::parser::fields::{Fields, Iso, Lenient, Nano, Policy, Strict};
+use crate::parser::fields::{Fields, Lenient, Nano, Policy, Strict};
 
 use crate::error_context::{argument, external, type_error, value_error};
 use polars::prelude::TimeUnit;
@@ -209,7 +209,6 @@ pub(crate) struct Options<'a, 'py> {
     pub ignoretz: bool,
     pub isoformat: bool,
     pub strict: bool,
-    pub iso_only: bool,
     pub cfg: Option<&'a Bound<'py, PyAny>>,
     pub input_unit: Unit,
 }
@@ -218,9 +217,7 @@ pub(crate) struct Options<'a, 'py> {
 #[inline]
 pub(crate) fn read(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult<Parsed> {
     if let Ok(text) = value.cast::<PyString>() {
-        return if opts.iso_only {
-            read_text::<Iso<Nano<Strict>>>(text, opts)
-        } else if opts.strict {
+        return if opts.strict {
             read_text::<Nano<Strict>>(text, opts)
         } else {
             read_text::<Nano<Lenient>>(text, opts)
@@ -241,7 +238,7 @@ fn read_text<P: Policy>(input: &Bound<'_, PyString>, opts: &Options<'_, '_>) -> 
             yearfirst: opts.yearfirst,
             dayfirst: opts.dayfirst,
             ignoretz: opts.ignoretz,
-            isoformat: P::ISO_ONLY || opts.isoformat,
+            isoformat: opts.isoformat,
             cfg: opts.cfg,
         },
     )?;
@@ -723,7 +720,6 @@ fn parse_to_epoch(
         ignoretz: ignoretz.0,
         isoformat: isoformat.0,
         strict: strict.0,
-        iso_only: false,
         cfg,
         input_unit: input_unit.resolve("input_unit")?,
     };

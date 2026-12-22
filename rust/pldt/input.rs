@@ -273,7 +273,6 @@ fn _pldt_objects<'py>(
         ignoretz: false,
         isoformat: isoformat.0,
         strict: strict.0,
-        iso_only: false,
         cfg,
         input_unit: requested.unwrap_or(Unit::Nanosecond),
     };

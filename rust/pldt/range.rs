@@ -161,7 +161,6 @@ fn _pldt_range_endpoints<'py>(
         ignoretz: false,
         isoformat,
         strict,
-        iso_only: false,
         cfg,
         input_unit: requested.unwrap_or(Unit::Nanosecond),
     };

@@ -76,7 +76,7 @@ pub type ParseResult<T> = Result<T, ParseError>;
 /// except a missing timezone returns -100_000.
 pub trait RuleLookup {
     /// Return one fused classification, or None to keep ordered per-rule queries.
-    fn classify(&mut self, _token: &[u32]) -> Option<super::rules::Classification> {
+    fn classify(&self, _token: &[u32]) -> Option<super::rules::Classification> {
         None
     }
 
@@ -141,8 +141,6 @@ impl<P: Policy> Policy for Nano<P> {
 pub trait Policy: Default + std::fmt::Debug {
     /// Storage policy for fractional seconds.
     type Fraction: Precision;
-    /// Whether to limit scanning to ISO grammar.
-    const ISO_ONLY: bool = false;
     /// Whether explicit fields and conflicts require validation.
     const STRICT: bool;
     /// Strict state is absent from the ordinary policy's type and storage.
@@ -174,21 +172,6 @@ impl Policy for Strict {
     }
     fn tracking_mut(&mut self) -> Option<&mut StrictTracking> {
         Some(&mut self.0)
-    }
-}
-
-/// Restrict a shared grammar policy to a fully recognized ISO prefix.
-#[derive(Debug, Default)]
-pub struct Iso<P: Policy>(P);
-impl<P: Policy> Policy for Iso<P> {
-    const STRICT: bool = P::STRICT;
-    const ISO_ONLY: bool = true;
-    type Fraction = P::Fraction;
-    fn tracking(&self) -> Option<&StrictTracking> {
-        self.0.tracking()
-    }
-    fn tracking_mut(&mut self) -> Option<&mut StrictTracking> {
-        self.0.tracking_mut()
     }
 }
 

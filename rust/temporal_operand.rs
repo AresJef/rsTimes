@@ -81,7 +81,6 @@ pub(crate) fn read(value: &Bound<'_, PyAny>, unit: &mut Unit) -> PyResult<Option
             ignoretz: false,
             isoformat: true,
             strict: false,
-            iso_only: false,
             cfg: None,
             input_unit: Unit::Second,
         };

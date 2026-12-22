@@ -348,7 +348,6 @@ pub(crate) fn named_date(
         ignoretz: replace || matches!(kind, DateSource::Date),
         isoformat: true,
         strict: false,
-        iso_only: false,
         cfg: None,
         input_unit: Unit::Second,
     };

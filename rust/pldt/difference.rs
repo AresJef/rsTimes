@@ -35,7 +35,6 @@ fn read_object(item: &Bound<'_, PyAny>) -> PyResult<Epoch> {
         ignoretz: false,
         isoformat: true,
         strict: false,
-        iso_only: false,
         cfg: None,
         input_unit: Unit::Second,
     };

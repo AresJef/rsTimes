@@ -19,8 +19,9 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyAny, PyString, PyTuple};
 use pyo3::{Borrowed, ffi};
+use rstimes_core::parser::text_utf8::{ByteView, Tokens};
 use std::sync::Arc;
-use text::TextView;
+use text::{CharacterRead, TextView};
 
 /// Native fields plus an optional, already registered regional boundary.
 pub(crate) struct ParsedFields<P: Policy> {
@@ -345,7 +346,7 @@ fn parse_str<'py>(
             dayfirst,
             ignoretz: ignoretz.0,
             isoformat: isoformat.0,
-            cfg,
+            cfg: ConfigArg::Pending(cfg),
         },
         strict.0,
         dtclass,
@@ -354,19 +355,52 @@ fn parse_str<'py>(
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ParseOptions<'a, 'py> {
+pub(crate) enum ConfigArg<'a, 'py> {
+    Pending(Option<&'a Bound<'py, PyAny>>),
+    Checked(Option<&'a Bound<'py, Configs>>),
+}
+
+impl<'a, 'py> From<Option<&'a Bound<'py, PyAny>>> for ConfigArg<'a, 'py> {
+    fn from(value: Option<&'a Bound<'py, PyAny>>) -> Self {
+        Self::Pending(value)
+    }
+}
+
+impl<'a, 'py> ConfigArg<'a, 'py> {
+    fn resolve(self, entry: &str) -> PyResult<Option<&'a Bound<'py, Configs>>> {
+        match self {
+            Self::Checked(cfg) => Ok(cfg),
+            Self::Pending(cfg) => cfg
+                .filter(|c| !c.is_none())
+                .map(|value| {
+                    value.cast::<Configs>().map_err(|_| {
+                        crate::error_context::expected_type(
+                            value,
+                            entry,
+                            "cfg",
+                            "a Configs instance or None",
+                        )
+                    })
+                })
+                .transpose(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ParseOptions<C> {
     pub(crate) yearfirst: Option<bool>,
     pub(crate) dayfirst: Option<bool>,
     pub(crate) ignoretz: bool,
     pub(crate) isoformat: bool,
-    pub(crate) cfg: Option<&'a Bound<'py, PyAny>>,
+    pub(crate) cfg: C,
 }
 
 #[inline]
 fn parse_string<'py>(
     input: &Bound<'py, PyString>,
     default: Option<&Bound<'py, PyAny>>,
-    options: ParseOptions<'_, 'py>,
+    options: ParseOptions<ConfigArg<'_, 'py>>,
     strict: bool,
     dtclass: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
@@ -479,11 +513,7 @@ fn parse<'py>(
     let yearfirst = yearfirst.map(|flag| flag.0);
     let dayfirst = dayfirst.map(|flag| flag.0);
     // Unlike parse_str, the object entrance checks cfg before dispatching.
-    if let Some(value) = cfg.filter(|c| !c.is_none()) {
-        value.cast::<Configs>().map_err(|_| {
-            crate::error_context::expected_type(value, "parse", "cfg", "a Configs instance or None")
-        })?;
-    }
+    let cfg = ConfigArg::Checked(ConfigArg::Pending(cfg).resolve("parse")?);
     if let Ok(input) = dtobj.cast::<PyString>() {
         return parse_string(
             input,
@@ -526,7 +556,7 @@ fn _pydt_diff_input<'py>(py: Python<'py>, dtobj: &Bound<'py, PyAny>) -> PyResult
 fn parse_policy<'py, P: Policy>(
     input: &Bound<'py, PyString>,
     default: Option<&Bound<'py, PyAny>>,
-    options: ParseOptions<'_, 'py>,
+    options: ParseOptions<ConfigArg<'_, 'py>>,
     dtclass: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     let fields = read_fields::<P>(input, default, options)?;
@@ -551,11 +581,18 @@ fn no_match(py: Python<'_>) -> PyErr {
 }
 
 #[inline(always)]
-pub(crate) fn read_fields<'py, P: Policy>(
+pub(crate) fn read_fields<'a, 'py: 'a, P: Policy>(
     input: &Bound<'py, PyString>,
     default: Option<&Bound<'py, PyAny>>,
-    options: ParseOptions<'_, 'py>,
+    options: ParseOptions<impl Into<ConfigArg<'a, 'py>>>,
 ) -> PyResult<ParsedFields<P>> {
+    let options = ParseOptions {
+        cfg: options.cfg.into(),
+        yearfirst: options.yearfirst,
+        dayfirst: options.dayfirst,
+        ignoretz: options.ignoretz,
+        isoformat: options.isoformat,
+    };
     read_fields_candidate::<P>(input, default, options)?.ok_or_else(|| no_match(input.py()))
 }
 
@@ -572,7 +609,7 @@ pub(crate) fn arithmetic_date<'py>(operand: &Bound<'py, PyAny>) -> PyResult<Opti
             dayfirst: None,
             ignoretz: false,
             isoformat: true,
-            cfg: None,
+            cfg: ConfigArg::Checked(None),
         },
     )?
     else {
@@ -598,7 +635,7 @@ pub(crate) fn arithmetic_date<'py>(operand: &Bound<'py, PyAny>) -> PyResult<Opti
 fn read_fields_candidate<'py, P: Policy>(
     input: &Bound<'py, PyString>,
     default: Option<&Bound<'py, PyAny>>,
-    options: ParseOptions<'_, 'py>,
+    options: ParseOptions<ConfigArg<'_, 'py>>,
 ) -> PyResult<Option<ParsedFields<P>>> {
     let py = input.py();
     let default_date = prepare_default(
@@ -640,7 +677,7 @@ pub(crate) fn read_fields_prepared<'py, P: Policy>(
             dayfirst,
             ignoretz,
             isoformat,
-            cfg,
+            cfg: ConfigArg::Pending(cfg),
         },
     )?
     .ok_or_else(|| no_match(py))
@@ -655,25 +692,15 @@ pub(crate) fn read_collection_fields<P: Policy>(
     rules: &config::FormatRules,
     scratch: &mut native::Scratch,
 ) -> PyResult<ParsedFields<P>> {
-    let mut view = TextView::new(input);
-    let mut rules = rules.native_view();
-    let parsed = core::read::<P, _, _>(
-        &mut view,
-        &mut rules,
-        options.default,
-        options.yearfirst,
-        options.dayfirst,
+    scan_with_rules::<P, _>(
+        input,
+        options,
         false,
-        options.isoformat,
+        &mut rules.native_view(),
         Some(scratch.tokens()),
     )
     .map_err(native_error)?
-    .ok_or_else(|| no_match(py))?;
-    Ok(ParsedFields {
-        fields: parsed.fields,
-        region: parsed.region,
-        default_date: options.default,
-    })
+    .ok_or_else(|| no_match(py))
 }
 
 /// Shared scan/resolution body; no result object or default conversion is made here.
@@ -687,72 +714,63 @@ fn scan_prepared<'py, P: Policy>(
         ignoretz,
         isoformat,
         cfg,
-    }: ParseOptions<'_, 'py>,
+    }: ParseOptions<ConfigArg<'_, 'py>>,
 ) -> PyResult<Option<ParsedFields<P>>> {
-    let configuration = match cfg.filter(|c| !c.is_none()) {
-        Some(value) => Some(value.cast::<Configs>().map_err(|_| {
-            crate::error_context::expected_type(value, "", "cfg", "a Configs instance or None")
-        })?),
-        None => None,
+    let options = native::Options {
+        default: default_date,
+        yearfirst,
+        dayfirst,
+        isoformat,
     };
-    let scan = |rules: &mut config::NativeView<'_>| {
-        scan_with_rules::<P, _>(
-            input,
-            default_date,
-            yearfirst,
-            dayfirst,
-            ignoretz,
-            isoformat,
-            rules,
-        )
-    };
-    if let Some(configuration) = configuration {
-        config::with_scalar_rules(configuration, scan)?
+    let result = if let Some(configuration) = cfg.resolve("")? {
+        config::with_scalar_rules(configuration, |rules| {
+            scan_with_rules::<P, _>(input, options, ignoretz, rules, None)
+        })?
     } else {
-        scan_with_rules::<P, _>(
-            input,
-            default_date,
-            yearfirst,
-            dayfirst,
-            ignoretz,
-            isoformat,
-            &mut config::DefaultView,
-        )
-    }
+        scan_with_rules::<P, _>(input, options, ignoretz, &mut config::DefaultView, None)
+    };
+    result.map_err(native_error)
 }
 
 #[inline(always)]
 fn scan_with_rules<P: Policy, R>(
     input: &Bound<'_, PyString>,
-    default_date: Option<[i32; 3]>,
-    yearfirst: Option<bool>,
-    dayfirst: Option<bool>,
+    options: native::Options,
     ignoretz: bool,
-    isoformat: bool,
     rules: &mut R,
-) -> PyResult<Option<ParsedFields<P>>>
+    scratch: Option<&mut Tokens>,
+) -> fields::ParseResult<Option<ParsedFields<P>>>
 where
     R: core::Recognition<Region = Arc<zones::RegisteredZone>>,
 {
-    let mut view = TextView::new(input);
-    core::read::<P, _, _>(
-        &mut view,
-        rules,
-        default_date,
+    let native::Options {
+        default,
         yearfirst,
         dayfirst,
-        ignoretz,
         isoformat,
-        None,
-    )
-    .map_err(native_error)
-    .map(|parsed| {
-        parsed.map(|parsed| ParsedFields {
-            fields: parsed.fields,
-            region: parsed.region,
-            default_date,
-        })
-    })
+    } = options;
+    let mut view = TextView::new(input);
+    let parsed = if let Some(bytes) = view.byte_slice() {
+        core::read::<P, _, _>(
+            &mut ByteView(bytes, text::UNICODE),
+            rules,
+            default,
+            yearfirst,
+            dayfirst,
+            ignoretz,
+            isoformat,
+            scratch,
+        )
+    } else {
+        core::read::<P, _, _>(
+            &mut view, rules, default, yearfirst, dayfirst, ignoretz, isoformat, scratch,
+        )
+    }?;
+    Ok(parsed.map(|parsed| ParsedFields {
+        fields: parsed.fields,
+        region: parsed.region,
+        default_date: default,
+    }))
 }
 
 fn prepare_snapshot_default<P: Policy>(
@@ -764,13 +782,17 @@ fn prepare_snapshot_default<P: Policy>(
 ) -> PyResult<Option<[i32; 3]>> {
     let parsed = scan_with_rules::<P, _>(
         input,
-        None,
-        yearfirst,
-        dayfirst,
+        native::Options {
+            default: None,
+            yearfirst,
+            dayfirst,
+            isoformat,
+        },
         true,
-        isoformat,
         &mut cfg.native_view(),
-    )?
+        None,
+    )
+    .map_err(native_error)?
     .ok_or_else(|| no_match(input.py()))?;
     let [year, month, day, ..] = complete(&parsed.fields, None)?;
     Ok(Some([year, month, day]))
@@ -779,13 +801,13 @@ fn prepare_snapshot_default<P: Policy>(
 /// Prepare a standalone fallback once, retaining native calendar fields only.
 /// Only the caller's original datetime may supply fold at the zone boundary.
 #[inline]
-pub(crate) fn prepare_default(
+pub(crate) fn prepare_default<'a, 'py: 'a>(
     _py: Python<'_>,
     default: Option<&Bound<'_, PyAny>>,
     yearfirst: Option<bool>,
     dayfirst: Option<bool>,
     isoformat: bool,
-    cfg: Option<&Bound<'_, PyAny>>,
+    cfg: impl Into<ConfigArg<'a, 'py>>,
     strict: bool,
 ) -> PyResult<Option<[i32; 3]>> {
     let Some(value) = default.filter(|value| !value.is_none()) else {
@@ -811,7 +833,7 @@ pub(crate) fn prepare_default(
         yearfirst,
         dayfirst,
         isoformat,
-        cfg,
+        cfg.into(),
         strict,
     )
 }
@@ -827,7 +849,7 @@ fn prepare_other_default(
     yearfirst: Option<bool>,
     dayfirst: Option<bool>,
     isoformat: bool,
-    cfg: Option<&Bound<'_, PyAny>>,
+    cfg: ConfigArg<'_, '_>,
     strict: bool,
 ) -> PyResult<Option<[i32; 3]>> {
     if native_date {
@@ -898,19 +920,11 @@ fn prepare_other_default(
         return Ok(Some([year, month, day]));
     }
     if unsafe { ffi::PyLong_Check(value.as_ptr()) != 0 } {
-        let options = crate::epoch::Options {
-            default: None,
-            yearfirst,
-            dayfirst,
-            ignoretz: true,
-            isoformat,
-            strict,
-            iso_only: false,
-            cfg,
-            input_unit: crate::epoch::Unit::Second,
-        };
-        let parsed = crate::epoch::read(value, &options)?;
-        let ordinal = parsed.nanos.div_euclid(86_400_000_000_000) + 719_163;
+        let nanos = value
+            .extract::<i128>()?
+            .checked_mul(crate::epoch::Unit::Second.nanos())
+            .ok_or_else(|| crate::error_context::overflow("numeric epoch is too large"))?;
+        let ordinal = nanos.div_euclid(86_400_000_000_000) + 719_163;
         return crate::calendar::from_ordinal(i64::try_from(ordinal).map_err(|_| {
             crate::error_context::overflow("default day exceeds the calendar range")
         })?)

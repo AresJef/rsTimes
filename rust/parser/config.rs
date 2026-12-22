@@ -42,10 +42,10 @@ impl super::core::Recognition for NativeView<'_> {
     fn has_regions(&self) -> bool {
         self.zones.is_some()
     }
+    fn may_match_region(&self, token: &[u32]) -> bool {
+        NativeView::may_match_region(self, token)
+    }
     fn region(&self, token: &[u32]) -> Option<Self::Region> {
-        if !self.may_match_region(token) {
-            return None;
-        }
         self.zones?.get(token).cloned()
     }
     fn region_key(region: &Self::Region) -> &str {
@@ -126,7 +126,7 @@ impl NativeView<'_> {
 /// User-provided configurations borrow their immutable native rule data.
 pub(super) struct DefaultView;
 impl RuleLookup for DefaultView {
-    fn classify(&mut self, token: &[u32]) -> Option<Classification> {
+    fn classify(&self, token: &[u32]) -> Option<Classification> {
         default_classify(token)
     }
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
@@ -142,6 +142,9 @@ impl super::core::Recognition for DefaultView {
     fn has_regions(&self) -> bool {
         false
     }
+    fn may_match_region(&self, _token: &[u32]) -> bool {
+        false
+    }
     fn region(&self, _token: &[u32]) -> Option<Self::Region> {
         None
     }
@@ -151,7 +154,7 @@ impl super::core::Recognition for DefaultView {
 }
 
 impl RuleLookup for NativeView<'_> {
-    fn classify(&mut self, token: &[u32]) -> Option<Classification> {
+    fn classify(&self, token: &[u32]) -> Option<Classification> {
         NativeView::classify(self, token)
     }
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
