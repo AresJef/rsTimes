@@ -2,14 +2,14 @@
 
 use super::create::{allocate, build};
 use super::epoch::{epoch_microseconds, from_us};
-use super::fields::{_pydt_carrier, parts};
+use super::fields::_pydt_carrier;
 use super::state::CLASS;
 use crate::epoch::offset_us;
-use crate::host_zone::{borrowed_timezone, standard_region, zone_fromutc};
-pub(super) use crate::host_zone::{
-    is_exact_zoneinfo, is_zoneinfo_instance, normalize_local, ordinary_zone, regional_offsets,
-    utc_offset, validate_regional, wall_carrier, wall_us,
+use crate::host_zone::{
+    borrowed_timezone, is_exact_zoneinfo, normalize_local, ordinary_zone, standard_region,
+    utc_offset, zone_fromutc,
 };
+use crate::interop::datetime_parts as parts;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyTimeAccess;

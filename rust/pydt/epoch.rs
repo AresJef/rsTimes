@@ -1,11 +1,13 @@
 //! Epoch and NumPy conversions and clock comparison.
 
 use super::create::{allocate, build, call_datetime_fields, normalize_construct};
-use super::fields::{_pydt_carrier, _pydt_stored_timezone, parts};
+use super::fields::{_pydt_carrier, _pydt_stored_timezone};
 use super::inputs::WideInteger;
-use super::state::{CLASS, REPLACE_TIMEZONE, ZONEINFO};
-use super::timezone::{utc_offset, wall_us};
+use super::state::{CLASS, REPLACE_TIMEZONE};
 use crate::epoch::offset_us;
+use crate::host_zone::ZONEINFO;
+use crate::host_zone::{utc_offset, wall_us};
+use crate::interop::datetime_parts as parts;
 use crate::parser::Truth;
 use pyo3::prelude::*;
 use pyo3::types::PyTimeAccess;
@@ -413,13 +415,13 @@ pub(super) fn _pydt_fromtimestamp<'py>(
         };
         return instant_result(class, fields, zone, false);
     }
-    if super::is_exact_zoneinfo(target) {
-        let carrier = super::timezone::wall_carrier(py, utc_fields, target)?;
+    if crate::host_zone::is_exact_zoneinfo(target) {
+        let carrier = crate::host_zone::wall_carrier(py, utc_fields, target)?;
         let local = target.call_method1("fromutc", (carrier,))?;
         let local = local.cast::<PyDateTime>()?;
         return instant_result(class, parts(local), zone, local.get_fold());
     }
-    let carrier = super::timezone::wall_carrier(py, utc_fields, utc.as_any())?;
+    let carrier = crate::host_zone::wall_carrier(py, utc_fields, utc.as_any())?;
     super::timezone::_pydt_convert(&carrier, target, None, false, false, Some(class))?
         .ok_or_else(|| crate::error_context::type_error("invalid timestamp output class"))
 }

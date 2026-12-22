@@ -15,7 +15,6 @@ mod state;
 mod time_output;
 mod timezone;
 
-pub(crate) use crate::host_zone::is_exact_zoneinfo;
 use pyo3::prelude::*;
 use pyo3::types::PyDateTime;
 use state::DATETIME_NEW;
@@ -67,7 +66,6 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(create::_pydt_calendar_date, module)?)?;
     module.add_function(wrap_pyfunction!(fields::_pydt_repr_fields, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_replace, module)?)?;
-    module.add_function(wrap_pyfunction!(create::_pydt_replace_general, module)?)?;
     module.add_function(wrap_pyfunction!(fields::_pydt_stored_timezone, module)?)?;
     module.add_function(wrap_pyfunction!(fields::_pydt_millisecond, module)?)?;
     module.add_function(wrap_pyfunction!(fields::_pydt_clock, module)?)?;

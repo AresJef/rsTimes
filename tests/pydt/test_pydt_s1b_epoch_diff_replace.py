@@ -183,3 +183,4 @@ def test_replace_defaults_and_both_constructor_paths():
 def test_retired_private_helpers_are_absent():
     assert not hasattr(types, "is_integer")
     assert not hasattr(_native, "_pydt_diff_input")
+    assert not hasattr(_native, "_pydt_replace_general")

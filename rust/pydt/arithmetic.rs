@@ -2,13 +2,14 @@
 
 use super::create::_pydt_from_calendar;
 use super::epoch::{epoch_microseconds, from_us};
+use super::fields::_pydt_carrier;
 use super::fields::_pydt_stored_timezone;
-use super::fields::{_pydt_carrier, parts};
 use super::inputs::Integer;
 use super::movement::{result, shifted_days};
-use super::timezone::utc_offset;
 use crate::boundary_count::{self, Bucket, TickBucket};
 use crate::epoch::{Unit, offset_us};
+use crate::host_zone::utc_offset;
+use crate::interop::datetime_parts as parts;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyDeltaAccess;
@@ -269,8 +270,8 @@ pub(super) fn _pydt_diff(
     // the parser's builtin carrier for that case only.
     let carrier;
     let other = if super::is_exact(other)
-        && !super::timezone::ordinary_zone(&_pydt_stored_timezone(other))
-        && !super::timezone::is_exact_zoneinfo(&_pydt_stored_timezone(other))
+        && !crate::host_zone::ordinary_zone(&_pydt_stored_timezone(other))
+        && !crate::host_zone::is_exact_zoneinfo(&_pydt_stored_timezone(other))
     {
         carrier = _pydt_carrier(other)?;
         &carrier

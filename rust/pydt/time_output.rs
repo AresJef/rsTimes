@@ -1,9 +1,10 @@
 //! DST, time tuples and calendar dictionaries.
 
 use super::epoch::from_us;
-use super::fields::{_pydt_stored_timezone, parts};
-use super::timezone::{utc_offset, wall_us};
+use super::fields::_pydt_stored_timezone;
 use crate::epoch::offset_us;
+use crate::host_zone::{utc_offset, wall_us};
+use crate::interop::datetime_parts as parts;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDateTime, PyTuple};

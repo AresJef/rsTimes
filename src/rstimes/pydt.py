@@ -42,7 +42,6 @@ from ._native import (
     _pydt_calendar_date,
     _pydt_repr_fields,
     _pydt_replace,
-    _pydt_replace_general,
     _pydt_stored_timezone,
     _pydt_normalize,
     _pydt_add,
@@ -1018,12 +1017,9 @@ class Pydt(_PydtBase, _CalendarMethods):
         True
         """
         try:
-            if type(self) is Pydt:
-                return _pydt_replace(
-                    self, year, month, day, hour, minute, second, microsecond, tzinfo, fold, _UNSET
-                )
-            return _pydt_replace_general(
-                self, year, month, day, hour, minute, second, microsecond, tzinfo, fold, _UNSET, _timezone
+            return _pydt_replace(
+                self, year, month, day, hour, minute, second, microsecond, tzinfo, fold,
+                _UNSET, None if type(self) is Pydt else _timezone,
             )
         except Exception as error:
             _raise_argument_context(error, "Pydt.replace", "arguments", None)

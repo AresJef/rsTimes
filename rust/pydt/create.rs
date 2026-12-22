@@ -1,14 +1,16 @@
 //! Datetime allocation, construction, copy and replacement.
 
-use super::fields::{_pydt_stored_timezone, parts};
+use super::fields::_pydt_stored_timezone;
 use super::inputs::Integer;
 use super::movement::calendar_target;
-use super::state::{CLASS, DATETIME_NEW, REPLACE_TIMEZONE, ZONEINFO};
-use super::timezone::{
+use super::state::{CLASS, DATETIME_NEW, REPLACE_TIMEZONE};
+use crate::epoch::offset_us;
+use crate::host_zone::ZONEINFO;
+use crate::host_zone::{
     is_zoneinfo_instance, normalize_local, ordinary_zone, regional_offsets, utc_offset,
     validate_regional, wall_carrier,
 };
-use crate::epoch::offset_us;
+use crate::interop::datetime_parts as parts;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -568,7 +570,9 @@ pub(super) fn _pydt_combine<'py>(
     .map(Some)
 }
 
-/// Replace base Pydt fields in one native entry, sharing the stored field snapshot.
+/// Prepare replacement fields natively while preserving dynamic constructor hooks.
+/// Index values remain Python integers until construction so timezone and fold
+/// validation retain their established precedence over calendar range errors.
 #[pyfunction]
 #[expect(
     clippy::too_many_arguments,
@@ -586,59 +590,9 @@ pub(super) fn _pydt_replace<'py>(
     zone: &Bound<'py, PyAny>,
     fold: &Bound<'py, PyAny>,
     unset: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    replace_fields(
-        value,
-        [year, month, day, hour, minute, second, microsecond],
-        zone,
-        fold,
-        unset,
-        None,
-    )
-}
-
-/// Prepare replacement fields natively while preserving dynamic constructor hooks.
-/// Index values remain Python integers until construction so timezone and fold
-/// validation retain their established precedence over calendar range errors.
-#[pyfunction]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Pass replacement fields directly without allocating a Python tuple"
-)]
-pub(super) fn _pydt_replace_general<'py>(
-    value: &Bound<'py, PyDateTime>,
-    year: &Bound<'py, PyAny>,
-    month: &Bound<'py, PyAny>,
-    day: &Bound<'py, PyAny>,
-    hour: &Bound<'py, PyAny>,
-    minute: &Bound<'py, PyAny>,
-    second: &Bound<'py, PyAny>,
-    microsecond: &Bound<'py, PyAny>,
-    zone: &Bound<'py, PyAny>,
-    fold: &Bound<'py, PyAny>,
-    unset: &Bound<'py, PyAny>,
-    resolve_timezone: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    replace_fields(
-        value,
-        [year, month, day, hour, minute, second, microsecond],
-        zone,
-        fold,
-        unset,
-        Some(resolve_timezone),
-    )
-}
-
-/// Read each replacement field once, then validate timezone and fold before
-/// checking the final calendar range. Child classes keep their constructor.
-fn replace_fields<'py>(
-    value: &Bound<'py, PyDateTime>,
-    supplied: [&Bound<'py, PyAny>; 7],
-    zone: &Bound<'py, PyAny>,
-    fold: &Bound<'py, PyAny>,
-    unset: &Bound<'py, PyAny>,
     resolve_timezone: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let supplied = [year, month, day, hour, minute, second, microsecond];
     let py = value.py();
     let class = value.get_type();
     let exact = CLASS.get(py).is_some_and(|base| class.is(base.bind(py)));
@@ -688,7 +642,7 @@ fn replace_fields<'py>(
     let zone = if zone.is(unset) {
         previous_zone.clone()
     } else if resolve_timezone.is_none()
-        && (ordinary_zone(zone) || super::timezone::is_exact_zoneinfo(zone))
+        && (ordinary_zone(zone) || crate::host_zone::is_exact_zoneinfo(zone))
     {
         zone.clone()
     } else {

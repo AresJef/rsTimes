@@ -1,7 +1,7 @@
 //! Registered datetime class, retained Python descriptors and pickle state.
 
-use super::fields::{_pydt_stored_timezone, parts};
-pub(super) use crate::host_zone::ZONEINFO;
+use super::fields::_pydt_stored_timezone;
+use crate::interop::datetime_parts as parts;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::PyTimeAccess;
