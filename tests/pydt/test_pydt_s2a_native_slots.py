@@ -10,11 +10,12 @@ from pathlib import Path
 import pickle
 import sys
 import types
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
 from rstimes import Pydt, _native, pydt
+from rstimes._core import localization
 
 
 PYTHON = set("""
@@ -305,3 +306,156 @@ def test_custom_offset_validation_before_target_lookup(invalid, error):
         value.tz_convert(object())
     with pytest.raises(error, match="offset"):
         value.tz_switch(UTC)
+
+
+ZONE_CALLS = {
+    "now": lambda tz: Pydt.now(tz),
+    "fromordinal": lambda tz: Pydt.fromordinal(1, tz),
+    "fromdate": lambda tz: Pydt.fromdate(datetime(2024, 1, 1).date(), tz),
+    "fromdatetime": lambda tz: Pydt.fromdatetime(datetime(2024, 1, 1), tz),
+    "fromtimestamp": lambda tz: Pydt.fromtimestamp(0, tz),
+    "frommicroseconds": lambda tz: Pydt.frommicroseconds(0, tz),
+    "fromisocalendar": lambda tz: Pydt.fromisocalendar(2024, 1, 1, tz),
+    "fromdayofyear": lambda tz: Pydt.fromdayofyear(2024, 1, tz),
+    "astimezone": lambda tz: Pydt(2024).astimezone(tz),
+    "tz_localize": lambda tz: Pydt(2024).tz_localize(tz),
+    "tz_convert": lambda tz: Pydt(2024, tzinfo=UTC).tz_convert(tz),
+}
+
+
+@pytest.mark.parametrize("entry", ZONE_CALLS)
+def test_public_timezone_error_ownership(entry, monkeypatch):
+    call = ZONE_CALLS[entry]
+    prefix = f"Pydt.{entry}(): "
+    with pytest.raises(TypeError) as invalid:
+        call(42)
+    assert invalid.value.args == (prefix + "tz=42: must be an IANA name, tzinfo, or None",)
+    assert invalid.value.__cause__ is None
+    assert not hasattr(invalid.value, "__notes__")
+
+    with pytest.raises(ValueError) as missing:
+        call("Not/Zone")
+    assert missing.value.args == (
+        prefix + "tz='Not/Zone': timezone name 'Not/Zone' is invalid or timezone data is unavailable",
+    )
+    assert isinstance(missing.value.__cause__, ZoneInfoNotFoundError)
+    assert missing.value.__cause__.args == ("No time zone found with key Not/Zone",)
+    assert not hasattr(missing.value, "__notes__")
+
+    failure = RuntimeError("callback")
+    cause = ValueError("existing cause")
+    failure.__cause__ = cause
+    failure.add_note("existing note")
+
+    def fail(name):
+        assert name == "Callback/Zone"
+        raise failure
+
+    monkeypatch.setattr(localization, "_named_timezone", fail)
+    with pytest.raises(RuntimeError) as caught:
+        call("Callback/Zone")
+    assert caught.value is failure and failure.__cause__ is cause
+    assert failure.args == ("callback",)
+    assert failure.__notes__ == ["existing note", prefix + "tz='Callback/Zone' failed"]
+
+
+class CopyChild(Pydt):
+    @classmethod
+    def fromdatetime(cls, *args):
+        raise AssertionError("the base copy must bypass the child override")
+
+
+@pytest.mark.parametrize("cls", [Pydt, CopyChild])
+@pytest.mark.parametrize("naive", [True, False])
+def test_base_copy_restored_builtin_and_live_bindings(monkeypatch, cls, naive):
+    monkeypatch.setattr(pydt, "_local_timezone", lambda: UTC)
+    source = cls(2024, tzinfo=None if naive else UTC)
+    target = UTC if naive else DynamicZone()
+
+    def convert():
+        return source.astimezone(target)
+
+    saved = Pydt.fromdatetime
+    assert type(convert()) is cls
+    failure = RuntimeError("copy failure")
+    calls = []
+
+    def hook(actual, *args):
+        calls.append((actual, len(args)))
+        raise failure
+
+    class Proxy:
+        __func__ = staticmethod(hook)
+
+        def __call__(self, *args):
+            raise AssertionError("use the supplied function")
+
+    class Descriptor:
+        def __get__(self, instance, owner):
+            assert instance is None and owner is Pydt
+            # Rebinding here must not change the definition already in use.
+            Pydt.fromdatetime = saved
+            return Proxy()
+
+    for replacement in (classmethod(hook), Proxy(), Descriptor()):
+        monkeypatch.setattr(Pydt, "fromdatetime", replacement)
+        with pytest.raises(RuntimeError) as caught:
+            convert()
+        assert caught.value is failure
+        assert calls.pop() == (cls, 2 if naive else 1)
+        Pydt.fromdatetime = saved
+        restored = convert()
+        assert type(restored) is cls
+        assert restored.tz is target and restored.year == 2024
+
+    class Callable:
+        def __call__(self, *args):
+            assert len(args) == (2 if naive else 1)
+            raise failure
+
+    monkeypatch.setattr(Pydt, "fromdatetime", Callable())
+    with pytest.raises(RuntimeError) as caught:
+        convert()
+    assert caught.value is failure
+
+
+@pytest.mark.parametrize("factory, parameter", [(Pydt(2024).to_day, "offset"), (Pydt.fromordinal, "ordinal")])
+def test_keyword_unicode_and_comparison_protocol(factory, parameter):
+    for key in ("bad\udcff", "\ud800" + "x" * 10000, "x" * 10000, "bad\x00key"):
+        with pytest.raises(TypeError, match="unexpected keyword") as caught:
+            factory(**{key: 2})
+        assert len(str(caught.value)) < 220
+    failure = RuntimeError("keyword comparison")
+
+    class Name(str):
+        __hash__ = str.__hash__
+
+        def __eq__(self, other):
+            raise failure
+
+    with pytest.raises(RuntimeError) as caught:
+        factory(**{Name(parameter): 2})
+    assert caught.value is failure
+
+    class Alias(str):
+        __hash__ = str.__hash__
+
+        def __eq__(self, other):
+            return other == parameter
+
+        def __str__(self):
+            raise AssertionError("do not coerce keyword subclasses")
+
+    assert factory(**{Alias("alias"): 2}) == factory(2)
+    with pytest.raises(TypeError, match="multiple values"):
+        factory(1, **{Alias("alias"): 2})
+
+
+def test_excess_positional_message_and_order():
+    class Index:
+        def __index__(self):
+            raise AssertionError("binding precedes extraction")
+
+    with pytest.raises(TypeError) as caught:
+        Pydt(2024).to_year(Index(), 2, 3, 4)
+    assert caught.value.args == ("Pydt.to_year() takes at most 3 positional arguments (4 given)",)

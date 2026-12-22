@@ -43,7 +43,6 @@ pub(super) fn resolve_zone<'py>(tz: &Bound<'py, PyAny>) -> PyResult<Bound<'py, P
         .ok_or_else(|| crate::error_context::value_error("Pydt not registered"))?
         .bind(py)
         .call1((tz,))
-        .map_err(crate::error_context::external)
 }
 
 /// Construct once for immutable standard zones; dynamic zones retain replace callbacks.
@@ -63,19 +62,9 @@ fn factory_result<'py>(
             0,
         )?);
     }
-    // These exact immutable classes are returned unchanged by the public
-    // timezone adapter. Keep names, pytz and custom tzinfo on that adapter.
-    // SAFETY: configure() initialized the datetime API; tz and its type are live.
-    let direct = tz.is_none()
-        || unsafe { ffi::Py_TYPE(tz.as_ptr()) == ffi::Py_TYPE(ffi::PyDateTime_TimeZone_UTC()) }
-        || ZONEINFO
-            .get(py)
-            .is_some_and(|known| tz.get_type().is(known.bind(py)));
-    let zone = if direct {
-        tz.clone()
-    } else {
-        resolve_zone(tz)?
-    };
+    // These two exact numeric factories historically report a resolver
+    // failure as a nested operation. Other callers own their tz argument.
+    let zone = resolve_zone(tz).map_err(crate::error_context::external)?;
     let fixed =
         unsafe { ffi::Py_TYPE(zone.as_ptr()) == ffi::Py_TYPE(ffi::PyDateTime_TimeZone_UTC()) };
     let regional = ZONEINFO

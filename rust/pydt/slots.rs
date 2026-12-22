@@ -7,7 +7,7 @@ use super::{
 };
 use crate::error_context::{argument, external, runtime, type_error};
 use crate::parser::Truth;
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyTypeError, PyUnicodeEncodeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::{
@@ -46,6 +46,26 @@ fn invoke(call: impl FnOnce(Python<'_>) -> PyResult<Py<PyAny>>) -> Object {
     }
 }
 
+/// Exact names use the stored UTF-8 view. Subclasses participate in Python
+/// equality, including errors raised while comparing a mapping key.
+#[inline]
+fn keyword_index(key: &Bound<'_, PyString>, parameters: &[&str]) -> PyResult<Option<usize>> {
+    if key.is_exact_instance_of::<PyString>() {
+        return match key.to_str() {
+            Ok(text) => Ok(parameters.iter().position(|&name| name == text)),
+            // All parameter names are ASCII. A surrogate cannot match one.
+            Err(error) if error.is_instance_of::<PyUnicodeEncodeError>(key.py()) => Ok(None),
+            Err(error) => Err(error),
+        };
+    }
+    for (index, &name) in parameters.iter().enumerate() {
+        if key.as_any().eq(name)? {
+            return Ok(Some(index));
+        }
+    }
+    Ok(None)
+}
+
 // SAFETY: caller supplies a CPython FASTCALL frame. The frame owns all names
 // and values until the callback returns. Never retain these borrows.
 #[inline]
@@ -73,7 +93,7 @@ unsafe fn bind<'a, 'py, const N: usize>(
     let positional = nargs as usize;
     if positional > N {
         return Err(PyTypeError::new_err(format!(
-            "Pydt.{method}() takes at most {N} positional arguments ({positional} given"
+            "Pydt.{method}() takes at most {N} positional arguments ({positional} given)"
         )));
     }
     let total = positional + count;
@@ -96,15 +116,16 @@ unsafe fn bind<'a, 'py, const N: usize>(
                 )
             };
             let key = key.cast::<PyString>()?;
-            let text = key.to_str()?;
-            let Some(slot) = parameters.iter().position(|&name| name == text) else {
+            let Some(slot) = keyword_index(&key, &parameters)? else {
+                let preview = crate::error_context::unicode_preview(&key)?;
                 return Err(PyTypeError::new_err(format!(
-                    "Pydt.{method}() got an unexpected keyword argument '{text}'"
+                    "Pydt.{method}() got an unexpected keyword argument {preview}"
                 )));
             };
             if slots[slot].is_some() {
                 return Err(PyTypeError::new_err(format!(
-                    "Pydt.{method}() got multiple values for argument '{text}'"
+                    "Pydt.{method}() got multiple values for argument '{}'",
+                    parameters[slot]
                 )));
             }
             slot
@@ -194,6 +215,53 @@ fn from_datetime<'py>(
     create::_pydt_copy_datetime(class, value, Some(&zone(py, tz)?), false)
 }
 
+/// Bind a retained class attribute as type.__getattribute__ would. The null
+/// receiver distinguishes class access from binding to the None singleton.
+fn class_attribute<'py>(
+    definition: &Bound<'py, PyAny>,
+    base: &Bound<'py, PyType>,
+) -> PyResult<Bound<'py, PyAny>> {
+    // SAFETY: the definition retains its real type. The slot uses the descriptor
+    // ABI, borrows both live inputs and returns a new reference or an exception.
+    unsafe {
+        let Some(get) = crate::protocol::descriptor_slot(ffi::Py_TYPE(definition.as_ptr())) else {
+            return Ok(definition.clone());
+        };
+        Bound::from_owned_ptr_or_err(
+            base.py(),
+            get(definition.as_ptr(), ptr::null_mut(), base.as_ptr()),
+        )
+    }
+}
+
+/// Saving and restoring Pydt.fromdatetime by assignment puts a bound builtin
+/// in the class dictionary. Only the original C method bound to Pydt may
+/// bypass dispatch and copy into the actual subclass.
+fn restored_default(
+    bound: &Bound<'_, PyAny>,
+    base: &Bound<'_, PyType>,
+    original: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
+    // SAFETY: PyCFunction_GetSelf and GetFunction only inspect live C functions.
+    let current = unsafe {
+        if ffi::PyCFunction_Check(bound.as_ptr()) == 0
+            || ffi::PyCFunction_GetSelf(bound.as_ptr()) != base.as_ptr()
+        {
+            return Ok(false);
+        }
+        ffi::PyCFunction_GetFunction(bound.as_ptr())
+    };
+    let default = class_attribute(original, base)?;
+    // SAFETY: the immutable base classmethod descriptor returns a retained
+    // builtin. Check its type before reading the function pointer.
+    Ok(unsafe {
+        ffi::PyCFunction_Check(default.as_ptr()) != 0
+            && current
+                .zip(ffi::PyCFunction_GetFunction(default.as_ptr()))
+                .is_some_and(|(a, b)| ptr::fn_addr_eq(a, b))
+    })
+}
+
 pub(super) fn base_copy<'py>(
     class: &Bound<'py, PyType>,
     dt: &Bound<'py, PyDateTime>,
@@ -203,18 +271,27 @@ pub(super) fn base_copy<'py>(
     let base = public(py)?;
     let definition = crate::protocol::method_definition(base, "fromdatetime")?
         .ok_or_else(|| runtime("missing fromdatetime"))?;
-    if DEFAULT_FROMDATETIME
+    let original = DEFAULT_FROMDATETIME
         .get(py)
-        .is_some_and(|f| definition.is(f.bind(py)))
-    {
+        .ok_or_else(|| runtime("missing default fromdatetime"))?
+        .bind(py);
+    if definition.is(original) {
         return from_datetime(class, dt, tz);
     }
-    let function = definition
-        .call_method1(intern!(py, "__get__"), (py.None(), base))?
-        .getattr(intern!(py, "__func__"))?;
-    match tz {
-        Some(zone) => function.call1((class, dt, zone)),
-        None => function.call1((class, dt)),
+    let bound = class_attribute(&definition, base).map_err(external)?;
+    if restored_default(&bound, base, original)? {
+        return from_datetime(class, dt, tz);
+    }
+    match (
+        bound
+            .getattr_opt(intern!(py, "__func__"))
+            .map_err(external)?,
+        tz,
+    ) {
+        (Some(function), Some(zone)) => function.call1((class, dt, zone)),
+        (Some(function), None) => function.call1((class, dt)),
+        (None, Some(zone)) => bound.call1((dt, zone)),
+        (None, None) => bound.call1((dt,)),
     }
     .map_err(external)
 }
