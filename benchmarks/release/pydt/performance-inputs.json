@@ -28,157 +28,1815 @@
   "dt": "2024-05-07T15:30:01.123456",
   "values_count": 1024,
   "values_rule": "dt+timedelta(days=i) for i in range(1024)",
-  "output_encoding": "datetime fields, fold, tzinfo str, exact offset microseconds; scalar type and value",
+  "output_encoding": "worker.canonical, exact fold including W05; dynamic clocks checked in worker",
   "rows": [
     {
       "id": "W01",
       "expression": "p.to_month(1).to_end_of(\"M\")",
-      "required": true
+      "required": true,
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_end_of",
+        "to_month"
+      ]
     },
     {
       "id": "W02",
       "expression": "p.to_curr_weekday(0).to_start_of(\"D\")",
-      "required": true
+      "required": true,
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_curr_weekday",
+        "to_start_of"
+      ]
     },
     {
       "id": "W03",
       "expression": "p.add(months=2,days=3,hours=4).sub(days=2,minutes=15)",
-      "required": true
+      "required": true,
+      "family": "arithmetic",
+      "role": "core",
+      "members": [
+        "add",
+        "sub"
+      ]
     },
     {
       "id": "W04",
       "expression": "p.fsp(3).tomicroseconds()",
-      "required": true
+      "required": true,
+      "family": "precision",
+      "role": "core",
+      "members": [
+        "fsp",
+        "tomicroseconds"
+      ]
     },
     {
       "id": "W05",
       "expression": "p.tz_convert(NY).to_start_of(\"D\").tz_convert(UTC)",
-      "required": true
+      "required": true,
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "to_start_of",
+        "tz_convert"
+      ]
     },
     {
       "id": "W06",
       "expression": "p.to_next_quarter(month=1,day=1).to_end_of(\"Q\")",
-      "required": true
+      "required": true,
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_end_of",
+        "to_next_quarter"
+      ]
     },
     {
       "id": "P01",
       "expression": "p.add(months=1,days=7)",
-      "required": true
+      "required": true,
+      "family": "arithmetic",
+      "role": "core",
+      "members": [
+        "add"
+      ]
     },
     {
       "id": "P02",
       "expression": "p.to_year(1,2,29)",
-      "required": true
+      "required": true,
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_year"
+      ]
     },
     {
       "id": "P03",
       "expression": "p.to_quarter(1,2,31)",
-      "required": true
+      "required": true,
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_quarter"
+      ]
     },
     {
       "id": "P04",
       "expression": "p.to_month(-2)",
-      "required": true
+      "required": true,
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_month"
+      ]
     },
     {
       "id": "P05",
       "expression": "p.to_weekday(1,0)",
-      "required": true
+      "required": true,
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_weekday"
+      ]
     },
     {
       "id": "P06",
       "expression": "p.to_day(40)",
-      "required": true
+      "required": true,
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_day"
+      ]
     },
     {
       "id": "P07",
       "expression": "p.to_start_of(\"M\")",
-      "required": true
+      "required": true,
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_start_of"
+      ]
     },
     {
       "id": "P08",
       "expression": "p.to_end_of(\"Q\")",
-      "required": true
+      "required": true,
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_end_of"
+      ]
     },
     {
       "id": "P09",
       "expression": "p.round(\"m\")",
-      "required": true
+      "required": true,
+      "family": "precision",
+      "role": "core",
+      "members": [
+        "round"
+      ]
     },
     {
       "id": "P10",
       "expression": "p.floor(\"s\")",
-      "required": true
+      "required": true,
+      "family": "precision",
+      "role": "core",
+      "members": [
+        "floor"
+      ]
     },
     {
       "id": "P11",
       "expression": "p.fsp(3)",
-      "required": true
+      "required": true,
+      "family": "precision",
+      "role": "core",
+      "members": [
+        "fsp"
+      ]
     },
     {
       "id": "P12",
       "expression": "p.tz_convert(NY)",
-      "required": true
+      "required": true,
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "tz_convert"
+      ]
     },
     {
       "id": "X01",
       "expression": "Pydt(2024,5,7,15,30,1,123456,fold=0)",
-      "required": false
+      "required": false,
+      "family": "constructor",
+      "role": "diagnostic",
+      "members": []
     },
     {
       "id": "X02",
       "expression": "p.year",
-      "required": false
+      "required": false,
+      "family": "fields",
+      "role": "diagnostic",
+      "members": [
+        "year"
+      ]
     },
     {
       "id": "X03",
       "expression": "p.toordinal()",
-      "required": false
+      "required": false,
+      "family": "conversion",
+      "role": "diagnostic",
+      "members": [
+        "toordinal"
+      ]
     },
     {
       "id": "X04",
       "expression": "p.isoformat()",
-      "required": false
+      "required": false,
+      "family": "formatting",
+      "role": "diagnostic",
+      "members": [
+        "isoformat"
+      ]
     },
     {
       "id": "X05",
       "expression": "p.month_name(\"en_US\")",
-      "required": false
+      "required": false,
+      "family": "formatting",
+      "role": "diagnostic",
+      "members": [
+        "month_name"
+      ]
     },
     {
       "id": "X06",
       "expression": "child.to_month(1)",
-      "required": false
+      "required": false,
+      "family": "subclass",
+      "role": "diagnostic",
+      "members": [
+        "to_month"
+      ]
     },
     {
       "id": "G01",
       "expression": "dt+delta",
-      "required": true
+      "required": true,
+      "family": "delta",
+      "role": "guard",
+      "members": []
     },
     {
       "id": "G02",
       "expression": "delta+delta2",
-      "required": true
+      "required": true,
+      "family": "delta",
+      "role": "guard",
+      "members": []
     },
     {
       "id": "G03",
       "expression": "delta.apply_many(values)",
-      "required": true
+      "required": true,
+      "family": "delta",
+      "role": "guard",
+      "members": []
     },
     {
       "id": "G04",
       "expression": "parse_str(\"2024-05-07T15:30:01.123456\")",
-      "required": true
+      "required": true,
+      "family": "parser",
+      "role": "guard",
+      "members": []
     },
     {
       "id": "G05",
       "expression": "parse(\"May 7, 2024 15:30:01.123456\")",
-      "required": true
+      "required": true,
+      "family": "parser",
+      "role": "guard",
+      "members": []
     },
     {
       "id": "G06",
       "expression": "parse(np.datetime64(\"2024-05-07T15:30:01.123456789\",\"ns\"))",
-      "required": true
+      "required": true,
+      "family": "parser",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "F01",
+      "expression": "Pydt.parse('2024-05-07')",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "parse"
+      ]
+    },
+    {
+      "id": "F02",
+      "expression": "Pydt.combine(day,clock)",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "combine"
+      ]
+    },
+    {
+      "id": "F03",
+      "expression": "Pydt.fromordinal(739013)",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "fromordinal"
+      ]
+    },
+    {
+      "id": "F04",
+      "expression": "Pydt.fromseconds(1715095801.125)",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "fromseconds"
+      ]
+    },
+    {
+      "id": "F05",
+      "expression": "Pydt.frommicroseconds(1715095801123456)",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "frommicroseconds"
+      ]
+    },
+    {
+      "id": "F06",
+      "expression": "Pydt.fromtimestamp(1715095801,UTC)",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "fromtimestamp"
+      ]
+    },
+    {
+      "id": "F07",
+      "expression": "Pydt.utcfromtimestamp(1715095801)",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "utcfromtimestamp"
+      ]
+    },
+    {
+      "id": "F08",
+      "expression": "Pydt.fromisoformat('2024-05-07T15:30:01.123456')",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "fromisoformat"
+      ]
+    },
+    {
+      "id": "F09",
+      "expression": "Pydt.fromisocalendar(2024,19,2)",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "fromisocalendar"
+      ]
+    },
+    {
+      "id": "F10",
+      "expression": "Pydt.fromdayofyear(2024,128)",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "fromdayofyear"
+      ]
+    },
+    {
+      "id": "F11",
+      "expression": "Pydt.fromdate(day)",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "fromdate"
+      ]
+    },
+    {
+      "id": "F12",
+      "expression": "Pydt.fromdatetime(dt)",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "fromdatetime"
+      ]
+    },
+    {
+      "id": "F13",
+      "expression": "Pydt.fromdatetime64(nano)",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "fromdatetime64"
+      ]
+    },
+    {
+      "id": "F14",
+      "expression": "Pydt.strptime('2024-05-07','%Y-%m-%d')",
+      "setup": "",
+      "family": "factory",
+      "role": "core",
+      "members": [
+        "strptime"
+      ]
+    },
+    {
+      "id": "T01",
+      "expression": "Pydt.now(UTC)",
+      "setup": "",
+      "family": "clock",
+      "role": "diagnostic",
+      "members": [
+        "now"
+      ]
+    },
+    {
+      "id": "T02",
+      "expression": "Pydt.today()",
+      "setup": "",
+      "family": "clock",
+      "role": "diagnostic",
+      "members": [
+        "today"
+      ]
+    },
+    {
+      "id": "T03",
+      "expression": "Pydt.utcnow()",
+      "setup": "",
+      "family": "clock",
+      "role": "diagnostic",
+      "members": [
+        "utcnow"
+      ]
+    },
+    {
+      "id": "T04",
+      "expression": "past.is_past()",
+      "setup": "",
+      "family": "clock",
+      "role": "diagnostic",
+      "members": [
+        "is_past"
+      ]
+    },
+    {
+      "id": "T05",
+      "expression": "future.is_future()",
+      "setup": "",
+      "family": "clock",
+      "role": "diagnostic",
+      "members": [
+        "is_future"
+      ]
+    },
+    {
+      "id": "Z01",
+      "expression": "p.tz_localize(NY)",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "tz_localize"
+      ]
+    },
+    {
+      "id": "Z02",
+      "expression": "aware.tz_switch(NY)",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "tz_switch"
+      ]
+    },
+    {
+      "id": "Z03",
+      "expression": "aware.astimezone(NY)",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "astimezone"
+      ]
+    },
+    {
+      "id": "Z04",
+      "expression": "regional.dst()",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "dst"
+      ]
+    },
+    {
+      "id": "Z05",
+      "expression": "regional.utcoffset()",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "utcoffset"
+      ]
+    },
+    {
+      "id": "Z06",
+      "expression": "regional.tzname()",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "tzname"
+      ]
+    },
+    {
+      "id": "Z07",
+      "expression": "regional.utcoffset_seconds()",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "utcoffset_seconds"
+      ]
+    },
+    {
+      "id": "Z08",
+      "expression": "regional.is_dst()",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "is_dst"
+      ]
+    },
+    {
+      "id": "Z09",
+      "expression": "aware.is_utc()",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "is_utc"
+      ]
+    },
+    {
+      "id": "Z10",
+      "expression": "regional.is_local()",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "is_local"
+      ]
+    },
+    {
+      "id": "Z11",
+      "expression": "regional.tz",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "tz"
+      ]
+    },
+    {
+      "id": "Z12",
+      "expression": "regional.tzinfo",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "tzinfo"
+      ]
+    },
+    {
+      "id": "Z13",
+      "expression": "regional.fold",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "fold"
+      ]
+    },
+    {
+      "id": "Z14",
+      "expression": "regional.timetz()",
+      "setup": "",
+      "family": "timezone",
+      "role": "core",
+      "members": [
+        "timetz"
+      ]
+    },
+    {
+      "id": "DST0",
+      "expression": "Pydt(2024,3,10,2,30,fold=0).tz_localize(NY)",
+      "setup": "",
+      "family": "timezone",
+      "role": "guard",
+      "members": [
+        "tz_localize"
+      ],
+      "error": "ValueError"
+    },
+    {
+      "id": "DST2",
+      "expression": "Pydt(2024,11,3,1,30,tzinfo=NY,fold=0)",
+      "setup": "",
+      "family": "timezone",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "DST1",
+      "expression": "Pydt(2024,3,10,2,30,fold=1).tz_localize(NY)",
+      "setup": "",
+      "family": "timezone",
+      "role": "guard",
+      "members": [
+        "tz_localize"
+      ],
+      "error": "ValueError"
+    },
+    {
+      "id": "DST3",
+      "expression": "Pydt(2024,11,3,1,30,tzinfo=NY,fold=1)",
+      "setup": "",
+      "family": "timezone",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "B01",
+      "expression": "p.replace(day=8)",
+      "setup": "",
+      "family": "replace",
+      "role": "core",
+      "members": [
+        "replace"
+      ]
+    },
+    {
+      "id": "B02",
+      "expression": "copy.replace(p,day=8)",
+      "setup": "",
+      "family": "replace",
+      "role": "core",
+      "members": [
+        "replace"
+      ]
+    },
+    {
+      "id": "O01",
+      "expression": "p + td",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O02",
+      "expression": "td + p",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O03",
+      "expression": "p - td",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O04",
+      "expression": "p - dt",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O05",
+      "expression": "p - p2",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O06",
+      "expression": "p + delta",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O07",
+      "expression": "delta + p",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O08",
+      "expression": "p - delta",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O09",
+      "expression": "p + rd",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O10",
+      "expression": "rd + p",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O11",
+      "expression": "p - rd",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O12",
+      "expression": "dt - p",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "O13",
+      "expression": "p.diff(p2,'D')",
+      "setup": "",
+      "family": "arithmetic",
+      "role": "core",
+      "members": [
+        "diff"
+      ]
+    },
+    {
+      "id": "C01",
+      "expression": "p == dt",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C02",
+      "expression": "dt == p",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C03",
+      "expression": "p != dt",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C04",
+      "expression": "dt != p",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C05",
+      "expression": "p < dt",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C06",
+      "expression": "dt < p",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C07",
+      "expression": "p <= dt",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C08",
+      "expression": "dt <= p",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C09",
+      "expression": "p > dt",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C10",
+      "expression": "dt > p",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C11",
+      "expression": "p >= dt",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C12",
+      "expression": "dt >= p",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "C13",
+      "expression": "hash(aware)",
+      "setup": "",
+      "family": "comparison",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "L01",
+      "expression": "p.strftime('%Y-%m-%d %H:%M:%S.%f')",
+      "setup": "",
+      "family": "formatting",
+      "role": "core",
+      "members": [
+        "strftime"
+      ]
+    },
+    {
+      "id": "L02",
+      "expression": "format(p,'%Y-%m-%d %f')",
+      "setup": "",
+      "family": "formatting",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "L03",
+      "expression": "repr(p)",
+      "setup": "",
+      "family": "formatting",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "L04",
+      "expression": "str(p)",
+      "setup": "",
+      "family": "formatting",
+      "role": "core",
+      "members": []
+    },
+    {
+      "id": "L05",
+      "expression": "p.weekday_name('en_US')",
+      "setup": "",
+      "family": "formatting",
+      "role": "core",
+      "members": [
+        "weekday_name"
+      ]
+    },
+    {
+      "id": "R01",
+      "expression": "copy.copy(regional)",
+      "setup": "",
+      "family": "restore",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "R02",
+      "expression": "copy.deepcopy(regional)",
+      "setup": "",
+      "family": "restore",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "R03",
+      "expression": "pickle.dumps(regional)",
+      "setup": "",
+      "family": "restore",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "R04",
+      "expression": "pickle.loads(blob)",
+      "setup": "",
+      "family": "restore",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "R05",
+      "expression": "copy.copy(child)",
+      "setup": "",
+      "family": "restore",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "R06",
+      "expression": "copy.deepcopy(child)",
+      "setup": "",
+      "family": "restore",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "R07",
+      "expression": "pickle.dumps(child)",
+      "setup": "",
+      "family": "restore",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "R08",
+      "expression": "pickle.loads(child_blob)",
+      "setup": "",
+      "family": "restore",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "S01",
+      "expression": "Child(2024,5,7,tzinfo=UTC,fold=1)",
+      "setup": "",
+      "family": "subclass",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "U04",
+      "expression": "to_unix_ms(pydt)",
+      "setup": "",
+      "family": "parser",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "U05",
+      "expression": "parse_to_epoch(pydt,ignoretz=False)",
+      "setup": "pydt = regional",
+      "family": "parser",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "U06",
+      "expression": "parse_to_epoch(pydt,ignoretz=True)",
+      "setup": "pydt = regional",
+      "family": "parser",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "V01",
+      "expression": "Pddt([aware,None],unit='ns').tz_convert(NY)",
+      "setup": "",
+      "family": "Pddt",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "V02",
+      "expression": "Pldt([aware,None],unit='ns').tz_convert(NY)",
+      "setup": "",
+      "family": "Pldt",
+      "role": "guard",
+      "members": []
+    },
+    {
+      "id": "E01",
+      "expression": "p.replace(month=13)",
+      "setup": "",
+      "family": "validation",
+      "role": "guard",
+      "members": [
+        "replace"
+      ],
+      "error": "ValueError"
+    },
+    {
+      "id": "E02",
+      "expression": "p.tz_convert(UTC)",
+      "setup": "",
+      "family": "validation",
+      "role": "guard",
+      "members": [
+        "tz_convert"
+      ],
+      "error": "ValueError"
+    },
+    {
+      "id": "M01",
+      "expression": "p.ceil('m')",
+      "setup": "",
+      "family": "precision",
+      "role": "core",
+      "members": [
+        "ceil"
+      ]
+    },
+    {
+      "id": "M02",
+      "expression": "p.ctime()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "ctime"
+      ]
+    },
+    {
+      "id": "M03",
+      "expression": "p.date()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "date"
+      ]
+    },
+    {
+      "id": "M04",
+      "expression": "p.day",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "day"
+      ]
+    },
+    {
+      "id": "M05",
+      "expression": "p.day_of_month()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "day_of_month"
+      ]
+    },
+    {
+      "id": "M06",
+      "expression": "p.day_of_quarter()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "day_of_quarter"
+      ]
+    },
+    {
+      "id": "M07",
+      "expression": "p.day_of_year",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "day_of_year"
+      ]
+    },
+    {
+      "id": "M08",
+      "expression": "p.days_bf_month()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "days_bf_month"
+      ]
+    },
+    {
+      "id": "M09",
+      "expression": "p.days_bf_quarter()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "days_bf_quarter"
+      ]
+    },
+    {
+      "id": "M10",
+      "expression": "p.days_bf_year()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "days_bf_year"
+      ]
+    },
+    {
+      "id": "M11",
+      "expression": "p.days_in_month",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "days_in_month"
+      ]
+    },
+    {
+      "id": "M12",
+      "expression": "p.days_in_quarter()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "days_in_quarter"
+      ]
+    },
+    {
+      "id": "M13",
+      "expression": "p.days_in_year()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "days_in_year"
+      ]
+    },
+    {
+      "id": "M14",
+      "expression": "p.hour",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "hour"
+      ]
+    },
+    {
+      "id": "M15",
+      "expression": "p.is_day(7)",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "is_day"
+      ]
+    },
+    {
+      "id": "M16",
+      "expression": "p.is_end_of('M')",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "is_end_of"
+      ]
+    },
+    {
+      "id": "M17",
+      "expression": "p.is_first_of('M')",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "is_first_of"
+      ]
+    },
+    {
+      "id": "M18",
+      "expression": "p.is_last_of('M')",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "is_last_of"
+      ]
+    },
+    {
+      "id": "M19",
+      "expression": "p.is_leap_year",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "is_leap_year"
+      ]
+    },
+    {
+      "id": "M20",
+      "expression": "p.is_long_year()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "is_long_year"
+      ]
+    },
+    {
+      "id": "M21",
+      "expression": "p.is_month(5)",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "is_month"
+      ]
+    },
+    {
+      "id": "M22",
+      "expression": "p.is_quarter(2)",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "is_quarter"
+      ]
+    },
+    {
+      "id": "M23",
+      "expression": "p.is_start_of('M')",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "is_start_of"
+      ]
+    },
+    {
+      "id": "M24",
+      "expression": "p.is_weekday(1)",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "is_weekday"
+      ]
+    },
+    {
+      "id": "M25",
+      "expression": "p.is_year(2024)",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "is_year"
+      ]
+    },
+    {
+      "id": "M26",
+      "expression": "p.isocalendar()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "isocalendar"
+      ]
+    },
+    {
+      "id": "M27",
+      "expression": "p.isoweek()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "isoweek"
+      ]
+    },
+    {
+      "id": "M28",
+      "expression": "p.isoweekday()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "isoweekday"
+      ]
+    },
+    {
+      "id": "M29",
+      "expression": "p.isoyear()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "isoyear"
+      ]
+    },
+    {
+      "id": "M30",
+      "expression": "p.leap_bt_year(2000)",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "leap_bt_year"
+      ]
+    },
+    {
+      "id": "M31",
+      "expression": "p.max",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "max"
+      ]
+    },
+    {
+      "id": "M32",
+      "expression": "p.microsecond",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "microsecond"
+      ]
+    },
+    {
+      "id": "M33",
+      "expression": "p.millisecond",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "millisecond"
+      ]
+    },
+    {
+      "id": "M34",
+      "expression": "p.min",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "min"
+      ]
+    },
+    {
+      "id": "M35",
+      "expression": "p.minute",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "minute"
+      ]
+    },
+    {
+      "id": "M36",
+      "expression": "p.month",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "month"
+      ]
+    },
+    {
+      "id": "M37",
+      "expression": "p.normalize()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "normalize"
+      ]
+    },
+    {
+      "id": "M38",
+      "expression": "p.quarter",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "quarter"
+      ]
+    },
+    {
+      "id": "M39",
+      "expression": "p.resolution",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "resolution"
+      ]
+    },
+    {
+      "id": "M40",
+      "expression": "p.second",
+      "setup": "",
+      "family": "fields",
+      "role": "core",
+      "members": [
+        "second"
+      ]
+    },
+    {
+      "id": "M41",
+      "expression": "p.snap('s')",
+      "setup": "",
+      "family": "precision",
+      "role": "core",
+      "members": [
+        "snap"
+      ]
+    },
+    {
+      "id": "M42",
+      "expression": "p.time()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "time"
+      ]
+    },
+    {
+      "id": "M43",
+      "expression": "p.timedict()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "timedict"
+      ]
+    },
+    {
+      "id": "M44",
+      "expression": "p.timestamp()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "timestamp"
+      ]
+    },
+    {
+      "id": "M45",
+      "expression": "p.timetuple()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "timetuple"
+      ]
+    },
+    {
+      "id": "M46",
+      "expression": "p.to_curr_month()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_curr_month"
+      ]
+    },
+    {
+      "id": "M47",
+      "expression": "p.to_curr_quarter()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_curr_quarter"
+      ]
+    },
+    {
+      "id": "M48",
+      "expression": "p.to_curr_year()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_curr_year"
+      ]
+    },
+    {
+      "id": "M49",
+      "expression": "p.to_date(day=8)",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_date"
+      ]
+    },
+    {
+      "id": "M50",
+      "expression": "p.to_datetime(month=2,hour=2)",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_datetime"
+      ]
+    },
+    {
+      "id": "M51",
+      "expression": "p.to_first_of('M')",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_first_of"
+      ]
+    },
+    {
+      "id": "M52",
+      "expression": "p.to_friday()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_friday"
+      ]
+    },
+    {
+      "id": "M53",
+      "expression": "p.to_last_of('M')",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_last_of"
+      ]
+    },
+    {
+      "id": "M54",
+      "expression": "p.to_monday()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_monday"
+      ]
+    },
+    {
+      "id": "M55",
+      "expression": "p.to_next_month()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_next_month"
+      ]
+    },
+    {
+      "id": "M56",
+      "expression": "p.to_next_weekday()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_next_weekday"
+      ]
+    },
+    {
+      "id": "M57",
+      "expression": "p.to_next_year()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_next_year"
+      ]
+    },
+    {
+      "id": "M58",
+      "expression": "p.to_prev_month()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_prev_month"
+      ]
+    },
+    {
+      "id": "M59",
+      "expression": "p.to_prev_quarter()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_prev_quarter"
+      ]
+    },
+    {
+      "id": "M60",
+      "expression": "p.to_prev_weekday()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_prev_weekday"
+      ]
+    },
+    {
+      "id": "M61",
+      "expression": "p.to_prev_year()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_prev_year"
+      ]
+    },
+    {
+      "id": "M62",
+      "expression": "p.to_saturday()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_saturday"
+      ]
+    },
+    {
+      "id": "M63",
+      "expression": "p.to_sunday()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_sunday"
+      ]
+    },
+    {
+      "id": "M64",
+      "expression": "p.to_thursday()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_thursday"
+      ]
+    },
+    {
+      "id": "M65",
+      "expression": "p.to_time(hour=3)",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_time"
+      ]
+    },
+    {
+      "id": "M66",
+      "expression": "p.to_tomorrow()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_tomorrow"
+      ]
+    },
+    {
+      "id": "M67",
+      "expression": "p.to_tuesday()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_tuesday"
+      ]
+    },
+    {
+      "id": "M68",
+      "expression": "p.to_wednesday()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_wednesday"
+      ]
+    },
+    {
+      "id": "M69",
+      "expression": "p.to_yesterday()",
+      "setup": "",
+      "family": "calendar",
+      "role": "core",
+      "members": [
+        "to_yesterday"
+      ]
+    },
+    {
+      "id": "M70",
+      "expression": "p.toseconds()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "toseconds"
+      ]
+    },
+    {
+      "id": "M71",
+      "expression": "p.tz_available",
+      "setup": "",
+      "family": "fields",
+      "role": "diagnostic",
+      "members": [
+        "tz_available"
+      ]
+    },
+    {
+      "id": "M72",
+      "expression": "p.utctimedict()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "utctimedict"
+      ]
+    },
+    {
+      "id": "M73",
+      "expression": "p.utctimetuple()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "utctimetuple"
+      ]
+    },
+    {
+      "id": "M74",
+      "expression": "p.weekday()",
+      "setup": "",
+      "family": "conversion",
+      "role": "core",
+      "members": [
+        "weekday"
+      ]
     }
   ]
 }
