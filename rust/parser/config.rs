@@ -1,6 +1,7 @@
 //! Native parser rules with independent Python configuration snapshots.
 mod api;
 mod edit;
+mod slot;
 mod state;
 
 use super::fields::{ParseResult, Rule, RuleLookup};
@@ -409,6 +410,7 @@ impl Configs {
 /// Register Configs and the lifecycle boundary methods.
 pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<Configs>()?;
+    slot::verify(module.py())?;
     module.add_function(wrap_pyfunction!(state::_restore_configs, module)?)?;
     Ok(())
 }

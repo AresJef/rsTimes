@@ -35,7 +35,7 @@ macro_rules! config_methods {
         )+
         methods { $($methods:tt)* }
     ) => {
-        #[pymethods]
+        #[pymethods(crate = "super::slot::generated")]
         impl Configs {
             $($methods)*
 
@@ -219,7 +219,7 @@ config_methods! {
     /// (False, True, 1)
     #[new]
     #[pyo3(signature=(yearfirst=None, dayfirst=None), text_signature="(yearfirst=True, dayfirst=False)")]
-    fn new(
+    pub(super) fn new(
         #[pyo3(from_py_with = supplied_argument)] yearfirst: Option<&Bound<'_, PyAny>>,
         #[pyo3(from_py_with = supplied_argument)] dayfirst: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
