@@ -1,17 +1,17 @@
 //! Calendar boundary, snap and rounding operations.
 
-use super::calendar::_pydt_calendar;
+use super::calendar::weekday;
 use super::create::build_selected;
 use super::epoch::from_us;
-use super::fields::{_pydt_stored_timezone, parts};
+use super::fields::parts;
 use super::inputs::Integer;
-use super::movement::{calendar_target, result, shifted_days};
-use super::timezone::{builtin_with_fold, ordinary_zone, utc_offset, wall_us};
+use super::movement::{regional_target, result_from_fields, shifted_days};
 use crate::epoch::offset_us;
 use crate::error_context::{argument_text, period_error};
 use crate::host_zone::HostRegion;
+use crate::host_zone::borrowed_timezone;
+use crate::host_zone::{builtin_with_fold, ordinary_zone, utc_offset, wall_us};
 use crate::opcodes as op;
-use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyDateTime;
@@ -49,7 +49,7 @@ fn optional_period_target(
     end: bool,
     clock_cycle: bool,
 ) -> PyResult<Option<([i64; 7], i32)>> {
-    let zone = _pydt_stored_timezone(value);
+    let zone = borrowed_timezone(value);
     let region = HostRegion::scalar(&zone);
 
     let source_offset =
@@ -72,12 +72,12 @@ fn period_target(
 
 fn rounded_target(
     value: &Bound<'_, PyDateTime>,
+    source_wall: i64,
     fields: [i64; 7],
     factor: i64,
     mode: u8,
     zone: &Bound<'_, PyAny>,
 ) -> PyResult<([i64; 7], i32)> {
-    let source_wall = wall_us(parts(value));
     let offset = offset_us(&utc_offset(value)?)?;
     let source = i128::from(source_wall - offset.unwrap_or(0)) * 1000;
     let region = HostRegion::scalar(zone);
@@ -92,13 +92,7 @@ fn rounded_target(
 }
 
 /// Compute a period boundary and optionally its clock boundary without chained calls.
-fn boundary_fields<'py>(
-    value: &Bound<'py, PyDateTime>,
-    period: Period,
-    end: bool,
-    clock: bool,
-) -> PyResult<[i64; 7]> {
-    let mut f = parts(value);
+fn boundary_fields(mut f: [i64; 7], period: Period, end: bool, clock: bool) -> PyResult<[i64; 7]> {
     let mut days = 0;
     match period {
         Period::Year => {
@@ -120,7 +114,7 @@ fn boundary_fields<'py>(
                 1
             }
         }
-        Period::Week => days = if end { 6 } else { 0 } - _pydt_calendar(value, op::QUERY_WEEKDAY)?,
+        Period::Week => days = if end { 6 } else { 0 } - weekday(&f),
         Period::Day | Period::Tick(_) => {}
         Period::NamedMonth(month) => {
             f[1] = month;
@@ -130,7 +124,7 @@ fn boundary_fields<'py>(
                 1
             };
         }
-        Period::NamedWeekday(weekday) => days = weekday - _pydt_calendar(value, op::QUERY_WEEKDAY)?,
+        Period::NamedWeekday(day) => days = day - weekday(&f),
     }
     if days != 0 {
         let date = shifted_days(
@@ -171,13 +165,14 @@ pub(super) fn _pydt_boundary<'py>(
     if matches!(period, Period::Tick(1 | 1000)) {
         return Ok(value.clone().into_any());
     }
-    let zone = _pydt_stored_timezone(value);
+    let zone = borrowed_timezone(value);
+    let source = parts(value);
     if !clock {
-        let fields = boundary_fields(value, period, end, false)?;
+        let fields = boundary_fields(source, period, end, false)?;
         if ordinary_zone(&zone) {
-            return result(value, fields, false);
+            return result_from_fields::<false>(value, source, fields, false);
         }
-        let (mut selected, mut fold) = calendar_target::<false>(value, fields, &zone)?;
+        let (mut selected, mut fold) = regional_target::<false>(value, source, fields, &zone)?;
         if selected[..3] != fields[..3] {
             let start = i128::from(wall_us([fields[0], fields[1], fields[2], 0, 0, 0, 0])) * 1000;
             (selected, fold) = period_target(
@@ -187,18 +182,23 @@ pub(super) fn _pydt_boundary<'py>(
                 false,
             )?;
         }
-        if selected == parts(value) && fold == i32::from(value.get_fold()) {
+        if selected == source && fold == i32::from(value.get_fold()) {
             return Ok(value.clone().into_any());
         }
         return build_selected(&value.get_type(), selected, &zone, fold);
     }
     if ordinary_zone(&zone) {
-        return result(value, boundary_fields(value, period, end, true)?, false);
+        return result_from_fields::<false>(
+            value,
+            source,
+            boundary_fields(source, period, end, true)?,
+            false,
+        );
     }
-    let bounds = scalar_bounds(value, period, end)?
+    let bounds = scalar_bounds(source, period, end)?
         .ok_or_else(|| crate::error_context::overflow("Pydt boundary outside years 1..9999"))?;
     let (fields, fold) = period_target(value, bounds, end, period.clock())?;
-    if fields == parts(value) && fold == i32::from(value.get_fold()) {
+    if fields == source && fold == i32::from(value.get_fold()) {
         return Ok(value.clone().into_any());
     }
     build_selected(&value.get_type(), fields, &zone, fold)
@@ -206,13 +206,9 @@ pub(super) fn _pydt_boundary<'py>(
 
 /// Only the selected edge must fit datetime. The opposite edge of a week
 /// containing 9999-12-27 may be in year 10000.
-fn scalar_bounds(
-    value: &Bound<'_, PyDateTime>,
-    period: Period,
-    end: bool,
-) -> PyResult<Option<(i128, i128)>> {
+fn scalar_bounds(source: [i64; 7], period: Period, end: bool) -> PyResult<Option<(i128, i128)>> {
     let bounds = period
-        .bounds(i128::from(wall_us(parts(value))) * 1000)
+        .bounds(i128::from(wall_us(source)) * 1000)
         .map_err(period_error)?;
     let edge = if end { bounds.1 - 1 } else { bounds.0 };
     let ordinal = edge.div_euclid(86_400_000_000_000) + 719_163;
@@ -232,13 +228,8 @@ pub(super) fn _pydt_is_boundary(
         return Ok(true);
     }
     if clock {
-        // SAFETY: the checked live datetime retains this timezone pointer.
-        let timezone = unsafe { ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr()) };
-        if timezone != unsafe { ffi::Py_None() } {
-            let zone = _pydt_stored_timezone(value);
-            if !ordinary_zone(&zone) {
-                return regional_is_boundary(value, end, kind);
-            }
+        if !ordinary_zone(&borrowed_timezone(value)) {
+            return regional_is_boundary(value, end, kind);
         }
         let us = value.get_microsecond();
         let matches = match kind {
@@ -309,18 +300,19 @@ fn calendar_boundary_matches(value: &Bound<'_, PyDateTime>, kind: Period, end: b
 /// Regional boundary probes keep their arrays and callback frame off ordinary queries.
 #[inline(never)]
 fn regional_is_boundary(value: &Bound<'_, PyDateTime>, end: bool, kind: Period) -> PyResult<bool> {
-    if matches!(kind, Period::NamedWeekday(day) if _pydt_calendar(value, op::QUERY_WEEKDAY)? != day)
-        || matches!(kind, Period::NamedMonth(month) if i64::from(value.get_month()) != month)
+    let source = parts(value);
+    if matches!(kind, Period::NamedWeekday(day) if weekday(&source) != day)
+        || matches!(kind, Period::NamedMonth(month) if source[1] != month)
     {
         return Ok(false);
     }
-    let Some(bounds) = scalar_bounds(value, kind, end)? else {
+    let Some(bounds) = scalar_bounds(source, kind, end)? else {
         return Ok(false);
     };
     let Some((fields, fold)) = optional_period_target(value, bounds, end, kind.clock())? else {
         return Ok(false);
     };
-    if parts(value) != fields {
+    if source != fields {
         return Ok(false);
     }
     if fold == i32::from(value.get_fold()) {
@@ -328,7 +320,7 @@ fn regional_is_boundary(value: &Bound<'_, PyDateTime>, end: bool, kind: Period) 
     }
     // An unused fold flag is not a different instant. Only compare offsets
     // after the actual boundary fields match and the fold flags differ.
-    let zone = _pydt_stored_timezone(value);
+    let zone = borrowed_timezone(value);
     let candidate = builtin_with_fold(value, fold != 0)?;
     Ok(offset_us(&utc_offset(value)?)? == offset_us(&utc_offset(&candidate)?)? && !zone.is_none())
 }
@@ -350,7 +342,7 @@ pub(super) fn _pydt_snap<'py>(
     let spec = Snap::new(period);
     let wall_us = wall_us(parts(value));
     let wall = i128::from(wall_us) * 1000;
-    let zone = _pydt_stored_timezone(value);
+    let zone = borrowed_timezone(value);
     let (fields, fold) = if ordinary_zone(&zone) {
         let instant = if let Some(grid) = spec
             .grid(0, 1000)
@@ -420,7 +412,8 @@ pub(super) fn _pydt_round<'py>(
     if remainder == 0 {
         return Ok(value.clone().into_any());
     }
-    let mut fields = parts(value);
+    let source = parts(value);
+    let mut fields = source;
     let up = round_up(remainder as u128, factor as u128, mode, || {
         let quotient = match factor {
             1000 => us / 1000,
@@ -449,7 +442,7 @@ pub(super) fn _pydt_round<'py>(
         fields[4] = seconds / 60 % 60;
         fields[5] = seconds % 60;
     }
-    let zone = _pydt_stored_timezone(value);
+    let zone = borrowed_timezone(value);
     if ordinary_zone(&zone) {
         return build_selected(
             &value.get_type(),
@@ -458,7 +451,7 @@ pub(super) fn _pydt_round<'py>(
             i32::from(value.get_fold()),
         );
     }
-    let (fields, fold) = rounded_target(value, fields, factor, mode, &zone)?;
+    let (fields, fold) = rounded_target(value, wall_us(source), fields, factor, mode, &zone)?;
     build_selected(&value.get_type(), fields, &zone, fold)
 }
 
@@ -477,8 +470,9 @@ pub(super) fn _pydt_fsp<'py>(
     if precision >= 6 {
         return Ok(value.clone().into_any());
     }
-    let mut f = parts(value);
+    let source = parts(value);
+    let mut f = source;
     let factor = 10_i64.pow((6 - precision) as u32);
     f[6] = f[6] / factor * factor;
-    result(value, f, false)
+    result_from_fields::<false>(value, source, f, false)
 }

@@ -15,21 +15,14 @@ mod state;
 mod time_output;
 mod timezone;
 
-use pyo3::exceptions::PyKeyError;
+pub(crate) use crate::host_zone::is_exact_zoneinfo;
 use pyo3::prelude::*;
-use pyo3::types::{PyDateTime, PyType};
-use state::{DATETIME_NEW, REGION_OFFSET, UTC_REGIONS, ZONEINFO, ZONEINFO_KEY};
+use pyo3::types::PyDateTime;
+use state::DATETIME_NEW;
 
-pub(crate) use calendar::lookup_selector;
 pub(crate) use create::{_pydt_from_instant, try_from_fields, try_pytz_copy};
-pub(crate) use fields::parts;
 pub(crate) use movement::delta_calendar_fields;
 pub(crate) use state::is_exact;
-pub(crate) use timezone::{
-    fixed_zoneinfo_offset, gap_edges, is_exact_zoneinfo, is_zoneinfo_instance, regional_offsets,
-    roundtrip_offset, standard_fold_dependent, standard_region, uses_builtin_fromutc, utc_offset,
-    wall_carrier, zoneinfo_class, zoneinfo_key,
-};
 
 /// Install private entry points used by the Python Pydt class.
 pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -42,49 +35,6 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     })?;
     module.add_function(wrap_pyfunction!(create::_pydt_create, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_copy_fold, module)?)?;
-    crate::python_cache::get_or_prepare(&ZONEINFO, module.py(), || -> PyResult<_> {
-        Ok(module
-            .py()
-            .import("zoneinfo")?
-            .getattr("ZoneInfo")
-            .map_err(crate::error_context::external)?
-            .cast_into::<PyType>()?
-            .unbind())
-    })?;
-    crate::python_cache::get_or_prepare(&REGION_OFFSET, module.py(), || -> PyResult<_> {
-        let kind = ZONEINFO
-            .get(module.py())
-            .ok_or_else(|| crate::error_context::runtime("ZoneInfo class is unavailable"))?;
-        Ok(kind
-            .bind(module.py())
-            .getattr("utcoffset")
-            .map_err(crate::error_context::external)?
-            .unbind())
-    })?;
-    crate::python_cache::get_or_prepare(&ZONEINFO_KEY, module.py(), || -> PyResult<_> {
-        Ok(ZONEINFO
-            .get(module.py())
-            .ok_or_else(|| crate::error_context::runtime("ZoneInfo class is unavailable"))?
-            .bind(module.py())
-            .getattr("key")?
-            .unbind())
-    })?;
-    crate::python_cache::get_or_prepare(&UTC_REGIONS, module.py(), || -> PyResult<_> {
-        let class = ZONEINFO
-            .get(module.py())
-            .ok_or_else(|| crate::error_context::runtime("ZoneInfo class is unavailable"))?
-            .bind(module.py());
-        let mut zones = Vec::with_capacity(4);
-        for key in ["UTC", "Etc/UTC", "Etc/GMT", "GMT"] {
-            match class.call1((key,)).map_err(crate::error_context::external) {
-                Ok(zone) => zones.push(zone.unbind()),
-                // Missing tzdata must not prevent naive/fixed-offset use.
-                Err(error) if error.is_instance_of::<PyKeyError>(module.py()) => {}
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(zones)
-    })?;
     module.add_function(wrap_pyfunction!(calendar::_pydt_name_matches, module)?)?;
     module.add_function(wrap_pyfunction!(calendar::_pydt_iso, module)?)?;
     module.add_function(wrap_pyfunction!(epoch::_pydt_from_numpy, module)?)?;

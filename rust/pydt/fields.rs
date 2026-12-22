@@ -1,31 +1,16 @@
 //! Stored calendar, clock and timezone fields.
 
-use pyo3::ffi;
+pub(super) use crate::interop::datetime_parts as parts;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyTimeAccess;
 use pyo3::types::PyTzInfoAccess;
 use pyo3::types::{PyDateTime, PyTime};
 
-#[inline(always)]
-pub(crate) fn parts(value: &Bound<'_, PyDateTime>) -> [i64; 7] {
-    [
-        i64::from(value.get_year()),
-        i64::from(value.get_month()),
-        i64::from(value.get_day()),
-        i64::from(value.get_hour()),
-        i64::from(value.get_minute()),
-        i64::from(value.get_second()),
-        i64::from(value.get_microsecond()),
-    ]
-}
-
 /// Borrow the stored timezone without invoking a subclass's visible properties.
 #[pyfunction]
 pub(super) fn _pydt_stored_timezone<'py>(value: &Bound<'py, PyDateTime>) -> Bound<'py, PyAny> {
-    // SAFETY: value is a checked live datetime. The returned owned reference
-    // keeps its timezone alive independently of the source instance.
-    unsafe { Bound::from_borrowed_ptr(value.py(), ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr())) }
+    crate::host_zone::borrowed_timezone(value).to_owned()
 }
 
 /// Read and divide the stored microseconds in one native call.

@@ -93,17 +93,18 @@ fn format_ordinary<'py>(
     let tz = value.get_tzinfo();
     if directives.native
         && tz.as_ref().is_none_or(|z| {
-            crate::date_input::standard_fixed(z) || crate::pydt::is_exact_zoneinfo(z)
+            crate::date_input::standard_fixed(z) || crate::host_zone::is_exact_zoneinfo(z)
         })
     {
         let rendered = Plan::render_native_streaming(
             points.clone(),
-            crate::pydt::parts(value),
+            crate::interop::datetime_parts(value),
             6,
             |code, out| {
                 if let Some(zone) = &tz {
                     if code == b'z' {
-                        if let Some(us) = crate::epoch::offset_us(&crate::pydt::utc_offset(value)?)?
+                        if let Some(us) =
+                            crate::epoch::offset_us(&crate::host_zone::utc_offset(value)?)?
                         {
                             Plan::write_offset(out, us);
                         }
@@ -229,7 +230,7 @@ pub(crate) fn fixed_carrier<'py>(
         ));
     }
     if !zone.is_none() {
-        return crate::pydt::wall_carrier(py, fields, zone);
+        return crate::host_zone::wall_carrier(py, fields, zone);
     }
     PyDateTime::new(
         py,
@@ -278,7 +279,7 @@ fn _pddt_strftime<'py>(
     let mut text = String::new();
     let mut surrogate = false;
     let mut last = None;
-    let cacheable = native && crate::pydt::is_exact_zoneinfo(zone);
+    let cacheable = native && crate::host_zone::is_exact_zoneinfo(zone);
     let fixed_name = if fixed.is_some() && name_needed {
         Some(zone.call_method1("tzname", (py.None(),))?)
     } else {
@@ -360,7 +361,7 @@ fn _pddt_strftime<'py>(
                 Some(local) => local,
                 None => fixed_carrier(py, wall, zone)?,
             };
-            let [y, m, d, ..] = crate::pydt::parts(&local);
+            let [y, m, d, ..] = crate::interop::datetime_parts(&local);
             let format = system_format(
                 py,
                 plan,

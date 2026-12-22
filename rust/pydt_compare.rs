@@ -36,7 +36,7 @@ fn fold_dependent(value: &Bound<'_, PyAny>, original: i128, aware: bool) -> PyRe
     let timestamp = crate::interop::is_timestamp(value)?;
     let stored = value.cast::<PyDateTime>()?;
     if (!timestamp || !matches!(stored.get_year(), 1970 | 1972))
-        && let Some(answer) = crate::pydt::standard_fold_dependent(stored)?
+        && let Some(answer) = crate::host_zone::standard_fold_dependent(stored)?
     {
         return Ok(answer);
     }

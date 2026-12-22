@@ -6,7 +6,7 @@ use crate::error_context::{argument, external, type_error, value_error};
 use polars::prelude::TimeUnit;
 use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDateAccess, PyTimeAccess, PyTzInfo};
+use pyo3::types::{PyBool, PyTzInfo};
 use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyFloat, PyInt, PyString, PyTzInfoAccess};
 use pyo3::{Borrowed, ffi, intern};
 use pyo3_polars::PySeries;
@@ -742,16 +742,7 @@ fn parse_to_epoch(
 }
 
 fn wall_us(date: &Bound<'_, PyDateTime>) -> i64 {
-    let days = crate::calendar::ordinal(
-        date.get_year().into(),
-        date.get_month().into(),
-        date.get_day().into(),
-    ) - 719_163;
-    days * 86_400_000_000
-        + i64::from(date.get_hour()) * 3_600_000_000
-        + i64::from(date.get_minute()) * 60_000_000
-        + i64::from(date.get_second()) * 1_000_000
-        + i64::from(date.get_microsecond())
+    crate::host_zone::wall_us(crate::interop::datetime_parts(date))
 }
 
 const MIN_MS: i64 = -62_135_596_800_000;
@@ -881,7 +872,7 @@ fn unix_milliseconds<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAn
         return Err(value_error("value must be timezone-aware"));
     }
     if let Some(zone) = zone
-        && (crate::date_input::standard_fixed(&zone) || crate::pydt::is_exact_zoneinfo(&zone))
+        && (crate::date_input::standard_fixed(&zone) || crate::host_zone::is_exact_zoneinfo(&zone))
         && let Ok(delta) = offset.cast_exact::<PyDelta>()
         && let Some(us) = native_offset_us(delta)?
     {

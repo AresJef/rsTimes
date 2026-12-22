@@ -111,7 +111,9 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     state::configure(module.py())?;
     localization::configure(module)?;
     module.add_function(wrap_pyfunction!(numpy_scalar::_numpy_date_codes, module)?)?;
+    // parser::configure completes PyDateTime_IMPORT before zone caches can reenter.
     parser::configure(module)?;
+    host_zone::configure(module)?;
     pydt::configure(module)?;
     pydt_compare::configure(module)?;
     epoch::configure(module)?;

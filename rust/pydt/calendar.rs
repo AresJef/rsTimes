@@ -6,24 +6,9 @@ use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyDateTime;
 
-/// Query immutable default month/weekday vocabulary, without Python Configs.
 #[inline]
-pub(crate) fn lookup_selector(py: Python<'_>, token: &str, weekday: bool) -> PyResult<i32> {
-    let value = lookup_default_name(token, weekday);
-    if value < 0 {
-        Err(crate::error_context::value_error(format!(
-            "unknown {} name {}",
-            if weekday { "weekday" } else { "month" },
-            crate::error_context::text_preview(py, token)?,
-        )))
-    } else {
-        Ok(value)
-    }
-}
-
-/// Query the shared immutable default vocabulary without converting each name.
-pub(crate) fn lookup_default_name(token: &str, weekday: bool) -> i32 {
-    crate::parser::config::default_calendar_name(token, weekday)
+pub(super) fn weekday(fields: &[i64; 7]) -> i64 {
+    (crate::calendar::ordinal(fields[0], fields[1], fields[2]) - 1).rem_euclid(7)
 }
 
 /// Match a real Unicode name or integer selector against stored calendar fields.
@@ -174,7 +159,7 @@ pub(super) fn _pydt_is_year(value: &Bound<'_, PyDateTime>, expected: Integer) ->
 /// Compare a checked integer with the shared Gregorian quarter.
 #[pyfunction]
 pub(super) fn _pydt_is_quarter(value: &Bound<'_, PyDateTime>, expected: Integer) -> PyResult<bool> {
-    Ok(_pydt_calendar(value, op::QUERY_QUARTER)? == expected.0)
+    Ok((i64::from(value.get_month()) - 1) / 3 + 1 == expected.0)
 }
 
 /// Compare a checked integer with the stored day of the month.

@@ -63,11 +63,31 @@ pub(crate) use crate::py_ffi::has_index;
 
 use crate::py_ffi::has_float;
 
+/// Query immutable default month/weekday vocabulary, without Python Configs.
+#[inline]
+pub(crate) fn lookup_selector(py: Python<'_>, token: &str, weekday: bool) -> PyResult<i32> {
+    let value = lookup_default_name(token, weekday);
+    if value < 0 {
+        Err(crate::error_context::value_error(format!(
+            "unknown {} name {}",
+            if weekday { "weekday" } else { "month" },
+            crate::error_context::text_preview(py, token)?,
+        )))
+    } else {
+        Ok(value)
+    }
+}
+
+/// Query the shared immutable default vocabulary without converting each name.
+pub(crate) fn lookup_default_name(token: &str, weekday: bool) -> i32 {
+    crate::parser::config::default_calendar_name(token, weekday)
+}
+
 /// Decode stored selector text before any automatic UTF-8 extraction.
 pub(crate) fn lookup_selector_py(text: &Bound<'_, PyString>, weekday: bool) -> PyResult<i32> {
     // Leave the location unset until the caller knows the actual row.
     match text.to_str() {
-        Ok(token) => crate::pydt::lookup_selector(text.py(), token, weekday),
+        Ok(token) => lookup_selector(text.py(), token, weekday),
         Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(text.py()) => {
             Err(crate::error_context::value_error(format!(
                 "name {} contains an unpaired surrogate",
@@ -598,14 +618,14 @@ pub(crate) fn fixed_offset(py: Python<'_>, zone: &Zone) -> PyResult<Option<i64>>
                         .map_err(crate::error_context::external)?,
                 );
             }
-            crate::pydt::fixed_zoneinfo_offset(zone)
+            crate::host_zone::fixed_zoneinfo_offset(zone)
         }
     }
 }
 
 /// Only exact standard zones can preserve the subsecond part without callbacks.
 pub(crate) fn whole_second_zone(py: Python<'_>, zone: &Bound<'_, PyAny>) -> PyResult<bool> {
-    if zone.is_none() || crate::pydt::is_exact_zoneinfo(zone) {
+    if zone.is_none() || crate::host_zone::is_exact_zoneinfo(zone) {
         return Ok(true);
     }
     if !standard_fixed(zone) {

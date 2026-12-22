@@ -206,7 +206,7 @@ fn load_key(py: Python<'_>, key: String, restoring: bool) -> PyResult<Arc<Regist
         Err(error) => return Err(error),
     };
     let fixed_offset_us = match object.as_ref() {
-        Some(zone) => crate::pydt::fixed_zoneinfo_offset(zone.bind(py))?,
+        Some(zone) => crate::host_zone::fixed_zoneinfo_offset(zone.bind(py))?,
         None => None,
     };
     Ok(Arc::new(RegisteredZone {

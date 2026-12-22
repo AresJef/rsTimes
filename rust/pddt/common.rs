@@ -70,7 +70,7 @@ enum ZoneKey {
 fn zone_key(py: Python<'_>, zone: &Zone) -> PyResult<Option<ZoneKey>> {
     if let Zone::Object(value) = zone {
         let object = value.bind(py);
-        if crate::pydt::is_exact_zoneinfo(object) {
+        if crate::host_zone::is_exact_zoneinfo(object) {
             return Ok(crate::host_zone::reliable_named_key(object)?
                 .flatten()
                 .map(ZoneKey::Named));
@@ -167,7 +167,7 @@ impl Rows {
                 }
                 zone = Zone::Object(cached.resolved.clone_ref(py));
             } else if !crate::date_input::standard_fixed(object)
-                && !crate::pydt::is_zoneinfo_instance(object)
+                && !crate::host_zone::is_zoneinfo_instance(object)
                 && crate::localization::loaded_pytz(object)?
             {
                 let resolver = RESOLVE_ZONE.get(py).ok_or_else(|| {

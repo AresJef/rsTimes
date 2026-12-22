@@ -96,7 +96,7 @@ fn host_values<'py>(
             } else {
                 crate::host_zone::utc_local(instant, zone)?.0
             };
-            let [y, m, d, ..] = crate::pydt::parts(&carrier);
+            let [y, m, d, ..] = crate::interop::datetime_parts(&carrier);
             let format = crate::strftime_output::system_format(
                 py,
                 plan,

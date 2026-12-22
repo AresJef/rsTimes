@@ -1,24 +1,19 @@
 //! Calendar target selection and field movement.
 
-use super::calendar::_pydt_calendar;
+use super::calendar::weekday;
 use super::create::build_selected;
 use super::epoch::from_us;
-use super::fields::{_pydt_stored_timezone, parts};
+use super::fields::parts;
 use super::inputs::{FieldIndex, Integer};
 use super::state::CLASS;
-use super::timezone::{
-    builtin_fromutc, builtin_with_fold, ordinary_zone, roundtrip_method, roundtrip_offset,
-    utc_offset, wall_us,
-};
 use crate::date_transform::{self, FIELDS, QUARTER_MONTH, Role, WEEKDAY};
 use crate::epoch::offset_us;
-use crate::host_zone::{HostRegion, custom_candidates_from_validity};
-use crate::opcodes as op;
+use crate::host_zone::borrowed_timezone;
+use crate::host_zone::{HostRegion, ordinary_zone, utc_offset, wall_us};
 use pyo3::prelude::*;
-use pyo3::types::PyDateAccess;
 use pyo3::types::PyDateTime;
 use pyo3::types::PyTimeAccess;
-use rstimes_core::zone::regional::{self, Candidates};
+use rstimes_core::zone::regional;
 
 /// Build an exact Pydt through datetime's C API; child classes keep construction hooks.
 pub(super) fn result<'py>(
@@ -26,16 +21,12 @@ pub(super) fn result<'py>(
     fields: [i64; 7],
     local: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    result_inner::<false>(value, fields, local)
+    result_from_fields::<false>(value, parts(value), fields, local)
 }
-fn selected_result<'py>(
+
+pub(super) fn result_from_fields<'py, const SELECTION: bool>(
     value: &Bound<'py, PyDateTime>,
-    fields: [i64; 7],
-) -> PyResult<Bound<'py, PyAny>> {
-    result_inner::<true>(value, fields, true)
-}
-fn result_inner<'py, const SELECTION: bool>(
-    value: &Bound<'py, PyDateTime>,
+    source: [i64; 7],
     fields: [i64; 7],
     local: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -44,13 +35,13 @@ fn result_inner<'py, const SELECTION: bool>(
             "result is outside years 1 through 9999",
         ));
     }
-    if parts(value) == fields {
+    if source == fields {
         return Ok(value.clone().into_any());
     }
     let class = value.get_type();
-    let tz = _pydt_stored_timezone(value);
+    let tz = borrowed_timezone(value);
     let (fields, fold) = if local && !ordinary_zone(&tz) {
-        calendar_target::<SELECTION>(value, fields, &tz)?
+        regional_target::<SELECTION>(value, source, fields, &tz)?
     } else {
         (fields, i32::from(value.get_fold()))
     };
@@ -71,7 +62,7 @@ pub(crate) fn delta_calendar_fields(
     if !(1..=9999).contains(&fields[0]) {
         return Ok(None);
     }
-    let zone = _pydt_stored_timezone(value);
+    let zone = borrowed_timezone(value);
     calendar_target::<false>(value, fields, &zone).map(Some)
 }
 
@@ -83,8 +74,17 @@ pub(super) fn calendar_target<const RETAIN_DAY: bool>(
     if ordinary_zone(tz) {
         return Ok((fields, i32::from(original.get_fold())));
     }
+    regional_target::<RETAIN_DAY>(original, parts(original), fields, tz)
+}
+
+pub(super) fn regional_target<const RETAIN_DAY: bool>(
+    original: &Bound<'_, PyDateTime>,
+    source: [i64; 7],
+    fields: [i64; 7],
+    tz: &Bound<'_, PyAny>,
+) -> PyResult<([i64; 7], i32)> {
     let wall = i128::from(wall_us(fields)) * 1000;
-    let source_wall = i128::from(wall_us(parts(original))) * 1000;
+    let source_wall = i128::from(wall_us(source)) * 1000;
     let region = HostRegion::<true>::new_scalar(tz);
     let (local, instant) =
         regional::automatic_local::<RETAIN_DAY, _>(wall, source_wall, &region, || {
@@ -99,50 +99,6 @@ pub(super) fn calendar_target<const RETAIN_DAY: bool>(
         )?
     };
     Ok((selected, region.selected_fold(local, instant)?.unwrap_or(0)))
-}
-
-type CalendarProbe = (Option<(i64, i64)>, Candidates);
-
-impl<const CALENDAR: bool> HostRegion<'_, '_, CALENDAR> {
-    // Calendar movement observes fold 0 before consulting the opposite fold.
-    #[inline(never)]
-    pub(crate) fn custom_calendar_probe(
-        wall: i128,
-        fields: &[i64; 7],
-        carrier: &Bound<'_, PyDateTime>,
-        zone: &Bound<'_, PyAny>,
-    ) -> PyResult<CalendarProbe> {
-        let Some(before) = offset_us(&utc_offset(carrier)?)? else {
-            return Ok((None, Candidates::One(wall)));
-        };
-        let method = zone
-            .getattr(pyo3::intern!(zone.py(), "fromutc"))
-            .map_err(crate::error_context::external)?;
-        let back = roundtrip_method(carrier, zone, before, &method)?;
-        let back = back.cast::<PyDateTime>()?;
-        let same_wall = &parts(back) == fields;
-        let first = Candidates::One(wall - i128::from(before) * 1000);
-        if same_wall && !back.get_fold() && builtin_fromutc(zone, &method) {
-            return Ok((Some((before, before)), first));
-        }
-
-        let opposite = builtin_with_fold(carrier, true)?;
-        let Some(after) = offset_us(&utc_offset(&opposite)?)? else {
-            return Ok((None, Candidates::One(wall)));
-        };
-        let first_valid = same_wall && offset_us(&utc_offset(back)?)? == Some(before);
-        let offsets = Some((before, after));
-        if first_valid && before == after {
-            return Ok((offsets, first));
-        }
-        let later = roundtrip_offset(&opposite, zone, after)?;
-        let later = later.cast::<PyDateTime>()?;
-        let second_valid =
-            &parts(later) == fields && offset_us(&utc_offset(later)?)? == Some(after);
-        let candidates =
-            custom_candidates_from_validity(wall, before, after, first_valid, second_valid)?;
-        Ok((offsets, candidates))
-    }
 }
 
 /// Keep short date movements on fields without adding work to ordinal-validated shifts.
@@ -183,22 +139,28 @@ pub(super) fn _pydt_shift<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let month = optional_field(month, FIELDS[1])?;
     let day = optional_field(day, FIELDS[2])?;
-    let mut f = parts(value);
+    shift(value, parts(value), month_delta.0, day_delta.0, month, day)
+}
+
+fn shift<'py>(
+    value: &Bound<'py, PyDateTime>,
+    source: [i64; 7],
+    month_delta: i64,
+    day_delta: i64,
+    month: Option<i64>,
+    day: Option<i64>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let mut f = source;
     let date = crate::calendar::move_date(
         [f[0], f[1], f[2]],
-        i128::from(month_delta.0),
-        i128::from(day_delta.0),
+        i128::from(month_delta),
+        i128::from(day_delta),
         month,
         day,
     )
     .map_err(crate::error_context::overflow)?;
-    if !(1..=9999).contains(&date[0]) {
-        return Err(crate::error_context::overflow(
-            "result is outside years 1 through 9999",
-        ));
-    }
     f[..3].copy_from_slice(&date);
-    selected_result(value, f)
+    result_from_fields::<true>(value, source, f, true)
 }
 
 /// Resolve an optional field once, before native calendar arithmetic.
@@ -220,9 +182,9 @@ fn optional_field(value: Option<FieldIndex>, role: Role) -> PyResult<Option<i64>
 }
 
 /// Resolve a stored name or integer selector; only None preserves the field.
-fn selector(value: Option<&Bound<'_, PyAny>>, weekday: bool) -> PyResult<i64> {
+fn selector(value: Option<&Bound<'_, PyAny>>, weekday: bool) -> PyResult<Option<i64>> {
     let Some(value) = value.filter(|v| !v.is_none()) else {
-        return Ok(-1);
+        return Ok(None);
     };
     let role = if weekday { WEEKDAY } else { FIELDS[1] };
     let name = role.parameter;
@@ -246,7 +208,7 @@ fn selector(value: Option<&Bound<'_, PyAny>>, weekday: bool) -> PyResult<i64> {
         return Err(crate::error_context::runtime("missing selector bounds"));
     };
     if (low..=high).contains(&n) {
-        Ok(n)
+        Ok(Some(n))
     } else {
         Err(crate::error_context::value_error(format!(
             "{name}={n} must be from {low} through {high}, inclusive; use None to retain it"
@@ -264,7 +226,8 @@ pub(super) fn _pydt_move<'py>(
     day: Option<FieldIndex>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let offset = offset.0;
-    let mut month = -1;
+    let source = parts(value);
+    let mut month = None;
     let mut months = 0;
     let mut days = 0;
     let overflow = || crate::error_context::overflow("Pydt calendar offset overflow");
@@ -284,22 +247,15 @@ pub(super) fn _pydt_move<'py>(
                     parameter: "month within quarter",
                     ..QUARTER_MONTH
                 },
-            )?
-            .unwrap_or(-1);
-            if part > 0 {
-                month = date_transform::quarter_month(i64::from(value.get_month()), part);
-            }
+            )?;
+            month = part.map(|part| date_transform::quarter_month(source[1], part));
         }
         2 => months = offset,
         3 => {
             days = offset.checked_mul(7).ok_or_else(overflow)?;
-            let target = selector(selection, true)?;
-            if target >= 0 {
+            if let Some(target) = selector(selection, true)? {
                 days = days
-                    .checked_add(date_transform::weekday_shift(
-                        _pydt_calendar(value, op::QUERY_WEEKDAY)?,
-                        target,
-                    ))
+                    .checked_add(date_transform::weekday_shift(weekday(&source), target))
                     .ok_or_else(overflow)?;
             }
         }
@@ -309,17 +265,12 @@ pub(super) fn _pydt_move<'py>(
         }
     }
     // All supplied selectors are already checked. An unchanged movement needs
-    // neither date-field work nor another shared shift call.
-    if months == 0 && days == 0 && month < 0 && day.is_none() {
+    // no calendar arithmetic.
+    if months == 0 && days == 0 && month.is_none() && day.is_none() {
         return Ok(value.clone().into_any());
     }
-    _pydt_shift(
-        value,
-        Integer(months),
-        Integer(days),
-        (month >= 0).then_some(FieldIndex(month)),
-        day,
-    )
+    let day = optional_field(day, FIELDS[2])?;
+    shift(value, source, months, days, month, day)
 }
 
 /// Set optional fields and clamp only a valid requested day to the target month.
@@ -338,7 +289,8 @@ pub(super) fn _pydt_adjust<'py>(
     second: Option<FieldIndex>,
     microsecond: Option<FieldIndex>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let mut fields = parts(value);
+    let source = parts(value);
+    let mut fields = source;
     let requested = [year, month, day, hour, minute, second, microsecond];
     for (index, value) in requested.into_iter().enumerate() {
         if let Some(number) = optional_field(value, FIELDS[index])? {
@@ -346,5 +298,5 @@ pub(super) fn _pydt_adjust<'py>(
         }
     }
     fields[2] = fields[2].min(crate::calendar::days_in_month(fields[0], fields[1]));
-    selected_result(value, fields)
+    result_from_fields::<true>(value, source, fields, true)
 }

@@ -565,7 +565,7 @@ pub(crate) fn datetime_operation_ticks(
             timestamp_ticks(value.as_any())?.nanos.rem_euclid(1000),
         )
     } else {
-        (crate::pydt::parts(value), 0)
+        (datetime_parts(value), 0)
     };
     let [year, month, day, hour, minute, second, microsecond] = fields;
     let days = crate::calendar::ordinal(year, month, day) - 719_163;
@@ -576,7 +576,7 @@ pub(crate) fn datetime_operation_ticks(
     if wall_clock {
         return Ok((local, false));
     }
-    match crate::epoch::offset_us(&crate::pydt::utc_offset(value)?)? {
+    match crate::epoch::offset_us(&crate::host_zone::utc_offset(value)?)? {
         Some(offset) => Ok((local - i128::from(offset) * 1000, true)),
         None => Ok((local, false)),
     }
@@ -1008,7 +1008,7 @@ pub(crate) fn apply_builtin_date_fields<'py>(
 }
 
 #[inline(always)]
-fn datetime_parts(dt: &Bound<'_, PyDateTime>) -> [i64; 7] {
+pub(crate) fn datetime_parts(dt: &Bound<'_, PyDateTime>) -> [i64; 7] {
     [
         i64::from(dt.get_year()),
         i64::from(dt.get_month()),
