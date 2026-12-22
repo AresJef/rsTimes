@@ -5,7 +5,7 @@ use super::create::build_selected;
 use super::epoch::from_us;
 use super::fields::parts;
 use super::inputs::Integer;
-use super::movement::{regional_target, result_from_fields, shifted_days};
+use super::movement::{regional_target, result_from_fields, shifted_days, stored_weekday};
 use crate::epoch::offset_us;
 use crate::error_context::{argument_text, period_error};
 use crate::host_zone::HostRegion;
@@ -275,14 +275,6 @@ fn calendar_boundary_matches(value: &Bound<'_, PyDateTime>, kind: Period, end: b
                 1
             }
     };
-    let weekday = || {
-        (crate::calendar::ordinal(
-            i64::from(value.get_year()),
-            i64::from(value.get_month()),
-            i64::from(value.get_day()),
-        ) - 1)
-            .rem_euclid(7)
-    };
     match kind {
         Period::Year => {
             value.get_month() == if end { 12 } else { 1 }
@@ -290,9 +282,9 @@ fn calendar_boundary_matches(value: &Bound<'_, PyDateTime>, kind: Period, end: b
         }
         Period::Quarter => (value.get_month() - 1) % 3 == if end { 2 } else { 0 } && month_edge(),
         Period::Month => month_edge(),
-        Period::Week => weekday() == if end { 6 } else { 0 },
+        Period::Week => stored_weekday(value) == if end { 6 } else { 0 },
         Period::NamedMonth(month) => i64::from(value.get_month()) == month && month_edge(),
-        Period::NamedWeekday(day) => weekday() == day,
+        Period::NamedWeekday(day) => stored_weekday(value) == day,
         _ => false,
     }
 }
@@ -300,12 +292,12 @@ fn calendar_boundary_matches(value: &Bound<'_, PyDateTime>, kind: Period, end: b
 /// Regional boundary probes keep their arrays and callback frame off ordinary queries.
 #[inline(never)]
 fn regional_is_boundary(value: &Bound<'_, PyDateTime>, end: bool, kind: Period) -> PyResult<bool> {
-    let source = parts(value);
-    if matches!(kind, Period::NamedWeekday(day) if weekday(&source) != day)
-        || matches!(kind, Period::NamedMonth(month) if source[1] != month)
+    if matches!(kind, Period::NamedWeekday(day) if stored_weekday(value) != day)
+        || matches!(kind, Period::NamedMonth(month) if i64::from(value.get_month()) != month)
     {
         return Ok(false);
     }
+    let source = parts(value);
     let Some(bounds) = scalar_bounds(source, kind, end)? else {
         return Ok(false);
     };
@@ -390,8 +382,8 @@ pub(super) fn _pydt_round<'py>(
     }
     // Read only the suffix that can change. Every parent clock field
     // contains an even number of child units, so ties need one field only.
-    let us = i64::from(value.get_microsecond());
-    let minute_us = || i64::from(value.get_second()) * 1_000_000 + us;
+    let us = || i64::from(value.get_microsecond());
+    let minute_us = || i64::from(value.get_second()) * 1_000_000 + us();
     let hour_us = || i64::from(value.get_minute()) * 60_000_000 + minute_us();
     let (factor, remainder) = match Period::parse(freq, true) {
         Ok(Period::Day) => (
@@ -400,8 +392,8 @@ pub(super) fn _pydt_round<'py>(
         ),
         Ok(Period::Tick(3_600_000_000_000)) => (3_600_000_000, hour_us()),
         Ok(Period::Tick(60_000_000_000)) => (60_000_000, minute_us()),
-        Ok(Period::Tick(1_000_000_000)) => (1_000_000, us),
-        Ok(Period::Tick(1_000_000)) => (1000, us % 1000),
+        Ok(Period::Tick(1_000_000_000)) => (1_000_000, us()),
+        Ok(Period::Tick(1_000_000)) => (1000, us() % 1000),
         Ok(Period::Tick(1 | 1000)) => return Ok(value.clone().into_any()),
         _ => {
             return Err(crate::error_context::value_error(
@@ -416,7 +408,7 @@ pub(super) fn _pydt_round<'py>(
     let mut fields = source;
     let up = round_up(remainder as u128, factor as u128, mode, || {
         let quotient = match factor {
-            1000 => us / 1000,
+            1000 => fields[6] / 1000,
             1_000_000 => fields[5],
             60_000_000 => fields[4],
             3_600_000_000 => fields[3],
@@ -470,9 +462,12 @@ pub(super) fn _pydt_fsp<'py>(
     if precision >= 6 {
         return Ok(value.clone().into_any());
     }
+    let factor = 10_i64.pow((6 - precision) as u32);
+    if i64::from(value.get_microsecond()) % factor == 0 {
+        return Ok(value.clone().into_any());
+    }
     let source = parts(value);
     let mut f = source;
-    let factor = 10_i64.pow((6 - precision) as u32);
     f[6] = f[6] / factor * factor;
     result_from_fields::<false>(value, source, f, false)
 }

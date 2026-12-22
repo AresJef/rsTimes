@@ -328,6 +328,25 @@ fn read_scalar_seconds(value: &Bound<'_, PyAny>) -> PyResult<ScalarSeconds> {
     {
         return Err(invalid());
     }
+    let integer_seconds = |integer: &Bound<'_, PyAny>| {
+        let py = integer.py();
+        // PyO3's i128 extraction calls PyNumber_Index even for exact ints.
+        // All supported timestamps fit i64 seconds (even their microseconds
+        // must fit i64). Widen before scaling to preserve checked arithmetic.
+        integer
+            .extract::<i64>()
+            .map(|seconds| ScalarSeconds::Integer(i128::from(seconds)))
+            .map_err(|err| {
+                if err.is_instance_of::<pyo3::exceptions::PyOverflowError>(py) {
+                    crate::error_context::overflow("timestamp outside years 1 through 9999")
+                } else {
+                    err
+                }
+            })
+    };
+    if value.is_exact_instance_of::<PyInt>() {
+        return integer_seconds(value);
+    }
     if crate::py_ffi::has_index(value) {
         let py = value.py();
         // SAFETY: value is live while attached. PyNumber_Index returns an owned
@@ -335,16 +354,7 @@ fn read_scalar_seconds(value: &Bound<'_, PyAny>) -> PyResult<ScalarSeconds> {
         let integer =
             unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyNumber_Index(value.as_ptr())) }
                 .map_err(crate::error_context::external)?;
-        return integer
-            .extract::<i128>()
-            .map(ScalarSeconds::Integer)
-            .map_err(|err| {
-                if err.is_instance_of::<pyo3::exceptions::PyOverflowError>(py) {
-                    crate::error_context::overflow("timestamp outside years 1 through 9999")
-                } else {
-                    err
-                }
-            });
+        return integer_seconds(&integer);
     }
     if let Ok(number) = value.cast::<pyo3::types::PyFloat>() {
         return Ok(ScalarSeconds::Float(number.value()));

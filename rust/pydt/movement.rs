@@ -1,6 +1,5 @@
 //! Calendar target selection and field movement.
 
-use super::calendar::weekday;
 use super::create::build_selected;
 use super::epoch::from_us;
 use super::fields::parts;
@@ -11,8 +10,8 @@ use crate::epoch::offset_us;
 use crate::host_zone::borrowed_timezone;
 use crate::host_zone::{HostRegion, ordinary_zone, utc_offset, wall_us};
 use pyo3::prelude::*;
-use pyo3::types::PyDateTime;
 use pyo3::types::PyTimeAccess;
+use pyo3::types::{PyDateAccess, PyDateTime};
 use rstimes_core::zone::regional;
 
 /// Build an exact Pydt through datetime's C API; child classes keep construction hooks.
@@ -139,10 +138,26 @@ pub(super) fn _pydt_shift<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let month = optional_field(month, FIELDS[1])?;
     let day = optional_field(day, FIELDS[2])?;
-    shift(value, parts(value), month_delta.0, day_delta.0, month, day)
+    shift(value, month_delta.0, day_delta.0, month, day)
 }
 
+// Keep the no-op decision in both public entries, outside the calendar frame.
+#[inline(always)]
 fn shift<'py>(
+    value: &Bound<'py, PyDateTime>,
+    month_delta: i64,
+    day_delta: i64,
+    month: Option<i64>,
+    day: Option<i64>,
+) -> PyResult<Bound<'py, PyAny>> {
+    // Both entry points have validated all supplied selectors.
+    if month_delta == 0 && day_delta == 0 && month.is_none() && day.is_none() {
+        return Ok(value.clone().into_any());
+    }
+    shift_date(value, parts(value), month_delta, day_delta, month, day)
+}
+
+fn shift_date<'py>(
     value: &Bound<'py, PyDateTime>,
     source: [i64; 7],
     month_delta: i64,
@@ -216,6 +231,16 @@ fn selector(value: Option<&Bound<'_, PyAny>>, weekday: bool) -> PyResult<Option<
     }
 }
 
+#[inline]
+pub(super) fn stored_weekday(value: &Bound<'_, PyDateTime>) -> i64 {
+    (crate::calendar::ordinal(
+        i64::from(value.get_year()),
+        i64::from(value.get_month()),
+        i64::from(value.get_day()),
+    ) - 1)
+        .rem_euclid(7)
+}
+
 /// Apply a year, quarter, month, week or day movement in one native operation.
 #[pyfunction(signature=(value, kind, offset, selection=None, day=None))]
 pub(super) fn _pydt_move<'py>(
@@ -226,7 +251,6 @@ pub(super) fn _pydt_move<'py>(
     day: Option<FieldIndex>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let offset = offset.0;
-    let source = parts(value);
     let mut month = None;
     let mut months = 0;
     let mut days = 0;
@@ -248,14 +272,15 @@ pub(super) fn _pydt_move<'py>(
                     ..QUARTER_MONTH
                 },
             )?;
-            month = part.map(|part| date_transform::quarter_month(source[1], part));
+            month =
+                part.map(|part| date_transform::quarter_month(i64::from(value.get_month()), part));
         }
         2 => months = offset,
         3 => {
             days = offset.checked_mul(7).ok_or_else(overflow)?;
             if let Some(target) = selector(selection, true)? {
                 days = days
-                    .checked_add(date_transform::weekday_shift(weekday(&source), target))
+                    .checked_add(date_transform::weekday_shift(stored_weekday(value), target))
                     .ok_or_else(overflow)?;
             }
         }
@@ -264,13 +289,8 @@ pub(super) fn _pydt_move<'py>(
             return Err(crate::error_context::runtime("unknown calendar movement"));
         }
     }
-    // All supplied selectors are already checked. An unchanged movement needs
-    // no calendar arithmetic.
-    if months == 0 && days == 0 && month.is_none() && day.is_none() {
-        return Ok(value.clone().into_any());
-    }
     let day = optional_field(day, FIELDS[2])?;
-    shift(value, source, months, days, month, day)
+    shift(value, months, days, month, day)
 }
 
 /// Set optional fields and clamp only a valid requested day to the target month.
@@ -289,9 +309,12 @@ pub(super) fn _pydt_adjust<'py>(
     second: Option<FieldIndex>,
     microsecond: Option<FieldIndex>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let requested = [year, month, day, hour, minute, second, microsecond];
+    if requested.iter().all(Option::is_none) {
+        return Ok(value.clone().into_any());
+    }
     let source = parts(value);
     let mut fields = source;
-    let requested = [year, month, day, hour, minute, second, microsecond];
     for (index, value) in requested.into_iter().enumerate() {
         if let Some(number) = optional_field(value, FIELDS[index])? {
             fields[index] = number;
