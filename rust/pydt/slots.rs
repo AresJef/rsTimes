@@ -1651,7 +1651,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
     method!(
         __sub__,
         0,
-        "__sub__($self, /, other)\n--\n\nSubtract a date, datetime, string, or datetime64, returning a datetime.timedelta.",
+        "__sub__($self, /, other)\n--\n\nSubtract a date-like value to get a timedelta, or a duration or calendar adjustment to get a Pydt.",
         1,
         |py, value: PyDateTime, other| arithmetic::binary(value, required(other)?, true)?,
         "arguments",

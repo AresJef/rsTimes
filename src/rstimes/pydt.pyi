@@ -2887,7 +2887,7 @@ class Pydt(datetime):
         """
         ...
 
-    def __add__(self, other: _dt.timedelta | Delta | relativedelta | np.timedelta64) -> Self:
+    def __add__(self, /, other: _dt.timedelta | Delta | relativedelta | np.timedelta64) -> Self:
         """Add a duration or calendar adjustment, returning the same Pydt subclass.
 
         Direct calls handle datetime.timedelta, dateutil.relativedelta
@@ -2928,7 +2928,7 @@ class Pydt(datetime):
         """
         ...
 
-    def __radd__(self, other: _TimedeltaT | Delta | relativedelta | np.timedelta64) -> Self:
+    def __radd__(self, /, other: _TimedeltaT | Delta | relativedelta | np.timedelta64) -> Self:
         """Add a left-hand duration or calendar adjustment (other + self), keeping this Pydt subclass.
 
         Direct calls handle datetime.timedelta, dateutil.relativedelta
@@ -2950,8 +2950,10 @@ class Pydt(datetime):
         ...
 
     @overload
-    def __sub__(self, other: _dt.datetime | _dt.date | str | np.datetime64) -> _dt.timedelta:
-        """Subtract a date, datetime, string, or datetime64, returning a datetime.timedelta.
+    def __sub__(self, /, other: _dt.datetime | _dt.date | str | np.datetime64) -> _dt.timedelta:
+        """Subtract a date-like value to get a timedelta, or a duration or calendar adjustment to get a Pydt.
+
+        Subtract a date, datetime, string, or datetime64, returning a datetime.timedelta.
 
         Follows standard Python datetime subtraction semantics: two datetimes
         sharing the same tzinfo object subtract wall-clock fields directly
@@ -2997,8 +2999,10 @@ class Pydt(datetime):
         ...
 
     @overload
-    def __sub__(self, other: _dt.timedelta | Delta | relativedelta | np.timedelta64) -> Self:
-        """Subtract a duration or calendar adjustment, returning the same Pydt subclass.
+    def __sub__(self, /, other: _dt.timedelta | Delta | relativedelta | np.timedelta64) -> Self:
+        """Subtract a date-like value to get a timedelta, or a duration or calendar adjustment to get a Pydt.
+
+        Subtract a duration or calendar adjustment, returning the same Pydt subclass.
 
         Direct calls handle datetime.timedelta, dateutil.relativedelta
         (delegated to dateutil), and NumPy timedelta64. Passing a Delta
