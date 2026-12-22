@@ -129,7 +129,17 @@ fn strict_ascii_integer(bytes: &[u8]) -> Option<i64> {
     }
     // Even eighteen nines fit a signed word.
     let mut value = 0_i64;
-    for &byte in digits {
+    let input = Bytes(digits);
+    let mut pos = 0;
+    while pos + 4 <= digits.len() {
+        let chunk = input.number(pos, 4, 0, 9999);
+        if chunk < 0 {
+            return None;
+        }
+        value = value * 10_000 + i64::from(chunk);
+        pos += 4;
+    }
+    for &byte in &digits[pos..] {
         let digit = byte.wrapping_sub(b'0');
         if digit >= 10 {
             return None;

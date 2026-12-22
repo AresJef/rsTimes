@@ -54,6 +54,18 @@ impl Unit {
                 Self::Nanosecond => nanos,
             });
         }
+        if self == Self::Microsecond
+            && let Ok(high) = i64::try_from(nanos >> 10)
+            && let Some(correction) = high
+                .checked_mul(24)
+                .and_then(|value| value.checked_add((nanos & 1023) as i64))
+        {
+            // n = 1024*high + low = 1000*high + (24*high + low).
+            // This exact floor identity also holds for negative n. Ordinary
+            // wide calendar outputs need only one constant native division;
+            // failed intermediate checks retain the original full-width path.
+            return i128::from(high) + i128::from(correction.div_euclid(1000));
+        }
         nanos.div_euclid(self.nanos())
     }
     /// NumPy/pandas spelling for this resolution.

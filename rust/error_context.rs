@@ -11,6 +11,7 @@ use pyo3::exceptions::{
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
+use pyo3::types::PyString;
 
 static HELPERS: PyOnceLock<[Py<PyAny>; 7]> = PyOnceLock::new();
 
@@ -402,12 +403,25 @@ pub(crate) fn argument_text<'a>(
 }
 
 #[cold]
-pub(crate) fn unicode_preview(text: &Bound<'_, pyo3::types::PyString>) -> PyResult<String> {
+pub(crate) fn unicode_preview(text: &Bound<'_, PyString>) -> PyResult<String> {
+    preview_string(text)?.extract()
+}
+
+#[cold]
+fn preview_string<'py>(text: &Bound<'py, PyString>) -> PyResult<Bound<'py, PyString>> {
     use crate::parser::text::{CharacterRead, TextView, unicode};
     let py = text.py();
     let view = TextView::new(text);
-    let fragment = unicode(py, &CharacterRead::range(&view, 0, view.len().min(96)))?;
-    helper(py, 5)?.call1((fragment, view.len()))?.extract()
+    let fragment;
+    let bounded = if view.len() <= 96 && text.is_exact_instance_of::<PyString>() {
+        text
+    } else {
+        fragment = unicode(py, &CharacterRead::range(&view, 0, view.len().min(96)))?;
+        &fragment
+    };
+    Ok(helper(py, 5)?
+        .call1((bounded, view.len()))?
+        .cast_into::<PyString>()?)
 }
 
 /// Supply a bounded builtin fragment even when the source overrides display hooks.
@@ -422,7 +436,7 @@ pub(crate) fn unicode_argument(
     if fast_critical(py, &error) {
         return error;
     }
-    match unicode_preview(text).and_then(|preview| {
+    match preview_string(text).and_then(|preview| {
         helper(py, 2)?.call1((error.value(py), entry, parameter, py.None(), true, preview))
     }) {
         Ok(value) => PyErr::from_value(value),

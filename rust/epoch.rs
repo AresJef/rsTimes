@@ -729,7 +729,9 @@ fn parse_to_epoch(
     };
     // Ignoring UTC leaves the same wall coordinate. All other zones and
     // subclasses retain read()'s full callback and zone-identity contract.
-    if let Ok(date) = dtobj.cast_exact::<PyDateTime>()
+    // SAFETY: dtobj owns a live reference throughout the attached type check.
+    if unsafe { ffi::Py_TYPE(dtobj.as_ptr()) } == crate::interop::datetime_type_ptr(dtobj.py())?
+        && let Ok(date) = dtobj.cast_exact::<PyDateTime>()
         && let Some(zone) = date.get_tzinfo()
         && zone.as_ptr() == PyTzInfo::utc(dtobj.py())?.as_ptr()
     {
@@ -869,11 +871,10 @@ fn unix_milliseconds<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAn
         .map_err(|_| type_error("value must be a datetime"))?;
     let utc = PyTzInfo::utc(py)?;
     let exact = value.is_exact_instance_of::<PyDateTime>();
-    let zone = date.get_tzinfo();
-    if exact
-        && zone
-            .as_ref()
-            .is_some_and(|zone| zone.as_ptr() == utc.as_ptr())
+    let zone = exact.then(|| date.get_tzinfo()).flatten();
+    if zone
+        .as_ref()
+        .is_some_and(|zone| zone.as_ptr() == utc.as_ptr())
     {
         return Ok(PyInt::new(py, wall_us(date).div_euclid(1000)).into_any());
     }
@@ -883,8 +884,7 @@ fn unix_milliseconds<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAn
     if offset.is_none() {
         return Err(value_error("value must be timezone-aware"));
     }
-    if exact
-        && let Some(zone) = zone
+    if let Some(zone) = zone
         && (crate::date_input::standard_fixed(&zone) || crate::pydt::is_exact_zoneinfo(&zone))
         && let Ok(delta) = offset.cast_exact::<PyDelta>()
         && let Some(us) = native_offset_us(delta)?
@@ -900,13 +900,26 @@ fn unix_milliseconds<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAn
     // before the outer argument context sees it.
     let callbacks = || {
         let converted = value.call_method1(intern!(py, "astimezone"), (utc,))?;
-        let epoch = crate::interop::new_datetime_with_fold(
-            py,
-            [1970, 1, 1, 0, 0, 0, 0],
-            Some(utc.as_any()),
-            0,
-        )?;
-        let delta = converted.sub(epoch)?;
+        // PyO3 restricts this extension to its initializing interpreter.
+        // Only the builtin UTC epoch can be published, never a callback result.
+        static EPOCH: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
+        let epoch = crate::python_cache::get_or_prepare(&EPOCH, py, || {
+            crate::interop::new_datetime_with_fold(
+                py,
+                [1970, 1, 1, 0, 0, 0, 0],
+                Some(utc.as_any()),
+                0,
+            )
+            .map(Bound::unbind)
+        })?;
+        let delta = converted.sub(epoch.bind(py))?;
+        if delta.is_exact_instance_of::<PyDelta>() {
+            let duration = delta.cast_exact::<PyDelta>()?;
+            let seconds =
+                i64::from(duration.get_days()) * 86_400 + i64::from(duration.get_seconds());
+            let millis = seconds * 1000 + i64::from(duration.get_microseconds() / 1000);
+            return Ok(PyInt::new(py, millis).into_any());
+        }
         let days = delta.getattr(intern!(py, "days"))?.mul(86_400)?;
         let seconds = days.add(delta.getattr(intern!(py, "seconds"))?)?;
         let millis = seconds.mul(1000)?;

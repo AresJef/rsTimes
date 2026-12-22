@@ -203,3 +203,25 @@ def test_root_signature_and_documentation(function):
     declaration = next(node for node in ast.parse(stub.read_text()).body
                        if isinstance(node, ast.FunctionDef) and node.name == function.__name__)
     assert inspect.getdoc(function) == ast.get_docstring(declaration)
+
+
+def test_epoch_identity_reentry_and_timedelta_subclass():
+    epochs = []
+
+    class Difference(timedelta):
+        @property
+        def days(self):
+            return 2
+
+    class Date(datetime):
+        def __sub__(self, other):
+            epochs.append(other)
+            if len(epochs) == 1:
+                assert to_unix_ms(self) == 172_800_000
+                return timedelta(days=-2, microseconds=-1)
+            return Difference()
+
+    assert to_unix_ms(Date(1970, 1, 1, tzinfo=UTC)) == -172_800_001
+    assert len(epochs) == 2
+    assert epochs[0] is epochs[1]
+    assert type(epochs[0]) is datetime and epochs[0] == EPOCH
