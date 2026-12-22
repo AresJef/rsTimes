@@ -99,63 +99,6 @@ class Pydt(_PydtBase):
         except Exception as error:
             _raise_argument_context(error, 'Pydt.today', 'arguments', None)
 
-    @classmethod
-    def combine(cls, date=None, time=None, tz=None):
-        """Combine date and clock fields into a Pydt; omitted parts default to today and midnight."""
-        try:
-            if date is None:
-                date = _date.today()
-            elif not issubclass(type(date), _date):
-                date = _parse(date)
-            if time is None:
-                if cls is Pydt:
-                    return _pydt_copy_date(cls, date, _timezone(tz))
-                time = _time()
-            elif type(time) is datetime or issubclass(type(time), datetime):
-                if cls is Pydt:
-                    if tz is not None:
-                        return _pydt_combine(cls, date, time, _timezone(tz))
-                    result = _pydt_combine(cls, date, time)
-                    if result is not None:
-                        return result
-                    source = _pydt_stored_timezone(time)
-                    zone = _timezone(source)
-                    return _pydt_combine(cls, date, time, zone, zone is not source)
-                if tz is None:
-                    source = _pydt_stored_timezone(time)
-                    zone = _timezone(source)
-                    if zone is not source and _pydt_calendar_date(date) == _pydt_calendar_date(time):
-                        selected_fold = _pydt_copy_fold(time, zone)
-                        time = _pydt_clock(time)
-                        time = _time.replace(time, tzinfo=zone, fold=selected_fold)
-                    else:
-                        time = _pydt_clock(time)
-                else:
-                    time = _pydt_clock(time)
-            elif not issubclass(type(time), _time):
-                time = _parse(time, default=datetime(1970, 1, 1), ignoretz=False).timetz()
-            if cls is Pydt:
-                if tz is None:
-                    result = _pydt_combine(cls, date, time)
-                    if result is not None:
-                        return result
-                    zone = _timezone(_time.tzinfo.__get__(time))
-                else:
-                    zone = _timezone(tz)
-                return _pydt_combine(cls, date, time, zone)
-            zone = _timezone(tz if tz is not None else _time.tzinfo.__get__(time))
-            year = _date.year.__get__(date)
-            if year in (1, 1970, 1972):
-                year, month, day = _pydt_calendar_date(date)
-            else:
-                month, day = (_date.month.__get__(date), _date.day.__get__(date))
-            try:
-                return cls(year, month, day, _time.hour.__get__(time), _time.minute.__get__(time), _time.second.__get__(time), _time.microsecond.__get__(time), zone, fold=_time.fold.__get__(time))
-            except Exception as error:
-                raise _external_error(error)
-        except Exception as error:
-            _raise_argument_context(error, 'Pydt.combine', 'arguments', None)
-
     def replace(
         self,
         year: SupportsIndex | None=None,
@@ -276,6 +219,68 @@ class Pydt(_PydtBase):
         except Exception as error:
             _raise_argument_context(error, 'Pydt.__setstate__', 'arguments', None)
 
+
+def _combine(cls, date=None, time=None, tz=None):
+    """Combine date and clock fields into a Pydt; omitted parts default to today and midnight."""
+    try:
+        if date is None:
+            date = _date.today()
+        elif not issubclass(type(date), _date):
+            date = _parse(date)
+        if time is None:
+            if cls is Pydt:
+                return _pydt_copy_date(cls, date, _timezone(tz))
+            time = _time()
+        elif type(time) is datetime or issubclass(type(time), datetime):
+            if cls is Pydt:
+                if tz is not None:
+                    return _pydt_combine(cls, date, time, _timezone(tz))
+                result = _pydt_combine(cls, date, time)
+                if result is not None:
+                    return result
+                source = _pydt_stored_timezone(time)
+                zone = _timezone(source)
+                return _pydt_combine(cls, date, time, zone, zone is not source)
+            if tz is None:
+                source = _pydt_stored_timezone(time)
+                zone = _timezone(source)
+                if zone is not source and _pydt_calendar_date(date) == _pydt_calendar_date(time):
+                    selected_fold = _pydt_copy_fold(time, zone)
+                    time = _pydt_clock(time)
+                    time = _time.replace(time, tzinfo=zone, fold=selected_fold)
+                else:
+                    time = _pydt_clock(time)
+            else:
+                time = _pydt_clock(time)
+        elif not issubclass(type(time), _time):
+            time = _parse(time, default=datetime(1970, 1, 1), ignoretz=False).timetz()
+        if cls is Pydt:
+            if tz is None:
+                result = _pydt_combine(cls, date, time)
+                if result is not None:
+                    return result
+                zone = _timezone(_time.tzinfo.__get__(time))
+            else:
+                zone = _timezone(tz)
+            return _pydt_combine(cls, date, time, zone)
+        zone = _timezone(tz if tz is not None else _time.tzinfo.__get__(time))
+        year = _date.year.__get__(date)
+        if year in (1, 1970, 1972):
+            year, month, day = _pydt_calendar_date(date)
+        else:
+            month, day = (_date.month.__get__(date), _date.day.__get__(date))
+        try:
+            return cls(year, month, day, _time.hour.__get__(time), _time.minute.__get__(time), _time.second.__get__(time), _time.microsecond.__get__(time), zone, fold=_time.fold.__get__(time))
+        except Exception as error:
+            raise _external_error(error)
+    except Exception as error:
+        _raise_argument_context(error, 'Pydt.combine', 'arguments', None)
+
+# Pydt accepts tz where datetime.combine accepts tzinfo. Bind the
+# classmethod at runtime and keep the public signature in pydt.pyi.
+_combine.__name__ = "combine"
+_combine.__qualname__ = "Pydt.combine"
+setattr(Pydt, "combine", classmethod(_combine))
 
 _DEFAULT_PYDT_NEW = Pydt.__new__
 _DEFAULT_PYDT_REDUCE = Pydt.__reduce__
