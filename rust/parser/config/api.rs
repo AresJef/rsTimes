@@ -1,6 +1,6 @@
 //! Python methods for reading and editing parser configurations.
 
-use super::ZoneMap;
+use super::ZoneRegistry;
 use super::edit::{
     add, checked_code, display, edit_error, remove, replace, tz_seconds, validate_token_type,
 };
@@ -12,10 +12,10 @@ use super::{
 use crate::error_context;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple, PyType};
-use rstimes_core::parser::rules::defaults;
+use rstimes_core::parser::rules::RuleOwners;
 use std::sync::Arc;
 #[cfg(Py_GIL_DISABLED)]
-use std::sync::atomic::AtomicPtr;
+use std::sync::OnceLock;
 
 // Expand the shared namespace methods before PyO3 registers the whole impl.
 macro_rules! config_methods {
@@ -226,13 +226,13 @@ config_methods! {
         let yearfirst = yearfirst.map_or(Ok(true), |value| ordering_flag(value, "Configs", "yearfirst"))?;
         let dayfirst = dayfirst.map_or(Ok(false), |value| ordering_flag(value, "Configs", "dayfirst"))?;
         Ok(Self {
-            owners: defaults().clone(),
+            owners: RuleOwners::default(),
             cache: new_display_cache(),
             #[cfg(Py_GIL_DISABLED)]
-            editor: Arc::new(AtomicPtr::new(std::ptr::null_mut())),
+            editor: OnceLock::new(),
             yearfirst,
             dayfirst,
-            zones: Arc::new(ZoneMap::new()),
+            zones: None,
         })
     }
     /// Leave an already constructed Configs instance unchanged.
@@ -463,7 +463,7 @@ config_methods! {
         let _edit = edit(slf, "Configs.clear_settings")?;
         let incoming = empty_owners();
         let cache = new_display_cache();
-        let zones = Arc::new(ZoneMap::new());
+        let zones = None;
         let retired = {
             let mut cfg = write(slf)?;
             (
@@ -485,9 +485,9 @@ config_methods! {
     ///     True after default rules are restored.
     fn reset_settings(slf: &Bound<'_, Self>) -> PyResult<bool> {
         let _edit = edit(slf, "Configs.reset_settings")?;
-        let incoming = std::array::from_fn(|i| defaults()[i].clone());
+        let incoming = RuleOwners::default();
         let cache = new_display_cache();
-        let zones = Arc::new(ZoneMap::new());
+        let zones = None;
         let retired = {
             let mut cfg = write(slf)?;
             (
@@ -514,7 +514,7 @@ config_methods! {
     #[getter]
     fn tzone<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PySet>> {
         let zones = read(slf)?.zones.clone();
-        zones::names(slf.py(), &zones)
+        zones::names(slf.py(), zones.as_deref())
     }
 
     /// Register a case-sensitive IANA ZoneInfo key and return True.
@@ -548,7 +548,7 @@ config_methods! {
             let token = zone.key.chars().map(u32::from).collect();
             let retired = {
                 let mut cfg = write(slf)?;
-                Arc::make_mut(&mut cfg.zones).insert(token, zone)
+                Arc::make_mut(cfg.zones.get_or_insert_with(Arc::default)).insert(token, zone)
             };
             drop(retired);
             Ok(true)
@@ -576,7 +576,7 @@ config_methods! {
         let _edit = edit(slf, "Configs.del_tzone")?;
         let result: PyResult<bool> = (|| {
             let token = zones::token(key)?;
-            let retired = Arc::make_mut(&mut write(slf)?.zones).remove(&token);
+            let retired = ZoneRegistry::remove(&mut write(slf)?.zones, &token);
             let existed = retired.is_some();
             drop(retired);
             Ok(existed)
@@ -612,7 +612,7 @@ config_methods! {
     fn set_tzone(slf: &Bound<'_, Self>, keys: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
         let _edit = edit(slf, "Configs.set_tzone")?;
         let result: PyResult<bool> = (|| {
-            let incoming = Arc::new(zones::from_set(keys, false)?);
+            let incoming = zones::from_set(keys, false)?.shared();
             let retired = std::mem::replace(&mut write(slf)?.zones, incoming);
             drop(retired);
             Ok(true)
@@ -794,7 +794,7 @@ fn source_error(py: Python<'_>, name: &str, error: PyErr) -> PyErr {
 }
 
 fn import_table(
-    owners: &mut [rstimes_core::parser::rules::Namespace; 8],
+    owners: &mut RuleOwners,
     info: &Bound<'_, PyAny>,
     index: usize,
     name: &str,
@@ -821,64 +821,71 @@ fn import_table(
         ));
     }
 
-    let incoming =
+    let entries =
         prepare_table(&value, index).map_err(|error| source_error(info.py(), name, error))?;
-    let entries = if index < 3 {
-        edit::set_entries(&incoming)?
-    } else {
-        edit::dict_entries(incoming.cast::<PyDict>()?)
-    };
     edit::import_namespace(info.py(), owners, index, entries).map_err(|error| {
         error_context::argument(info.py(), error, "", &format!("info.{name}"), &value)
-    })?;
-    Ok(())
+    })
 }
 
-fn prepare_table<'py>(value: &Bound<'py, PyAny>, index: usize) -> PyResult<Bound<'py, PyAny>> {
+/// Collect an entire source table before normalization or numeric callbacks.
+/// Replacing an exact spelling preserves its original position among aliases.
+fn prepare_table(value: &Bound<'_, PyAny>, index: usize) -> PyResult<edit::NamespaceEntries> {
     let py = value.py();
-    if index < 3 {
-        let output = PySet::empty(py)?;
-        for token in value.try_iter()? {
-            output.add(stored_word(token?)?)?;
+    let mut positions = std::collections::HashMap::new();
+    let mut entries = edit::NamespaceEntries::new();
+    let mut collect = |token: Py<PyAny>, number: Option<Py<PyAny>>| -> PyResult<()> {
+        let word = token.bind(py);
+        if word.is_instance_of::<PyString>() {
+            match positions.entry(edit::encode(word)?) {
+                std::collections::hash_map::Entry::Occupied(position) => {
+                    let slot: usize = *position.get();
+                    entries[slot].1 = number;
+                    return Ok(());
+                }
+                std::collections::hash_map::Entry::Vacant(position) => {
+                    position.insert(entries.len());
+                }
+            }
+        } else {
+            // Unhashable elements abort iteration here. Hashable non-strings
+            // remain in order for ensure_token after the iterator finishes.
+            word.hash()?;
         }
-        return Ok(output.into_any());
-    }
-
-    let output = PyDict::new(py);
-    if index == 3 {
-        // dict(source) keeps the source subclass's real mapping protocol.
-        let copy = py
-            .get_type::<PyDict>()
-            .call1((value,))?
-            .cast_into::<PyDict>()?;
-        for (token, number) in copy.iter() {
-            output.set_item(stored_word(token)?, number)?;
+        entries.push((token, number));
+        Ok(())
+    };
+    if index < 3 {
+        for token in value.try_iter()? {
+            collect(token?.unbind(), None)?;
+        }
+    } else if index == 3 {
+        let copy;
+        let mapping = if let Ok(mapping) = value.cast_exact::<PyDict>() {
+            mapping
+        } else {
+            copy = py
+                .get_type::<PyDict>()
+                .call1((value,))?
+                .cast_into::<PyDict>()?;
+            &copy
+        };
+        for (token, number) in edit::dict_entries(mapping) {
+            collect(token, number)?;
         }
     } else {
         let offset = usize::from(index == 4);
         for (row_index, row) in value.try_iter()?.enumerate() {
             let row = row?;
-            let number = row_index + offset;
+            let number = (row_index + offset).into_pyobject(py)?.into_any();
             if row.is_instance_of::<PyString>() {
-                output.set_item(stored_word(row)?, number)?;
+                collect(row.unbind(), Some(number.unbind()))?;
             } else {
                 for token in row.try_iter()? {
-                    output.set_item(stored_word(token?)?, number)?;
+                    collect(token?.unbind(), Some(number.clone().unbind()))?;
                 }
             }
         }
     }
-    Ok(output.into_any())
-}
-
-fn stored_word(token: Bound<'_, PyAny>) -> PyResult<Bound<'_, PyAny>> {
-    if token.is_instance_of::<PyString>() && !token.is_exact_instance_of::<PyString>() {
-        token
-            .py()
-            .get_type::<PyString>()
-            .getattr("__str__")?
-            .call1((&token,))
-    } else {
-        Ok(token)
-    }
+    Ok(entries)
 }

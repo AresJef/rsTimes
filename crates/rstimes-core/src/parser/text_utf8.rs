@@ -11,6 +11,45 @@ fn ascii_four(word: u32) -> Option<i32> {
     Some(((pairs & 0xffff) * 100 + (pairs >> 16)) as i32)
 }
 
+/// Borrowed u32 storage, one element per Unicode code point.
+#[derive(Clone, Copy)]
+pub struct CodepointSlice<'a>(pub &'a [u32], pub UnicodeVersion);
+impl CharacterRead for CodepointSlice<'_> {
+    fn unicode(&self) -> UnicodeVersion {
+        self.1
+    }
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn get(&self, index: usize) -> u32 {
+        self.0.get(index).copied().unwrap_or_default()
+    }
+    fn truncate(&mut self, end: usize) {
+        self.0 = &self.0[..end.min(self.len())];
+    }
+}
+
+/// Borrowed u8 storage, one element per Unicode code point.
+#[derive(Clone, Copy)]
+pub struct ByteView<'a>(pub &'a [u8], pub UnicodeVersion);
+impl CharacterRead for ByteView<'_> {
+    fn unicode(&self) -> UnicodeVersion {
+        self.1
+    }
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn get(&self, index: usize) -> u32 {
+        self.0.get(index).copied().unwrap_or_default().into()
+    }
+    fn truncate(&mut self, end: usize) {
+        self.0 = &self.0[..end.min(self.len())];
+    }
+    fn byte_slice(&self) -> Option<&[u8]> {
+        Some(self.0)
+    }
+}
+
 /// Static character access for the one grammar. Indices are Unicode code
 /// points; one-byte storage exposes the existing ASCII numeric shortcuts.
 pub trait CharacterRead {
@@ -414,7 +453,7 @@ pub fn tokenize(input: &impl CharacterRead, pos: usize) -> Tokens {
 }
 
 /// Reuse only native storage for this call; no source reference survives a fill.
-pub(super) fn tokenize_into(input: &impl CharacterRead, mut pos: usize, tokens: &mut Tokens) {
+pub fn tokenize_into(input: &impl CharacterRead, mut pos: usize, tokens: &mut Tokens) {
     tokens.arena.clear();
     tokens.ranges.clear();
     tokens.region_candidate = false;
@@ -594,6 +633,59 @@ pub(super) fn tokenize_into(input: &impl CharacterRead, mut pos: usize, tokens: 
 #[cfg(test)]
 mod storage_tests {
     use super::*;
+
+    #[test]
+    fn latin1_views_agree_for_every_host_version() {
+        fn check(view: &impl CharacterRead, expected: &impl CharacterRead) {
+            assert_eq!(view.len(), expected.len());
+            for i in 0..view.len() {
+                let point = view.get(i);
+                assert_eq!(point, expected.get(i));
+                assert_eq!(view.unicode().alpha(point), expected.unicode().alpha(point));
+                assert_eq!(
+                    view.unicode().decimal(point),
+                    expected.unicode().decimal(point)
+                );
+                assert_eq!(
+                    view.fractional_digits(i, 4),
+                    expected.fractional_digits(i, 4)
+                );
+                assert_eq!(view.number(i, 4, 0, 9999), expected.number(i, 4, 0, 9999));
+            }
+            let actual = tokenize(view, 0);
+            let reference = tokenize(expected, 0);
+            assert_eq!(actual.len(), reference.len());
+            for i in 0..actual.len() {
+                assert_eq!(actual.get(i), reference.get(i));
+                assert_eq!(actual.kind(i), reference.kind(i));
+            }
+        }
+        let bytes: Vec<_> = (0u8..=255).collect();
+        let points: Vec<_> = bytes.iter().copied().map(u32::from).collect();
+        let text: String = bytes.iter().copied().map(char::from).collect();
+        for version in [
+            UnicodeVersion::V15_1,
+            UnicodeVersion::V16_0,
+            UnicodeVersion::V17_0,
+        ] {
+            let mut scratch = Vec::new();
+            let utf8 = Utf8View::new(&text, &mut scratch, version);
+            let mut latin = ByteView(&bytes, version);
+            let mut wide = CodepointSlice(&points, version);
+            check(&latin, &utf8);
+            check(&wide, &utf8);
+            assert!(!space(latin.get(0x85)) && !space(latin.get(0xa0)));
+            for i in [0xb2, 0xb3, 0xb9] {
+                assert!(!digit(latin.get(i)));
+            }
+            latin.truncate(128);
+            wide.truncate(128);
+            assert_eq!(latin.byte_slice(), Some(&bytes[..128]));
+            assert_eq!(latin.get(128), 0);
+            assert_eq!(wide.get(usize::MAX), 0);
+            check(&latin, &wide);
+        }
+    }
 
     #[test]
     fn normalized_kinds_match_the_full_reader_after_splits() {

@@ -3,8 +3,9 @@ use super::text::TextView;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{PySet, PyString};
+use rstimes_core::parser::rules::{PrefixIndex, RegionSummary};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Construct one checked builtin datetime; user constructors are called later.
 fn datetime<'py>(
@@ -60,7 +61,73 @@ pub(crate) struct RegisteredZone {
     pub(crate) fixed_offset_us: Option<i64>,
 }
 
-pub(super) type ZoneMap = HashMap<Vec<u32>, Arc<RegisteredZone>>;
+#[derive(Default)]
+pub(super) struct ZoneRegistry {
+    entries: HashMap<Vec<u32>, Arc<RegisteredZone>>,
+    summary: RegionSummary,
+    prefix: OnceLock<PrefixIndex>,
+}
+
+impl Clone for ZoneRegistry {
+    fn clone(&self) -> Self {
+        Self {
+            entries: self.entries.clone(),
+            summary: self.summary.clone(),
+            prefix: OnceLock::new(),
+        }
+    }
+}
+
+impl ZoneRegistry {
+    pub(super) fn shared(self) -> Option<Arc<Self>> {
+        (!self.entries.is_empty()).then(|| Arc::new(self))
+    }
+    pub(super) fn iter(&self) -> impl Iterator<Item = (&Vec<u32>, &Arc<RegisteredZone>)> {
+        self.entries.iter()
+    }
+    pub(super) fn may_match_region(&self, token: &[u32]) -> bool {
+        self.summary.may_match_region(token)
+    }
+    pub(super) fn get(&self, token: &[u32]) -> Option<&Arc<RegisteredZone>> {
+        if !self.may_match_region(token) {
+            return None;
+        }
+        self.entries.get(token)
+    }
+    pub(super) fn longest(&self, input: &[u32]) -> Option<(Arc<RegisteredZone>, usize)> {
+        self.prefix
+            .get_or_init(|| PrefixIndex::new(&self.entries))
+            .region(&self.entries, input)
+    }
+    pub(super) fn insert(
+        &mut self,
+        token: Vec<u32>,
+        zone: Arc<RegisteredZone>,
+    ) -> Option<Arc<RegisteredZone>> {
+        self.prefix.take();
+        self.summary.include(&token);
+        self.entries.insert(token, zone)
+    }
+    pub(super) fn remove(
+        registry: &mut Option<Arc<Self>>,
+        token: &[u32],
+    ) -> Option<Arc<RegisteredZone>> {
+        let zones = registry.as_mut()?;
+        zones.get(token)?;
+        let zones = Arc::make_mut(zones);
+        let retired = zones.entries.remove(token);
+        if zones.entries.is_empty() {
+            *registry = None;
+        } else {
+            zones.prefix.take();
+            zones.summary = RegionSummary::default();
+            for key in zones.entries.keys() {
+                zones.summary.include(key);
+            }
+        }
+        retired
+    }
+}
 
 /// Validate serialized keys even when the receiving machine lacks zoneinfo.
 fn key_text(value: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -149,8 +216,11 @@ fn load_key(py: Python<'_>, key: String, restoring: bool) -> PyResult<Arc<Regist
     }))
 }
 
-pub(super) fn from_set(value: Option<&Bound<'_, PyAny>>, restoring: bool) -> PyResult<ZoneMap> {
-    let mut result = ZoneMap::new();
+pub(super) fn from_set(
+    value: Option<&Bound<'_, PyAny>>,
+    restoring: bool,
+) -> PyResult<ZoneRegistry> {
+    let mut result = ZoneRegistry::default();
     if let Some(value) = value.filter(|v| !v.is_none()) {
         let values = value.cast::<PySet>()?;
         // Validate all names before ZoneInfo can re-enter Python and mutate
@@ -167,8 +237,14 @@ pub(super) fn from_set(value: Option<&Bound<'_, PyAny>>, restoring: bool) -> PyR
     Ok(result)
 }
 
-pub(super) fn names<'py>(py: Python<'py>, zones: &ZoneMap) -> PyResult<Bound<'py, PySet>> {
-    PySet::new(py, zones.values().map(|zone| zone.key.as_str()))
+pub(super) fn names<'py>(
+    py: Python<'py>,
+    zones: Option<&ZoneRegistry>,
+) -> PyResult<Bound<'py, PySet>> {
+    let Some(zones) = zones else {
+        return PySet::empty(py);
+    };
+    PySet::new(py, zones.entries.values().map(|zone| zone.key.as_str()))
 }
 
 pub(super) fn token(value: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> {
@@ -177,4 +253,37 @@ pub(super) fn token(value: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> {
         .map_err(|_| crate::error_context::type_error("A time zone name must be a string."))?;
     let view = TextView::new(key);
     Ok(view.range(0, view.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_deletion_neither_allocates_nor_detaches() {
+        let mut registry = None;
+        assert!(ZoneRegistry::remove(&mut registry, &[65]).is_none());
+        assert!(registry.is_none());
+
+        let mut zones = ZoneRegistry::default();
+        zones.insert(
+            vec![65],
+            Arc::new(RegisteredZone {
+                key: "A".to_owned(),
+                object: None,
+                fixed_offset_us: None,
+            }),
+        );
+        let saved = Arc::new(zones);
+        registry = Some(saved.clone());
+        assert!(ZoneRegistry::remove(&mut registry, &[66]).is_none());
+        assert!(
+            registry
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, &saved))
+        );
+        assert!(ZoneRegistry::remove(&mut registry, &[65]).is_some());
+        assert!(registry.is_none());
+        assert!(saved.get(&[65]).is_some());
+    }
 }
