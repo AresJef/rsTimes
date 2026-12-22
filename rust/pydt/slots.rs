@@ -521,7 +521,7 @@ pub(crate) fn properties() -> ffi::PyType_Slot {
         pfunc: (&raw mut PROPERTIES).cast(),
     }
 }
-static mut METHODS: [ffi::PyMethodDef; 93] = [
+static mut METHODS: [ffi::PyMethodDef; 96] = [
     simple!(
         isoyear,
         0,
@@ -1627,6 +1627,33 @@ static mut METHODS: [ffi::PyMethodDef; 93] = [
             named(py, "milliseconds", integer(milliseconds))?,
             named(py, "microseconds", integer(microseconds))?
         )?,
+        "arguments",
+        None
+    ),
+    method!(
+        __add__,
+        0,
+        "__add__($self, /, other)\n--\n\nAdd a duration or calendar adjustment, returning the same Pydt subclass.",
+        1,
+        |py, value: PyDateTime, other| arithmetic::binary(value, required(other)?, false)?,
+        "arguments",
+        None
+    ),
+    method!(
+        __radd__,
+        0,
+        "__radd__($self, /, other)\n--\n\nAdd a left-hand duration or calendar adjustment (other + self), keeping this Pydt subclass.",
+        1,
+        |py, value: PyDateTime, other| arithmetic::binary(value, required(other)?, false)?,
+        "arguments",
+        None
+    ),
+    method!(
+        __sub__,
+        0,
+        "__sub__($self, /, other)\n--\n\nSubtract a date, datetime, string, or datetime64, returning a datetime.timedelta.",
+        1,
+        |py, value: PyDateTime, other| arithmetic::binary(value, required(other)?, true)?,
         "arguments",
         None
     ),

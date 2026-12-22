@@ -11,7 +11,7 @@ import numpy as np
 
 from ._native import (
     _PydtBase, parse as _parse,
-    _pydt_binary, _pydt_compare_now, _pydt_create, _pydt_replace,
+    _pydt_compare_now, _pydt_create, _pydt_replace,
     _pydt_calendar_date, _pydt_clock, _pydt_combine, _pydt_copy_date, _pydt_copy_fold,
     _pydt_day_of_year, _pydt_days_in_month, _pydt_is_leap_year,
     _pydt_is_local, _pydt_normalize, _pydt_stored_timezone,
@@ -207,27 +207,6 @@ class Pydt(_PydtBase):
             return _pydt_is_local(self, _local_timezone)
         except Exception as error:
             _raise_argument_context(error, 'Pydt.is_local', 'arguments', None)
-
-    def __add__(self, other):
-        """Add a duration or calendar adjustment, returning the same Pydt subclass."""
-        try:
-            return _pydt_binary(self, other, False)
-        except Exception as error:
-            _raise_argument_context(error, 'Pydt.__add__', 'arguments', None)
-
-    def __radd__(self, other):
-        """Add a left-hand duration or calendar adjustment (other + self), keeping this Pydt subclass."""
-        try:
-            return _pydt_binary(self, other, False)
-        except Exception as error:
-            _raise_argument_context(error, 'Pydt.__radd__', 'arguments', None)
-
-    def __sub__(self, other):
-        """Subtract a date/datetime/string (returning timedelta) or a duration (returning Pydt)."""
-        try:
-            return _pydt_binary(self, other, True)
-        except Exception as error:
-            _raise_argument_context(error, 'Pydt.__sub__', 'arguments', None)
 
     def is_past(self):
         """Return whether this value is before the current instant."""

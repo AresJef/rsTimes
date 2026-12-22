@@ -21,7 +21,7 @@ from rstimes._core import localization
 PYTHON = set("""
     __new__ replace weekday isoweekday is_leap_year day_of_year days_in_month
     tz_available today combine strptime is_local is_past is_future __replace__
-    __repr__ __format__ __reduce_ex__ __reduce__ __setstate__ __add__ __radd__ __sub__
+    __repr__ __format__ __reduce_ex__ __reduce__ __setstate__
 """.split())
 
 
@@ -30,7 +30,8 @@ def test_storage_and_descriptors():
     assert base is _native._PydtBase and base.__base__ is datetime
     assert base.__basicsize__ == datetime.__basicsize__
     assert Pydt.__rsub__ is datetime.__rsub__
-    assert not {"__new__", "__vectorcall__", "__add__", "__radd__", "__sub__"} & vars(base).keys()
+    assert not {"__new__", "__vectorcall__"} & vars(base).keys()
+    assert {"__add__", "__radd__", "__sub__"} <= vars(base).keys()
     assert PYTHON <= vars(Pydt).keys()
     with pytest.raises(TypeError):
         base.days_in_year = None
@@ -63,7 +64,8 @@ def test_installed_signatures_and_summaries():
     cls = next(n for n in ast.parse(stub).body if isinstance(n, ast.ClassDef) and n.name == "Pydt")
     methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
     assert len(methods) == 118
-    native = methods.keys() - PYTHON
+    # S3B checks the three dunder descriptors and their overload summaries separately.
+    native = methods.keys() - PYTHON - {"__add__", "__radd__", "__sub__"}
     assert native == {name for name in vars(Pydt.__base__) if not name.startswith("_")}
     assert not native.intersection(vars(Pydt))
     counts = [0, 0, 0, 0]
@@ -92,7 +94,7 @@ def test_private_exports():
     expected = set("""
         register create replace day_of_year days_in_month is_leap_year strptime
         reduce compare_now repr_fields stored_timezone is_local normalize copy_date
-        combine calendar_date copy_fold clock binary
+        combine calendar_date copy_fold clock
     """.split())
     assert {name[6:] for name in dir(_native) if name.startswith("_pydt_")} == expected
 

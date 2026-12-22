@@ -38,7 +38,6 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(create::_pydt_copy_fold, module)?)?;
     module.add_function(wrap_pyfunction!(timezone::_pydt_is_local, module)?)?;
     module.add_function(wrap_pyfunction!(epoch::_pydt_compare_now, module)?)?;
-    module.add_function(wrap_pyfunction!(arithmetic::_pydt_binary, module)?)?;
     module.add_function(wrap_pyfunction!(timezone::_pydt_normalize, module)?)?;
     module.add_function(wrap_pyfunction!(state::_pydt_register, module)?)?;
     module.add_function(wrap_pyfunction!(create::_pydt_copy_date, module)?)?;

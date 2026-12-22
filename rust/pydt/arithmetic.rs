@@ -73,8 +73,7 @@ pub(crate) fn _pydt_timedelta<'py>(
 /// # Errors
 /// Preserves arithmetic and callback errors; unsupported operands negotiate via
 /// NotImplemented instead of trusting an object's displayed __class__.
-#[pyfunction]
-pub(super) fn _pydt_binary<'py>(
+pub(super) fn binary<'py>(
     value: &Bound<'py, PyDateTime>,
     operand: &Bound<'py, PyAny>,
     subtract: bool,
