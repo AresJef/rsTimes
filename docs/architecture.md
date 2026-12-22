@@ -33,6 +33,8 @@
 3. 多端共用 Python 协议或 PyO3 准备？查 `src/rstimes/_core/` 或 `rust/` 顶层共享模块。
 4. 只有某个容器需要的包装或委托？放入对应的 `rust/{pydt,pddt,pldt}/` 或 `src/rstimes/_{pddt,pldt}/`。
 
+公开入口优先原生直出：独立计算由 Rust 直出并配存根；原生父类的标量方法在保留绑定与子类语义时可由原生基类承载；第三方容器按阶段收口自有准备与计算（`Expr` 保持准备冻结与 SDK 注册分离），Python 仅留最薄宿主委托与 SDK 接线；异常、懒加载等共享支持按职责保留。
+
 ## 共享能力表
 
 表中 core 模块相对 `crates/rstimes-core/src/`，Python 的 `_core` 相对 `src/rstimes/`。
@@ -81,5 +83,5 @@
 
 改一个日历规则时，先确认它适用的接收者，再查[共享日历](../crates/rstimes-core/src/calendar.rs)、[字段查询](../crates/rstimes-core/src/calendar_query.rs)或[单位精度](../crates/rstimes-core/src/precision.rs)。eager 调用交付结果列，惰性表达式需要在 `select` 或 `collect` 中物化。公开返回类型、有效位、时区和错误阶段见[批准契约](decisions/README.md)。测试在 [tests](../tests/)，正式性能所用的公开调用在 [benchmarks/release](../benchmarks/release/)。
 
-Pydt、Pddt 和 errors 使用内联注解。Delta、Parser 和 Pldt 通过存根描述扩展或动态接口。
+根包（`__init__`）、Delta、Parser 和 Pldt 通过存根描述扩展或动态接口（其中 Pldt 存根由生成器维护）；Pydt、Pddt 和 errors 当前使用内联注解。入口迁入存根时同步更新声明来源、链接与运行期核验。
 修改签名、生成存根和核对安装包时按[类型检查指南](type-checking.md)执行。
