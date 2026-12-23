@@ -41,6 +41,7 @@ from .buffer import (
 )
 from .compat import pd, array_storage as _array_storage, _finish_ticks, _integer_array, _integer_frame, _strftime_dtype, index_array as _index_array
 from .input import (
+    _DEFAULT_POLICY,
     _component,
     _numeric_source,
     _numeric_values,
@@ -161,8 +162,9 @@ _UNSET = object()
 _TRANSFORM_ROLES: dict[str, partial] = {}
 
 def _transformed(self: _PddtT, kind, values, entry, policy=None, target=None, replace_zone=False) -> _PddtT:
-    transform = _TRANSFORM_ROLES.get(kind)
-    if transform is None:
+    try:
+        transform = _TRANSFORM_ROLES[kind]
+    except KeyError:
         # Bind the role and host adapter once. Each call owns its field values.
         transform = partial(_pddt_transform_index, kind, _component)
         _TRANSFORM_ROLES[kind] = transform
@@ -176,15 +178,15 @@ def _transformed(self: _PddtT, kind, values, entry, policy=None, target=None, re
 
 def _fields(self: _PddtT, values, entry, strict=False, tzinfo=_UNSET,
             ambiguous: object = "raise", nonexistent: object = "raise") -> _PddtT:
-    policy = None
-    if strict and not (
-        type(ambiguous) is str and ambiguous == "raise"
-        and type(nonexistent) is str and nonexistent == "raise"
-    ):
-        policy = _policies(ambiguous, nonexistent)
-    target = _timezone(tzinfo, "tzinfo") if tzinfo is not _UNSET and tzinfo is not None else None
-    return _transformed(self, "replace" if strict else "adjust", values,
-        entry, policy, target, tzinfo is not _UNSET)
+    if not strict:
+        return _transformed(self, "adjust", values, entry)
+    policy = _policies(ambiguous, nonexistent)
+    if policy is _DEFAULT_POLICY:
+        policy = None
+    if tzinfo is _UNSET:
+        return _transformed(self, "replace", values, entry, policy)
+    target = None if tzinfo is None else _timezone(tzinfo, "tzinfo")
+    return _transformed(self, "replace", values, entry, policy, target, True)
 
 def _moved(self: _PddtT, kind: str, offset: object, selection: object, day: object, entry: str) -> _PddtT:
     try:

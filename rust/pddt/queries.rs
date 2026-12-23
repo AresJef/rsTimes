@@ -12,28 +12,45 @@ use crate::calendar_query::{Error, LocalDay, fact, iso_at};
 
 type Output<'py> = (Bound<'py, PyAny>, Option<Bound<'py, PyAny>>);
 
+enum QueryMask<'a> {
+    Writable(&'a mut [u8]),
+    Lazy(&'a mut Option<Vec<u8>>),
+}
+
+impl QueryMask<'_> {
+    fn mark(&mut self, count: usize, row: usize) -> Result<(), QueryError> {
+        match self {
+            Self::Writable(mask) => mask[row] = 1,
+            Self::Lazy(mask) => {
+                try_missing_mask(mask, count, row).map_err(|_| QueryError::Memory(row))?
+            }
+        }
+        Ok(())
+    }
+}
+
 fn query_column<'py>(
     py: Python<'py>,
     count: usize,
     boolean: bool,
     writable: bool,
-    fill: impl FnOnce(&mut [u8], &mut [u8]) -> PyResult<()>,
+    fill: impl FnOnce(&mut [u8], QueryMask<'_>) -> PyResult<()>,
 ) -> PyResult<Output<'py>> {
     if boolean {
-        let data = PyBytes::new_with(py, count, |out| fill(out, &mut []))?;
+        let data = PyBytes::new_with(py, count, |out| fill(out, QueryMask::Writable(&mut [])))?;
         return Ok((data.into_any(), None));
     }
     if writable {
-        let (data, mask) = super::buffer::integer_column(py, count, 8, fill)?;
+        let (data, mask) = super::buffer::integer_column(py, count, 8, |out, mask| {
+            fill(out, QueryMask::Writable(mask))
+        })?;
         return Ok((data.into_any(), Some(mask.into_any())));
     }
-    let mut mask = super::common::vector(count)?;
-    mask.resize(count, 0);
-    let data = PyBytes::new_with(py, count * 8, |out| fill(out, &mut mask))?;
+    let mut mask = None;
+    let data = PyBytes::new_with(py, count * 8, |out| fill(out, QueryMask::Lazy(&mut mask)))?;
     Ok((
         data.into_any(),
-        mask.contains(&1)
-            .then(|| PyBytes::new(py, &mask).into_any()),
+        mask.map(|m| PyBytes::new(py, &m).into_any()),
     ))
 }
 
@@ -114,7 +131,7 @@ fn loop_query<'py, const Q: u8>(
             count,
             boolean,
             Q != op::QUERY_INDEX_YEAR,
-            |out, mask| {
+            |out, mut mask| {
                 let fill = || {
                     let mut cached = None;
                     for (row, (raw, cell)) in data
@@ -128,7 +145,7 @@ fn loop_query<'py, const Q: u8>(
                         let tick = i64::from_ne_bytes(*raw);
                         if tick == i64::MIN {
                             if !boolean {
-                                mask[row] = 1;
+                                mask.mark(count, row)?;
                             }
                             continue;
                         }
@@ -151,7 +168,7 @@ fn loop_query<'py, const Q: u8>(
         count,
         boolean,
         Q != op::QUERY_INDEX_YEAR,
-        |out, mask| {
+        |out, mut mask| {
             for (i, (bytes, cell)) in data
                 .as_chunks::<8>()
                 .0
@@ -169,7 +186,7 @@ fn loop_query<'py, const Q: u8>(
                             cell[0] = 0;
                         } else {
                             cell.copy_from_slice(&0_i64.to_ne_bytes());
-                            mask[i] = 1;
+                            mask.mark(count, i).map_err(QueryError::exception)?;
                         }
                         return Ok(());
                     }
@@ -211,7 +228,7 @@ fn loop_query<'py, const Q: u8>(
                                 &value.map_or(0, |v| v.div_euclid(1_000_000)).to_ne_bytes(),
                             );
                             if value.is_none() {
-                                mask[i] = 1;
+                                mask.mark(count, i).map_err(QueryError::exception)?;
                             }
                         }
                         return Ok(());

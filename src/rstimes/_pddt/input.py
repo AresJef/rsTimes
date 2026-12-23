@@ -139,9 +139,11 @@ def _check_policies(policy, length):
 
 def _policies(ambiguous, nonexistent):
     kind = type(ambiguous)
-    if kind is str or kind is bool:
-        if kind is str and ambiguous == "raise" and type(nonexistent) is str and nonexistent == "raise":
+    if kind is str:
+        if ambiguous == "raise" and type(nonexistent) is str and nonexistent == "raise":
             return _DEFAULT_POLICY
+        return _pddt_policies(ambiguous, nonexistent)
+    if kind is bool:
         return _pddt_policies(ambiguous, nonexistent)
     pl = loaded_polars()
     if issubclass(kind, (pd.DataFrame, pd.MultiIndex)):

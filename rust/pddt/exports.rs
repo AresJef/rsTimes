@@ -48,28 +48,13 @@ impl<'a, 'py> View<'a, 'py> {
             })
         }
     }
-    fn dst(&self, py: Python<'py>, local: &Local<'py>, fixed: &mut Option<i64>) -> PyResult<i64> {
-        let Some(zone) = self.zone else {
-            return Ok(-1);
-        };
-        if let Some(carrier) = &local.carrier {
-            return crate::host_zone::daylight_marker(
-                &zone
-                    .call_method1("dst", (carrier,))
-                    .map_err(crate::error_context::external)?,
-            );
-        }
-        if let Some(value) = fixed {
-            return Ok(*value);
-        }
-        let value = crate::host_zone::daylight_marker(
-            &zone
-                .call_method1("dst", (py.None(),))
-                .map_err(crate::error_context::external)?,
-        )?;
-        *fixed = Some(value);
-        Ok(value)
-    }
+}
+
+fn daylight(zone: &Bound<'_, PyAny>, carrier: &Bound<'_, PyAny>) -> PyResult<u8> {
+    let adjustment = zone
+        .call_method1(pyo3::intern!(zone.py(), "dst"), (carrier,))
+        .map_err(crate::error_context::external)?;
+    Ok(crate::host_zone::daylight_marker(&adjustment)? as u8)
 }
 
 use crate::temporal_output::{iso_text, seconds_float};
@@ -133,17 +118,45 @@ struct Table<'a> {
     mask: &'a mut [u8],
 }
 
+struct TimeRow {
+    date: CalendarDay,
+    clock: u32,
+    dst: u8,
+}
+
+fn calendar_clock(
+    wall: i128,
+    cached: &mut Option<CalendarDay>,
+) -> Result<(CalendarDay, u32), calendar_query::Error> {
+    // Signed 64-bit seconds plus a timezone offset fit in i64 days.
+    let ordinal = (wall.div_euclid(NS_DAY) + 719_163) as i64;
+    let date = CalendarDay::resolve(ordinal, cached)?;
+    let clock = (wall.rem_euclid(NS_DAY) / 1_000_000_000) as u32;
+    Ok((date, clock))
+}
+
+enum TableError<E> {
+    Shape,
+    Row(usize, E),
+}
+
+impl<E> TableError<E> {
+    fn attached(self, py: Python<'_>, entry: &str, convert: impl FnOnce(E) -> PyErr) -> PyErr {
+        match self {
+            Self::Shape => crate::error_context::runtime("invalid time table shape"),
+            Self::Row(row, error) => {
+                crate::error_context::item(py, convert(error), entry, "result", row, None, false)
+            }
+        }
+    }
+}
+
 impl Table<'_> {
-    fn write(
-        &mut self,
-        row: usize,
-        wall: i128,
-        cached: &mut Option<CalendarDay>,
-    ) -> Result<(), calendar_query::Error> {
-        // Signed 64-bit seconds plus a timezone offset fit in i64 days.
-        let ordinal = (wall.div_euclid(NS_DAY) + 719_163) as i64;
-        let date = CalendarDay::resolve(ordinal, cached)?;
-        let clock = (wall.rem_euclid(NS_DAY) / 1_000_000_000) as u32;
+    fn fill<E>(
+        self,
+        ticks: &[[u8; 8]],
+        mut evaluate: impl FnMut(i64) -> Result<TimeRow, E>,
+    ) -> Result<(), TableError<E>> {
         let [
             years,
             months,
@@ -153,16 +166,44 @@ impl Table<'_> {
             seconds,
             weekdays,
             yeardays,
-            _,
-        ] = &mut self.columns;
-        years.as_chunks_mut::<8>().0[row] = date.fields[0].to_ne_bytes();
-        months[row] = date.fields[1] as u8;
-        days[row] = date.fields[2] as u8;
-        hours[row] = (clock / 3600) as u8;
-        minutes[row] = (clock / 60 % 60) as u8;
-        seconds[row] = (clock % 60) as u8;
-        weekdays[row] = date.weekday;
-        yeardays.as_chunks_mut::<2>().0[row] = date.yearday.to_ne_bytes();
+            daylight,
+        ] = self.columns;
+        let (years, year_tail) = years.as_chunks_mut::<8>();
+        let (yeardays, day_tail) = yeardays.as_chunks_mut::<2>();
+        let rows = ticks.len();
+        if !year_tail.is_empty()
+            || !day_tail.is_empty()
+            || years.len() != rows
+            || months.len() != rows
+            || days.len() != rows
+            || hours.len() != rows
+            || minutes.len() != rows
+            || seconds.len() != rows
+            || weekdays.len() != rows
+            || yeardays.len() != rows
+            || daylight.len() != rows
+            || self.mask.len() != rows
+        {
+            return Err(TableError::Shape);
+        }
+        for (row, raw) in ticks.iter().enumerate() {
+            let tick = i64::from_ne_bytes(*raw);
+            if tick == i64::MIN {
+                self.mask[row] = 1;
+                continue;
+            }
+            let TimeRow { date, clock, dst } =
+                evaluate(tick).map_err(|error| TableError::Row(row, error))?;
+            years[row] = date.fields[0].to_ne_bytes();
+            months[row] = date.fields[1] as u8;
+            days[row] = date.fields[2] as u8;
+            hours[row] = (clock / 3600) as u8;
+            minutes[row] = (clock / 60 % 60) as u8;
+            seconds[row] = (clock % 60) as u8;
+            weekdays[row] = date.weekday;
+            yeardays[row] = date.yearday.to_ne_bytes();
+            daylight[row] = dst;
+        }
         Ok(())
     }
 }
@@ -174,60 +215,52 @@ fn fill_table(
     view: &View<'_, '_>,
     utc: bool,
     entry: &str,
-    mut table: Table<'_>,
+    table: Table<'_>,
 ) -> PyResult<()> {
     let ticks = data.as_chunks::<8>().0;
     let mut cached = None;
     let locate =
         |row, error| crate::error_context::item(py, error, entry, "result", row, None, false);
     if let Some(offset) = view.fixed {
-        let dst = if utc || view.zone.is_none() {
-            if utc { 0 } else { -1 }
-        } else if let Some(row) = super::buffer::run_native(py, data.len(), || {
-            ticks
-                .iter()
-                .position(|raw| i64::from_ne_bytes(*raw) != i64::MIN)
-        }) {
-            let instant = i128::from(i64::from_ne_bytes(ticks[row])) * unit.nanos();
-            let local = view.local(instant).map_err(|e| locate(row, e))?;
-            view.dst(py, &local, &mut None)
-                .map_err(|e| locate(row, e))?
+        let dst = if utc {
+            0
+        } else if let Some(zone) = view.zone {
+            let first = super::buffer::run_native(py, data.len(), || {
+                ticks
+                    .iter()
+                    .position(|raw| i64::from_ne_bytes(*raw) != i64::MIN)
+            });
+            let Some(row) = first else {
+                table.mask.fill(1);
+                return Ok(());
+            };
+            daylight(zone, py.None().bind(py)).map_err(|error| locate(row, error))?
         } else {
-            table.mask.fill(1);
-            return Ok(());
+            (-1_i8) as u8
         };
         return super::buffer::run_native(py, data.len(), || {
-            for (row, raw) in ticks.iter().enumerate() {
-                let tick = i64::from_ne_bytes(*raw);
-                if tick == i64::MIN {
-                    table.mask[row] = 1;
-                    continue;
-                }
+            table.fill(ticks, |tick| {
                 let wall = i128::from(tick) * unit.nanos() + i128::from(offset) * 1000;
-                table.write(row, wall, &mut cached).map_err(|e| (row, e))?;
-                table.columns[8][row] = dst as u8;
-            }
-            Ok(())
+                let (date, clock) = calendar_clock(wall, &mut cached)?;
+                Ok(TimeRow { date, clock, dst })
+            })
         })
-        .map_err(|(row, error)| locate(row, crate::error_context::calendar_query_error(error)));
+        .map_err(|error| error.attached(py, entry, crate::error_context::calendar_query_error));
     }
-    for (row, raw) in ticks.iter().enumerate() {
-        let tick = i64::from_ne_bytes(*raw);
-        if tick == i64::MIN {
-            table.mask[row] = 1;
-            continue;
-        }
-        let local = view
-            .local(i128::from(tick) * unit.nanos())
-            .map_err(|e| locate(row, e))?;
-        table
-            .write(row, local.nanos, &mut cached)
-            .map_err(|e| locate(row, crate::error_context::calendar_query_error(e)))?;
-        table.columns[8][row] = view
-            .dst(py, &local, &mut None)
-            .map_err(|e| locate(row, e))? as u8;
-    }
-    Ok(())
+    let zone = view
+        .zone
+        .ok_or_else(|| crate::error_context::runtime("missing export region"))?;
+    table
+        .fill(ticks, |tick| {
+            // Keep the actual local carrier alive through the zone callback.
+            let (carrier, _, wall) =
+                super::zones::utc_local(i128::from(tick) * unit.nanos(), zone)?;
+            let (date, clock) = calendar_clock(wall, &mut cached)
+                .map_err(crate::error_context::calendar_query_error)?;
+            let dst = daylight(zone, carrier.as_any())?;
+            Ok(TimeRow { date, clock, dst })
+        })
+        .map_err(|error| error.attached(py, entry, std::convert::identity))
 }
 
 #[pyfunction]
