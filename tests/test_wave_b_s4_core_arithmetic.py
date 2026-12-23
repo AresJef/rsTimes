@@ -326,3 +326,49 @@ def test_date_scale_on_both_sides_of_signed_nanosecond_limit(days):
     result = source - dates
     assert result.asi8.tolist() == [-days * 86400, 1 + days * 86400, MIN]
     assert source.asi8.tolist() == [0, 1, 2]
+
+
+def test_cp315_native_column_compute_releases_gil():
+    """Isolate the kernel from all RHS protocols and Python container assembly."""
+    import sysconfig
+    from threading import Lock
+
+    if sys.version_info[:2] != (3, 15) or sysconfig.get_config_var("Py_GIL_DISABLED"):
+        pytest.skip("requires the ordinary CPython 3.15 build")
+    assert sys._is_gil_enabled()
+    count = 1 << 20
+    entry = "Pddt.__add__"
+    rhs = np.ones(count, dtype="timedelta64[us]")
+    operand = _native._pddt_operand(rhs, True, count, entry, False, False,
+                                    rhs.tobytes(), "m", "us")
+    data = bytes(count * 8)
+    compute = _native._pddt_binary
+    ready = Event()
+    start = Lock()
+    start.acquire()
+    progressed = False
+
+    def observe():
+        nonlocal progressed
+        ready.set()
+        with start:
+            progressed = True
+
+    observer = Thread(target=observe)
+    previous = sys.getswitchinterval()
+    try:
+        sys.setswitchinterval(60)
+        observer.start()
+        ready.wait()
+        # Lock.release does not wait. A pending observer can only acquire
+        # the GIL during the extension call, before this direct flag read.
+        start.release()
+        packed, unit, duration, changed = compute(data, "us", None, operand, False, entry)
+        observed = progressed
+    finally:
+        sys.setswitchinterval(previous)
+        observer.join()
+    print(f"cp315 GIL={sys._is_gil_enabled()} compute observer progressed={observed}")
+    assert observed, "no observer progress during native column computation"
+    assert (unit, duration, changed) == ("us", False, True)
+    assert np.all(np.frombuffer(packed, dtype="i8") == 1)
