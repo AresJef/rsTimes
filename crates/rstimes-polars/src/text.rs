@@ -186,7 +186,7 @@ pub struct Run<'a> {
     /// Prepared output timezone, when requested.
     pub target: Option<&'a Zone>,
     /// Owned DST ambiguity and gap handling policy.
-    pub policy: Policies,
+    pub policy: &'a Policies,
     /// Whether expression-specific dtype and unit constraints apply.
     pub expression: bool,
     /// Leading missing rows already inspected by the eager default probe.
@@ -229,7 +229,7 @@ fn parse_rows<P: Policy>(source: &Series, mut run: Run<'_>) -> Result<Series, Fa
         source.name().clone(),
         run.requested,
         run.target,
-        &run.policy,
+        run.policy,
         run.format.is_some(),
     )
 }
@@ -320,7 +320,7 @@ pub fn execute(source: &Series, run: Run<'_>) -> Result<Series, Failure> {
             super::input::NativeOptions {
                 requested: run.requested,
                 target: run.target,
-                policy: &run.policy,
+                policy: run.policy,
                 copy: false,
                 round_ok: false,
             },
@@ -389,7 +389,7 @@ pub fn pldt_parse(
             format: format.as_ref(),
             requested: kwargs.unit.map(Resolution::epoch),
             target: target.as_ref(),
-            policy,
+            policy: &policy,
             expression: true,
             prefix: 0,
         },

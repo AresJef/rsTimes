@@ -251,8 +251,11 @@ fn calculate<Z: Rules, P: std::borrow::Borrow<Policies>>(
                 .into_datetime(time_unit, output_zone)
                 .into_series());
         }
-        let mut output =
-            PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+        let mut output = super::finish::NumericOutput::<Int64Type>::new(
+            source.name().clone(),
+            source.len(),
+            source.null_count() == 0,
+        );
         for (row, value) in values.physical().iter().enumerate() {
             output.append_option(
                 value
@@ -272,16 +275,47 @@ fn calculate<Z: Rules, P: std::borrow::Borrow<Policies>>(
             .into_datetime(time_unit, output_zone)
             .into_series());
     }
-    let mut result = Vec::with_capacity(source.len());
-    let mut pending = if policy.infer()
+    let infer = policy.infer()
         && interpretation
             .as_ref()
-            .is_some_and(|zone| zone.fixed_seconds().is_none())
-    {
+            .is_some_and(|zone| zone.fixed_seconds().is_none());
+    let mut pending = if infer {
         vec![None; source.len()]
     } else {
         Vec::new()
     };
+    let mut result = if infer {
+        Vec::with_capacity(source.len())
+    } else {
+        Vec::new()
+    };
+    let mut output = super::finish::NumericOutput::<Int64Type>::new(
+        source.name().clone(),
+        source.len(),
+        source.null_count() == 0,
+    );
+    let project = |value: Option<i128>| {
+        let Some(mut instant) = value else {
+            return Ok(None);
+        };
+        if matches!(options.operation, Operation::Switch) && options.naive && !strip {
+            instant = target
+                .as_ref()
+                .ok_or(ZoneError::Value("target timezone is missing"))?
+                .wall(instant)?;
+        }
+        crate::precision::unit_tick(instant, unit, false)
+            .map(Some)
+            .map_err(|error| match error {
+                crate::precision::TickError::Precision => ZoneError::Value(
+                    "timezone result cannot preserve precision at the current unit; use as_unit explicitly",
+                ),
+                crate::precision::TickError::Capacity => ZoneError::Capacity(
+                    "timezone result exceeds the current unit; use as_unit explicitly",
+                ),
+            })
+    };
+    let mut first_output_error = None;
     for (row, value) in values.physical().iter().enumerate() {
         let converted = (|| -> Result<Option<i128>, ZoneError> {
             let Some(value) = value else {
@@ -299,19 +333,24 @@ fn calculate<Z: Rules, P: std::borrow::Borrow<Policies>>(
             }
         })()
         .map_err(|kind| Failure::from(kind).at(row))?;
-        result.push(converted);
+        if infer {
+            result.push(converted);
+        } else if first_output_error.is_none() {
+            // Localization of every row takes precedence over target projection.
+            match project(converted) {
+                Ok(tick) => output.append_option(tick),
+                Err(error) => first_output_error = Some((row, error)),
+            }
+        }
     }
-    policy.complete(&mut result, &pending)?;
-    let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
-    for (row, value) in result.into_iter().enumerate() {
-        let value=value.map(|value|{
-            let value=if matches!(options.operation,Operation::Switch) && options.naive && !strip {target.as_ref().ok_or(ZoneError::Value("target timezone is missing"))?.wall(value)?}else{value};
-            crate::precision::unit_tick(value, unit, false).map_err(|error|match error {
-                crate::precision::TickError::Precision=>ZoneError::Value("timezone result cannot preserve precision at the current unit; use as_unit explicitly"),
-                crate::precision::TickError::Capacity=>ZoneError::Capacity("timezone result exceeds the current unit; use as_unit explicitly"),
-            })
-        }).transpose().map_err(|kind| Failure::from(kind).at(row))?;
-        output.append_option(value);
+    if let Some((row, error)) = first_output_error {
+        return Err(Failure::from(error).at(row));
+    }
+    if infer {
+        policy.complete(&mut result, &pending)?;
+        for (row, value) in result.into_iter().enumerate() {
+            output.append_option(project(value).map_err(|error| Failure::from(error).at(row))?);
+        }
     }
     Ok(output
         .finish()

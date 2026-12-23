@@ -149,8 +149,8 @@ fn _pldt_text<'py>(
     } else {
         return Err(crate::error_context::runtime("text preparation is missing"));
     };
-    let zone = tz.map(|context| context.value.clone());
-    let policy = policy.value.clone();
+    let zone = tz.as_ref().map(|context| &context.value);
+    let policy = &policy.value;
     let format = format.as_ref().map(|context| &context.format);
     let entry = if format.is_some() {
         "Pldt.strptime"
@@ -169,7 +169,7 @@ fn _pldt_text<'py>(
                     strict,
                     format,
                     requested,
-                    target: zone.as_ref(),
+                    target: zone,
                     policy,
                     expression: false,
                 },

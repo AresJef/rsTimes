@@ -512,6 +512,60 @@ pub(crate) fn read_strings(
     Ok(())
 }
 
+// Only callers that prove a valid input always yields a valid result may
+// select Dense. Keep a nullable builder for missing inputs.
+pub(super) enum NumericOutput<T: PolarsNumericType> {
+    Dense(PlSmallStr, Vec<T::Native>),
+    Nullable(PrimitiveChunkedBuilder<T>),
+}
+
+impl<T: PolarsNumericType> NumericOutput<T> {
+    pub(super) fn new(name: PlSmallStr, len: usize, dense: bool) -> Self {
+        if dense {
+            Self::Dense(name, Vec::with_capacity(len))
+        } else {
+            Self::Nullable(PrimitiveChunkedBuilder::new(name, len))
+        }
+    }
+
+    #[inline]
+    pub(super) fn append_value(&mut self, value: T::Native) {
+        match self {
+            Self::Dense(_, values) => values.push(value),
+            Self::Nullable(builder) => builder.append_value(value),
+        }
+    }
+
+    pub(super) fn append_null(&mut self) {
+        match self {
+            Self::Nullable(builder) => builder.append_null(),
+            Self::Dense(name, values) => {
+                // Fail safe if a future operation introduces missing results.
+                let mut builder = PrimitiveChunkedBuilder::new(name.clone(), values.capacity());
+                for &value in values.iter() {
+                    builder.append_value(value);
+                }
+                builder.append_null();
+                *self = Self::Nullable(builder);
+            }
+        }
+    }
+
+    pub(super) fn append_option(&mut self, value: Option<T::Native>) {
+        match value {
+            Some(value) => self.append_value(value),
+            None => self.append_null(),
+        }
+    }
+
+    pub(super) fn finish(self) -> ChunkedArray<T> {
+        match self {
+            Self::Dense(name, values) => ChunkedArray::from_vec(name, values),
+            Self::Nullable(builder) => builder.finish(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

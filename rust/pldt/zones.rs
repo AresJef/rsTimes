@@ -38,7 +38,14 @@ impl Context {
         self.value.fixed_seconds()
     }
     fn plugin_kwargs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        crate::py_serde::to_dict(py, &self.value.snapshot())
+        let payload = PyDict::new(py);
+        payload.set_item("key", self.value.key())?;
+        payload.set_item(
+            "data",
+            pyo3::types::PyBytes::new(py, self.value.raw_bytes()),
+        )?;
+        payload.set_item("fixed_seconds", self.value.fixed_seconds())?;
+        Ok(payload)
     }
 }
 

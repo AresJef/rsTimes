@@ -32,7 +32,7 @@ impl Operand {
         !self.callbacks.is_empty()
     }
     fn plugin_column(&self) -> PyResult<PySeries> {
-        if self.data.scalar || !self.callbacks.is_empty() {
+        if self.data.physical.is_some() || self.data.scalar || !self.callbacks.is_empty() {
             return Err(crate::error_context::type_error(
                 "requires a concrete ordinary Delta collection",
             ));
@@ -149,6 +149,7 @@ fn prepare(
     let selected = operand_kind(selected, scalar, subtract, named, &values)?;
     Ok(Some(Operand {
         data: Data {
+            physical: None,
             version: rstimes_polars::wire::VERSION,
             kind: selected,
             unit: unit.name().into(),
@@ -229,6 +230,7 @@ fn _pldt_operand_column(
         let values = vec![missing[0]; source.0.len()];
         return Ok(Operand {
             data: Data {
+                physical: None,
                 version: rstimes_polars::wire::VERSION,
                 kind,
                 unit: Unit::Second.name().into(),
@@ -276,6 +278,7 @@ fn _pldt_operand_ticks(
     }
     Ok(Operand {
         data: Data {
+            physical: None,
             version: rstimes_polars::wire::VERSION,
             kind,
             unit: unit.name().into(),
@@ -378,14 +381,34 @@ fn dynamic<'py>(
                         )
                     })?
                     .borrow();
-                if prepared.data.kind != op::OPERAND_DATE
-                    || prepared.data.values.len() != 1
-                    || !prepared.callbacks.is_empty()
-                {
+                let returned = match &prepared.data.physical {
+                    Some(Physical::Days(days)) if days.len() == 1 => {
+                        Some(days.get(0).map_or(Value::Missing(op::OPERAND_DATE), |day| {
+                            Value::Date(i128::from(day) * DAY, false)
+                        }))
+                    }
+                    Some(Physical::Ticks(ticks, unit)) if ticks.len() == 1 => Some(
+                        ticks
+                            .get(0)
+                            .map_or(Value::Missing(op::OPERAND_DATE), |tick| {
+                                Value::Date(
+                                    i128::from(tick) * unit.nanos(),
+                                    prepared.data.domain == Some(true),
+                                )
+                            }),
+                    ),
+                    None if prepared.data.values.len() == 1 => {
+                        prepared.data.values.first().copied()
+                    }
+                    _ => None,
+                };
+                let Some(returned) = returned.filter(|_| {
+                    prepared.data.kind == op::OPERAND_DATE && prepared.callbacks.is_empty()
+                }) else {
                     return Err(crate::error_context::type_error(
                         "an arithmetic callback must return exactly one date row, not text/numbers/duration or another length",
                     ));
-                }
+                };
                 if prepared
                     .data
                     .domain
@@ -395,9 +418,8 @@ fn dynamic<'py>(
                         "callback date and source must have matching timezone awareness",
                     ));
                 }
-                let returned = &prepared.data.values[0];
                 result = Some(
-                    one(value, returned, zone.as_ref(), false, true)
+                    one(value, &returned, zone.as_ref(), false, true)
                         .map_err(|e| e.at(row).python(py, entry))?,
                 );
             }

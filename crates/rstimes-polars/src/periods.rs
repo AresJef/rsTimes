@@ -1,10 +1,12 @@
 //! Calendar boundaries and grid/Snap/fraction operations on native columns.
+use super::finish::NumericOutput;
 use super::finish::{Failure, Kind};
 use crate::epoch::Unit;
 use crate::opcodes as op;
 use crate::period::{BoundaryGrid, Driver, Operation as CoreOperation, Period, Snap};
 use crate::temporal_zone::Zone;
 use polars::prelude::*;
+use polars_core::utils::arrow::bitmap::BitmapBuilder;
 use serde::{Deserialize, Serialize};
 impl From<crate::period::Error> for Failure {
     fn from(error: crate::period::Error) -> Self {
@@ -134,7 +136,11 @@ fn tick_grid(
     capacity: &'static str,
     field: Field,
 ) -> Result<Series, Failure> {
-    let mut dates = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+    let mut dates = NumericOutput::<Int64Type>::new(
+        source.name().clone(),
+        source.len(),
+        source.null_count() == 0,
+    );
     let push = |row, tick: Option<i64>| -> Result<(), Failure> {
         let target = tick
             .map(|tick| {
@@ -184,7 +190,10 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
     let query = matches!(spec.operation, Operation::Boundary { query: true, .. });
     let operation = CoreOperation::from(spec.operation);
     let unchanged = operation.is_whole_second_no_op(unit);
-    if unchanged && !query && matches!(source.dtype(), DataType::Datetime(_, _)) {
+    if unchanged && query {
+        return Ok(source.is_not_null().into_series());
+    }
+    if unchanged && matches!(source.dtype(), DataType::Datetime(_, _)) {
         return Ok(source.clone());
     }
     let zone = if unchanged || operation.is_whole_second_invariant() {
@@ -200,8 +209,11 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         let step = (10_i128.pow((9 - precision) as u32) / unit.nanos()) as i64;
         // Finer/equal requests already returned as unchanged above.
         debug_assert!(step > 0);
-        let mut dates =
-            PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+        let mut dates = NumericOutput::<Int64Type>::new(
+            source.name().clone(),
+            source.len(),
+            source.null_count() == 0,
+        );
         super::input::visit_ticks(source, |row, value| {
             let value = value
                 .map(|tick| {
@@ -228,19 +240,21 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         && let Some(mut cache) =
             crate::period::FixedBoundaryCache::new(spec.operation.into(), offset, unit.nanos())
     {
-        let mut flags = BooleanChunkedBuilder::new(source.name().clone(), source.len());
+        let mut flags = BitmapBuilder::with_capacity(source.len());
         super::input::visit_nanos(source, |row, value| {
             let Some(instant) = value else {
-                flags.append_value(false);
+                flags.push(false);
                 return Ok(());
             };
             let point = cache.resolve(instant, |point| {
                 point.map_err(|error| Failure::from(error).at(row))
             })?;
-            flags.append_value(point == Some(instant));
+            flags.push(point == Some(instant));
             Ok(())
         })?;
-        return Ok(flags.finish().into_series());
+        return Ok(
+            BooleanChunked::from_bitmap(source.name().clone(), flags.freeze()).into_series(),
+        );
     }
     if !query
         && !unchanged
@@ -248,8 +262,11 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
         && let Some(mut cache) =
             crate::period::FixedBoundaryCache::new(spec.operation.into(), offset, unit.nanos())
     {
-        let mut dates =
-            PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+        let mut dates = NumericOutput::<Int64Type>::new(
+            source.name().clone(),
+            source.len(),
+            source.null_count() == 0,
+        );
         super::input::visit_nanos(source, |row, value| {
             let Some(instant) = value else {
                 dates.append_null();
@@ -300,38 +317,34 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
             field,
         );
     }
-    let mut dates = PrimitiveChunkedBuilder::<Int64Type>::new(
+    let mut dates = NumericOutput::<Int64Type>::new(
         source.name().clone(),
         if query { 0 } else { source.len() },
+        source.null_count() == 0,
     );
-    let mut flags =
-        BooleanChunkedBuilder::new(source.name().clone(), if query { source.len() } else { 0 });
+    let mut flags = BitmapBuilder::with_capacity(if query { source.len() } else { 0 });
     let mut driver = Driver::new(operation, unit.nanos(), fixed_ns, zone, true)?;
     let mut push = |row: usize, source: Option<i128>| -> Result<(), Failure> {
         let Some(source) = source else {
             if query {
-                flags.append_value(false)
+                flags.push(false)
             } else {
                 dates.append_null()
             }
             return Ok(());
         };
         if unchanged {
-            if query {
-                flags.append_value(true)
-            } else {
-                dates.append_value(
-                    crate::precision::unit_tick(source, unit, false)
-                        .map_err(|_| Failure::new(Kind::Capacity, "date capacity exceeded"))?,
-                )
-            }
+            dates.append_value(
+                crate::precision::unit_tick(source, unit, false)
+                    .map_err(|_| Failure::new(Kind::Capacity, "date capacity exceeded"))?,
+            );
             return Ok(());
         }
         let target = driver
             .point(source)
             .map_err(|error| Failure::from(error).at(row))?;
         if query {
-            flags.append_value(target == Some(source));
+            flags.push(target == Some(source));
         } else {
             let value = output_tick(target, unit, row)?;
             dates.append_value(value);
@@ -340,7 +353,7 @@ pub fn execute(source: &Series, spec: &Spec) -> Result<Series, Failure> {
     };
     super::input::visit_nanos(source, &mut push)?;
     if query {
-        Ok(flags.finish().into_series())
+        Ok(BooleanChunked::from_bitmap(source.name().clone(), flags.freeze()).into_series())
     } else {
         finish_dates(dates.finish(), field)
     }

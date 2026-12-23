@@ -24,6 +24,16 @@ pub struct Data {
     pub domain: Option<bool>,
     /// Prepared coordinates or operands in positional order.
     pub values: Vec<Value>,
+    /// Owned physical snapshot for ordinary temporal Series.
+    pub physical: Option<Physical>,
+}
+
+/// Keep the operand compact across the eager preparation boundary.
+pub enum Physical {
+    /// Day coordinates.
+    Days(Int32Chunked),
+    /// Datetime or duration ticks with their native resolution.
+    Ticks(Int64Chunked, Unit),
 }
 fn selected(unit: &str) -> Result<Unit, Failure> {
     match unit {
@@ -62,53 +72,41 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
             ));
         }
     };
-    let mut values = Vec::with_capacity(source.len());
-    match source.dtype() {
-        DataType::Date => {
-            for value in source
-                .date()
-                .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
-                .physical()
-                .iter()
-            {
-                values.push(value.map_or(Value::Missing(op::OPERAND_DATE), |v| {
-                    Value::Date(i128::from(v) * DAY, false)
-                }))
-            }
-        }
-        DataType::Datetime(_, _) => {
-            for value in source
-                .datetime()
-                .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
-                .physical()
-                .iter()
-            {
-                values.push(value.map_or(Value::Missing(op::OPERAND_DATE), |v| {
-                    Value::Date(i128::from(v) * unit.nanos(), domain == Some(true))
-                }))
-            }
-        }
-        DataType::Duration(_) => {
-            for value in duration_ticks(source)?.iter() {
-                values.push(value.map_or(Value::Missing(op::OPERAND_SPAN), |v| {
-                    Value::Span(i128::from(v) * unit.nanos())
-                }))
-            }
-        }
-        _ => {
-            return Err(Failure::new(
-                Kind::Runtime,
-                "validated temporal column dtype was lost",
-            ));
+    // Freeze externally backed values before Python can re-enter. Preserve
+    // independent validity without expanding each tick to a TemporalOperand.
+    fn snapshot<T: PolarsNumericType>(values: &ChunkedArray<T>) -> ChunkedArray<T> {
+        if values.null_count() == 0 {
+            values.apply_values(std::convert::identity)
+        } else {
+            ChunkedArray::from_iter_options(values.name().clone(), values.iter())
         }
     }
+    let physical = match source.dtype() {
+        DataType::Date => Physical::Days(snapshot(
+            source
+                .date()
+                .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
+                .physical(),
+        )),
+        DataType::Datetime(..) => Physical::Ticks(
+            snapshot(
+                source
+                    .datetime()
+                    .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
+                    .physical(),
+            ),
+            unit,
+        ),
+        _ => Physical::Ticks(snapshot(duration_ticks(source)?), unit),
+    };
     Ok(Data {
         version: crate::wire::VERSION,
         kind,
         unit: unit.name().into(),
         scalar: false,
         domain,
-        values,
+        physical: Some(physical),
+        values: Vec::new(),
     })
 }
 /// Read resolution and timezone metadata from a temporal dtype.
@@ -271,6 +269,37 @@ pub fn calculate(
     return_only: bool,
 ) -> Result<Series, Failure> {
     let (unit, dtype) = result_meta(source.dtype(), data, subtract, return_only)?;
+    if let Some(physical) = &data.physical {
+        // Both iterators advance by logical row, regardless of chunk boundaries.
+        let pair = |other: &mut dyn Iterator<Item = Option<i128>>| {
+            arithmetic_zone(source)?;
+            calculate_rows(source, unit, dtype.clone(), |_, left| {
+                let right = other
+                    .next()
+                    .ok_or_else(|| Failure::new(Kind::Runtime, "missing arithmetic row"))?;
+                if return_only {
+                    return Ok(right);
+                }
+                Ok(left
+                    .zip(right)
+                    .map(|(left, right)| if subtract { left - right } else { left + right }))
+            })
+        };
+        return match physical {
+            Physical::Days(days) => {
+                delta_shape(source, days.len())?;
+                pair(&mut days.iter().map(|v| v.map(|day| i128::from(day) * DAY)))
+            }
+            Physical::Ticks(ticks, resolution) => {
+                delta_shape(source, ticks.len())?;
+                pair(
+                    &mut ticks
+                        .iter()
+                        .map(|v| v.map(|tick| i128::from(tick) * resolution.nanos())),
+                )
+            }
+        };
+    }
     if !data.scalar && data.values.len() != source.len() {
         return Err(operand_length_error());
     }
@@ -354,7 +383,11 @@ fn tick_rows(
     dtype: DataType,
     mut apply: impl FnMut(i64, usize) -> Result<i64, Failure>,
 ) -> Result<Series, Failure> {
-    let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+    let mut output = super::finish::NumericOutput::<Int64Type>::new(
+        source.name().clone(),
+        source.len(),
+        source.null_count() == 0,
+    );
     super::input::visit_ticks(source, |row, tick| {
         output.append_option(
             tick.map(|v| apply(v, row))
@@ -408,7 +441,11 @@ fn calculate_rows(
     dtype: DataType,
     mut calculate: impl FnMut(usize, Option<i128>) -> Result<Option<i128>, Failure>,
 ) -> Result<Series, Failure> {
-    let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+    let mut output = super::finish::NumericOutput::<Int64Type>::new(
+        source.name().clone(),
+        source.len(),
+        source.null_count() == 0,
+    );
     super::input::visit_nanos(source, |row, value| {
         let tick = calculate(row, value)
             .and_then(|nanos| nanos.map(|v| project(v, unit, row)).transpose())
