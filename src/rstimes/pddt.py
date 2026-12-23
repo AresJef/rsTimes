@@ -42,7 +42,6 @@ from ._native import (
 )
 from ._core.types import boolean as _boolean, is_text, known_length as _size
 from ._core.formatting import prepare_format as _prepare_format
-from ._native import _strftime_prepare, _pddt_strftime
 from ._pddt.range import (
     frequency as _range_frequency,
     attach_frequency as _range_attach_frequency,
@@ -69,6 +68,7 @@ from ._pddt.buffer import _localize_values, _utc_values, _wall_values
 from ._pddt.compat import _convert_aware_index, _date_array, _finish, _wrap
 from ._pddt.input import _NAIVE_DATETIME_UNITS, _UNITS, _combine_part, _outer, _policies, _prepare, _unit
 from ._pddt.ops import (
+    _strftime,
     _UNSET,
     _binary,
     _NUMERIC_SECONDS,
@@ -3513,18 +3513,7 @@ class Pddt(pd.DatetimeIndex):
         >>> Pddt([123456789], unit="ns").strftime("%f|%.3f|%.0f").tolist()
         ['123456789|.123|']
         """
-        try:
-            kind = type(format)
-            if kind is not str:
-                if not issubclass(kind,str):
-                    raise _own_error(TypeError("must be a string; an empty string is allowed"),"format",format)
-                format = str.__str__(format)
-            prepared = _strftime_prepare(format)
-            values, surrogate = _pddt_strftime(_snapshot_ticks(self.asi8), self.unit, self.tz, prepared)
-            dtype = object if surrogate else pd.DatetimeIndex([]).strftime("%Y").dtype
-            return pd.Index(values, dtype=dtype, name=self.name)
-        except Exception as error:
-            _raise_argument_context(error,"Pddt.strftime","format",format)
+        return _strftime(self, format)
 
     def datetime(self) -> np.ndarray:
         """Return an object array of Pydt dates.
