@@ -223,7 +223,9 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
             data = cast(pl.Series, data)
             dtype = data.dtype
             if dtype.base_type() in (pl.Date, pl.Datetime, pl.Null) or dtype.is_numeric():
-                return _pldt_input_eager(data, unit, copy, tz, policy, name)
+                result = _pldt_input_eager(data, unit, copy, tz, policy)
+                # Let Polars encode explicit names only after conversion and export.
+                return result if name is None or name == result.name else result.rename(name)
         data = _plain_series(data)  # Independent shell; retain typed native owner/chunks.
         source_name = data.name
         kind = data.dtype.base_type()

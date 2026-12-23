@@ -416,20 +416,16 @@ fn _pldt_register_missing(py: Python<'_>, na: Py<PyAny>, nat: Py<PyAny>) {
 }
 
 #[pyfunction]
-#[pyo3(signature=(source,unit,copy,tz,policy,name))]
+#[pyo3(signature=(source,unit,copy,tz,policy))]
 fn _pldt_input_eager<'py>(
     source: &Bound<'py, PyAny>,
     unit: Option<&str>,
     copy: Truth,
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,
-    name: Option<&Bound<'py, PyString>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = source.py();
-    let mut input = super::carrier::Snapshot::capture(source)?.read()?;
-    if let Some(name) = name {
-        input.0.rename(name.to_str()?.into());
-    }
+    let input = super::carrier::Snapshot::capture(source)?.read()?;
     _pldt_native(
         input,
         super::export::series_type(py)?,

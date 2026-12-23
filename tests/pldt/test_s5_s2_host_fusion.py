@@ -309,3 +309,34 @@ def test_compact_producer_and_round_trip(monkeypatch):
 
 if __name__ == "__main__":
     cold_wrapper(*sys.argv[1:])
+
+
+@pytest.mark.parametrize(("factory", "entry"), [(Pldt, "Pldt()"), (Pldt.parse, "Pldt.parse()")])
+@pytest.mark.parametrize(
+    ("ticks", "unit", "target", "error"),
+    [
+        (16_725_225_600_000, "ms", "ns", OverflowError),
+        (1, "ns", "us", ValueError),
+        (0, "us", "us", UnicodeEncodeError),
+    ],
+)
+def test_explicit_name_after_conversion(factory, entry, ticks, unit, target, error):
+    source = pl.Series("clk", [ticks], dtype=pl.Datetime(unit))
+    invalid_name = b"file-\x80".decode("utf-8", "surrogateescape")
+    with pytest.raises(error) as caught:
+        factory(source, unit=target, name=invalid_name)
+    exc = caught.value
+    assert type(exc) is error
+    if error is UnicodeEncodeError:
+        assert "while processing 'name'" in exc.__notes__
+        assert any(note.startswith(entry) for note in exc.__notes__)
+    else:
+        assert str(exc).startswith(f"{entry}: data[0]:")
+    assert source.name == "clk"
+    assert source.to_physical().to_list() == [ticks]
+
+    result = factory(source, unit=unit, name="new\0clock")
+    assert result.name == "new\0clock"
+    assert result.to_physical().to_list() == [ticks]
+    assert source.name == "clk"
+    assert source.to_physical().to_list() == [ticks]
