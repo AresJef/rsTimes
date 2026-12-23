@@ -279,6 +279,11 @@ fn declares_copy_delegate(bound: &Bound<'_, PyAny>) -> PyResult<bool> {
     if crate::protocol::method_definition(&bound.get_type(), "__func__")?.is_some() {
         return Ok(true);
     }
+    // For a class factory the lookup above covered its metaclass. Search
+    // the factory's own MRO as well, including inherited descriptors.
+    if let Ok(class) = bound.cast::<PyType>() {
+        return Ok(crate::protocol::method_definition(class, "__func__")?.is_some());
+    }
     let py = bound.py();
     // SAFETY: bound is live. GenericGetDict takes a null closure and returns
     // a new reference or an exception, bypassing arbitrary __dict__ hooks.

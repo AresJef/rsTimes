@@ -455,6 +455,93 @@ def test_base_copy_subclass_bound_builtin(monkeypatch, naive):
 
 
 @pytest.mark.parametrize("naive", [True, False])
+@pytest.mark.parametrize("declaration", ["direct", "inherited", "multilevel", "metaclass"])
+def test_base_copy_class_delegate_failure(monkeypatch, naive, declaration):
+    events = []
+    failure = AttributeError("missing backend")
+    failure.add_note("original note")
+    cause = LookupError("backend storage")
+
+    class Delegate:
+        def __get__(self, instance, owner):
+            events.append("delegate")
+            raise failure from cause
+
+    class Fallback:
+        def __new__(cls, dt, tz=None):
+            events.append("fallback")
+            return Pydt(2001, tzinfo=tz or dt.tzinfo)
+
+    class Factory(Fallback):
+        __func__ = Delegate()
+
+    class ChildFactory(Factory):
+        pass
+
+    class GrandchildFactory(ChildFactory):
+        pass
+
+    class Meta(type):
+        __func__ = Delegate()
+
+    class MetaFactory(Fallback, metaclass=Meta):
+        pass
+
+    factories = {
+        "direct": Factory,
+        "inherited": ChildFactory,
+        "multilevel": GrandchildFactory,
+        "metaclass": MetaFactory,
+    }
+    monkeypatch.setattr(Pydt, "fromdatetime", factories[declaration])
+    monkeypatch.setattr(pydt, "_local_timezone", lambda: events.append("local") or UTC)
+    source = Pydt(2024, tzinfo=None if naive else UTC)
+    with pytest.raises(AttributeError) as caught:
+        source.astimezone(UTC if naive else DynamicZone())
+    assert caught.value is failure and failure.args == ("missing backend",)
+    assert failure.__cause__ is cause
+    assert failure.__notes__ == ["original note", "Pydt.astimezone(): processing arguments failed"]
+    assert events == ["delegate"]
+
+
+@pytest.mark.parametrize("naive", [True, False])
+@pytest.mark.parametrize("dynamic", [True, False])
+def test_base_copy_class_factory_dispatch(monkeypatch, naive, dynamic):
+    events = []
+    saved = Pydt.fromdatetime
+
+    def copy(cls, dt, tz=None):
+        assert cls is Pydt
+        events.append("copy")
+        return saved(dt, tz)
+
+    class DynamicMeta(type):
+        def __getattr__(cls, name):
+            assert name == "__func__"
+            events.append("delegate")
+            return copy
+
+    class Factory:
+        def __new__(cls, dt, tz=None):
+            events.append("factory")
+            return saved(dt, tz)
+
+    class DynamicFactory(Factory, metaclass=DynamicMeta):
+        pass
+
+    monkeypatch.setattr(Pydt, "fromdatetime", DynamicFactory if dynamic else Factory)
+    monkeypatch.setattr(pydt, "_local_timezone", lambda: events.append("local") or UTC)
+    target = UTC if naive else DynamicZone()
+    result = Pydt(2024, tzinfo=None if naive else UTC).astimezone(target)
+    assert result.year == 2024 and result.tz is target
+    expected = ["delegate"] if dynamic else []
+    if naive:
+        expected.append("local")
+    expected.append("copy" if dynamic else "factory")
+    assert events == expected
+
+
+@pytest.mark.parametrize("naive", [True, False])
 @pytest.mark.parametrize("declaration", ["property", "instance"])
 def test_base_copy_declared_delegate_failure(monkeypatch, naive, declaration):
     events = []
@@ -601,6 +688,18 @@ def test_critical_argument_failure_preserves_notes(exception, entry):
         else:
             getattr(value, entry)(Index())
     assert caught.value is failure and failure.__notes__ == ["original note"]
+
+
+@pytest.mark.parametrize("parameter", ["unit", "inclusive"])
+@pytest.mark.parametrize("invalid, error", [(object(), TypeError), ("\ud800", UnicodeEncodeError)])
+def test_diff_text_extraction_notes(parameter, invalid, error):
+    unit = invalid if parameter == "unit" else "D"
+    inclusive = invalid if parameter == "inclusive" else "both"
+    with pytest.raises(error) as caught:
+        Pydt(2024).diff(Pydt(2023), unit, False, inclusive)
+    assert caught.value.__notes__ == [
+        f"while processing '{parameter}'", "Pydt.diff(): processing arguments failed"
+    ]
 
 
 @pytest.mark.parametrize("factory, parameter", [(Pydt(2024).to_day, "offset"), (Pydt.fromordinal, "ordinal")])
