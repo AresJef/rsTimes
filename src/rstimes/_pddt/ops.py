@@ -337,12 +337,7 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, *, error_p
             layout = (("year", "int64"), ("week", "uint32"), ("day", "uint32"))
             columns = ((name, data, missing, dtype)
                        for (name, dtype), (data, missing) in zip(layout, packed, strict=True))
-            index = self
-            if type(self).__len__ is not _public.Pddt.__len__:
-                # DataFrame validates column lengths against its index. Use
-                # the same date storage without invoking a virtual length.
-                index = _finish_ticks(_public.Pddt, _index_array(self), name=self.name)
-            return _integer_frame(columns, index)
+            return _integer_frame(columns, self)
         array = _integer_array(packed, mask, "int64")
         return pd.Index(array, name=entry.rsplit(".", 1)[-1], copy=False)
     except Exception as error:

@@ -75,30 +75,66 @@ def test_first_valid_dst_and_large_fixed_table(zone, marker):
         assert frame.iloc[-1].tolist() == frame.iloc[1].tolist()
 
 
+class Counted(Pddt):
+    calls = 0
+
+    def __len__(self):
+        self.calls += 1
+        return super().__len__()
+
+    def get_book(self):
+        return self.book
+
+
 def test_year_carriers_and_no_length_without_target():
-    class Counted(Pddt):
-        calls = 0
-
-        def __len__(self):
-            self.calls += 1
-            return super().__len__()
-
     for values, dtype in [([0], "int32"), ([10**17], "int64"), ([0, None], "float64")]:
         source = Counted(values, unit="s", name="stamp")
         source.calls = 0
         with pytest.raises(ValueError, match="ambiguous"):
             source.pddt.replace(day=1, ambiguous="invalid")
+        assert source.calls == 0
         year = source.year
         assert year.name == "stamp" and str(year.dtype) == dtype
         if len(values) == 2:
             assert np.isnan(year[1])
         assert str(source.isoyear().dtype) == "Int64"
-        table = source.isocalendar()
+        assert str(source.days_in_year().dtype) == "Int64"
         assert source.calls == 0
-        assert table.index.name == "stamp"
-        np.testing.assert_array_equal(table.index.asi8, source.asi8)
         source.is_month(1)
         assert source.calls == 1
+
+
+@pytest.mark.parametrize("values, zone, freq", [
+    ([], None, None),
+    ([0, None, 86400], None, None),
+    ([0, None, 86400], ZoneInfo("UTC"), None),
+    ([0, 86400, 172800], None, "D"),
+])
+def test_isocalendar_preserves_subclass_and_only_host_reads_length(monkeypatch, values, zone, freq):
+    source = Counted(values, unit="s", name="stamp", tz=zone, freq=freq)
+    source.book = "book"
+    ticks = source.asi8.copy()
+    expected = pd.DatetimeIndex(source).isocalendar().astype({"year": "Int64"})
+    host_calls = []
+
+    def assemble(columns, index):
+        # The native query and Python adaptation must finish without len(source).
+        assert index is source and source.calls == 0
+        frame = compat._integer_frame(columns, index)
+        host_calls.append(source.calls)
+        return frame
+
+    monkeypatch.setattr(ops, "_integer_frame", assemble)
+    source.calls = 0
+    frame = source.isocalendar()
+    assert host_calls == [source.calls]
+    assert frame.index is source and type(frame.index) is Counted
+    assert frame.index.get_book() == "book" and frame.index.name == "stamp"
+    assert frame.index.tz is zone
+    if freq:
+        assert frame.index.freq == pd.offsets.Day()
+    np.testing.assert_array_equal(frame.index.asi8, ticks)
+    pd.testing.assert_frame_equal(frame.reset_index(drop=True), expected.reset_index(drop=True))
 
 
 def test_replace_date_before_mask_and_ordered_component_consumption():
