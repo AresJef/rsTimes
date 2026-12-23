@@ -223,7 +223,7 @@ def test_boundary_cache_overflow_and_attached_fallback():
 
 @pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
 @pytest.mark.parametrize("bucket,expected", [("Y", 1), ("Q", 5), ("M", 15)])
-def test_diff_streams_calendar_targets_with_nat(unit, bucket, expected):
+def test_diff_calendar_targets_with_nat(unit, bucket, expected):
     source = Pddt(["2024-04-01", None, "1970-01-01"], unit=unit)
     target = np.array(["2023-01-31", "1900-01-01", "NaT"], dtype=f"datetime64[{unit}]")
     result = source.diff(target, bucket)
