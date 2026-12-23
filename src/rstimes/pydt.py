@@ -280,7 +280,9 @@ def _combine(cls, date=None, time=None, tz=None):
 # classmethod at runtime and keep the public signature in pydt.pyi.
 _combine.__name__ = "combine"
 _combine.__qualname__ = "Pydt.combine"
+_combine.__code__ = _combine.__code__.replace(co_name="combine", co_qualname="Pydt.combine")
 setattr(Pydt, "combine", classmethod(_combine))
+del _combine
 
 _DEFAULT_PYDT_NEW = Pydt.__new__
 _DEFAULT_PYDT_REDUCE = Pydt.__reduce__

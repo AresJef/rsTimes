@@ -4,13 +4,14 @@ import ast
 from datetime import datetime
 import inspect
 from pathlib import Path
+import pickle
 
 import numpy as np
 import pandas as pd
 import polars as pl
 import pytest
 
-from rstimes import Pddt, Pydt, errors
+from rstimes import Pddt, Pydt, errors, pydt
 import rstimes.pldt
 
 
@@ -61,6 +62,36 @@ def test_pddt_wrappers_preserve_the_business_error_and_public_boundaries():
         source.to_month(BrokenIndex())
     assert caught.value is business_error
     assert any("Pddt.to_month" in note for note in caught.value.__notes__)
+
+
+def test_pydt_combine_exposes_public_method_and_traceback_names():
+    code = Pydt.__dict__["combine"].__func__.__code__
+    assert code.co_name == "combine"
+    assert code.co_qualname == "Pydt.combine"
+    assert not hasattr(pydt, "_combine")
+    assert Pydt.combine.__name__ == "combine"
+    assert Pydt.combine.__qualname__ == "Pydt.combine"
+    assert str(inspect.signature(Pydt.combine)) == "(date=None, time=None, tz=None)"
+
+    with pytest.raises(TypeError) as caught:
+        Pydt.combine(datetime(2024, 5, 7), tz=object())
+    names = [frame.name for frame in caught.traceback]
+    assert "combine" in names
+    assert "_combine" not in names
+
+
+def test_pydt_combine_preserves_class_binding_and_pickle():
+    class Sub(Pydt):
+        @classmethod
+        def via_super(cls, date, time):
+            return super().combine(date, time)
+
+    expected = datetime(2024, 5, 7, 12, 30)
+    for method in (Sub.combine, Sub.via_super):
+        result = method(expected.date(), expected.time())
+        assert type(result) is Sub
+        assert result == expected
+    assert pickle.loads(pickle.dumps(Pydt.combine)) == Pydt.combine
 
 
 def test_inline_modules_keep_runtime_signatures_docs_and_inherited_descriptors():
