@@ -22,6 +22,56 @@ def check_expr(frame, expr, expected):
         assert_series_equal(output[expected.name], expected)
 
 
+@pytest.mark.parametrize("dtype,bad", [
+    (pl.UInt64, MAX + 1),
+    (pl.UInt128, MAX + 1),
+    (pl.Int128, MAX + 1),
+    (pl.Int128, MIN - 1),
+])
+@pytest.mark.parametrize("copy", [False, True])
+def test_dense_wide_overflow_after_nullable_chunk(dtype, bad, copy):
+    tail = [bad, MAX + 2]
+    source = pl.concat([
+        pl.Series("raw", [None, 1], dtype=dtype),
+        pl.Series("raw", tail, dtype=dtype),
+    ], rechunk=False)
+    assert source.chunk_lengths() == [2, 2]
+    for data, row in [(source, 2), (source.slice(2), 0)]:
+        with pytest.raises(OverflowError, match=rf"data\[{row}\]"):
+            Pldt(data, unit="ns", copy=copy)
+    assert source.to_list() == [None, 1, *tail]
+
+
+def test_wide_bitmap_masks_out_of_range_tick():
+    # Scatter clears the validity bit while leaving the UInt64 payload in place.
+    source = pl.Series("raw", [1, MAX + 1, 3], dtype=pl.UInt64).scatter([1], None)
+    assert Pldt(source, unit="ns").to_physical().to_list() == [1, None, 3]
+    assert source.to_list() == [1, None, 3]
+
+
+@pytest.mark.parametrize("dtype,first", [(pl.UInt64, 0), (pl.UInt128, 0), (pl.Int128, MIN)])
+@pytest.mark.parametrize("copy", [False, True])
+def test_dense_wide_slice_and_empty_chunk(dtype, first, copy):
+    name = "raw\0ticks"
+    values = [MAX + 1, first, 1, MAX, MAX + 2]
+    source = pl.Series(name, values, dtype=dtype)
+    for data, expected in [(source.slice(1, 3), values[1:4]), (source.clear(), [])]:
+        result = Pldt(data, unit="ns", copy=copy)
+        assert (result.name, result.dtype, result.null_count()) == (name, pl.Datetime("ns"), 0)
+        assert result.to_physical().to_list() == expected
+    assert source.to_list() == values
+
+
+@pytest.mark.parametrize("dtype,first", [(pl.UInt64, 0), (pl.UInt128, 0), (pl.Int128, MIN)])
+def test_dense_wide_parse_expr(dtype, first):
+    values = [first, 1, MAX]
+    source = pl.Series("raw", values, dtype=dtype)
+    expected = pl.Series("raw", values, dtype=pl.Datetime("ns"))
+    expr = pl.col("raw").pldt.parse(unit="ns")
+    check_expr(source.to_frame(), expr, expected)
+    assert source.to_list() == values
+
+
 @pytest.mark.parametrize("values, error, row", [
     ([MAX, 1710037800000000000], ValueError, 1),
     ([MAX], OverflowError, 0),

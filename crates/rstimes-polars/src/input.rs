@@ -136,8 +136,8 @@ where
         // The new ticks must keep the validity used to produce them even if
         // an external owner later writes to the source bitmap.
         let validity = owned_validity(chunk.validity());
-        let mut ticks = Vec::with_capacity(chunk.len());
-        if let Some(validity) = &validity {
+        let ticks = if let Some(validity) = &validity {
+            let mut ticks = Vec::with_capacity(chunk.len());
             for (row, (&value, present)) in chunk.values_iter().zip(validity.iter()).enumerate() {
                 let tick = if present {
                     narrow(value, first_row + row)?
@@ -146,11 +146,14 @@ where
                 };
                 ticks.push(tick);
             }
+            ticks
         } else {
-            for (row, &value) in chunk.values_iter().enumerate() {
-                ticks.push(narrow(value, first_row + row)?);
+            let mut ticks = vec![0_i64; chunk.len()];
+            for (row, (slot, &value)) in ticks.iter_mut().zip(chunk.values_iter()).enumerate() {
+                *slot = narrow(value, first_row + row)?;
             }
-        }
+            ticks
+        };
         first_row += chunk.len();
         PrimitiveArray::try_new(ArrowDataType::Int64, ticks.into(), validity)
             .map_err(|error| Failure::new(Kind::Runtime, error.to_string()))
