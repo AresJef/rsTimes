@@ -239,11 +239,12 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
             filename = source.relative_to(package).as_posix()
             doc = ast.get_docstring(node)
             if (module == "pydt" and isinstance(node, ast.FunctionDef)
-                    and expected.get(name) is imported.Pydt.__base__):
-                descriptor = vars(imported.Pydt.__base__)[node.name]
+                    and expected.get(name) in (imported.Pydt, imported.Pydt.__base__)):
+                descriptor = getattr(imported.Pydt, node.name)
                 # CPython strips the Argument Clinic header when exposing __doc__.
                 summary = (descriptor.__doc__ or "").strip().partition("\n")[0]
-                if not summary or summary != (doc or "").strip().partition("\n")[0]:
+                if (node.name not in {"weekday", "isoweekday"}
+                        and (not summary or summary != (doc or "").strip().partition("\n")[0])):
                     missing.append((filename, name, "runtime summary"))
                 check_pydt_signature(node, imported.Pydt)
             if not doc:

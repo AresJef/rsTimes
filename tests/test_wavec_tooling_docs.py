@@ -1,7 +1,7 @@
 """Exercise the installed native boundary and inline public documentation gate."""
 
 import ast
-from datetime import datetime
+from datetime import date, datetime
 import inspect
 import json
 import os
@@ -342,6 +342,42 @@ class Public:
     assert (expected, "public", "return annotation") in result["missing"]
     assert (expected, "Public", "docstring") in result["missing"]
     assert result["example_failures"] == 1
+
+
+def test_pydt_combine_default_rejected_by_both_gates(monkeypatch):
+    from rstimes import Pydt, _native
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_native"]
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    monkeypatch.setattr(Pydt.combine.__func__, "__defaults__", (date(2000, 1, 1), None, None))
+    with pytest.raises(ValueError, match="Pydt.combine: stub signature"):
+        check(PACKAGE, _native)
+    with pytest.raises(ValueError, match="Pydt.combine: stub signature"):
+        audit(PACKAGE, ("pydt",))
+
+
+def test_pydt_combine_runtime_summary(monkeypatch):
+    from rstimes import Pydt
+
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    monkeypatch.setattr(Pydt.combine.__func__, "__doc__", "Changed summary.")
+    result = audit(PACKAGE, ("pydt",))
+    assert ("pydt.pyi", "Pydt.combine", "runtime summary") in result["missing"]
+
+
+@pytest.mark.parametrize("member", ["strptime", "is_leap_year", "today"])
+def test_pydt_retained_signature_and_binding(monkeypatch, member):
+    from rstimes import Pydt, _native
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_native"]
+    if member == "strptime":
+        monkeypatch.setattr(Pydt.strptime.__func__, "__kwdefaults__", {})
+    elif member == "is_leap_year":
+        monkeypatch.setattr(Pydt, member, lambda self: True)
+    else:
+        monkeypatch.setattr(Pydt, member, Pydt.today.__func__)
+    with pytest.raises(ValueError, match=f"Pydt.{member}"):
+        check(PACKAGE, _native)
 
 
 def test_pydt_replace_requires_named_default_and_runtime_identity(monkeypatch):

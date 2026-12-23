@@ -295,7 +295,7 @@ def _slot_matches_base(location: str, value: object, base: type, key: str) -> bo
 
 
 def check_pydt_signature(node: ast.FunctionDef, public: type) -> None:
-    """Check both views of a native descriptor, or the Python replace sentinel."""
+    """Check the raw descriptor and the signature exposed after binding."""
     key = node.name
     location = f"Pydt.{key}"
     expected = _declared_signature(node.args)
@@ -305,7 +305,35 @@ def check_pydt_signature(node: ast.FunctionDef, public: type) -> None:
         if (expected.parameters["tzinfo"].default is not sentinel
                 or actual.parameters["tzinfo"].default is not sentinel):
             raise ValueError("Pydt.replace.tzinfo must default to _UNSET")
-        _compare_signature(location, public.replace, node)
+
+    if key in vars(public):
+        descriptor = vars(public)[key]
+        binding = _stub_binding(node)
+        if isinstance(descriptor, property):
+            if (binding != "property" or descriptor.fget is None
+                    or descriptor.fset is not None or descriptor.fdel is not None
+                    or str(expected) != "(self)"):
+                raise ValueError(f"{location}: expected a read-only property")
+            return
+        if key in {"weekday", "isoweekday"}:
+            # datetime exposes self as positional-only, unlike the public stub.
+            if (descriptor is not getattr(datetime, key) or binding != "method"
+                    or str(expected) not in {"(self)", "(self, /)"}
+                    or str(_runtime_signature(location, descriptor)) != "(self, /)"):
+                raise ValueError(f"{location}: expected datetime method with only self")
+        else:
+            # Python implicitly wraps an undecorated __new__ in staticmethod.
+            if key == "__new__":
+                if not isinstance(descriptor, staticmethod) or binding != "method":
+                    raise ValueError(f"{location}: expected implicit staticmethod")
+            elif isinstance(descriptor, classmethod):
+                if binding != "classmethod":
+                    raise ValueError(f"{location}: expected classmethod")
+            elif not inspect.isfunction(descriptor) or binding != "method":
+                raise ValueError(f"{location}: expected {binding}")
+            method = descriptor.__func__ if isinstance(descriptor, (classmethod, staticmethod)) else descriptor
+            _compare_signature(location, method, node)
+        _compare_signature(location, getattr(public(2024, 1, 1), key), node, stub_receiver=key != "__new__")
         return
 
     descriptor = vars(public.__base__)[key]
@@ -599,8 +627,12 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
     pydt = next(node for node in _read_ast(package / "pydt.pyi").body
                 if isinstance(node, ast.ClassDef) and node.name == "Pydt")
     groups = _definition_groups(pydt)
-    replace, = groups["replace"]
-    check_pydt_signature(replace, public)
+    owned = {key for key, value in vars(public).items()
+             if inspect.isroutine(value) or isinstance(value, (property, classmethod, staticmethod))}
+    declared = groups.keys() - vars(public.__base__).keys()
+    if owned != declared:
+        raise ValueError(f"Pydt: members missing from stub {sorted(owned - declared)}"
+                         f"; missing from runtime {sorted(declared - owned)}")
     base.body = [node for key, variants in groups.items() if key not in vars(public)
                  for node in variants]
     class_results = {name: _check_native_class(name, objects[name], classes[name])
@@ -608,6 +640,9 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
     for member in base.body:
         if isinstance(member, ast.FunctionDef):
             check_pydt_signature(member, public)
+    for key in sorted(owned):
+        member, = groups[key]
+        check_pydt_signature(member, public)
     opaque_results = {}
     for name, cls in opaque.items():
         declaration = classes[name]
