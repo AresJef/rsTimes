@@ -60,7 +60,7 @@ prepare 与每个新进程周期逐文件核安装、ABI、SHA、依赖、GIL，
 ## 配对与解释
 
 复用 release/pddt/bench.py、release/parser/bench.py、parser_timing.py 和
-parser_quality.py。pilot 连续两次核双方均至少 2 ms，按较快侧估算 12 ms 共用批长，
+parser_quality.py。pilot 连续两次核双方均至少 2 ms，按较快侧估算 96 ms 共用批长，
 同量预热，验证两种顺序。正式四个新进程周期，奇偶反转启动和 AB/BA 顺序，
 每周期各一组 AB 与 BA。每批至少 5 ms，边界占比至多 0.001，整组至多
 500 ms。单线程离 CPU 上界 0.02。select、lazy、streaming 预先固定为
@@ -79,3 +79,8 @@ P2 的 round、as_unit 与 year、diff 分属不同内核，跨入口差值无�
 出口。只有证明无回退且安全收益明确才统一。P3 比较创建及预建后的独立阶段，
 按实际 pl.lit 调用序列单独重放估计创建占比。以超过创建成本一半作为
 “主热点”的操作性解释，仍须区分不同方法。独立成本比不等于可兑现提速。
+
+v2 将共用目标批长从 12 ms 调到 96 ms。cp315 在 24、48、96 ms 下
+预试 year、round、add select 和 add lazy，96 ms 的配对跨度最大约
+219 ms，四项中心均在 2% 内，year 极差仍超限。预试只用于选窗。
+正式轮重新估算调用数，按原门槛独立判定。旧配置与新配置的样本分开保存。

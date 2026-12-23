@@ -13,6 +13,7 @@ sys.path.pop(0)
 paired = collector.paired
 acquire_pairs = paired.acquire
 WALL = "polars-parallel-end-to-end-v1"
+TARGET_NS = 96_000_000
 
 
 def batch_quality(sample, config):
@@ -39,7 +40,7 @@ def acquire(workers, path, ids, bounds, cycle, counts):
                 if min(times) >= 2_000_000:
                     break
                 n *= 4
-            counts[key] = max(1, round(n * 12_000_000 / min(times)))
+            counts[key] = max(1, round(n * TARGET_NS / min(times)))
             estimates[key] = attempts
         paired.save(path.parent / "sizing.json", estimates)
     acquire_pairs(workers, path, ids, bounds, cycle, counts)
