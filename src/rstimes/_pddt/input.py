@@ -22,7 +22,7 @@ from .._native import (
     _pddt_strings,
 )
 from ..errors import _external_error, _own_error
-from .buffer import date_ticks as _date_ticks, pack_validity as _pack_validity, snapshot_ticks as _snapshot_ticks
+from .buffer import _utc_values, date_ticks as _date_ticks, pack_validity as _pack_validity, snapshot_ticks as _snapshot_ticks
 from .compat import _finish_ticks, index_array as _index_array, pd, _Unit
 
 if TYPE_CHECKING:
@@ -117,6 +117,20 @@ def _outer(data, parameter="data"):
 
 # The frozen scalar policy has no mask or per-call localization state.
 _DEFAULT_POLICY = _pddt_policies("raise", "raise")
+
+
+def _timezone_snapshot(array):
+    # An array subclass can refresh its storage in either tz or unit.
+    # Exact pandas arrays keep their existing view and native snapshot paths.
+    if type(array) is pd.arrays.DatetimeArray:
+        return None
+    return array.asi8.tobytes()
+
+
+def _timezone_values(array, snapshot):
+    if snapshot is None:
+        return _utc_values(array)
+    return _date_ticks(snapshot, array.unit)
 
 
 def _check_policies(policy, length):

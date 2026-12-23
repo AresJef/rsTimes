@@ -1,5 +1,5 @@
 """Timezone staging, positional factory inputs and generated frequency provenance."""
-from datetime import date, time, timedelta, timezone, tzinfo
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from importlib.resources import files
 from pathlib import Path
 import subprocess
@@ -252,3 +252,90 @@ def test_custom_offset_delegates_to_pandas_without_generated_shortcut(monkeypatc
     result = Pddt.date_range("1970-01-01", periods=3, freq=rule, tz=timezone.utc, unit="s")
     assert calls == [rule] and calls[0] is rule
     assert result.asi8.tolist() == [0, 172800, 345600]
+
+
+def _business_index(array_type, ticks, unit, zone=None):
+    values = ticks.view(f"datetime64[{unit}]")
+    dtype = values.dtype if zone is None else pd.DatetimeTZDtype(unit=unit, tz=zone)
+    array = array_type._simple_new(values, dtype=dtype)
+    source = pd.DatetimeIndex.__new__(Pddt, array, name="market", copy=False)
+    assert type(source._data) is array_type
+    return source
+
+
+@pytest.mark.parametrize("method", ["tz_localize", "tz_switch", "tz_convert", "astimezone"])
+@pytest.mark.parametrize("refresh", ["unit", "tz"])
+def test_timezone_snapshot_precedes_array_metadata_callbacks(method, refresh):
+    ticks = np.array([0, 17], dtype="i8")
+    armed = False
+
+    class Live(pd.arrays.DatetimeArray):
+        @property
+        def unit(self):
+            if armed and refresh == "unit":
+                ticks[:] = 999
+            return super().unit
+
+        @property
+        def tz(self):
+            if armed and refresh == "tz":
+                ticks[:] = 999
+            return super().tz
+
+    source = _business_index(Live, ticks, "ns", timezone.utc)
+    target = timezone(timedelta(hours=1)) if method in ("tz_convert", "astimezone") else None
+    armed = True
+    result = getattr(source, method)(target)
+    assert ticks.tolist() == [999, 999]
+    assert result.asi8.tolist() == [0, 17]
+    assert result.unit == "ns" and result.tz is target and result.name == "market"
+
+
+@pytest.mark.parametrize("method,options", [
+    ("tz_localize", {}),
+    ("astimezone", {}),
+    ("tz_switch", {"base_tz": timezone.utc, "naive": False}),
+    ("tz_switch", {"base_tz": timezone.utc, "naive": True}),
+])
+@pytest.mark.parametrize("fail_first", [False, True])
+def test_naive_timezone_reads_array_unit_once(method, options, fail_first):
+    calls = []
+    failure = RuntimeError("provider unit unavailable")
+    ticks = np.array([0, 1], dtype="i8")
+    armed = False
+
+    class BusinessArray(pd.arrays.DatetimeArray):
+        @property
+        def unit(self):
+            if armed:
+                calls.append("unit")
+                ticks[:] = 999
+                if fail_first or len(calls) > 1:
+                    raise failure
+            return super().unit
+
+    source = _business_index(BusinessArray, ticks, "us")
+    target = timezone(timedelta(hours=1))
+    expected_zone = None if options.get("naive") else target
+    if method == "astimezone":
+        from rstimes._core.localization import local_timezone
+
+        offset = datetime(1970, 1, 1, tzinfo=local_timezone()).utcoffset()
+        assert offset is not None
+        first = -(offset // timedelta(microseconds=1))
+    elif method == "tz_localize":
+        first = -3_600_000_000
+    else:
+        first = 3_600_000_000 if options["naive"] else 0
+    armed = True
+    if fail_first:
+        with pytest.raises(RuntimeError) as caught:
+            getattr(source, method)(target, **options)
+        assert caught.value is failure
+        assert f"Pddt.{method}" in failure.__notes__[-1]
+    else:
+        result = getattr(source, method)(target, **options)
+        assert result.unit == "us" and result.tz is expected_zone
+        assert result.asi8.tolist() == [first, first + 1]
+    assert calls == ["unit"]
+    assert ticks.tolist() == [999, 999]

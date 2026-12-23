@@ -65,11 +65,12 @@ from .parser import Configs
 from ._pddt.state import capture as _capture_state, apply as _apply_state, recipe as _pickle_recipe, copy_value as _copy_value, reduce as _state_reduce, register as _register_state
 from ._core.localization import resolve_timezone as _timezone, local_timezone as _local_timezone
 
-from ._pddt.buffer import _utc_values, _wall_values
+from ._pddt.buffer import _wall_values
 from ._pddt.compat import _convert_aware_index, _date_array, _finish, _finish_ticks, _wrap
 from ._pddt.input import (
     _NAIVE_DATETIME_UNITS, _UNITS, _calendar_factory, _check_policies,
     _combine_part, _outer, _plain_part, _policies, _prepare, _unit,
+    _timezone_snapshot, _timezone_values as _utc_values,
 )
 from ._pddt.ops import (
     _strftime,
@@ -659,15 +660,17 @@ class Pddt(pd.DatetimeIndex):
         """
         try:
             array = _index_array(self)
-            if array.tz is None:
+            snapshot = _timezone_snapshot(array)
+            source = array.tz
+            if source is None:
                 raise _own_error(TypeError("source is naive; attach its timezone with tz_localize first"))
             target = None if tz is None else _timezone(tz, "tz")
-            if target is array.tz:
+            if target is source:
                 return self
             converted = _convert_aware_index(self, array, target)
             if converted is not None:
                 return cast("Self", converted)
-            return _finish_ticks(type(self), _utc_values(array), zone=target, name=self.name)
+            return _finish_ticks(type(self), _utc_values(array, snapshot), zone=target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.tz_convert", "arguments", None)
 
@@ -716,27 +719,26 @@ class Pddt(pd.DatetimeIndex):
             policy = _policies(ambiguous, nonexistent)
             array = _index_array(self)
             _check_policies(policy, len(array))
+            snapshot = _timezone_snapshot(array)
             target = None if tz is None else _timezone(tz, "tz")
-            if array.tz is not None:
-                if target is not None:
-                    raise _own_error(TypeError("source already has a timezone; use tz_convert to preserve its instants"))
-                packed = _pddt_timezone(array.asi8, array.unit, policy, None, array.tz, "Pddt.tz_localize")
-                values = _date_ticks(packed, array.unit)
-            else:
-                if target is None:
-                    return self
-                values = _utc_values(array)
-                if target is timezone.utc:
+            source = array.tz
+            if source is not None and target is not None:
+                raise _own_error(TypeError("source already has a timezone; use tz_convert to preserve its instants"))
+            if source is None and target is None:
+                return self
+            values = _utc_values(array, snapshot)
+            unit = np.datetime_data(values.dtype)[0]
+            if target is timezone.utc:
+                if snapshot is None:
                     from ._native import _PddtTicks
 
-                    # Bytes are an immutable owner or a fresh snapshot. Only a
-                    # native TickSpan proves the original slice can be reused.
+                    # Only a native TickSpan proves the original slice is safe.
                     captured = _snapshot_ticks(values)
                     if type(captured) is not _PddtTicks:
-                        values = _date_ticks(captured, array.unit)
-                else:
-                    packed = _pddt_timezone(values, array.unit, policy, target, None, "Pddt.tz_localize")
-                    values = _date_ticks(packed, array.unit)
+                        values = _date_ticks(captured, unit)
+            else:
+                packed = _pddt_timezone(values, unit, policy, target, source, "Pddt.tz_localize")
+                values = _date_ticks(packed, unit)
             return _finish_ticks(type(self), values, zone=target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.tz_localize", "arguments", None)
@@ -782,16 +784,19 @@ class Pddt(pd.DatetimeIndex):
             policy = _policies(ambiguous, nonexistent)
             array = _index_array(self)
             _check_policies(policy, len(array))
+            snapshot = _timezone_snapshot(array)
             target = _local_timezone() if tz is None else _timezone(tz, "tz")
-            if array.tz is target:
+            source = array.tz
+            if source is target:
                 return self
             converted = _convert_aware_index(self, array, target)
             if converted is not None:
                 return cast("Self", converted)
-            values = _utc_values(array)
-            if array.tz is None:
-                packed = _pddt_timezone(values, array.unit, policy, _local_timezone(), None, "Pddt.astimezone")
-                values = _date_ticks(packed, array.unit)
+            values = _utc_values(array, snapshot)
+            if source is None:
+                unit = np.datetime_data(values.dtype)[0]
+                packed = _pddt_timezone(values, unit, policy, _local_timezone(), None, "Pddt.astimezone")
+                values = _date_ticks(packed, unit)
             return _finish_ticks(type(self), values, zone=target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.astimezone", "arguments", None)
@@ -845,27 +850,32 @@ class Pddt(pd.DatetimeIndex):
             policy = _policies(ambiguous, nonexistent)
             array = _index_array(self)
             _check_policies(policy, len(array))
+            snapshot = _timezone_snapshot(array)
             if targ_tz is None:
-                if array.tz is None:
+                source = array.tz
+                if source is None:
                     return self
-                packed = _pddt_timezone(array.asi8, array.unit, policy, None, array.tz, "Pddt.tz_switch")
-                values = _date_ticks(packed, array.unit)
+                values = _utc_values(array, snapshot)
+                unit = np.datetime_data(values.dtype)[0]
+                packed = _pddt_timezone(values, unit, policy, None, source, "Pddt.tz_switch")
+                values = _date_ticks(packed, unit)
                 return _finish_ticks(type(self), values, name=self.name)
             target = _timezone(targ_tz, "targ_tz")
             if not naive:
                 converted = _convert_aware_index(self, array, target)
                 if converted is not None:
                     return cast("Self", converted)
-            values = _utc_values(array)
+            values = _utc_values(array, snapshot)
             base = None
             if array.tz is None:
                 if base_tz is None:
                     raise _own_error(ValueError("naive dates need base_tz, for example tz_switch('UTC', base_tz='Asia/Shanghai')"), "base_tz", base_tz)
                 base = _timezone(base_tz, "base_tz")
             if base is not None or naive:
-                packed = _pddt_timezone(values, array.unit, policy, base,
+                unit = np.datetime_data(values.dtype)[0]
+                packed = _pddt_timezone(values, unit, policy, base,
                     target if naive else None, "Pddt.tz_switch")
-                values = _date_ticks(packed, array.unit)
+                values = _date_ticks(packed, unit)
             return _finish_ticks(type(self), values, zone=None if naive else target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.tz_switch", "arguments", None)
