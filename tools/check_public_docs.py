@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from check_typing import check_pydt_signature
+    import generate_pldt_stubs as pldt_stubs
 finally:
     sys.path.pop(0)
 
@@ -107,6 +108,7 @@ def runtime_definitions(module: str, imported: ModuleType) -> dict[str, type | N
                         or isinstance(descriptor, (property, classmethod, staticmethod))):
                     expected.setdefault(f"{name}.{member}", owner)
     if module == "pldt":
+        expected.update(roots)
         if type(imported.Pldt([]).pldt) is not attached["_SeriesNamespace"]:
             raise ValueError("Pldt.pldt is missing its registered Series namespace")
         expected["Pldt.pldt"] = roots["Pldt"]
@@ -201,6 +203,41 @@ def version_link_mismatches(package: Path) -> list[dict[str, object]]:
     return mismatches
 
 
+def check_pldt_docs(package: Path, stub: ast.Module, expected: dict[str, type | None],
+                    missing: list[tuple[str, str, str]]) -> None:
+    """Check installed projections, including narrow overloads and injected accessors."""
+    modules = pldt_stubs.runtime_modules(package)
+    pldt_stubs.check_surfaces(stub, modules)
+    # Compare every projection in full, including the distinct namespace class
+    # and isocalendar summaries and all narrow arithmetic documentation.
+    if (package / "pldt.pyi").read_bytes() != pldt_stubs.render_stub(modules).encode("utf-8"):
+        missing.append(("pldt.pyi", "Pldt", "generated documentation"))
+
+    # check_surfaces fixes the order and count of the 2/2/3 arithmetic
+    # overloads. The last declaration is always the general implementation.
+    declarations = dict(public_definitions(stub, "pldt"))
+    sources = pldt_stubs.read_template("pldt_sources.toml")
+    for name, owner in expected.items():
+        if name == "Pldt.pldt":
+            continue  # runtime_definitions already exercised the injected accessor.
+        _, _, member = name.partition(".")
+        if owner is None:
+            missing.append(("pldt.pyi", name, "runtime owner"))
+            continue
+        target = vars(owner)[member] if member else owner
+        if isinstance(target, property):
+            target = target.fget
+        elif isinstance(target, (classmethod, staticmethod)):
+            target = target.__func__
+        if member == "isocalendar" or name in NAMESPACES["pldt"]:
+            # Only these projections replace the implementation's first line.
+            doc = sources[owner.__name__][member or "__doc__"]
+        else:
+            doc = ast.get_docstring(declarations[name]) or ""
+        if target is None or target.__doc__ != doc.partition("\n")[0]:
+            missing.append(("pldt.pyi", name, "runtime summary"))
+
+
 def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) -> dict[str, object]:
     """Check declared public definitions and run examples using the installed package."""
     runner = doctest.DocTestRunner()
@@ -215,6 +252,8 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
         definitions = [(name, path, node) for name, node in public_definitions(tree, module)]
         imported = import_module("rstimes" if module == "__init__" else f"rstimes.{module}")
         expected = runtime_definitions(module, imported)
+        if module == "pldt":
+            check_pldt_docs(package, tree, expected, missing)
         declared = {name for name, _, _ in definitions}
         if module == "__init__":
             declared.update(alias.name for node in tree.body

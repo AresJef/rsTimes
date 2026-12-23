@@ -648,11 +648,9 @@ def _date_expression(source, kind, *, tz=None, unit=None, ambiguous: _ExprAmbigu
         _raise_argument_context(error, entry, "arguments", None)
 
 def _real_pandas_source(data, zone):
-    """Read special aware columns without pandas' key-based scalar rebuilding.
-
-    Ordinary native columns never enter this path. Actual timezone.fromutc
-    remains the source authority; nanoseconds and missing positions survive.
-    """
+    """Read special aware columns without pandas' key-based scalar rebuilding."""
+    # Ordinary native columns never enter this path. Actual timezone.fromutc
+    # remains the source authority; nanoseconds and missing positions survive.
     pandas = _pandas_types()
     pd = pandas.module
     factor = {"s": 1_000_000_000, "ms": 1_000_000, "us": 1_000, "ns": 1}[data.unit]

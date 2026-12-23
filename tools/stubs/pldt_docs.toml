@@ -657,8 +657,8 @@ Examples = '''
 See the complete example at
 https://aresjef.github.io/rsTimes/{version}/guides/expressions.html#getting-started-polars-parse-null'''
 
-# Sections selected from the corresponding runtime namespace method.
-[runtime.series]
+# Sections selected from the corresponding namespace method template.
+[owner.series]
 fromisoformat = ["Summary"]
 combine = ["Summary", "Examples"]
 parse = ["Summary", "Examples"]
@@ -678,7 +678,7 @@ timestamp = ["Examples"]
 strftime = ["Examples"]
 datetime = ["Examples"]
 
-[runtime.expr]
+[owner.expr]
 isoyear = ["Notes"]
 is_year = ["Notes", "Parameters.year"]
 is_month = ["Notes", "Parameters.month"]

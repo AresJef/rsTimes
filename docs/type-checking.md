@@ -22,12 +22,18 @@ python -I tools/check_typing.py
 
 Pddt and errors ship inline PEP 561 annotations. Delta, Parser, Pydt and the
 dynamic Pldt namespace surfaces ship explicit stubs. Generate `pldt.pyi` from
-the declarations in `tools/stubs/pldt.pyi.in`, runtime docstrings and the
-receiver-specific changes in `tools/stubs/pldt_docs.toml`. The guide version
-comes from `pyproject.toml`. `generate_pldt_stubs.py --check` requires the
+the declarations in `tools/stubs/pldt.pyi.in`, full English documentation keyed
+by declaring class in `tools/stubs/pldt_sources.toml` and receiver-specific
+changes in `tools/stubs/pldt_docs.toml`. Keep runtime docstrings equal to the
+first line of each owner template. Use `{version}` in guide links so the
+generator can expand the version from `pyproject.toml`. `generate_pldt_stubs.py --check` requires the
 generated output to match the committed `src/rstimes/pldt.pyi` byte for byte,
 including guide-version links. It also checks the runtime signature projections
-for `Pldt`, `Series.pldt`, and `Expr.pldt`.
+for `Pldt`, `Series.pldt`, and `Expr.pldt` and both Polars registrations.
+Run `tools/check_public_docs.py` against the installed wheel to verify actual
+owner summaries, the full projected stub, version links and doctests. The
+wheel ships the expanded stub and one-line runtime help. Templates stay in
+the development tree.
 
 The installed check runs all 18 Pyright fixtures with 79 exact rejection locations.
 `verifytypes --ignoreexternal` must resolve the package inside the selected

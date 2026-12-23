@@ -15,17 +15,14 @@ def ticks(value):return value.to_physical().to_list()
 def tick(text,unit="us"):return int(np.datetime64(text,unit).astype(np.int64))
 
 
-@pytest.mark.parametrize("documentation", ["runtime", "installed_stub"])
-def test_date_range_documents_signed_frequency_and_periods(documentation):
-    if documentation == "runtime":
-        doc = inspect.getdoc(Pldt.date_range)
-    else:
-        stub = Path(inspect.getfile(Pldt)).with_suffix(".pyi")
-        module = ast.parse(stub.read_text(encoding="utf-8"))
-        cls = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "Pldt")
-        method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "date_range")
-        doc = ast.get_docstring(method)
+def test_date_range_documents_signed_frequency_and_periods():
+    stub = Path(inspect.getfile(Pldt)).with_suffix(".pyi")
+    module = ast.parse(stub.read_text(encoding="utf-8"))
+    cls = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "Pldt")
+    method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "date_range")
+    doc = ast.get_docstring(method)
     assert doc is not None
+    assert Pldt.date_range.__doc__ == doc.splitlines()[0]
     parameters = dict(re.findall(r"^(\w+) : [^\n]+\n((?: +[^\n]+\n)+)", doc, re.MULTILINE))
     freq = " ".join(parameters["freq"].split())
     assert "positive (forward) or negative (backward)" in freq

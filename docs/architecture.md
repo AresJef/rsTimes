@@ -79,11 +79,13 @@
 | Parser 与 Configs | [公开解析函数、配置与存根](../src/rstimes/parser.pyi) | [宿主入口](../rust/parser.rs) · [词表、扫描、ISO 与解析结果](../crates/rstimes-core/src/parser/) |
 | Pydt | [公开存根](../src/rstimes/pydt.pyi) · [Python 薄壳](../src/rstimes/pydt.py) | [标量日期适配](../rust/pydt/mod.rs) |
 | Pddt | [pandas 日期索引与访问器](../src/rstimes/pddt.py) | [Python 容器适配](../src/rstimes/_pddt/) · [整列准备、运算和查询](../rust/pddt/) |
-| Pldt、Series.pldt、Expr.pldt | [Polars 类与命名空间](../src/rstimes/pldt.py) | [Python 容器与命名空间适配](../src/rstimes/_pldt/) · [Polars 宿主层](../rust/pldt/) · [原生计算](../crates/rstimes-polars/src/) |
+| Pldt、Series.pldt、Expr.pldt | [Polars 类与命名空间](../src/rstimes/pldt.py) · [完整静态文档](../src/rstimes/pldt.pyi) | [Python 容器与命名空间适配](../src/rstimes/_pldt/) · [Polars 宿主层](../rust/pldt/) · [原生计算](../crates/rstimes-polars/src/) |
 
 改一个日历规则时，先确认它适用的接收者，再查[共享日历](../crates/rstimes-core/src/calendar.rs)、[字段查询](../crates/rstimes-core/src/calendar_query.rs)或[单位精度](../crates/rstimes-core/src/precision.rs)。eager 调用交付结果列，惰性表达式需要在 `select` 或 `collect` 中物化。公开返回类型、有效位、时区和错误阶段见[批准契约](decisions/README.md)。测试在 [tests](../tests/)，正式性能所用的公开调用在 [benchmarks/release](../benchmarks/release/)。
 
-根包（`__init__`）、Delta、Parser、Pydt 和 Pldt 通过存根描述扩展或动态接口（其中 Pldt 存根由生成器维护）；Pddt 和 errors 当前使用内联注解。入口迁入存根时同步更新声明来源、链接与运行期核验。
+根包（`__init__`）、Delta、Parser、Pydt 和 Pldt 通过存根描述扩展或动态接口；Pddt 和 errors 当前使用内联注解。入口迁入存根时同步更新声明来源、链接与运行期核验。
+
+Pldt 的[生成器](../tools/generate_pldt_stubs.py)从 [tools/stubs](../tools/stubs/) 读取声明、按实现类组织的英文母版 `pldt_sources.toml` 和角色投影规则 `pldt_docs.toml`。运行期只保留实现摘要。生成器用运行期 AST 核对摘要、签名与注册，`--check` 逐字节核对存根。[安装包文档检查](../tools/check_public_docs.py)按实际归属核对摘要，验证完整投影和版本链接并运行 doctest。wheel 携带展开后的存根，母版留在开发树。
 
 `Pydt` 通过不可变的原生基类 `_PydtBase` 真继承 `datetime`。基类直接提供方法、类工厂和只读属性，`pydt.py` 保留构造、协议委托和实例状态恢复等 Python 边界。`pydt.pyi` 是公开签名与完整示例的唯一声明来源，`_native.pyi` 只声明基类继承关系和活跃私有桥。文档与类型门禁按实际描述符核对摘要、绑定和参数，比较与哈希槽按 `datetime` 签名单独核验。
 修改签名、生成存根和核对安装包时按[类型检查指南](type-checking.md)执行。

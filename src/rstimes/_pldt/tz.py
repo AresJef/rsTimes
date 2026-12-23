@@ -1,9 +1,7 @@
-"""One-time native timezone preparation, independent of date-container classes.
-
-The shared local detector remains iana-time-zone. Native rules come from the
-pinned mature Rust IANA database and TZif/POSIX parser on every platform.
-No custom operating-system directory or Python resource fallback is maintained.
-"""
+"""One-time native timezone preparation, independent of date-container classes."""
+# The shared local detector remains iana-time-zone. Native rules come from the
+# pinned mature Rust IANA database and TZif/POSIX parser on every platform.
+# No custom operating-system directory or Python resource fallback is maintained.
 
 from __future__ import annotations
 
@@ -264,14 +262,7 @@ class _TimezoneMetadata:
 
     @property
     def tzinfo(self) -> _dt.tzinfo | None:
-        """Return the normalized timezone encoded by the entire column.
-
-        Returns
-        -------
-        datetime.tzinfo or None
-            None for naive dates, timezone.utc for UTC aliases, or ZoneInfo
-            for another supported IANA key. Original object identity is absent
-            from Polars metadata, including for empty columns."""
+        """Return the normalized timezone encoded by the entire column."""
         try:
             key = self._timezone_key()
             return None if key is None else _named_zone(key)
@@ -280,23 +271,11 @@ class _TimezoneMetadata:
 
     @property
     def tz_available(self) -> set[str]:
-        """Return region names supported by the bundled native backend.
-
-        Returns
-        -------
-        set[str]
-            A fresh set of supported keys, independent of the system ZoneInfo
-            database. This does not resolve the local timezone or read dates."""
+        """Return region names supported by the bundled native backend."""
         return set(_pldt_available_zones())
 
     def is_utc(self) -> bool:
-        """Return whether the column's actual metadata represents UTC.
-
-        Returns
-        -------
-        bool
-            One boolean for the whole column, also for empty/all-null data.
-            This query does not resolve the process-local timezone."""
+        """Return whether the column's actual metadata represents UTC."""
         try:
             key = self._timezone_key()
             return key is not None and key.lower() in _UTC_ALIASES
@@ -304,14 +283,7 @@ class _TimezoneMetadata:
             _raise_argument_context(error, 'Pldt.is_utc', 'metadata', None)
 
     def is_local(self) -> bool:
-        """Compare encoded metadata with the cached process-local zone.
-
-        Returns
-        -------
-        bool
-            False for naive dates without detecting a local zone. An aware
-            column resolves the shared local service only when this is called;
-            a failed lookup raises instead of silently assuming UTC."""
+        """Compare encoded metadata with the cached process-local zone."""
         try:
             key = self._timezone_key()
             return key is not None and prepare_timezone(key).key == prepare_timezone(_local_zone()).key

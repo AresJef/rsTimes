@@ -435,31 +435,74 @@ raise SystemExit(bool(result["missing"] or result["example_failures"]))
     assert f"('{path.name}', 'Pydt.snap', '{reason}')" in result.stdout
 
 
-def test_generator_reads_runtime_docstrings():
+def test_generator_reads_owner_templates(tmp_path, monkeypatch):
     generator = runpy.run_path(str(TOOLS / "generate_pldt_stubs.py"))
-    modules = generator["runtime_modules"]()
-    baseline = generator["render_stub"](modules)
-    marker = "Synthetic runtime-only docstring change."
-    source = PACKAGE / "pldt.py"
-    tree = modules[source]
-    owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Pldt")
-    method = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "tz_convert")
-    doc = method.body[0]
-    assert isinstance(doc, ast.Expr) and isinstance(doc.value, ast.Constant)
-    text = doc.value.value
-    doc.value.value = text.replace(text.splitlines()[0], marker, 1)
-    generated = generator["render_stub"](modules)
+    render = generator["render_stub"]
+    shutil.copytree(TOOLS / "stubs", tmp_path / "stubs")
+    monkeypatch.setitem(render.__globals__, "SPEC", tmp_path / "stubs")
+    template = tmp_path / "stubs/pldt_sources.toml"
+    text = template.read_text(encoding="utf-8")
+    baseline = render()
+    start = text.index("tz_convert = ")
+    marker = "Synthetic shared documentation."
+    position = text.index("\n\n", start)
+    text = text[:position] + "\n" + marker + text[position:]
+    start = text.index("[_ExprNamespace]")
+    start = text.index("fromisoformat = ", start)
+    text = text[:start] + text[start:].replace("Use an IANA name", "Synthetic Expr target rule", 1)
+    template.write_text(text, encoding="utf-8")
+    generated = render()
     assert marker not in baseline
     assert generated.count(marker) == 3
+    assert generated.count("Synthetic Expr target rule") == 1
+    template.write_text(text.replace("{version}", "1.0.0", 1), encoding="utf-8")
+    with pytest.raises(ValueError, match="use .*version"):
+        render()
 
-    namespace_path = PACKAGE / "_pldt/namespaces.py"
-    expr = next(node for node in modules[namespace_path].body
-                if isinstance(node, ast.ClassDef) and node.name == "_ExprNamespace")
-    factory = next(node for node in expr.body if isinstance(node, ast.FunctionDef) and node.name == "fromisoformat")
-    doc = factory.body[0]
-    assert isinstance(doc, ast.Expr) and isinstance(doc.value, ast.Constant)
-    doc.value.value = doc.value.value.replace("Use an IANA name", "Synthetic Expr target rule", 1)
-    assert generator["render_stub"](modules).count("Synthetic Expr target rule") == 1
+
+def test_pldt_owner_summaries_and_projections(monkeypatch):
+    import rstimes.pldt as runtime
+
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    package = Path(runtime.__file__).parent
+    stub = ast.parse((package / "pldt.pyi").read_text(encoding="utf-8"))
+    owners = tool["runtime_definitions"]("pldt", runtime)
+    roles = {}
+    for cls in (node for node in stub.body if isinstance(node, ast.ClassDef)):
+        summaries = {}
+        for node in cls.body:
+            if isinstance(node, ast.FunctionDef):
+                # The final declaration is the general arithmetic overload.
+                summaries[node.name] = ast.get_docstring(node).splitlines()[0]
+        roles[cls.name] = summaries
+        for name, summary in summaries.items():
+            if name == "pldt":
+                continue
+            owner = owners[f"{cls.name}.{name}"]
+            target = getattr(owner, name)
+            actual = target.fget.__doc__ if isinstance(target, property) else target.__doc__
+            assert actual and len(actual.splitlines()) == 1
+            if name == "isocalendar":
+                assert actual == "Get the ISO week year, week number, and weekday for each date."
+                assert summary != actual
+            else:
+                assert actual == summary
+    common = set.intersection(*(set(role) for role in roles.values()))
+    assert {name for name in common if not name.startswith("_")
+            and len({role[name] for role in roles.values()}) > 1} == {
+        "isocalendar", "parse", "strptime", "fromseconds", "combine", "fromisoformat", "as_unit",
+    }
+    missing = []
+    tool["check_pldt_docs"](package, stub, owners, missing)
+    assert not missing
+    for method in (runtime.Pldt.isocalendar, runtime.Pldt.__sub__, runtime._ExprNamespace.parse,
+                   runtime._SeriesNamespace, runtime._ExprNamespace):
+        monkeypatch.setattr(method, "__doc__", method.__doc__ + " drift")
+    tool["check_pldt_docs"](package, stub, owners, missing)
+    assert {name for _, name, _ in missing} == {
+        "Pldt.isocalendar", "_SeriesNamespace.isocalendar", "_ExprNamespace.isocalendar",
+        "Pldt.__sub__", "_ExprNamespace.parse", "_SeriesNamespace", "_ExprNamespace",
+    }
 
 
 def test_generator_check_rejects_version_link_drift(tmp_path, monkeypatch, capsys):
@@ -650,13 +693,10 @@ def test_public_docs_detects_version_drift(tmp_path, filename, origin, version, 
     current = tool["DOCS_VERSION"]
     prefix = f"{origin}/rsTimes/{version or current}/"
     text = path.read_text(encoding="utf-8")
-    if filename == "_pldt/namespaces.py":
-        original = f"https://aresjef.github.io/rsTimes/{current}/"
-        line = text.count("\n", 0, text.index(original)) + 1
-        text = text.replace(original, prefix, 1)
-    else:
-        text += f"\n# {prefix}guides/example/\n"
-        line = len(text.splitlines())
+    # Runtime summaries no longer contain guide links. Inject the same target
+    # into the installed copy so shadowed .py files remain covered.
+    text += f"\n# {prefix}guides/example/\n"
+    line = len(text.splitlines())
     path.write_text(text, encoding="utf-8")
     expected = []
     if drift:

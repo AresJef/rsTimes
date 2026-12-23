@@ -1,8 +1,6 @@
-"""Versioned Pldt date cores and Python's actual business-state protocols.
-
-Ordinary date kernels reuse only the Arrow name helpers. They do not
-inspect business dictionaries, slots, reduction hooks or namespace caches.
-"""
+"""Versioned Pldt date cores and Python's actual business-state protocols."""
+# Ordinary date kernels reuse only the Arrow name helpers. They do not
+# inspect business dictionaries, slots, reduction hooks or namespace caches.
 
 from copy import copy, deepcopy
 from typing import TYPE_CHECKING
