@@ -172,6 +172,24 @@ def _convert_aware_index(index, array, target):
         raise _external_error(error)
 
 
+def _finish_derived[T: pd.DatetimeIndex](source: T, values, *, zone) -> T:
+    """Validate derived frequency before reading a possibly refreshed name."""
+    cls = type(source)
+    if cls is _PDDT_BASE and (zone is None or type(zone) in (timezone, ZoneInfo)):
+        freq = source.freq
+        if freq is None:
+            return _finish_ticks(cls, values, zone=zone, name=source.name)
+        array = _date_array(values, zone)
+    else:
+        array = _date_array(values, zone)
+        freq = source.freq
+
+    from .range import attach_frequency
+
+    validated = attach_frequency(array, freq, generated=False)
+    return _finish(cls, array, name=source.name, freq=validated)
+
+
 _OMITTED = object()
 
 
@@ -185,6 +203,7 @@ def _finish_ticks[T: pd.DatetimeIndex](cls: type[T], values, *, zone=None, name=
         # Even an existing array may carry metadata that explicit None must clear.
         return _finish(cls, values, zone=zone, name=name, freq=freq)
     if (cls is _PDDT_BASE and type(values) is np.ndarray and _ARRAY_HAS_FREQ
+            and values.dtype.metadata is None
             and _PREPARED_RANGE_ARRAY is not None and (name is None or type(name) is str)
             and (zone is None or type(zone) in (timezone, ZoneInfo))
             and (freq is None or frequency == "generated")):

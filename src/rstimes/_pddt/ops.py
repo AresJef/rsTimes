@@ -39,7 +39,7 @@ from .buffer import (
     duration_ticks as _duration_ticks, int_ticks as _int_ticks,
     snapshot_ticks as _snapshot_ticks, read_ticks as _read_ticks,
 )
-from .compat import pd, array_storage as _array_storage, _finish_ticks, _integer_array, _integer_frame, _strftime_dtype, index_array as _index_array
+from .compat import pd, array_storage as _array_storage, _finish_derived, _finish_ticks, _integer_array, _integer_frame, _strftime_dtype, index_array as _index_array
 from .input import (
     _DEFAULT_POLICY,
     _component,
@@ -136,7 +136,8 @@ def _from_dates(cls: type[_PddtT], data, size, tz, unit, name, ambiguous, nonexi
             if kind == "numpy" and not issubclass(type(data), np.ndarray):
                 raise _own_error(TypeError("requires a NumPy datetime64 column"), parameter, data)
             source, multiplier = np.datetime_data(values.dtype)
-            if not values.dtype.isnative:
+            native = values.dtype.isnative
+            if not native:
                 values = values.astype(values.dtype.newbyteorder("="))
             if (
                 kind == "numpy" and source in ("s", "ms", "us", "ns")
@@ -146,7 +147,9 @@ def _from_dates(cls: type[_PddtT], data, size, tz, unit, name, ambiguous, nonexi
                 from .._native import _pddt_check_policies
 
                 _pddt_check_policies(policy, len(values))
-                return _finish_ticks(cls, values.copy(), name=source_name if name is None else name)
+                if native:
+                    values = values.copy()
+                return _finish_ticks(cls, values, name=source_name if name is None else name)
             packed, selected, zone = _pddt_date_buffer(_snapshot_ticks(values), policy, kind,
                 source, multiplier, unit, source_zone, target, entry, validity)
         else:
@@ -172,8 +175,7 @@ def _transformed(self: _PddtT, kind, values, entry, policy=None, target=None, re
     if not changed:
         return self
     values = _date_ticks(packed, selected)
-    return _finish_ticks(type(self), values, zone=zone, name=self.name,
-                         freq=self.freq, frequency="derived")
+    return _finish_derived(self, values, zone=zone)
 
 
 def _fields(self: _PddtT, values, entry, strict=False, tzinfo=_UNSET,
@@ -265,8 +267,7 @@ def _binary(self, other, subtract=False, reflected=False):
     if not changed:
         return self
     values = _date_ticks(packed, unit)
-    return _finish_ticks(type(self), values, zone=self.tz, name=self.name,
-                         freq=self.freq, frequency="derived")
+    return _finish_derived(self, values, zone=self.tz)
 
 
 @overload
@@ -292,8 +293,7 @@ def _period(self, unit, mode, query, entry, *, error_parameter="unit"):
 
 def _finish_period_values(self: _PddtT, packed) -> _PddtT:
     values = _date_ticks(packed, self.unit)
-    return _finish_ticks(type(self), values, zone=self.tz, name=self.name,
-                         freq=self.freq, frequency="derived")
+    return _finish_derived(self, values, zone=self.tz)
 
 
 def _rounded(self: _PddtT, freq, mode, entry) -> _PddtT:
