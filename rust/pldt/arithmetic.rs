@@ -439,35 +439,6 @@ fn dynamic<'py>(
     finish(source, output, dtype).map_err(|e| e.python(py, entry))
 }
 
-#[pyfunction]
-#[pyo3(signature=(source,operand,target,subtract,entry,return_only=false,carrier=None,reader=None))]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "One native arithmetic exit, with optional host-only actual callback adapters"
-)]
-fn _pldt_binary<'py>(
-    source: PySeries,
-    operand: PyRef<'_, Operand>,
-    target: &Bound<'py, PyAny>,
-    subtract: bool,
-    entry: &str,
-    return_only: bool,
-    carrier: Option<&Bound<'py, PyAny>>,
-    reader: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let py = target.py();
-    let result = binary_result(
-        &source.0,
-        &operand,
-        subtract,
-        entry,
-        return_only,
-        carrier,
-        reader,
-    )?;
-    super::export(py, &result, target)
-}
-
 fn binary_result(
     source: &Series,
     operand: &PyRef<'_, Operand>,
@@ -585,6 +556,5 @@ pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pldt_operand_objects, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_operand_column, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_operand_ticks, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_binary, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_scalar_callback, module)?)
 }

@@ -307,10 +307,6 @@ def test_compact_producer_and_round_trip(monkeypatch):
         frame.select(column.add(days=pl.col("n").head(1)))
 
 
-if __name__ == "__main__":
-    cold_wrapper(*sys.argv[1:])
-
-
 @pytest.mark.parametrize(("factory", "entry"), [(Pldt, "Pldt()"), (Pldt.parse, "Pldt.parse()")])
 @pytest.mark.parametrize(
     ("ticks", "unit", "target", "error"),
@@ -340,3 +336,7 @@ def test_explicit_name_after_conversion(factory, entry, ticks, unit, target, err
     assert result.to_physical().to_list() == [ticks]
     assert source.name == "clk"
     assert source.to_physical().to_list() == [ticks]
+
+
+if __name__ == "__main__":
+    cold_wrapper(*sys.argv[1:])

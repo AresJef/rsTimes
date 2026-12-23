@@ -8,8 +8,7 @@ use pyo3::prelude::*;
 
 use pyo3_polars::PySeries;
 use rstimes_polars::format::*;
-#[pyfunction]
-fn _pldt_strftime<'py>(
+fn format_series<'py>(
     source: PySeries,
     context: PyRef<'_, Context>,
     zone: &Bound<'py, PyAny>,
@@ -139,7 +138,7 @@ fn _pldt_strftime_eager<'py>(
             }
         }
     }
-    _pldt_strftime(
+    format_series(
         snapshot.read()?,
         context,
         &zone,
@@ -148,6 +147,5 @@ fn _pldt_strftime_eager<'py>(
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(_pldt_strftime_eager, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_strftime, module)?)
+    module.add_function(wrap_pyfunction!(_pldt_strftime_eager, module)?)
 }

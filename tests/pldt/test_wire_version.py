@@ -7,10 +7,11 @@ import re
 from typing import get_type_hints
 
 import polars as pl
+import pytest
 from polars.testing import assert_frame_equal
 
 from rstimes import Delta, Pldt
-from rstimes._pldt import _WIRE_VERSION, _bindings, transform
+from rstimes._pldt import _WIRE_VERSION, _bindings, output, period, transform
 
 
 def test_wire_contract_and_explicit_bindings():
@@ -60,6 +61,9 @@ def test_all_wire_producers_execute_with_nullable_inputs():
         (day.combine(time(12), unit="us"), "day", us, [stamp.replace(hour=12), None]),
         (pl.col("year").pldt.fromisocalendar(1, 1), "year", us, [stamp, None]),
         (dt.as_unit("ns"), "dt", pl.Datetime("ns"), [stamp, None]),
+        (dt.toordinal(), "dt", pl.Int64, [stamp.toordinal(), None]),
+        (dt.strftime("%Y-%m"), "dt", pl.String, ["2024-01", None]),
+        (dt.to_end_of("D"), "dt", us, [datetime(2024, 1, 1, 23, 59, 59, 999999), None]),
         (dt.diff(stamp, "D"), "dt", pl.Int64, [0, None]),
         (dt.is_month(1), "dt", pl.Boolean, [True, False]),
         (dt.add(days=1), "dt", us, [stamp.replace(day=2), None]),
@@ -73,3 +77,25 @@ def test_all_wire_producers_execute_with_nullable_inputs():
         assert_frame_equal(frame.select(expr), expected)
         assert_frame_equal(query.collect(), expected)
         assert_frame_equal(query.collect(engine="streaming"), expected)
+
+
+@pytest.mark.parametrize(("module", "plugin", "produce"), [
+    (output, "pldt_output", lambda dt: dt.toordinal()),
+    (output, "pldt_strftime", lambda dt: dt.strftime("%Y-%m")),
+    (period, "pldt_period", lambda dt: dt.to_end_of("D")),
+])
+def test_prepared_plugin_rejects_version_mismatch(monkeypatch, module, plugin, produce):
+    register = module.register_plugin_function
+
+    def wrong_version(*, function_name, kwargs, **options):
+        assert function_name == plugin
+        prepared = kwargs["prepared"]
+        assert prepared["version"] == _WIRE_VERSION
+        changed = dict(prepared, version=_WIRE_VERSION + 1)
+        return register(function_name=function_name, kwargs=dict(kwargs, prepared=changed), **options)
+
+    monkeypatch.setattr(module, "register_plugin_function", wrong_version)
+    expr = produce(pl.col("dt").pldt)
+    frame = pl.LazyFrame(schema={"dt": pl.Datetime("us")})
+    with pytest.raises(pl.exceptions.PolarsError, match="preparation version"):
+        frame.select(expr).collect_schema()

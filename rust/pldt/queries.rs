@@ -8,40 +8,6 @@ fn _pldt_query_clock() -> (i64, i64) {
     let value = crate::clock::system_nanos(std::time::SystemTime::now());
     ((value >> 64) as i64, value as i64)
 }
-#[pyfunction]
-#[pyo3(signature=(source,code,entry,target=None,scalar=false,reference=None))]
-fn _pldt_query(
-    py: Python<'_>,
-    source: PySeries,
-    code: u8,
-    entry: String,
-    target: Option<PyRef<'_, super::operations::PreparedField>>,
-    scalar: bool,
-    reference: Option<(i64, i64)>,
-) -> PyResult<PySeries> {
-    let options = Options {
-        version: rstimes_polars::wire::VERSION,
-        code,
-        scalar,
-        reference,
-        entry,
-    };
-    if let Some(field) = &target {
-        let kind = query_kind(code)?;
-        if crate::date_transform::roles(kind) != Some(&[field.role][..])
-            || field.values.len().is_none() != scalar
-        {
-            return Err(crate::error_context::runtime(
-                "invalid query field preparation",
-            ));
-        }
-    }
-    let target = target.as_ref().map(|field| &field.values);
-    py.detach(|| prepared(&source.0, target, &options))
-        .map(PySeries)
-        .map_err(|e| e.python(py, &options.entry))
-}
-
 fn query_kind(code: u8) -> PyResult<&'static str> {
     use crate::opcodes as op;
     let kind = match code {
@@ -114,6 +80,5 @@ fn _pldt_query_eager<'py>(
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pldt_query_eager, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_query, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_query_clock, module)?)
 }

@@ -604,6 +604,13 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
         if runtime != declared:
             raise ValueError(f"native {kind} missing from _native.pyi: {sorted(runtime - declared)}"
                              f"; missing from runtime: {sorted(declared - runtime)}")
+    for name, defaults in _RUST_DEFAULTS.items():
+        if name not in runtime_functions:
+            raise ValueError(f"{name}: Rust default table refers to a missing native function")
+        parameters = _runtime_signature(name, objects[name]).parameters
+        for parameter in defaults:
+            if parameter not in parameters or parameters[parameter].default is not Ellipsis:
+                raise ValueError(f"{name}.{parameter}: stale Rust default entry")
     for name, variants in sorted(functions.items()):
         for node in variants:
             _compare_signature(name, objects[name], node)

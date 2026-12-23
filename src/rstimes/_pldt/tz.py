@@ -27,7 +27,7 @@ from .._core.localization import (
     named_timezone as _named_zone, resolve_timezone,
 )
 from .._core.polars_interop import plain_series as _plain_series
-from .state import _arrow_input, _arrow_result, _date_input
+from .state import _arrow_input, _arrow_result, _date_input, _series_getter
 from .._core.types import is_text
 from .._native import (
     _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
@@ -42,6 +42,7 @@ def _timedelta_us(delta: timedelta) -> int:
 if TYPE_CHECKING:
     from .._native import _PldtZoneContext
 
+_series_dtype = _series_getter(pl.Series.dtype)
 _UTC = _pldt_zone_context("UTC", b"", 0)
 _STRICT_POLICY = _pldt_policies("raise", "raise")
 
@@ -256,7 +257,7 @@ class _TimezoneMetadata:
 
     def _timezone_key(self):
         source = self._series if isinstance(self, _bindings.series) else self
-        dtype = pl.Series.dtype.fget(source)  # pyright: ignore[reportOptionalCall] -- TY025; see tests/typing/pyright_exceptions.json.
+        dtype = _series_dtype(source)
         if dtype.base_type() not in (pl.Date, pl.Datetime):
             raise _own_error(TypeError('requires a Date or Datetime source'), 'data', source)
         return dtype.time_zone if dtype.base_type() is pl.Datetime else None

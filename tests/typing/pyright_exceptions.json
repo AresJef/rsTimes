@@ -4,38 +4,6 @@
   "Any_substitution": false,
   "entries": [
     {
-      "file": "src/rstimes/_pldt/state.py",
-      "line_at_review": 77,
-      "symbol": "_sorted",
-      "statement": "flags = pl.Series.flags.fget(value)",
-      "rules": [
-        "reportOptionalCall"
-      ],
-      "reason": "The retained actual Polars name/flags/dtype properties have real getters; invoke those original descriptors without another lookup or wrapper.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_state_and_native_boundaries.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY001"
-    },
-    {
-      "file": "src/rstimes/_pldt/state.py",
-      "line_at_review": 136,
-      "symbol": "_named_result",
-      "statement": "if result is source and pl.Series.name.fget(source) != name:",
-      "rules": [
-        "reportOptionalCall"
-      ],
-      "reason": "The retained actual Polars name/flags/dtype properties have real getters; invoke those original descriptors without another lookup or wrapper.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_state_and_native_boundaries.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY002"
-    },
-    {
       "file": "src/rstimes/_pddt/compat.py",
       "line_at_review": 104,
       "symbol": "_wrap",
@@ -230,22 +198,6 @@
       ],
       "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
       "id": "TY013"
-    },
-    {
-      "file": "src/rstimes/_pldt/tz.py",
-      "line_at_review": 213,
-      "symbol": "_timezone_key",
-      "statement": "dtype = pl.Series.dtype.fget(source)",
-      "rules": [
-        "reportOptionalCall"
-      ],
-      "reason": "The retained actual Polars name/flags/dtype properties have real getters; invoke those original descriptors without another lookup or wrapper.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_state_and_native_boundaries.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY025"
     },
     {
       "file": "src/rstimes/pldt.py",

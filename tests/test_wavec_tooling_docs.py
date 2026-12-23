@@ -206,9 +206,9 @@ def test_native_requires_runtime_signature(monkeypatch, descriptor, location):
         ("arity", "_free_threaded_build: stub signature (extra) differs from runtime ()"),
         ("call", "probe.py:2: _integer_arg: missing a required argument"),
         ("qualified", "probe.py:2: _bool_option: got an unexpected keyword argument 'typo'"),
-        ("default", "_pldt_binary: stub signature"),
-        ("default_type", "_pldt_binary: stub signature"),
-        ("sentinel", "_pldt_binary.return_only: unexpected ellipsis default"),
+        ("default", "_pldt_operand_column: stub signature"),
+        ("default_type", "_pldt_operand_column: stub signature"),
+        ("sentinel", "_pldt_operand_column.named: unexpected ellipsis default"),
         ("binding", "Configs.from_parserinfo: stub binding staticmethod differs from runtime classmethod"),
         ("carrier_member", "_RangeFrequency: native methods missing from stub []; missing from runtime ['imaginary']"),
         ("fixed_metadata_scale", "_RangeFrequency: native properties missing from stub ['fixed_metadata_scale']"),
@@ -244,10 +244,10 @@ def test_native_signature_rejects_drift(tmp_path, change, message):
         )
     elif change in {"default", "default_type", "sentinel"}:
         replacement = {"default": "True", "default_type": "0", "sentinel": "..."}[change]
-        original = "return_only: bool = False"
+        original = "named: bool = False"
         contents = stub.read_text(encoding="utf-8")
         assert contents.count(original) == 1
-        stub.write_text(contents.replace(original, f"return_only: bool = {replacement}"), encoding="utf-8")
+        stub.write_text(contents.replace(original, f"named: bool = {replacement}"), encoding="utf-8")
     elif change == "binding":
         parser = package / "parser.pyi"
         contents = parser.read_text(encoding="utf-8")

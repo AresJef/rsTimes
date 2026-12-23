@@ -16,60 +16,6 @@ pub(super) struct PreparedField {
     pub(super) role: Role,
 }
 
-#[pyfunction]
-#[pyo3(signature=(source,components,target,kind,entry,tz,replace_zone,policy))]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "One prepared native transform with independent source, roles, target and explicit policy"
-)]
-fn _pldt_transform<'py>(
-    source: PySeries,
-    components: Vec<Py<PreparedField>>,
-    target: &Bound<'py, PyAny>,
-    kind: String,
-    entry: String,
-    tz: Option<PyRef<'_, Context>>,
-    replace_zone: bool,
-    policy: Option<PyRef<'_, PolicyContext>>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let py = target.py();
-    let zone = tz.as_ref().map(|v| &v.value);
-    let policy = policy.as_ref().map(|v| &v.value);
-    let options = Options {
-        version: rstimes_polars::wire::VERSION,
-        kind,
-        entry,
-        scalars: Vec::new(),
-        target: None,
-        replace_zone,
-        policy: None,
-        mask_scalar: false,
-        layout: None,
-    };
-    let components = components
-        .iter()
-        .map(|field| field.get())
-        .collect::<Vec<_>>();
-    let result = py
-        .detach(|| {
-            transform(&source.0, &options, zone, policy, || {
-                let roles = roles(&options.kind)?;
-                if components.len() != roles.len()
-                    || components.iter().zip(roles).any(|(field, role)| {
-                        field.role.optional != role.optional
-                            || field.role.selector != role.selector
-                            || field.role.bounds != role.bounds
-                    })
-                {
-                    return Err(Failure::new(Kind::Runtime, "invalid field preparation"));
-                }
-                Ok(components.iter().map(|field| &field.values).collect())
-            })
-        })
-        .map_err(|e| e.python(py, &options.entry))?;
-    super::export(py, &result, target)
-}
-
 fn export_field<'py>(
     py: Python<'py>,
     name: PlSmallStr,
@@ -287,7 +233,6 @@ fn _pldt_transform_eager<'py>(
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pldt_transform_eager, module)?)?;
     module.add_class::<PreparedField>()?;
-    module.add_function(wrap_pyfunction!(_pldt_transform, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_component_column, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_component_objects, module)?)
 }

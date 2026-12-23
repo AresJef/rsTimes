@@ -26,6 +26,17 @@ else:
 _NAMESPACE_DESCRIPTOR = pl.api.NameSpace
 
 
+def _series_getter(descriptor: property):
+    getter = descriptor.fget
+    if getter is None:
+        raise TypeError("Polars Series property requires a getter")
+    return getter
+
+
+_series_flags = _series_getter(pl.Series.flags)
+_series_name = _series_getter(pl.Series.name)
+
+
 def register(base):
     global _BASE, _DEFAULT_REDUCERS
     _BASE = base
@@ -74,7 +85,7 @@ def _class(cls):
 
 
 def _sorted(value):
-    flags = pl.Series.flags.fget(value)  # pyright: ignore[reportOptionalCall] -- TY001; see tests/typing/pyright_exceptions.json.
+    flags = _series_flags(value)
     return 1 if flags['SORTED_ASC'] else 2 if flags['SORTED_DESC'] else 0
 
 
@@ -161,7 +172,7 @@ def copy_value(value, deep, memo=None, *, name=None, honor_copy=False):
 
 
 def _named_result(source, result, name):
-    if result is source and pl.Series.name.fget(source) != name:  # pyright: ignore[reportOptionalCall] -- TY002; see tests/typing/pyright_exceptions.json.
+    if result is source and _series_name(source) != name:
         raise _own_error(ValueError('the copy hook returned the original object; it cannot be renamed without changing the source'), 'name', name)
     try:
         if isinstance(result, pl.Series):

@@ -64,19 +64,6 @@ fn _pldt_output_prepare(
     })
 }
 #[pyfunction]
-fn _pldt_output<'py>(
-    source: PySeries,
-    context: PyRef<'_, Context>,
-    target: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let py = target.py();
-    let options = &context.options;
-    let result = py
-        .detach(|| dispatch(&source.0, options))
-        .map_err(|e| e.python(py, &options.entry))?;
-    super::export(py, &result, target)
-}
-#[pyfunction]
 fn _pldt_nat_collision(py: Python<'_>, source: PySeries) -> PyResult<Option<usize>> {
     if source.0.dtype() == &DataType::Date {
         return Ok(None);
@@ -438,7 +425,6 @@ fn _pldt_output_eager<'py>(
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pldt_output_eager, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_output_prepare, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_output, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_nat_collision, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_check_numpy, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_check_temporal, module)?)?;

@@ -3,7 +3,6 @@ use super::finish::PythonFailure;
 use crate::opcodes as op;
 use crate::period::Period;
 use pyo3::prelude::*;
-use pyo3_polars::PySeries;
 use rstimes_polars::periods::*;
 #[pyclass(frozen, skip_from_py_object, name = "_PldtPeriodContext")]
 struct Context {
@@ -57,20 +56,6 @@ fn _pldt_period_prepare(
     })
 }
 #[pyfunction]
-fn _pldt_period<'py>(
-    source: PySeries,
-    context: PyRef<'_, Context>,
-    target: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let py = target.py();
-    let spec = &context.spec;
-    let result = py
-        .detach(|| execute(&source.0, spec))
-        .map_err(|e| e.python(py, &spec.entry))?;
-    super::export(py, &result, target)
-}
-
-#[pyfunction]
 #[pyo3(signature=(source,kind,token,value,mode,query,entry))]
 fn _pldt_period_eager<'py>(
     source: &Bound<'py, PyAny>,
@@ -96,6 +81,5 @@ fn _pldt_period_eager<'py>(
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pldt_period_eager, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_period_prepare, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_period, module)?)
+    module.add_function(wrap_pyfunction!(_pldt_period_prepare, module)?)
 }
