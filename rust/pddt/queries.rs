@@ -1,7 +1,7 @@
 //! Direct native calendar queries with independent date validity.
 use super::arguments::{Column, Integers};
 use super::buffer::{InputBytes, run_native};
-use super::common::{NS_DAY, integer_table};
+use super::common::{NS_DAY, try_missing_mask};
 use crate::epoch::{Unit, Zone};
 use crate::error_context::calendar_query_error;
 use crate::opcodes as op;
@@ -44,7 +44,6 @@ fn loop_query<'py, const Q: u8>(
     zone: Option<&Bound<'py, PyAny>>,
     target: Option<&Integers>,
     entry: &str,
-    writable: bool,
 ) -> PyResult<Output<'py>> {
     let boolean = (op::QUERY_IS_YEAR..op::QUERY_INDEX_YEAR).contains(&Q);
     let count = data.len() / 8;
@@ -110,131 +109,148 @@ fn loop_query<'py, const Q: u8>(
     {
         let local = LocalDay::new(unit, offset);
         let target = target.map(|target| &target.0);
-        return query_column(py, count, boolean, writable, |out, mask| {
-            let fill = || {
-                let mut cached = None;
-                for (row, (raw, cell)) in data
-                    .as_chunks::<8>()
-                    .0
-                    .iter()
-                    .zip(out.chunks_exact_mut(width))
-                    .enumerate()
-                {
-                    let selected = query_target(target, row)?;
-                    let tick = i64::from_ne_bytes(*raw);
-                    if tick == i64::MIN {
-                        if !boolean {
-                            mask[row] = 1;
+        return query_column(
+            py,
+            count,
+            boolean,
+            Q != op::QUERY_INDEX_YEAR,
+            |out, mask| {
+                let fill = || {
+                    let mut cached = None;
+                    for (row, (raw, cell)) in data
+                        .as_chunks::<8>()
+                        .0
+                        .iter()
+                        .zip(out.chunks_exact_mut(width))
+                        .enumerate()
+                    {
+                        let selected = query_target(target, row)?;
+                        let tick = i64::from_ne_bytes(*raw);
+                        if tick == i64::MIN {
+                            if !boolean {
+                                mask[row] = 1;
+                            }
+                            continue;
                         }
-                        continue;
+                        let value = local
+                            .fact::<Q>(tick, selected, &mut cached)
+                            .map_err(|error| QueryError::Calendar(row, error))?;
+                        write_query_cell(cell, value, boolean);
                     }
-                    let value = local
-                        .fact::<Q>(tick, selected, &mut cached)
-                        .map_err(|error| QueryError::Calendar(row, error))?;
-                    write_query_cell(cell, value, boolean);
-                }
-                Ok(())
-            };
-            run_native(py, data.len(), fill).map_err(|error: QueryError| error.attached(py, entry))
-        });
+                    Ok(())
+                };
+                run_native(py, data.len(), fill)
+                    .map_err(|error: QueryError| error.attached(py, entry))
+            },
+        );
     }
     let mut fixed_dst = None;
     let mut cached = None;
-    query_column(py, count, boolean, writable, |out, mask| {
-        for (i, (bytes, cell)) in data
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .zip(out.chunks_exact_mut(width))
-            .enumerate()
-        {
-            let raw: [u8; 8] = *bytes;
-            let ticks = i64::from_ne_bytes(raw);
-            (|| -> PyResult<()> {
-                let selected = query_target(target.map(|target| &target.0), i)
-                    .map_err(QueryError::exception)?;
-                if ticks == i64::MIN {
-                    if boolean {
-                        cell[0] = 0;
-                    } else {
-                        cell.copy_from_slice(&0_i64.to_ne_bytes());
-                        mask[i] = 1;
-                    }
-                    return Ok(());
-                }
-                let source = i128::from(ticks) * unit.nanos();
-                if Q == op::QUERY_UTC_OFFSET || Q == op::QUERY_IS_DST {
-                    let value = if let Some(zone) = zone {
-                        if let Some(offset) = fixed {
-                            if Q == op::QUERY_UTC_OFFSET {
-                                Some(offset)
-                            } else {
-                                if fixed_dst.is_none() {
-                                    fixed_dst = Some(crate::host_zone::daylight_marker(
-                                        &zone
-                                            .call_method1("dst", (py.None(),))
-                                            .map_err(crate::error_context::external)?,
-                                    )?);
-                                }
-                                fixed_dst
-                            }
+    query_column(
+        py,
+        count,
+        boolean,
+        Q != op::QUERY_INDEX_YEAR,
+        |out, mask| {
+            for (i, (bytes, cell)) in data
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .zip(out.chunks_exact_mut(width))
+                .enumerate()
+            {
+                let raw: [u8; 8] = *bytes;
+                let ticks = i64::from_ne_bytes(raw);
+                (|| -> PyResult<()> {
+                    let selected = query_target(target.map(|target| &target.0), i)
+                        .map_err(QueryError::exception)?;
+                    if ticks == i64::MIN {
+                        if boolean {
+                            cell[0] = 0;
                         } else {
-                            let (local, offset, _) = super::zones::utc_local(source, zone)?;
-                            if Q == op::QUERY_UTC_OFFSET {
-                                Some(offset)
-                            } else {
-                                Some(crate::host_zone::daylight_marker(
-                                    &zone
-                                        .call_method1("dst", (&local,))
-                                        .map_err(crate::error_context::external)?,
-                                )?)
-                            }
-                        }
-                    } else {
-                        None
-                    };
-                    if Q == op::QUERY_IS_DST {
-                        cell[0] = u8::from(value.is_some_and(|v| v > 0));
-                    } else {
-                        cell.copy_from_slice(
-                            &value.map_or(0, |v| v.div_euclid(1_000_000)).to_ne_bytes(),
-                        );
-                        if value.is_none() {
+                            cell.copy_from_slice(&0_i64.to_ne_bytes());
                             mask[i] = 1;
                         }
+                        return Ok(());
                     }
-                    return Ok(());
-                }
-                let wall = if let Some(offset) = fixed {
-                    source + i128::from(offset) * 1000
-                } else {
-                    super::zones::utc_wall(
-                        source,
-                        zone.ok_or_else(|| crate::error_context::runtime("missing query region"))?,
-                        None,
-                    )?
-                };
-                let value = fact::<Q>(wall, selected, &mut cached).map_err(calendar_query_error)?;
-                write_query_cell(cell, value, boolean);
-                Ok(())
-            })()
-            .map_err(|error| {
-                crate::error_context::item(py, error, entry, "result", i, None, false)
-            })?;
-        }
-        Ok(())
-    })
+                    let source = i128::from(ticks) * unit.nanos();
+                    if Q == op::QUERY_UTC_OFFSET || Q == op::QUERY_IS_DST {
+                        let value = if let Some(zone) = zone {
+                            if let Some(offset) = fixed {
+                                if Q == op::QUERY_UTC_OFFSET {
+                                    Some(offset)
+                                } else {
+                                    if fixed_dst.is_none() {
+                                        fixed_dst = Some(crate::host_zone::daylight_marker(
+                                            &zone
+                                                .call_method1("dst", (py.None(),))
+                                                .map_err(crate::error_context::external)?,
+                                        )?);
+                                    }
+                                    fixed_dst
+                                }
+                            } else {
+                                let (local, offset, _) = super::zones::utc_local(source, zone)?;
+                                if Q == op::QUERY_UTC_OFFSET {
+                                    Some(offset)
+                                } else {
+                                    Some(crate::host_zone::daylight_marker(
+                                        &zone
+                                            .call_method1("dst", (&local,))
+                                            .map_err(crate::error_context::external)?,
+                                    )?)
+                                }
+                            }
+                        } else {
+                            None
+                        };
+                        if Q == op::QUERY_IS_DST {
+                            cell[0] = u8::from(value.is_some_and(|v| v > 0));
+                        } else {
+                            cell.copy_from_slice(
+                                &value.map_or(0, |v| v.div_euclid(1_000_000)).to_ne_bytes(),
+                            );
+                            if value.is_none() {
+                                mask[i] = 1;
+                            }
+                        }
+                        return Ok(());
+                    }
+                    let wall = if let Some(offset) = fixed {
+                        source + i128::from(offset) * 1000
+                    } else {
+                        super::zones::utc_wall(
+                            source,
+                            zone.ok_or_else(|| {
+                                crate::error_context::runtime("missing query region")
+                            })?,
+                            None,
+                        )?
+                    };
+                    let value =
+                        fact::<Q>(wall, selected, &mut cached).map_err(calendar_query_error)?;
+                    write_query_cell(cell, value, boolean);
+                    Ok(())
+                })()
+                .map_err(|error| {
+                    crate::error_context::item(py, error, entry, "result", i, None, false)
+                })?;
+            }
+            Ok(())
+        },
+    )
 }
 
 enum QueryError {
     MissingTarget(usize),
     Calendar(usize, Error),
+    Memory(usize),
 }
 
 impl QueryError {
     fn row(&self) -> usize {
         match self {
-            Self::MissingTarget(row) | Self::Calendar(row, _) => *row,
+            Self::MissingTarget(row) | Self::Calendar(row, _) | Self::Memory(row) => *row,
         }
     }
 
@@ -244,6 +260,9 @@ impl QueryError {
                 crate::error_context::type_error("query targets cannot be missing")
             }
             Self::Calendar(_, error) => calendar_query_error(error),
+            Self::Memory(_) => {
+                pyo3::exceptions::PyMemoryError::new_err("cannot allocate date-query output")
+            }
         }
     }
 
@@ -285,11 +304,14 @@ fn iso_fields(day: i64, cached: &mut Option<(i64, [i64; 3])>) -> Result<[i64; 3]
 /// Write the final column dtypes in contiguous sections of the output.
 fn fill_iso<E>(
     data: &[u8],
-    [years, weeks, days]: [&mut [u8]; 3],
-    mask: &mut [u8],
+    output: &mut [u8],
+    mask: &mut Option<Vec<u8>>,
     mut ordinal: impl FnMut(i64, usize) -> Result<i64, E>,
     error: impl Fn(QueryError) -> E,
 ) -> Result<(), E> {
+    let count = data.len() / 8;
+    let (years, tail) = output.split_at_mut(count * 8);
+    let (weeks, days) = tail.split_at_mut(count * 4);
     let years = years.as_chunks_mut::<8>().0;
     let weeks = weeks.as_chunks_mut::<4>().0;
     let days = days.as_chunks_mut::<4>().0;
@@ -297,7 +319,7 @@ fn fill_iso<E>(
     for (row, raw) in data.as_chunks::<8>().0.iter().enumerate() {
         let tick = i64::from_ne_bytes(*raw);
         if tick == i64::MIN {
-            mask[row] = 1;
+            try_missing_mask(mask, count, row).map_err(|_| error(QueryError::Memory(row)))?;
             continue;
         }
         let local = ordinal(tick, row)?;
@@ -316,7 +338,6 @@ fn iso_table<'py>(
     unit: Unit,
     zone: Option<&Bound<'py, PyAny>>,
     entry: &str,
-    writable: bool,
 ) -> PyResult<Output<'py>> {
     let count = data.len() / 8;
     let size = count
@@ -326,24 +347,28 @@ fn iso_table<'py>(
         py,
         &zone.map_or(Zone::Naive, |z| Zone::Object(z.clone().unbind())),
     )?;
-    let fill = |out: [&mut [u8]; 3], mask: &mut [u8]| {
+    let mut mask = None;
+    let packed = PyBytes::new_with(py, size, |out| {
         if let Some(offset) = fixed {
             let local = LocalDay::new(unit, offset);
             run_native(py, data.len(), || {
                 fill_iso(
                     data,
                     out,
-                    mask,
+                    &mut mask,
                     |tick, _| Ok(local.ordinal(tick)),
                     |error| error,
                 )
             })
-            .map_err(|error| error.attached(py, entry))
+            .map_err(|error| match error {
+                QueryError::Memory(_) => error.exception(),
+                _ => error.attached(py, entry),
+            })
         } else {
             fill_iso(
                 data,
                 out,
-                mask,
+                &mut mask,
                 |tick, row| {
                     let nanos = i128::from(tick) * unit.nanos();
                     let result = zone
@@ -357,33 +382,18 @@ fn iso_table<'py>(
                             .attached(py, entry)
                     })
                 },
-                |error| error.attached(py, entry),
+                |error| match error {
+                    QueryError::Memory(_) => error.exception(),
+                    _ => error.attached(py, entry),
+                },
             )
         }
-    };
-    if writable {
-        let columns = integer_table!(py, count, [year: 8, week: 4, day: 4], {
-            fill([year.0, week.0, day.0], year.1)?;
-            week.1.copy_from_slice(year.1);
-            day.1.copy_from_slice(year.1);
-            Ok(())
-        });
-        return Ok((columns.into_pyobject(py)?.into_any(), None));
-    }
-    let mut mask = super::common::vector(count)?;
-    mask.resize(count, 0);
-    let packed = PyBytes::new_with(py, size, |out| {
-        let (years, rest) = out.split_at_mut(count * 8);
-        let (weeks, days) = rest.split_at_mut(count * 4);
-        fill([years, weeks, days], &mut mask)
     })?;
     Ok((
         packed.into_any(),
-        mask.contains(&1)
-            .then(|| PyBytes::new(py, &mask).into_any()),
+        mask.map(|m| PyBytes::new(py, &m).into_any()),
     ))
 }
-
 fn index_years<'py>(
     py: Python<'py>,
     ticks: &[[u8; 8]],
@@ -456,57 +466,6 @@ fn _pddt_query<'py>(
     entry: &str,
     target: Option<PyRef<'_, Integers>>,
 ) -> PyResult<Output<'py>> {
-    query_impl(py, data, unit, zone, query, entry, target.as_deref(), false)
-}
-
-#[pyfunction]
-fn _pddt_query_index<'py>(
-    index: &Bound<'py, PyAny>,
-    query: u8,
-    entry: &str,
-    adapt: &Bound<'py, PyAny>,
-    target: &Bound<'py, PyAny>,
-    parameter: Option<&str>,
-) -> PyResult<Output<'py>> {
-    let prepared = if let Some(parameter) = parameter {
-        Some(super::arguments::Component::read(
-            target,
-            index.len()?,
-            entry,
-            &format!("is_{parameter}"),
-            0,
-            adapt,
-        )?)
-    } else {
-        None
-    };
-    let source = super::common::Snapshot::read(index)?;
-    query_impl(
-        index.py(),
-        source.data,
-        source.unit.to_str()?,
-        Some(&source.zone),
-        query,
-        entry,
-        prepared.as_ref().map(super::arguments::Component::values),
-        query != op::QUERY_INDEX_YEAR,
-    )
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Both query boundaries share dispatch and validation"
-)]
-fn query_impl<'py>(
-    py: Python<'py>,
-    data: InputBytes<'py>,
-    unit: &str,
-    zone: Option<&Bound<'py, PyAny>>,
-    query: u8,
-    entry: &str,
-    target: Option<&Integers>,
-    writable: bool,
-) -> PyResult<Output<'py>> {
     let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid query source buffer"));
@@ -514,7 +473,7 @@ fn query_impl<'py>(
     let unit = crate::epoch::parse_unit(unit)?;
     let zone = zone.filter(|v| !v.is_none());
     if query == op::QUERY_ISO_CALENDAR {
-        return iso_table(py, data, unit, zone, entry, writable);
+        return iso_table(py, data, unit, zone, entry);
     }
     if let Some(target) = &target
         && target.0.len().is_some_and(|n| n != data.len() / 8)
@@ -523,6 +482,7 @@ fn query_impl<'py>(
             "query target length must equal source length",
         ));
     }
+    let target = target.as_deref();
     let ticks = data.as_chunks::<8>().0;
     if query == op::QUERY_INDEX_YEAR
         && target.is_none()
@@ -537,7 +497,7 @@ fn query_impl<'py>(
     macro_rules! dispatch {
         ($($id:path),*) => {
             match query {
-                $($id => loop_query::<{ $id }>(py, data, unit, zone, target, entry, writable),)*
+                $($id => loop_query::<{ $id }>(py, data, unit, zone, target, entry),)*
                 _ => Err(crate::error_context::runtime("unknown native query")),
             }
         };
@@ -570,6 +530,5 @@ fn query_impl<'py>(
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(_pddt_query_index, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_query, module)?)
 }

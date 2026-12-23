@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from .._native import _pddt_data, _pddt_dates, _pddt_wall
+from .._native import _pddt_data, _pddt_wall
 
 
 def snapshot_ticks(values, *, native_fallback=False):
@@ -56,9 +56,3 @@ def _wall_values(array, entry):
         return _utc_values(array)
     packed = _pddt_wall(snapshot_ticks(array.asi8), array.unit, array.tz, entry)
     return _date_ticks(packed, array.unit)
-
-def _localize_values(values, target, policy, entry):
-    source, multiplier = np.datetime_data(values.dtype)
-    packed, unit, _ = _pddt_dates(snapshot_ticks(values), policy, source,
-        multiplier, source, None, target, entry)
-    return _date_ticks(packed, unit)

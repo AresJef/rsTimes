@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import numpy as np
 from typing import Literal, cast, overload, TYPE_CHECKING
 from .._core.localization import resolve_timezone as _timezone
@@ -140,9 +139,9 @@ def _check_policies(policy, length):
 
 def _policies(ambiguous, nonexistent):
     kind = type(ambiguous)
-    if kind is str and ambiguous == "raise" and type(nonexistent) is str and nonexistent == "raise":
-        return _DEFAULT_POLICY
     if kind is str or kind is bool:
+        if kind is str and ambiguous == "raise" and type(nonexistent) is str and nonexistent == "raise":
+            return _DEFAULT_POLICY
         return _pddt_policies(ambiguous, nonexistent)
     pl = loaded_polars()
     if issubclass(kind, (pd.DataFrame, pd.MultiIndex)):
@@ -270,12 +269,6 @@ def _integer_component(value, entry, parameter):
         return _pddt_integers(source, column, entry, parameter), name
     data, kind, mask = native
     return _pddt_integers(None, True, entry, parameter, data, kind, mask), name
-
-def _plain_part(value):
-    kind = type(value)
-    return (value is None or kind is list or kind is tuple or kind is str
-            or kind is dt.date or kind is dt.datetime or kind is dt.time)
-
 
 def _combine_part(value, clock):
     pl = loaded_polars()

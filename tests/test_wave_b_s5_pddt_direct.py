@@ -41,7 +41,7 @@ def test_snapshot_consumers_and_owner_lifetime(monkeypatch):
     assert not captured
     span = capture(x.asi8)
     assert isinstance(span, _native._PddtTicks)
-    values, surrogate = _native._pddt_strftime(span, x.unit, x.tz, _native._strftime_prepare("%Y"))
+    values, surrogate = _native._pddt_strftime_index(x, "%Y")
     assert values == ["1970"] * 60 and not surrogate
     for call in (lambda: Pddt.combine(x, x), lambda: Pddt.frommicroseconds(x.asi8)):
         captured.clear()
@@ -98,9 +98,10 @@ def test_narrow_columns(method, values):
     assert list(map(str, frame.dtypes)) == ["Int64", *(["Int8"] * 6), "Int16", "Int8"]
     assert isinstance(frame.index, pd.RangeIndex)
     assert frame.index.equals(pd.RangeIndex(len(x)))
-    packed, mask = _native._pddt_export(x.asi8.tobytes(), "us", None, 4, "Pddt.timedf")
-    assert len(packed) == len(x) * 17
-    assert mask == (bytes(v is None for v in values) if values else None)
+    columns = _native._pddt_time_table(x, method == "utctimedf", f"Pddt.{method}")
+    assert len(columns) == 9
+    assert sum(len(data) for data, _ in columns) == len(x) * 17
+    assert all(mask == bytes(v is None for v in values) for _, mask in columns)
     if values:
         assert frame.iloc[-1].isna().all()
         others = frame.iloc[:, 1:].copy()

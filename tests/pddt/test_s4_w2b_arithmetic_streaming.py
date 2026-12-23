@@ -13,9 +13,9 @@ from rstimes._pddt import ops
 MIN = -(1 << 63)
 
 
-@pytest.fixture(params=[ops._binary, _native._pddt_binary_direct], ids=["two-stage", "direct"])
-def binary(request):
-    return request.param
+@pytest.fixture
+def binary():
+    return ops._binary
 
 
 @pytest.mark.parametrize("kind", ["numpy", "index", "array", "polars"])

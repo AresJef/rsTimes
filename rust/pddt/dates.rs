@@ -399,12 +399,10 @@ fn _pddt_calendar_inputs<'py>(
     Ok((packed, unit, zone, name))
 }
 
-#[pyfunction]
 #[expect(
     clippy::too_many_arguments,
     reason = "Prepared calendar component columns"
 )]
-#[pyo3(signature=(first,policy,kind,second=None,third=None,size=None,unit=None,target=None,entry="Pddt"))]
 fn _pddt_calendar<'py>(
     py: Python<'py>,
     first: &Integers,
@@ -499,6 +497,5 @@ fn _pddt_calendar<'py>(
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pddt_date_objects, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_date_buffer, module)?)?;
-    module.add_function(wrap_pyfunction!(_pddt_calendar_inputs, module)?)?;
-    module.add_function(wrap_pyfunction!(_pddt_calendar, module)?)
+    module.add_function(wrap_pyfunction!(_pddt_calendar_inputs, module)?)
 }

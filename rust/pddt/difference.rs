@@ -114,39 +114,28 @@ fn _pddt_diff<'py>(
                     ..=rstimes_core::epoch::NumpyUnit::Nanosecond as i32)
                     .contains(&unit)
             })
+            && matches!(plan, Bucket::Fixed(_))
         {
             // Both columns are length-checked immutable snapshots. Every
             // valid s/ms/us/ns int64 tick fits in i128 nanoseconds, so there
             // is no right-column preparation error to defer into this loop.
             let scale = crate::epoch::parse_unit(date_unit.unwrap_or(""))?.nanos();
             let raw = bytes.as_chunks::<8>().0;
-            let target_at = |i: usize| {
-                let tick = i64::from_ne_bytes(raw[i]);
-                (tick != i64::MIN).then(|| i128::from(tick) * scale)
-            };
-            return match plan {
-                Bucket::Calendar(kind) => pack_diff(
-                    py,
-                    data,
-                    target_at,
-                    CalendarIndex::new(kind, source_unit),
-                    None,
-                    absolute,
-                    adjustment,
-                ),
-                Bucket::Fixed(_) | Bucket::Week => pack_diff(
-                    py,
-                    data,
-                    target_at,
-                    FixedIndex {
-                        source: TickBucket::new(plan, source_unit),
-                        target: plan,
-                    },
-                    None,
-                    absolute,
-                    adjustment,
-                ),
-            };
+            return pack_diff(
+                py,
+                data,
+                |i| {
+                    let tick = i64::from_ne_bytes(raw[i]);
+                    (tick != i64::MIN).then(|| i128::from(tick) * scale)
+                },
+                FixedIndex {
+                    source: TickBucket::new(plan, source_unit),
+                    target: plan,
+                },
+                None,
+                absolute,
+                adjustment,
+            );
         }
         let mut values = vector(count)?;
         for (i, bytes) in bytes.as_chunks::<8>().0.iter().enumerate() {
@@ -320,61 +309,6 @@ fn pack_diff<'py, I: BoundaryIndex + Send>(
     Ok((packed, mask.map(|m| PyBytes::new(py, &m))))
 }
 
-type TargetLayout<'py> = (
-    Bound<'py, PyAny>,
-    bool,
-    Option<Bound<'py, PyAny>>,
-    Option<Bound<'py, PyString>>,
-    Option<Bound<'py, PyString>>,
-    i32,
-    Option<Bound<'py, PyAny>>,
-    Option<Bound<'py, PyBytes>>,
-);
-
-#[pyfunction]
-fn _pddt_diff_index<'py>(
-    index: &Bound<'py, PyAny>,
-    target: &Bound<'py, PyAny>,
-    unit: &Bound<'py, PyString>,
-    absolute: bool,
-    inclusive: &Bound<'py, PyString>,
-    adapt: &Bound<'py, PyAny>,
-) -> PyResult<(Bound<'py, PyBytes>, Option<Bound<'py, PyBytes>>)> {
-    let py = index.py();
-    let data = super::buffer::snapshot_ticks(&index.getattr(pyo3::intern!(py, "asi8"))?)?;
-    // Adapt the right operand between the left snapshot and virtual metadata reads.
-    let prepared = adapt.call1((target,))?;
-    let (values, column, buffer, storage, date_unit, multiplier, zone, mask): TargetLayout<'py> =
-        prepared.extract()?;
-    let storage = storage.as_ref().map(|s| s.to_str()).transpose()?;
-    let date_unit = date_unit.as_ref().map(|s| s.to_str()).transpose()?;
-    let mask = mask.as_ref().map(|m| m.as_bytes());
-    let buffer = match buffer {
-        Some(raw) if storage == Some("M") => Some(super::buffer::snapshot_ticks(&raw)?),
-        Some(raw) => Some(raw.extract()?),
-        None => None,
-    };
-    let source = super::common::Snapshot::metadata(index, data)?;
-    _pddt_diff(
-        py,
-        source.data,
-        source.unit.to_str()?,
-        !source.zone.is_none(),
-        &values,
-        column,
-        unit.to_str()?,
-        absolute,
-        inclusive.to_str()?,
-        buffer,
-        storage,
-        date_unit,
-        multiplier,
-        zone.as_ref(),
-        mask,
-    )
-}
-
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(_pddt_diff_index, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_diff, module)?)
 }

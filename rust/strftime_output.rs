@@ -244,17 +244,6 @@ pub(crate) fn fixed_carrier<'py>(
     )
 }
 
-#[pyfunction]
-fn _pddt_strftime<'py>(
-    py: Python<'py>,
-    data: crate::pddt::InputBytes<'py>,
-    unit: &str,
-    zone: &Bound<'py, PyAny>,
-    context: PyRef<'_, Context>,
-) -> PyResult<(Bound<'py, PyList>, bool)> {
-    render_index(py, data, unit, zone, &context.plan)
-}
-
 /// Missing rows retain the initial NaN. A valid empty string always overwrites it.
 pub(crate) fn output_list(py: Python<'_>, rows: usize) -> PyResult<Bound<'_, PyList>> {
     let missing = pyo3::types::PyFloat::new(py, f64::NAN);
@@ -396,6 +385,5 @@ pub(crate) fn render_index<'py>(
     Ok((out, surrogate))
 }
 pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(_strftime_prepare, module)?)?;
-    module.add_function(wrap_pyfunction!(_pddt_strftime, module)?)
+    module.add_function(wrap_pyfunction!(_strftime_prepare, module)?)
 }

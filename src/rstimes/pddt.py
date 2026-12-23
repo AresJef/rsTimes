@@ -32,7 +32,6 @@ from ._native import (
     _pddt_timezone,
     _integer_arg,
     _pddt_combine,
-    _pddt_combine_inputs,
     _pddt_strptime,
     _pddt_fsp,
     _pddt_snap,
@@ -44,7 +43,6 @@ from ._core.types import boolean as _boolean, is_text, known_length as _size
 from ._core.formatting import prepare_format as _prepare_format
 from ._pddt.range import (
     frequency as _range_frequency,
-    fixed_metadata_matches as _fixed_metadata_matches,
     attach_frequency as _range_attach_frequency,
     mature_units as _range_mature_units,
 )
@@ -69,7 +67,7 @@ from ._pddt.buffer import _wall_values
 from ._pddt.compat import _convert_aware_index, _date_array, _finish, _finish_ticks, _wrap
 from ._pddt.input import (
     _NAIVE_DATETIME_UNITS, _UNITS, _calendar_factory, _check_policies,
-    _combine_part, _outer, _plain_part, _policies, _prepare, _unit,
+    _combine_part, _outer, _policies, _prepare, _unit,
     _timezone_snapshot, _timezone_values as _utc_values,
 )
 from ._pddt.ops import (
@@ -417,12 +415,13 @@ class Pddt(pd.DatetimeIndex):
                 yearfirst, dayfirst, isoformat, strict, cfg, policy, "Pddt")
             if name is None:
                 name = source_name
-            if cls is Pddt:
-                if freq is None:
-                    return _finish_ticks(cls, values, zone=zone, name=name)
-                return _finish_ticks(cls, values, zone=zone, name=name, freq=freq)
-            # Already inside subclass construction. Do not call cls a second time.
-            return _wrap(cls, values, zone=zone, name=name, freq=freq)
+            # Subclasses are already inside their constructor. The pandas
+            # constructor also normalizes NumPy dtype metadata on this path.
+            if cls is not Pddt or values.dtype.metadata is not None:
+                return _wrap(cls, values, zone=zone, name=name, freq=freq)
+            if freq is None:
+                return cast("Self", _finish_ticks(cls, values, zone=zone, name=name))
+            return cast("Self", _finish_ticks(cls, values, zone=zone, name=name, freq=freq))
         except Exception as error:
             _raise_argument_context(error, "Pddt", "arguments", None)
 
@@ -1545,11 +1544,6 @@ class Pddt(pd.DatetimeIndex):
             count = None if size is None else _size(size, "Pddt.combine")
             policy = _policies(ambiguous, nonexistent)
             target = None if tz is None else _timezone(tz, "tz")
-            if _plain_part(date) and _plain_part(time):
-                packed, selected, zone = _pddt_combine_inputs(
-                    date, time, policy, _timezone, _local_timezone, count, selected, target
-                )
-                return _new_factory_index(cls, packed, selected, zone, name)
             dates, date_name = _combine_part(date, False)
             clocks, time_name = _combine_part(time, True)
             packed, selected, zone = _pddt_combine(dates, clocks, policy,
@@ -1711,8 +1705,7 @@ class Pddt(pd.DatetimeIndex):
             entry = "Pddt.date_range"
             unit = _unit(unit, optional=True)
             if periods is not None:
-                if type(periods) is not int or not 0 <= periods < 2**63:
-                    periods = _integer_arg(periods, entry, "periods")
+                periods = _integer_arg(periods, entry, "periods")
                 if periods < 0:
                     raise _own_error(ValueError("must be nonnegative"), "periods", periods)
             normalize = _boolean(normalize, entry, "normalize")
@@ -1754,13 +1747,9 @@ class Pddt(pd.DatetimeIndex):
             values = _date_ticks(packed, selected)
             if left or right:
                 values = values[left:len(values)-right]
-            if (cls is Pddt and type(zone) is timezone and not delegate
-                    and start is not None and end is None and periods is not None
-                    and _fixed_metadata_matches(values, metadata, freq, plan, selected)):
-                return _finish_ticks(cls, values, zone=zone, name=name, freq=metadata, frequency="generated")
             if cls is Pddt and zone is None:
                 if metadata is None:
-                    return _finish_ticks(cls, values, name=name)
+                    return _wrap(cls, values, name=name)
                 if not delegate and start is not None and end is None and periods is not None:
                     prepared = _range_prepared_array(
                         values, metadata, freq, plan, selected,

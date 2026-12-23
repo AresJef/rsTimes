@@ -24,6 +24,13 @@ def test_private_column_owners_survive_pandas_assembly(monkeypatch, method, miss
         captured.append((data, mask, dtype))
         return original(data, mask, dtype)
 
+    def capture_copy(values, dtype, missing):
+        array = original_copy(values, dtype, missing)
+        captured.append((array._data, array._mask, dtype))
+        return array
+
+    original_copy = ops._native_integer_array
+    monkeypatch.setattr(ops, "_native_integer_array", capture_copy)
     original = compat._integer_array
     monkeypatch.setattr(ops, "_integer_array", capture)
     monkeypatch.setattr(compat, "_integer_array", capture)
@@ -44,8 +51,11 @@ def test_private_column_owners_survive_pandas_assembly(monkeypatch, method, miss
         owners = [owner for data, mask, _ in captured for owner in (data, mask)]
         assert len({id(owner) for owner in owners}) == len(arrays) * 2
         for array, (data, mask, dtype) in zip(arrays, captured, strict=True):
-            assert type(data) is type(mask) is bytearray
-            assert mask == bytes([0, missing])
+            if method == "isocalendar":
+                assert data.flags.owndata and mask.flags.owndata
+            else:
+                assert type(data) is type(mask) is bytearray
+            assert bytes(mask) == bytes([0, missing])
             assert np.shares_memory(array._data, np.frombuffer(data, dtype=dtype))
             assert np.shares_memory(array._mask, np.frombuffer(mask, dtype="?"))
             assert array._data.flags.writeable and array._mask.flags.writeable
@@ -117,16 +127,19 @@ def test_isocalendar_preserves_subclass_and_only_host_reads_length(monkeypatch, 
     expected = pd.DatetimeIndex(source).isocalendar().astype({"year": "Int64"})
     host_calls = []
 
-    def assemble(columns, index):
+    original_frame = pd.DataFrame
+
+    def assemble(columns, *, index, copy):
         # The native query and Python adaptation must finish without len(source).
         assert index is source and source.calls == 0
-        frame = compat._integer_frame(columns, index)
+        frame = original_frame(columns, index=index, copy=copy)
         host_calls.append(source.calls)
         return frame
 
-    monkeypatch.setattr(ops, "_integer_frame", assemble)
-    source.calls = 0
-    frame = source.isocalendar()
+    with monkeypatch.context() as patch:
+        patch.setattr(ops.pd, "DataFrame", assemble)
+        source.calls = 0
+        frame = source.isocalendar()
     assert host_calls == [source.calls]
     assert frame.index is source and type(frame.index) is Counted
     assert frame.index.get_book() == "book" and frame.index.name == "stamp"

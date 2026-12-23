@@ -124,40 +124,6 @@ type Output<'py> = (Bound<'py, PyBytes>, &'static str, Py<PyAny>, bool);
 #[pyfunction]
 #[expect(
     clippy::too_many_arguments,
-    reason = "One native array transform with prepared columns and explicit replacement zone"
-)]
-#[pyo3(signature=(data,unit,zone,kind,components,entry,policy=None,target=None,replace_zone=false))]
-fn _pddt_transform<'py>(
-    py: Python<'py>,
-    data: super::buffer::InputBytes<'py>,
-    unit: &str,
-    zone: Option<&Bound<'py, PyAny>>,
-    kind: &str,
-    components: Vec<Py<Integers>>,
-    entry: &str,
-    policy: Option<PyRef<'_, Policies>>,
-    target: Option<&Bound<'py, PyAny>>,
-    replace_zone: bool,
-) -> PyResult<Output<'py>> {
-    let args: Vec<_> = components.iter().map(Py::get).collect();
-    transform(
-        py,
-        data,
-        unit,
-        zone,
-        kind,
-        &args,
-        entry,
-        policy.as_deref(),
-        target,
-        replace_zone,
-        policy.is_some(),
-    )
-}
-
-#[pyfunction]
-#[expect(
-    clippy::too_many_arguments,
     reason = "Preserve field adaptation and explicit timezone replacement at one boundary"
 )]
 fn _pddt_transform_index<'py>(
@@ -181,45 +147,16 @@ fn _pddt_transform_index<'py>(
         .iter()
         .map(super::arguments::Component::values)
         .collect();
-    let source = super::common::Snapshot::read(index)?;
-    transform(
-        index.py(),
-        source.data,
-        source.unit.to_str()?,
-        Some(&source.zone),
-        kind,
-        &args,
-        entry,
-        policy.as_deref(),
-        target,
-        replace_zone,
-        kind == "replace",
-    )
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Shared transform kernel for prepared and direct callers"
-)]
-fn transform<'py>(
-    py: Python<'py>,
-    data: super::InputBytes<'py>,
-    unit: &str,
-    zone: Option<&Bound<'py, PyAny>>,
-    kind: &str,
-    args: &[&Integers],
-    entry: &str,
-    policy: Option<&Policies>,
-    target: Option<&Bound<'py, PyAny>>,
-    replace_zone: bool,
-    strict: bool,
-) -> PyResult<Output<'py>> {
-    let data = data.as_slice()?;
+    let py = index.py();
+    let snapshot = super::common::Snapshot::read(index)?;
+    let data = snapshot.data.as_slice()?;
+    let args = args.as_slice();
+    let strict = kind == "replace";
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date buffer"));
     }
-    let unit = crate::epoch::parse_unit(unit)?;
-    let source = zone.filter(|v| !v.is_none());
+    let unit = crate::epoch::parse_unit(snapshot.unit.to_str()?)?;
+    let source = (!snapshot.zone.is_none()).then_some(&snapshot.zone);
     let output = if replace_zone {
         target.filter(|v| !v.is_none())
     } else {
@@ -261,7 +198,11 @@ fn transform<'py>(
         ));
     }
     let mut changed_any = !same;
-    if !strict && let (Some(source_offset), Some(output_offset)) = (source_fixed, output_fixed) {
+    // Default strict replacement on naive dates has no localization or
+    // policy length check. Fill directly instead of staging Rows and rescanning.
+    if (!strict || (source.is_none() && output.is_none() && policy.is_none()))
+        && let (Some(source_offset), Some(output_offset)) = (source_fixed, output_fixed)
+    {
         let packed = PyBytes::new_with(py, data.len(), |output| {
             // Both routes read the same prepared native columns. Their
             // owners remain attached for the duration of the fill.
@@ -385,7 +326,8 @@ fn transform<'py>(
         }
     }
     let (packed, zone) = if strict {
-        let (packed, _, zone) = finalize::<true>(py, rows, Some(unit), output, entry, policy)?;
+        let (packed, _, zone) =
+            finalize::<true>(py, rows, Some(unit), output, entry, policy.as_deref())?;
         (packed, zone)
     } else {
         (
@@ -397,8 +339,7 @@ fn transform<'py>(
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(_pddt_transform_index, module)?)?;
-    module.add_function(wrap_pyfunction!(_pddt_transform, module)?)
+    module.add_function(wrap_pyfunction!(_pddt_transform_index, module)?)
 }
 
 #[cfg(test)]

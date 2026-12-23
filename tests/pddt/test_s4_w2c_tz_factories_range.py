@@ -161,22 +161,22 @@ def test_combine_and_formatted_fixed_offset():
 def test_elapsed_range_provenance_and_explicit_frequency(monkeypatch):
     from rstimes import pddt
 
-    finish = pddt._finish_ticks
+    finish = pddt._range_attach_frequency
     origins = []
 
-    def record(cls, values, **options):
-        origins.append(options.get("frequency", "explicit"))
-        return finish(cls, values, **options)
+    def record(array, metadata, *, generated):
+        origins.append(generated)
+        return finish(array, metadata, generated=generated)
 
-    monkeypatch.setattr(pddt, "_finish_ticks", record)
+    monkeypatch.setattr(pddt, "_range_attach_frequency", record)
     zone = timezone(timedelta(hours=5, minutes=30))
     result = Pddt.date_range("1970-01-01", periods=16_385, freq="2s", unit="s", tz=zone)
     assert result.tz is zone and result.freq == pd.offsets.Second(2)
     assert result.asi8.tolist() == list(range(-19_800, -19_800 + 2 * 16_385, 2))
-    assert origins == ["generated"]
+    assert origins == [True]
     with pytest.raises(ValueError):
         Pddt([0, 2, 5], unit="s", tz=zone, freq=pd.offsets.Second(2))
-    assert origins[-1] == "explicit"
+    assert origins == [True]
 
 
 def test_pldt_lazy_pandas_interop(tmp_path):
@@ -247,7 +247,7 @@ def test_custom_offset_delegates_to_pandas_without_generated_shortcut(monkeypatc
         pytest.fail("custom offsets require the host executor")
 
     monkeypatch.setattr(pd, "date_range", record)
-    monkeypatch.setattr(pddt, "_fixed_metadata_matches", forbidden)
+    monkeypatch.setattr(pddt, "_range_prepared_array", forbidden)
     rule = Custom(days=2)
     result = Pddt.date_range("1970-01-01", periods=3, freq=rule, tz=timezone.utc, unit="s")
     assert calls == [rule] and calls[0] is rule
@@ -339,3 +339,12 @@ def test_naive_timezone_reads_array_unit_once(method, options, fail_first):
         assert result.asi8.tolist() == [first, first + 1]
     assert calls == ["unit"]
     assert ticks.tolist() == [999, 999]
+
+
+def test_constructor_drops_numpy_dtype_metadata():
+    dtype = np.dtype("datetime64[us]", metadata={"source": "custom"})
+    source = np.array([0, 123], dtype=dtype)
+    result = Pddt(source)
+    assert result.dtype.metadata is None
+    assert source.dtype.metadata == {"source": "custom"}
+    assert result.asi8.tolist() == [0, 123]

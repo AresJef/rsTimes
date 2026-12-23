@@ -102,8 +102,6 @@ const NUMERIC_SECONDS: u8 = 0;
 const NUMERIC_MICROSECONDS: u8 = 1;
 const NUMERIC_ORDINAL: u8 = 2;
 const NUMERIC_TIMESTAMP: u8 = 3;
-const NUMERIC_TIMEDF: u8 = 4;
-const NUMERIC_UTC_TIMEDF: u8 = 5;
 const OBJECT_DATETIME: u8 = 0;
 const OBJECT_DATE: u8 = 1;
 const OBJECT_TIME: u8 = 2;
@@ -233,26 +231,19 @@ fn fill_table(
 }
 
 #[pyfunction]
-fn _pddt_export_index<'py>(
+fn _pddt_time_table<'py>(
     index: &Bound<'py, PyAny>,
-    kind: u8,
-    entry: &str,
     utc: bool,
-) -> PyResult<(Bound<'py, PyAny>, Option<Bound<'py, PyBytes>>)> {
+    entry: &str,
+) -> PyResult<Vec<super::common::IntegerColumn<'py>>> {
     let py = index.py();
     let source = super::common::Snapshot::read(index)?;
     let unit = source.unit.to_str()?;
-    if !matches!(kind, NUMERIC_TIMEDF | NUMERIC_UTC_TIMEDF) {
-        let (data, mask) =
-            _pddt_export(py, source.data, unit, Some(&source.zone), kind, entry, utc)?;
-        return Ok((data.into_any(), mask));
-    }
     let data = source.data.as_slice()?;
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid export metadata"));
     }
     let unit = crate::epoch::parse_unit(unit)?;
-    let utc = kind == NUMERIC_UTC_TIMEDF;
     let view = View::new(py, (!utc).then_some(&source.zone))?;
     let columns: Vec<super::common::IntegerColumn<'py>> = integer_table!(py, data.len() / 8,
     [year: 8, month: 1, day: 1, hour: 1, minute: 1, second: 1, weekday: 1, yearday: 2, dst: 1], {
@@ -265,30 +256,7 @@ fn _pddt_export_index<'py>(
         }
         Ok(())
     });
-    Ok((columns.into_pyobject(py)?.into_any(), None))
-}
-
-#[pyfunction]
-fn _pddt_objects_index<'py>(
-    index: &Bound<'py, PyAny>,
-    kind: u8,
-    entry: &str,
-    class: Option<&Bound<'py, PyAny>>,
-    option: Option<&Bound<'py, PyAny>>,
-    timespec: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyList>> {
-    let source = super::common::Snapshot::read(index)?;
-    _pddt_objects(
-        index.py(),
-        source.data,
-        source.unit.to_str()?,
-        Some(&source.zone),
-        kind,
-        entry,
-        class,
-        option,
-        timespec,
-    )
+    Ok(columns)
 }
 
 type Output<'py> = (Bound<'py, PyBytes>, Option<Bound<'py, PyBytes>>);
@@ -304,53 +272,20 @@ fn _pddt_export<'py>(
     utc: bool,
 ) -> PyResult<Output<'py>> {
     let data = data.as_slice()?;
-    if !data.len().is_multiple_of(8) || kind > NUMERIC_UTC_TIMEDF {
+    if !data.len().is_multiple_of(8) || kind > NUMERIC_TIMESTAMP {
         return Err(crate::error_context::runtime("invalid export metadata"));
     }
     let unit = crate::epoch::parse_unit(unit)?;
     let count = data.len() / 8;
     let aware = zone.is_some_and(|z| !z.is_none());
-    let utc_only = kind == NUMERIC_UTC_TIMEDF
-        || (kind == NUMERIC_SECONDS || kind == NUMERIC_MICROSECONDS) && utc
+    let utc_only = (kind == NUMERIC_SECONDS || kind == NUMERIC_MICROSECONDS) && utc
         || kind == NUMERIC_TIMESTAMP && aware;
     let view = View::new(py, if utc_only { None } else { zone })?;
     let size = count
-        .checked_mul(if kind >= NUMERIC_TIMEDF { 17 } else { 8 })
+        .checked_mul(8)
         .ok_or_else(|| crate::error_context::overflow("export array is too large"))?;
     let mut mask = None;
     let packed = PyBytes::new_with(py, size, |out| {
-        if kind >= NUMERIC_TIMEDF {
-            // Column order and native widths match _TM_DTYPES. The total size
-            // was checked before allocation, so each column offset fits.
-            let (years, tail) = out.split_at_mut(count * 8);
-            let (months, tail) = tail.split_at_mut(count);
-            let (days, tail) = tail.split_at_mut(count);
-            let (hours, tail) = tail.split_at_mut(count);
-            let (minutes, tail) = tail.split_at_mut(count);
-            let (seconds, tail) = tail.split_at_mut(count);
-            let (weekdays, tail) = tail.split_at_mut(count);
-            let (yeardays, daylight) = tail.split_at_mut(count * 2);
-            let mut missing = super::common::vector(count)?;
-            missing.resize(count, 0);
-            fill_table(
-                py,
-                data,
-                unit,
-                &view,
-                utc_only,
-                entry,
-                Table {
-                    columns: [
-                        years, months, days, hours, minutes, seconds, weekdays, yeardays, daylight,
-                    ],
-                    mask: &mut missing,
-                },
-            )?;
-            if missing.contains(&1) {
-                mask = Some(missing);
-            }
-            return Ok(());
-        }
         if kind == NUMERIC_SECONDS && view.fixed == Some(0) {
             super::buffer::run_native(py, data.len(), || {
                 write_zero_offset_seconds(data, out, unit)
@@ -705,8 +640,7 @@ fn _pddt_objects<'py>(
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     super::strftime::configure(module)?;
-    module.add_function(wrap_pyfunction!(_pddt_export_index, module)?)?;
-    module.add_function(wrap_pyfunction!(_pddt_objects_index, module)?)?;
+    module.add_function(wrap_pyfunction!(_pddt_time_table, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_export, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_objects, module)?)
 }

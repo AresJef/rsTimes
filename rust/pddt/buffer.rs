@@ -158,10 +158,6 @@ pub(crate) struct OwnedTicks {
 }
 
 impl OwnedTicks {
-    #[allow(
-        dead_code,
-        reason = "W2B operands will consume this constructor. Remove at S3-INT."
-    )]
     pub(crate) fn new(input: InputBytes<'_>, mask: Option<Py<PyBytes>>) -> PyResult<Self> {
         let size = input.as_slice()?.len();
         if !size.is_multiple_of(8)
@@ -179,10 +175,6 @@ impl OwnedTicks {
         })
     }
 
-    #[allow(
-        dead_code,
-        reason = "W2B operands will borrow before detach. Remove at S3-INT."
-    )]
     pub(crate) fn slices<'a>(&'a self, py: Python<'a>) -> (&'a [u8], Option<&'a [u8]>) {
         // new validated the immutable span and no field is externally mutable.
         let bytes = self.ticks.owner.bind(py).as_bytes();
@@ -195,10 +187,6 @@ impl OwnedTicks {
 
 /// One private pair per output column, including all-valid columns. Neither
 /// buffer escapes until both zero-initialized allocations and the fill succeed.
-#[allow(
-    dead_code,
-    reason = "W2A queries and exports will fill nullable columns. Remove at S3-INT."
-)]
 pub(crate) fn integer_column<'py>(
     py: Python<'py>,
     rows: usize,

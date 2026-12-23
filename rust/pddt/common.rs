@@ -492,11 +492,6 @@ impl<'py> Snapshot<'py> {
     pub fn read(index: &Bound<'py, PyAny>) -> PyResult<Self> {
         let py = index.py();
         let data = super::buffer::snapshot_ticks(&index.getattr(pyo3::intern!(py, "asi8"))?)?;
-        Self::metadata(index, data)
-    }
-
-    pub fn metadata(index: &Bound<'py, PyAny>, data: super::InputBytes<'py>) -> PyResult<Self> {
-        let py = index.py();
         let unit = index.getattr(pyo3::intern!(py, "unit"))?;
         let zone = index.getattr(pyo3::intern!(py, "tz"))?;
         Ok(Self {
