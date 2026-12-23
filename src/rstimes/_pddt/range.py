@@ -1,6 +1,6 @@
 """Prepare complete static frequency metadata for the native range generator."""
 from datetime import timedelta,timezone
-from functools import cache
+from functools import cache, lru_cache
 from zoneinfo import ZoneInfo
 from typing import TYPE_CHECKING, Literal, cast
 import sys
@@ -87,6 +87,11 @@ def _parse_frequency(value):
     return plan
 
 
+# Cache only frozen native grammar plans. Rebuild pandas metadata for every
+# caller, and never retain unbounded user text or a subclass as a cache key.
+_short_plan = lru_cache(maxsize=128)(_parse_frequency)
+
+
 def _string_frequency(value, plan):
     if plan is None:
         # A signed implicit multiplier is valid in the shared grammar.
@@ -115,7 +120,7 @@ def frequency(value):
     if issubclass(source_type, str):
         if source_type is not str:
             value = str.__str__(value)
-        return _string_frequency(value, _parse_frequency(value))
+        return _string_frequency(value, _short_plan(value) if len(value) <= 64 else _parse_frequency(value))
     elif issubclass(source_type, timedelta):
         plan = _pddt_frequency("duration", 1, {"duration": value})
         return plan, _metadata_fixed(plan.tick), False
@@ -260,54 +265,65 @@ def prepared_range_array(values, metadata, source, plan, unit, *, normalize=None
                 or plan.calendar_metadata != ("MonthEnd", 1, [])):
             return None
         return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
+    if fixed_metadata_matches(values, metadata, source, plan, unit, allow_days=True):
+        return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
+    return None
+
+
+def fixed_metadata_matches(values, metadata, source, plan, unit, *, allow_days=False):
+    """Verify native elapsed ticks. Calendar days require naive coordinates."""
+    count = len(values)
+    if plan is None or not count:
+        return False
+    cls = type(metadata)
     scale = _FIXED_SCALES.get(cls)
-    if scale is None and cls is not _o.Day:
+    if scale is None and (not allow_days or cls is not _o.Day):
         # Calendar anchors and rolling rules require pandas validation.
-        return None
+        return False
     if metadata.normalize:
-        return None
+        return False
     source_type = type(source)
     if source_type is not str and source_type is not timedelta and source is not metadata:
-        return None
+        return False
     multiple = metadata.n
     if scale is None:
         calendar = plan.calendar_metadata
         if calendar is None or calendar[0] != "Day" or calendar[1] != multiple or calendar[2]:
-            return None
+            return False
         nanos = multiple * 86_400_000_000_000
     else:
         nanos = multiple * scale
         if plan.tick != nanos:
-            return None
+            return False
         if source_type is str or source_type is timedelta:
             minimum = plan.fixed_metadata_scale if source_type is str else abs(nanos)
             # Preserve the exact class chosen by the literal's metadata
             # resolution, even if a replacement offset has the same stride.
             if minimum < scale:
-                return None
+                return False
             if minimum > scale:
                 for factor, _ in _FIXED_METADATA:
                     if factor <= scale:
                         break
                     if factor <= minimum and nanos % factor == 0:
-                        return None
+                        return False
     if not 0 < abs(nanos) < 2**63:
-        return None
+        return False
     stride, remainder = divmod(nanos, _UNIT_QUANTUM[unit])
     if remainder:
-        return None
+        return False
     ticks = values.view("int64")
     first = int(ticks[0])
     span = stride * count
     terminal = first + span
     # Native generation produces contiguous, non-missing ticks for these
-    # naive plans. Check the retained lattice and pandas' exclusive stop.
+    # physical plans. Check the retained lattice and pandas' exclusive stop.
     # pandas 2.3 uses np.arange, whose length calculation divides in double.
     limit = _UNIT_LIMIT[unit]
     if (abs(span) >= 2**53 or abs(first) >= limit or abs(terminal) >= limit
             or int(ticks[-1]) != terminal - stride):
-        return None
-    return _PREPARED_RANGE_ARRAY(values, freq=metadata, dtype=values.dtype)
+        return False
+    return True
 
 
 _ROUNDING_STEPS = {

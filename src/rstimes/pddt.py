@@ -29,10 +29,10 @@ from ._native import (
     _pddt_result_type,
     _pddt_rescale,
     _pddt_register,
-    _pddt_check_policies,
-    _pddt_wall,
+    _pddt_timezone,
     _integer_arg,
     _pddt_combine,
+    _pddt_combine_inputs,
     _pddt_strptime,
     _pddt_fsp,
     _pddt_snap,
@@ -44,6 +44,7 @@ from ._core.types import boolean as _boolean, is_text, known_length as _size
 from ._core.formatting import prepare_format as _prepare_format
 from ._pddt.range import (
     frequency as _range_frequency,
+    fixed_metadata_matches as _fixed_metadata_matches,
     attach_frequency as _range_attach_frequency,
     mature_units as _range_mature_units,
 )
@@ -64,9 +65,12 @@ from .parser import Configs
 from ._pddt.state import capture as _capture_state, apply as _apply_state, recipe as _pickle_recipe, copy_value as _copy_value, reduce as _state_reduce, register as _register_state
 from ._core.localization import resolve_timezone as _timezone, local_timezone as _local_timezone
 
-from ._pddt.buffer import _localize_values, _utc_values, _wall_values
-from ._pddt.compat import _convert_aware_index, _date_array, _finish, _wrap
-from ._pddt.input import _NAIVE_DATETIME_UNITS, _UNITS, _combine_part, _outer, _policies, _prepare, _unit
+from ._pddt.buffer import _utc_values, _wall_values
+from ._pddt.compat import _convert_aware_index, _date_array, _finish, _finish_ticks, _wrap
+from ._pddt.input import (
+    _NAIVE_DATETIME_UNITS, _UNITS, _calendar_factory, _check_policies,
+    _combine_part, _outer, _plain_part, _policies, _prepare, _unit,
+)
 from ._pddt.ops import (
     _strftime,
     _UNSET,
@@ -90,7 +94,6 @@ from ._pddt.ops import (
     _difference,
     _fields,
     _finish_period_values,
-    _from_calendar,
     _from_dates,
     _from_numeric,
     _incremented,
@@ -380,15 +383,11 @@ class Pddt(pd.DatetimeIndex):
                 source_unit = _NAIVE_DATETIME_UNITS.get(dtype) if native.ndim == 1 else None
                 if (source_unit is not None and dtype.metadata is None
                         and (unit is None or unit == source_unit)):
-                    _pddt_check_policies(policy, len(native))
+                    _check_policies(policy, len(native))
                     # The source is already in its final unit. Keep a separate
                     # ndarray header, with private ticks only for copy=True.
                     values = native.copy() if copy else native.view()
-                    try:
-                        array = _PREPARED_RANGE_ARRAY(values, dtype=dtype)
-                        return cast("Self", pd.DatetimeIndex.__new__(cls, array, name=name, copy=False))
-                    except Exception as error:
-                        raise _external_error(error)
+                    return _finish_ticks(cls, values, name=name)
             if input_type is pd.DatetimeIndex and cls is Pddt and target is None and freq is None and not copy:
                 index = cast(pd.DatetimeIndex, data)
                 array = _index_array(index)
@@ -406,7 +405,7 @@ class Pddt(pd.DatetimeIndex):
                     selected_name = source_name if name is None else name
                     if ((source_name is None or type(source_name) is str)
                             and (selected_name is None or type(selected_name) is str)):
-                        _pddt_check_policies(policy, len(array))
+                        _check_policies(policy, len(array))
                         # Match the no-frequency ndarray exit's omitted freq.
                         # Passing None explicitly mutates the fresh array metadata.
                         try:
@@ -417,6 +416,11 @@ class Pddt(pd.DatetimeIndex):
                 yearfirst, dayfirst, isoformat, strict, cfg, policy, "Pddt")
             if name is None:
                 name = source_name
+            if cls is Pddt:
+                if freq is None:
+                    return _finish_ticks(cls, values, zone=zone, name=name)
+                return _finish_ticks(cls, values, zone=zone, name=name, freq=freq)
+            # Already inside subclass construction. Do not call cls a second time.
             return _wrap(cls, values, zone=zone, name=name, freq=freq)
         except Exception as error:
             _raise_argument_context(error, "Pddt", "arguments", None)
@@ -663,7 +667,7 @@ class Pddt(pd.DatetimeIndex):
             converted = _convert_aware_index(self, array, target)
             if converted is not None:
                 return cast("Self", converted)
-            return _finish(type(self), _utc_values(array), zone=target, name=self.name)
+            return _finish_ticks(type(self), _utc_values(array), zone=target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.tz_convert", "arguments", None)
 
@@ -711,12 +715,13 @@ class Pddt(pd.DatetimeIndex):
         try:
             policy = _policies(ambiguous, nonexistent)
             array = _index_array(self)
-            _pddt_check_policies(policy, len(array))
+            _check_policies(policy, len(array))
             target = None if tz is None else _timezone(tz, "tz")
             if array.tz is not None:
                 if target is not None:
                     raise _own_error(TypeError("source already has a timezone; use tz_convert to preserve its instants"))
-                values = _wall_values(array, "Pddt.tz_localize")
+                packed = _pddt_timezone(array.asi8, array.unit, policy, None, array.tz, "Pddt.tz_localize")
+                values = _date_ticks(packed, array.unit)
             else:
                 if target is None:
                     return self
@@ -730,8 +735,9 @@ class Pddt(pd.DatetimeIndex):
                     if type(captured) is not _PddtTicks:
                         values = _date_ticks(captured, array.unit)
                 else:
-                    values = _localize_values(values, target, policy, "Pddt.tz_localize")
-            return _finish(type(self), values, zone=target, name=self.name)
+                    packed = _pddt_timezone(values, array.unit, policy, target, None, "Pddt.tz_localize")
+                    values = _date_ticks(packed, array.unit)
+            return _finish_ticks(type(self), values, zone=target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.tz_localize", "arguments", None)
 
@@ -775,7 +781,7 @@ class Pddt(pd.DatetimeIndex):
         try:
             policy = _policies(ambiguous, nonexistent)
             array = _index_array(self)
-            _pddt_check_policies(policy, len(array))
+            _check_policies(policy, len(array))
             target = _local_timezone() if tz is None else _timezone(tz, "tz")
             if array.tz is target:
                 return self
@@ -784,8 +790,9 @@ class Pddt(pd.DatetimeIndex):
                 return cast("Self", converted)
             values = _utc_values(array)
             if array.tz is None:
-                values = _localize_values(values, _local_timezone(), policy, "Pddt.astimezone")
-            return _finish(type(self), values, zone=target, name=self.name)
+                packed = _pddt_timezone(values, array.unit, policy, _local_timezone(), None, "Pddt.astimezone")
+                values = _date_ticks(packed, array.unit)
+            return _finish_ticks(type(self), values, zone=target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.astimezone", "arguments", None)
 
@@ -837,28 +844,29 @@ class Pddt(pd.DatetimeIndex):
             naive = _boolean(naive, "Pddt.tz_switch", "naive")
             policy = _policies(ambiguous, nonexistent)
             array = _index_array(self)
-            _pddt_check_policies(policy, len(array))
+            _check_policies(policy, len(array))
             if targ_tz is None:
                 if array.tz is None:
                     return self
-                values = _wall_values(array, "Pddt.tz_switch")
-                return _finish(type(self), values, name=self.name)
+                packed = _pddt_timezone(array.asi8, array.unit, policy, None, array.tz, "Pddt.tz_switch")
+                values = _date_ticks(packed, array.unit)
+                return _finish_ticks(type(self), values, name=self.name)
             target = _timezone(targ_tz, "targ_tz")
             if not naive:
                 converted = _convert_aware_index(self, array, target)
                 if converted is not None:
                     return cast("Self", converted)
             values = _utc_values(array)
+            base = None
             if array.tz is None:
                 if base_tz is None:
                     raise _own_error(ValueError("naive dates need base_tz, for example tz_switch('UTC', base_tz='Asia/Shanghai')"), "base_tz", base_tz)
                 base = _timezone(base_tz, "base_tz")
-                values = _localize_values(values, base, policy, "Pddt.tz_switch")
-            if naive:
-                packed = _pddt_wall(_snapshot_ticks(values.view("int64")), array.unit, target, "Pddt.tz_switch")
+            if base is not None or naive:
+                packed = _pddt_timezone(values, array.unit, policy, base,
+                    target if naive else None, "Pddt.tz_switch")
                 values = _date_ticks(packed, array.unit)
-                target = None
-            return _finish(type(self), values, zone=target, name=self.name)
+            return _finish_ticks(type(self), values, zone=None if naive else target, name=self.name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.tz_switch", "arguments", None)
 
@@ -1309,7 +1317,7 @@ class Pddt(pd.DatetimeIndex):
             Native calendar results, including representable zero or negative years.
         """
         try:
-            return _from_calendar(cls, (("ordinal", ordinal),), "ordinal", size, tz, unit,
+            return _calendar_factory(cls, (ordinal,), "ordinal", size, tz, unit,
                 name, ambiguous, nonexistent, "Pddt.fromordinal")
         except Exception as error:
             _raise_argument_context(error, "Pddt.fromordinal", "arguments", None)
@@ -1360,7 +1368,7 @@ class Pddt(pd.DatetimeIndex):
             Native calendar results, including representable zero or negative years.
         """
         try:
-            return _from_calendar(cls, (("year", year), ("week", week), ("weekday", weekday)), "iso", size, tz, unit,
+            return _calendar_factory(cls, (year, week, weekday), "iso", size, tz, unit,
                 name, ambiguous, nonexistent, "Pddt.fromisocalendar")
         except Exception as error:
             _raise_argument_context(error, "Pddt.fromisocalendar", "arguments", None)
@@ -1408,7 +1416,7 @@ class Pddt(pd.DatetimeIndex):
             Native calendar results, including representable zero or negative years.
         """
         try:
-            return _from_calendar(cls, (("year", year), ("doy", doy)), "doy", size, tz, unit,
+            return _calendar_factory(cls, (year, doy), "doy", size, tz, unit,
                 name, ambiguous, nonexistent, "Pddt.fromdayofyear")
         except Exception as error:
             _raise_argument_context(error, "Pddt.fromdayofyear", "arguments", None)
@@ -1527,6 +1535,11 @@ class Pddt(pd.DatetimeIndex):
             count = None if size is None else _size(size, "Pddt.combine")
             policy = _policies(ambiguous, nonexistent)
             target = None if tz is None else _timezone(tz, "tz")
+            if _plain_part(date) and _plain_part(time):
+                packed, selected, zone = _pddt_combine_inputs(
+                    date, time, policy, _timezone, _local_timezone, count, selected, target
+                )
+                return _new_factory_index(cls, packed, selected, zone, name)
             dates, date_name = _combine_part(date, False)
             clocks, time_name = _combine_part(time, True)
             packed, selected, zone = _pddt_combine(dates, clocks, policy,
@@ -1616,7 +1629,7 @@ class Pddt(pd.DatetimeIndex):
                 values = dtstr
             packed, selected, zone = _pddt_strptime(values, compiled, policy, cfg,
                 count, known, selected, target=target)
-            return _finish(cls, _date_ticks(packed, selected),
+            return _finish_ticks(cls, _date_ticks(packed, selected),
                 zone=zone, name=source_name if name is None else name)
         except Exception as error:
             _raise_argument_context(error, "Pddt.strptime", "arguments", None)
@@ -1688,7 +1701,8 @@ class Pddt(pd.DatetimeIndex):
             entry = "Pddt.date_range"
             unit = _unit(unit, optional=True)
             if periods is not None:
-                periods = _integer_arg(periods, entry, "periods")
+                if type(periods) is not int or not 0 <= periods < 2**63:
+                    periods = _integer_arg(periods, entry, "periods")
                 if periods < 0:
                     raise _own_error(ValueError("must be nonnegative"), "periods", periods)
             normalize = _boolean(normalize, entry, "normalize")
@@ -1730,9 +1744,13 @@ class Pddt(pd.DatetimeIndex):
             values = _date_ticks(packed, selected)
             if left or right:
                 values = values[left:len(values)-right]
+            if (cls is Pddt and type(zone) is timezone and not delegate
+                    and start is not None and end is None and periods is not None
+                    and _fixed_metadata_matches(values, metadata, freq, plan, selected)):
+                return _finish_ticks(cls, values, zone=zone, name=name, freq=metadata, frequency="generated")
             if cls is Pddt and zone is None:
                 if metadata is None:
-                    return _wrap(cls, values, name=name)
+                    return _finish_ticks(cls, values, name=name)
                 if not delegate and start is not None and end is None and periods is not None:
                     prepared = _range_prepared_array(
                         values, metadata, freq, plan, selected,

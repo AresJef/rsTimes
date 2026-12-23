@@ -267,14 +267,46 @@ fn _pddt_number_buffer<'py>(
     }
     let kind = Numeric::parse(kind)?;
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
-    let mut output = NumericRows::new(kind, local);
     let ticks = data.as_chunks::<8>().0;
-    output.rows.reserve(ticks.len())?;
     let scale = if matches!(kind, Numeric::Micros) {
         1000
     } else {
         1_000_000_000
     };
+    // Signed and unsigned integers are exact at microsecond resolution.
+    // With no local clock conversion, only output packing can fail.
+    if matches!(storage, "i" | "u")
+        && !matches!(kind, Numeric::LocalTimestamp)
+        && (target.is_none() || kind.instant())
+    {
+        let unit = requested.unwrap_or(Unit::Microsecond);
+        policy.check_len(ticks.len())?;
+        let packed = PyBytes::new_with(py, data.len(), |out| {
+            super::buffer::run_native(py, data.len(), || {
+                for (index, (raw, slot)) in ticks.iter().zip(out.as_chunks_mut::<8>().0).enumerate()
+                {
+                    let tick = if mask.is_some_and(|m| m[index] != 0) {
+                        i64::MIN
+                    } else {
+                        let value = if storage == "i" {
+                            i128::from(i64::from_ne_bytes(*raw))
+                        } else {
+                            i128::from(u64::from_ne_bytes(*raw))
+                        };
+                        super::common::pack_tick(value * scale, unit, true)
+                            .map_err(|error| (index, error))?
+                    };
+                    *slot = tick.to_ne_bytes();
+                }
+                Ok(())
+            })
+            .map_err(|(index, error)| super::common::pack_error(py, error, entry, index))
+        })?;
+        let zone = target.map_or_else(|| py.None(), |zone| zone.clone().unbind());
+        return Ok((packed, unit.name(), zone));
+    }
+    let mut output = NumericRows::new(kind, local);
+    output.rows.reserve(ticks.len())?;
     // Select the homogeneous decoder once. A widened i64/u64 times at most
     // 1e9 fits i128. Masked rows never invoke the decoder.
     enum Storage {

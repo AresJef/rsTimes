@@ -157,13 +157,52 @@ fn _pddt_parts<'py>(
 #[pyfunction]
 #[expect(
     clippy::too_many_arguments,
+    reason = "Raw date and time roles with shared resolvers and output options"
+)]
+#[pyo3(signature=(date,time,policy,resolver,local,size,unit,target))]
+fn _pddt_combine_inputs<'py>(
+    date: &Bound<'py, PyAny>,
+    time: &Bound<'py, PyAny>,
+    policy: PyRef<'_, super::zones::Policies>,
+    resolver: &Bound<'py, PyAny>,
+    local: &Bound<'py, PyAny>,
+    size: Option<usize>,
+    unit: Option<&str>,
+    target: Option<&Bound<'py, PyAny>>,
+) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
+    let entry = "Pddt.combine";
+    let read = |data: &Bound<'py, PyAny>, clock| {
+        let column = data.is_exact_instance_of::<pyo3::types::PyList>()
+            || data.is_exact_instance_of::<pyo3::types::PyTuple>();
+        _pddt_parts(
+            data, resolver, clock, column, entry, None, None, 1, None, false, None,
+        )
+    };
+    let dates = read(date, false)?;
+    let clocks = read(time, true)?;
+    _pddt_combine(
+        date.py(),
+        &dates,
+        &clocks,
+        policy,
+        local,
+        size,
+        unit,
+        target,
+        entry,
+    )
+}
+
+#[pyfunction]
+#[expect(
+    clippy::too_many_arguments,
     reason = "Prepared date and clock pieces plus output policy"
 )]
 #[pyo3(signature=(date,time,policy,local,size=None,unit=None,target=None,entry="Pddt.combine"))]
 fn _pddt_combine<'py>(
     py: Python<'py>,
-    date: PyRef<'_, Parts>,
-    time: PyRef<'_, Parts>,
+    date: &Parts,
+    time: &Parts,
     policy: PyRef<'_, super::zones::Policies>,
     local: &Bound<'py, PyAny>,
     size: Option<usize>,
@@ -265,5 +304,6 @@ fn _pddt_combine<'py>(
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pddt_parts, module)?)?;
+    module.add_function(wrap_pyfunction!(_pddt_combine_inputs, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_combine, module)?)
 }

@@ -476,7 +476,7 @@ fn _pddt_prepare<'py>(
     reason = "Prepared buffer metadata boundary"
 )]
 #[pyo3(signature=(data,policy,source,multiplier=1,unit=None,source_zone=None,target=None,entry="Pddt",mask=None))]
-fn _pddt_dates<'py>(
+pub(super) fn _pddt_dates<'py>(
     py: Python<'py>,
     data: super::buffer::InputBytes<'py>,
     policy: PyRef<'_, super::zones::Policies>,

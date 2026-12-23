@@ -1,0 +1,254 @@
+"""Timezone staging, positional factory inputs and generated frequency provenance."""
+from datetime import date, time, timedelta, timezone, tzinfo
+from importlib.resources import files
+from pathlib import Path
+import subprocess
+import sys
+from zoneinfo import TZPATH, ZoneInfo
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from rstimes import Pddt, _native
+
+
+MIN = -(1 << 63)
+
+
+@pytest.mark.parametrize("ticks,offset,error", [
+    ([None, 0], timedelta(milliseconds=500), ValueError),
+    ([0, MIN + 1], timedelta(seconds=1), OverflowError),
+])
+def test_switch_validates_entire_utc_column_before_target(ticks, offset, error):
+    calls = []
+
+    class Target(tzinfo):
+        def fromutc(self, value):
+            calls.append(value)
+            raise AssertionError("target was reached before UTC packing")
+
+    base = timezone(offset)
+    source = Pddt(ticks, unit="s")
+    before = source.asi8.copy()
+    for target in (base, Target()):
+        with pytest.raises(error, match=r"Pddt\.tz_switch.*result\[1\]"):
+            source.tz_switch(target, base_tz=base, naive=True)
+        assert not calls
+        np.testing.assert_array_equal(source.asi8, before)
+
+
+def test_immutable_slice_and_zone_identity():
+    data = np.frombuffer(np.arange(40, dtype="i8").tobytes(), dtype="datetime64[ns]")
+    source = Pddt(data[7:33])
+    result = source.tz_localize(timezone.utc)
+    assert np.shares_memory(source.asi8, result.asi8)
+    assert result.asi8.tolist() == list(range(7, 33))
+    path = next((Path(root, "UTC") for root in TZPATH if Path(root, "UTC").is_file()), None)
+    if path is None:
+        path = files("tzdata.zoneinfo").joinpath("UTC")
+    with path.open("rb") as stream:
+        zone = ZoneInfo.from_file(stream)
+    for target in (zone, timezone(timedelta(0), "named-zero")):
+        localized = source.tz_localize(target)
+        assert localized.tz is target and localized.unit == "ns"
+        assert result.tz_convert(target).tz is target
+        assert source.tz_switch(target, base_tz="UTC").tz is target
+        assert localized.asi8.tolist() == list(range(7, 33))
+
+
+def test_calendar_role_order_and_deferred_lengths():
+    events = []
+
+    class Column:
+        def __init__(self, name, values):
+            self.name = name
+            self.values = values
+
+        def __len__(self):
+            raise AssertionError("use prepared column length")
+
+        def __iter__(self):
+            events.append(self.name)
+            yield from self.values
+
+    years = Column("year", [2023, 2024])
+    weeks = Column("week", [1])
+    days = Column("weekday", [4, 5])
+    with pytest.raises(ValueError, match="unit"):
+        Pddt.fromisocalendar(years, weeks, days, unit="bad", size=-1)
+    with pytest.raises(ValueError, match="size"):
+        Pddt.fromisocalendar(years, weeks, days, size=-1, ambiguous="bad")
+    with pytest.raises(ValueError, match="ambiguous"):
+        Pddt.fromisocalendar(years, weeks, days, ambiguous="bad", tz=1)
+    with pytest.raises(TypeError, match="tz"):
+        Pddt.fromisocalendar(years, weeks, days, tz=1)
+    assert events == []
+    with pytest.raises(ValueError, match="length"):
+        Pddt.fromisocalendar(years, weeks, days)
+    assert events == ["year", "week", "weekday"]
+    result = Pddt.fromdayofyear((year for year in [2023, 2024]), 60)
+    assert result.date.tolist() == [date(2023, 3, 1), date(2024, 2, 29)]
+
+
+@pytest.mark.parametrize("kind", [LookupError, MemoryError])
+def test_index_failure_preserves_cause_and_notes_before_later_outer(kind):
+    cause = RuntimeError("original cause")
+    failure = kind("field unavailable")
+    failure.add_note("history")
+
+    class BadYear:
+        def __index__(self):
+            raise failure from cause
+
+    with pytest.raises(kind) as caught:
+        Pddt.fromdayofyear([BadYear()], np.zeros((1, 2)))
+    assert caught.value is failure and failure.__cause__ is cause
+    assert failure.__notes__[0] == "history"
+    if kind is MemoryError:
+        assert failure.__notes__ == ["history"]
+    else:
+        assert "year[0]" in failure.__notes__[-1]
+
+
+def test_array_subclass_outer_and_direct_snapshot_have_distinct_protocols():
+    calls = []
+
+    class Values(np.ndarray):
+        def tobytes(self, *args, **kwargs):
+            calls.append("snapshot")
+            return np.array([3, 4], dtype="i8").tobytes()
+
+    values = np.array([2023, 2024], dtype="i8").view(Values)
+    assert Pddt.fromdayofyear(values, 60).day.tolist() == [1, 29]
+    assert Pddt.fromseconds(values, unit="s").asi8.tolist() == [2023, 2024]
+    assert not calls
+    packed = _native._pddt_timezone(values, "s", _native._pddt_policies("raise", "raise"),
+                                    timezone.utc, None, "Pddt.tz_localize")
+    assert np.frombuffer(packed, dtype="i8").tolist() == [3, 4]
+    assert calls == ["snapshot"]
+
+
+def test_outer_validation_stays_owned():
+    pl = pytest.importorskip("polars")
+    for data, error in ((np.zeros((2, 2)), ValueError), (pl.Series([1]).cast(pl.Time), TypeError)):
+        with pytest.raises(error, match=r"^Pddt\.fromdayofyear\(\): year") as caught:
+            Pddt.fromdayofyear(data, 60)
+        assert not getattr(caught.value, "__notes__", None)
+
+
+def test_native_calendar_snapshots_and_named_fallback():
+    years = np.array([2023, 2024], dtype="i8")
+
+    def days():
+        years[:] = 2000
+        yield 60
+        yield 60
+
+    assert Pddt.fromdayofyear(years, days()).year.tolist() == [2023, 2024]
+    result = Pddt.fromisocalendar(np.array([2024]), pd.Series([9], name="weeks"), 4)
+    assert result.name == "weeks" and result.date.tolist() == [date(2024, 2, 29)]
+
+
+def test_combine_and_formatted_fixed_offset():
+    zone = timezone(timedelta(hours=2))
+    combined = Pddt.combine([date(1970, 1, 1), None], time(3), tz=zone, unit="s")
+    parsed = Pddt.strptime(["1970-01-01 03", None], "%Y-%m-%d %H", tz=zone, unit="s")
+    for result in (combined, parsed):
+        assert result.tz is zone and result.asi8.tolist() == [3600, MIN]
+
+
+def test_elapsed_range_provenance_and_explicit_frequency(monkeypatch):
+    from rstimes import pddt
+
+    finish = pddt._finish_ticks
+    origins = []
+
+    def record(cls, values, **options):
+        origins.append(options.get("frequency", "explicit"))
+        return finish(cls, values, **options)
+
+    monkeypatch.setattr(pddt, "_finish_ticks", record)
+    zone = timezone(timedelta(hours=5, minutes=30))
+    result = Pddt.date_range("1970-01-01", periods=16_385, freq="2s", unit="s", tz=zone)
+    assert result.tz is zone and result.freq == pd.offsets.Second(2)
+    assert result.asi8.tolist() == list(range(-19_800, -19_800 + 2 * 16_385, 2))
+    assert origins == ["generated"]
+    with pytest.raises(ValueError):
+        Pddt([0, 2, 5], unit="s", tz=zone, freq=pd.offsets.Second(2))
+    assert origins[-1] == "explicit"
+
+
+def test_pldt_lazy_pandas_interop(tmp_path):
+    pytest.importorskip("polars")
+    code = """
+import sys
+from rstimes import Pldt
+assert 'pandas' not in sys.modules and 'rstimes.pddt' not in sys.modules
+assert Pldt.date_range(0, periods=2, freq='1s', unit='ms').to_physical().to_list() == [0, 1000]
+assert 'pandas' not in sys.modules
+import pandas as pd
+from rstimes._pldt.pandas_interop import pandas_types
+adapter = pandas_types()
+plan, offset, delegate = adapter.frequency('2s')
+assert plan.tick == 2_000_000_000 and offset == pd.offsets.Second(2) and not delegate
+rule = pd.DateOffset(microseconds=1)
+assert adapter.mature_units(rule, 'ms') == ('us', 'us')
+result = Pldt.date_range('1970-01-01', periods=3, freq=rule)
+assert result.to_physical().to_list() == [0, 1, 2]
+assert 'rstimes.pddt' not in sys.modules
+"""
+    subprocess.run([sys.executable, "-I", "-B", "-c", code], cwd=tmp_path, check=True)
+
+
+def test_switch_target_error_keeps_provider_history_and_position():
+    failure = RuntimeError("regional provider")
+    cause = LookupError("clock")
+    failure.add_note("history")
+
+    class Target(tzinfo):
+        def fromutc(self, value):
+            raise failure from cause
+
+    with pytest.raises(RuntimeError) as caught:
+        Pddt([None, 0], unit="s").tz_switch(Target(), base_tz=timezone.utc, naive=True)
+    assert caught.value is failure and failure.__cause__ is cause
+    assert failure.__notes__[0] == "history"
+    assert "Pddt.tz_switch" in failure.__notes__[-1]
+    assert "data[1]" in failure.__notes__[-1]
+
+
+def test_calendar_callback_sees_live_list_and_named_column_snapshot():
+    years = []
+
+    class Year:
+        def __index__(self):
+            years.append(2024)
+            return 2023
+
+    years.append(Year())
+    assert Pddt.fromdayofyear(years, 60).day.tolist() == [1, 29]
+
+
+def test_custom_offset_delegates_to_pandas_without_generated_shortcut(monkeypatch):
+    from rstimes import pddt
+
+    calls = []
+    date_range = pd.date_range
+
+    class Custom(pd.DateOffset):
+        pass
+
+    def record(*args, **kwargs):
+        calls.append(kwargs["freq"])
+        return date_range(*args, **kwargs)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("custom offsets require the host executor")
+
+    monkeypatch.setattr(pd, "date_range", record)
+    monkeypatch.setattr(pddt, "_fixed_metadata_matches", forbidden)
+    rule = Custom(days=2)
+    result = Pddt.date_range("1970-01-01", periods=3, freq=rule, tz=timezone.utc, unit="s")
+    assert calls == [rule] and calls[0] is rule
+    assert result.asi8.tolist() == [0, 172800, 345600]

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import numpy as np
 from typing import Literal, cast, overload, TYPE_CHECKING
 from .._core.localization import resolve_timezone as _timezone
 from .._core.optional import loaded_polars
 from .._core.polars_interop import null_bytes as _polars_null_bytes, plain_series as _plain_series
-from .._core.types import is_known_collection, validate_unit
+from .._core.types import is_known_collection, known_length, validate_unit
 from .._native import (
+    _pddt_calendar_inputs,
     _pddt_check_native_dates,
     _pddt_check_policies,
     _pddt_component,
@@ -21,7 +23,7 @@ from .._native import (
 )
 from ..errors import _external_error, _own_error
 from .buffer import date_ticks as _date_ticks, pack_validity as _pack_validity, snapshot_ticks as _snapshot_ticks
-from .compat import index_array as _index_array, pd, _Unit
+from .compat import _finish_ticks, index_array as _index_array, pd, _Unit
 
 if TYPE_CHECKING:
     from polars import Datetime as _PolarsDatetime
@@ -113,8 +115,19 @@ def _outer(data, parameter="data"):
             hint = "ns"
     return values, source_zone, source_name, hint, None
 
+# The frozen scalar policy has no mask or per-call localization state.
+_DEFAULT_POLICY = _pddt_policies("raise", "raise")
+
+
+def _check_policies(policy, length):
+    if policy is not _DEFAULT_POLICY:
+        _pddt_check_policies(policy, length)
+
+
 def _policies(ambiguous, nonexistent):
     kind = type(ambiguous)
+    if kind is str and ambiguous == "raise" and type(nonexistent) is str and nonexistent == "raise":
+        return _DEFAULT_POLICY
     if kind is str or kind is bool:
         return _pddt_policies(ambiguous, nonexistent)
     pl = loaded_polars()
@@ -156,7 +169,7 @@ def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
         # row conversion. copy=False permits sharing a safe source owner.
         if source in _UNITS and multiplier == 1 and selected == source:
             if source_zone is not None or target is None:
-                _pddt_check_policies(policy, len(values))
+                _check_policies(policy, len(values))
                 if validity is not None:
                     _pddt_check_native_dates(values.view("int64"), validity, entry)
                 return values.copy() if copy else values, target if target is not None else source_zone, name
@@ -178,6 +191,11 @@ def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
     return _date_ticks(packed, selected), zone, name
 
 def _numeric_source(value, parameter="data", integer=False) -> tuple[object, bool, object, _NumericLayout | None]:
+    if type(value) is list or type(value) is tuple:
+        return value, True, None, None
+    if (type(value) is np.ndarray and value.ndim == 1 and value.dtype.type in (np.int64, np.uint64, np.float64)
+            and value.dtype.isnative):
+        return value, True, None, (_snapshot_ticks(value), value.dtype.kind, None)
     known = is_known_collection(value)
     if not known:
         return value, False, None, None
@@ -212,6 +230,24 @@ def _numeric_values(prepared, value, parameter="data", integer=False) -> tuple[o
         raise _external_error(error)
     return values, True, name, None
 
+def _calendar_field(value, entry, parameter):
+    if type(value) is np.ndarray and value.ndim == 1 and value.dtype == np.int64:
+        return value, None
+    return _integer_component(value, entry, parameter)
+
+
+def _calendar_factory(cls, components, kind, size, tz, unit, name, ambiguous, nonexistent, entry):
+    selected = _unit(unit, optional=True)
+    count = None if size is None else known_length(size, entry)
+    policy = _policies(ambiguous, nonexistent)
+    target = None if tz is None else _timezone(tz, "tz")
+    packed, selected, zone, source_name = _pddt_calendar_inputs(
+        components, _calendar_field, policy, kind, count, selected, target, entry
+    )
+    return _finish_ticks(cls, _date_ticks(packed, selected), zone=zone,
+                         name=source_name if name is None else name)
+
+
 def _integer_component(value, entry, parameter):
     if type(value) is int:
         return _pddt_integers(value, False, entry, parameter), None
@@ -220,6 +256,12 @@ def _integer_component(value, entry, parameter):
         return _pddt_integers(source, column, entry, parameter), name
     data, kind, mask = native
     return _pddt_integers(None, True, entry, parameter, data, kind, mask), name
+
+def _plain_part(value):
+    kind = type(value)
+    return (value is None or kind is list or kind is tuple or kind is str
+            or kind is dt.date or kind is dt.datetime or kind is dt.time)
+
 
 def _combine_part(value, clock):
     pl = loaded_polars()

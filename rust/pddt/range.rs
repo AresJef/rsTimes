@@ -572,9 +572,11 @@ fn _pddt_range_sequence<'py>(
     {
         Rows::check_capacity(range.len)?;
         let data = PyBytes::new_with(py, range.len * 8, |bytes| {
-            for (slot, tick) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(range.ticks()) {
-                *slot = tick.to_ne_bytes();
-            }
+            super::buffer::run_native(py, bytes.len(), || {
+                for (slot, tick) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(range.ticks()) {
+                    *slot = tick.to_ne_bytes();
+                }
+            });
             Ok(())
         })?;
         let zone = target.map_or_else(|| py.None(), |zone| zone.clone().unbind());

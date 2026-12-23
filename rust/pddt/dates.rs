@@ -1,4 +1,5 @@
 //! Actual date roles and scalar/column calendar factories before final wrapping.
+use super::arguments::{Column, Integers};
 use super::common::{NS_DAY, Rows, broadcast_tick, finish};
 use crate::epoch::{self, Parsed, Unit, Zone};
 use pyo3::prelude::*;
@@ -284,6 +285,120 @@ fn _pddt_date_buffer<'py>(
     finish(py, rows, requested, output, entry, &policy)
 }
 
+/// An adapter may return an opaque integer column, or the native i64
+/// ndarray for immediate capture. Never adapt the next role before this one.
+fn calendar_field<'py>(
+    data: &Bound<'py, PyAny>,
+    adapter: &Bound<'py, PyAny>,
+    entry: &str,
+    parameter: &str,
+) -> PyResult<(Bound<'py, Integers>, Py<PyAny>)> {
+    let py = data.py();
+    if data.is_exact_instance_of::<pyo3::types::PyInt>() {
+        let value = crate::numeric::index_i64(data)
+            .map_err(|error| crate::error_context::argument(py, error, entry, parameter, data))?;
+        return Ok((
+            Bound::new(py, Integers(Column::Scalar(Some(value))))?,
+            py.None(),
+        ));
+    }
+    if data.is_exact_instance_of::<PyList>() || data.is_exact_instance_of::<PyTuple>() {
+        let mut values = Vec::with_capacity(data.len()?);
+        // Use the live iterator. An item's index protocol can mutate the list.
+        for (row, item) in data.try_iter()?.enumerate() {
+            let item = item?;
+            let read = || {
+                if super::arguments::date_missing(&item)? {
+                    Ok(None)
+                } else {
+                    crate::numeric::index_i64(&item).map(Some)
+                }
+            };
+            values.push(read().map_err(|error| {
+                crate::error_context::item(py, error, entry, parameter, row, Some(&item), false)
+            })?);
+        }
+        return Ok((Bound::new(py, Integers(Column::Values(values)))?, py.None()));
+    }
+    let (column, name): (Bound<'py, PyAny>, Py<PyAny>) =
+        adapter.call1((data, entry, parameter))?.extract()?;
+    if let Ok(prepared) = column.cast::<Integers>() {
+        return Ok((prepared.clone(), name));
+    }
+    let snapshot = super::buffer::snapshot_ticks(&column)?;
+    let bytes = snapshot.as_slice()?;
+    if !bytes.len().is_multiple_of(8) {
+        return Err(crate::error_context::value_error(
+            "invalid calendar tick buffer",
+        ));
+    }
+    let values = bytes
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|tick| Some(i64::from_ne_bytes(*tick)))
+        .collect();
+    Ok((Bound::new(py, Integers(Column::Values(values)))?, name))
+}
+
+type CalendarOutput<'py> = (Bound<'py, PyBytes>, &'static str, Py<PyAny>, Py<PyAny>);
+
+#[pyfunction]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Calendar roles with lazy outer adapter and prepared output options"
+)]
+#[pyo3(signature=(components, adapter, policy, kind, size, unit, target, entry))]
+fn _pddt_calendar_inputs<'py>(
+    components: &Bound<'py, PyTuple>,
+    adapter: &Bound<'py, PyAny>,
+    policy: PyRef<'_, super::zones::Policies>,
+    kind: &str,
+    size: Option<usize>,
+    unit: Option<&str>,
+    target: Option<&Bound<'py, PyAny>>,
+    entry: &str,
+) -> PyResult<CalendarOutput<'py>> {
+    let py = components.py();
+    let roles: &[&str] = match kind {
+        "ordinal" => &["ordinal"],
+        "doy" => &["year", "doy"],
+        "iso" => &["year", "week", "weekday"],
+        _ => {
+            return Err(crate::error_context::value_error(
+                "unknown calendar factory",
+            ));
+        }
+    };
+    if components.len() != roles.len() {
+        return Err(crate::error_context::value_error(
+            "invalid calendar component count",
+        ));
+    }
+    let mut columns = Vec::with_capacity(roles.len());
+    let mut name = py.None();
+    for (data, role) in components.iter().zip(roles) {
+        let (column, candidate) = calendar_field(&data, adapter, entry, role)?;
+        if name.is_none(py) {
+            name = candidate;
+        }
+        columns.push(column);
+    }
+    let (packed, unit, zone) = _pddt_calendar(
+        py,
+        columns[0].get(),
+        policy,
+        kind,
+        columns.get(1).map(Bound::get),
+        columns.get(2).map(Bound::get),
+        size,
+        unit,
+        target,
+        entry,
+    )?;
+    Ok((packed, unit, zone, name))
+}
+
 #[pyfunction]
 #[expect(
     clippy::too_many_arguments,
@@ -292,11 +407,11 @@ fn _pddt_date_buffer<'py>(
 #[pyo3(signature=(first,policy,kind,second=None,third=None,size=None,unit=None,target=None,entry="Pddt"))]
 fn _pddt_calendar<'py>(
     py: Python<'py>,
-    first: PyRef<'_, super::arguments::Integers>,
+    first: &Integers,
     policy: PyRef<'_, super::zones::Policies>,
     kind: &str,
-    second: Option<PyRef<'_, super::arguments::Integers>>,
-    third: Option<PyRef<'_, super::arguments::Integers>>,
+    second: Option<&Integers>,
+    third: Option<&Integers>,
     size: Option<usize>,
     unit: Option<&str>,
     target: Option<&Bound<'py, PyAny>>,
@@ -305,15 +420,15 @@ fn _pddt_calendar<'py>(
     let length = super::arguments::length(
         [
             first.0.len(),
-            second.as_ref().and_then(|c| c.0.len()),
-            third.as_ref().and_then(|c| c.0.len()),
+            second.and_then(|c| c.0.len()),
+            third.and_then(|c| c.0.len()),
         ],
         size,
     )?;
     let repeat = length > 1
         && first.0.len().is_none()
-        && second.as_ref().is_none_or(|c| c.0.len().is_none())
-        && third.as_ref().is_none_or(|c| c.0.len().is_none())
+        && second.is_none_or(|c| c.0.len().is_none())
+        && third.is_none_or(|c| c.0.len().is_none())
         && target.is_none()
         && policy.is_scalar();
     let count = if repeat { 1 } else { length };
@@ -324,16 +439,13 @@ fn _pddt_calendar<'py>(
     rows.reserve(count)?;
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     for (component, label) in [
-        (
-            second.as_ref(),
-            if kind == "doy" { "doy" } else { "ISO week" },
-        ),
-        (third.as_ref(), "ISO weekday"),
+        (second, if kind == "doy" { "doy" } else { "ISO week" }),
+        (third, "ISO weekday"),
     ] {
         if let Some(component) = component {
             let values = match &component.0 {
-                super::arguments::Column::Scalar(v) => std::slice::from_ref(v),
-                super::arguments::Column::Values(v) => v.as_slice(),
+                Column::Scalar(v) => std::slice::from_ref(v),
+                Column::Values(v) => v.as_slice(),
             };
             if values.iter().flatten().any(|v| *v < 1) {
                 return Err(crate::error_context::location(
@@ -350,8 +462,8 @@ fn _pddt_calendar<'py>(
             rows.missing();
             continue;
         };
-        let b = second.as_ref().map_or(Some(1), |c| c.0.get(i));
-        let c = third.as_ref().map_or(Some(1), |c| c.0.get(i));
+        let b = second.map_or(Some(1), |c| c.0.get(i));
+        let c = third.map_or(Some(1), |c| c.0.get(i));
         let (Some(b), Some(c)) = (b, c) else {
             rows.missing();
             continue;
@@ -387,5 +499,6 @@ fn _pddt_calendar<'py>(
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_pddt_date_objects, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_date_buffer, module)?)?;
+    module.add_function(wrap_pyfunction!(_pddt_calendar_inputs, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_calendar, module)?)
 }
