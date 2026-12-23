@@ -1,0 +1,982 @@
+{
+  "rows": [
+    {
+      "id": "replace-1",
+      "group": "transform",
+      "role": "core",
+      "size": 1,
+      "expression": "x.pddt.replace(day=2)"
+    },
+    {
+      "id": "replace-4",
+      "group": "transform",
+      "role": "core",
+      "size": 4,
+      "expression": "x.pddt.replace(day=2)"
+    },
+    {
+      "id": "replace-16",
+      "group": "transform",
+      "role": "core",
+      "size": 16,
+      "expression": "x.pddt.replace(day=2)"
+    },
+    {
+      "id": "replace-1024",
+      "group": "transform",
+      "role": "core",
+      "size": 1024,
+      "expression": "x.pddt.replace(day=2)"
+    },
+    {
+      "id": "replace-16384",
+      "group": "transform",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.pddt.replace(day=2)"
+    },
+    {
+      "id": "policy-4",
+      "group": "transform",
+      "role": "core",
+      "size": 4,
+      "expression": "x.pddt.replace(day=2, ambiguous=False)",
+      "setup": "x = x.tz_localize(ny)"
+    },
+    {
+      "id": "policy-16384",
+      "group": "transform",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.pddt.replace(day=2, ambiguous=False)",
+      "setup": "x = x.tz_localize(ny)"
+    },
+    {
+      "id": "adjust-4",
+      "group": "transform",
+      "role": "core",
+      "size": 4,
+      "expression": "x.to_date(month=2, day=31)"
+    },
+    {
+      "id": "adjust-16384",
+      "group": "transform",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.to_date(month=2, day=31)"
+    },
+    {
+      "id": "add-4",
+      "group": "transform",
+      "role": "core",
+      "size": 4,
+      "expression": "x.add(months=1, days=2)"
+    },
+    {
+      "id": "add-16384",
+      "group": "transform",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.add(months=1, days=2)"
+    },
+    {
+      "id": "sub-4",
+      "group": "transform",
+      "role": "core",
+      "size": 4,
+      "expression": "x.sub(days=1)"
+    },
+    {
+      "id": "sub-16384",
+      "group": "transform",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.sub(days=1)"
+    },
+    {
+      "id": "next-4",
+      "group": "transform",
+      "role": "core",
+      "size": 4,
+      "expression": "x.to_next_month()"
+    },
+    {
+      "id": "next-16384",
+      "group": "transform",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.to_next_month()"
+    },
+    {
+      "id": "year-shift-4",
+      "group": "transform",
+      "role": "core",
+      "size": 4,
+      "expression": "x.to_year(1)"
+    },
+    {
+      "id": "year-shift-16384",
+      "group": "transform",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.to_year(1)"
+    },
+    {
+      "id": "year-4",
+      "group": "query",
+      "role": "core",
+      "size": 4,
+      "expression": "x.year"
+    },
+    {
+      "id": "year-16384",
+      "group": "query",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.year"
+    },
+    {
+      "id": "isoyear-4",
+      "group": "query",
+      "role": "core",
+      "size": 4,
+      "expression": "x.isoyear()"
+    },
+    {
+      "id": "isoyear-16384",
+      "group": "query",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.isoyear()"
+    },
+    {
+      "id": "iso-4",
+      "group": "query",
+      "role": "core",
+      "size": 4,
+      "expression": "x.isocalendar()"
+    },
+    {
+      "id": "iso-16384",
+      "group": "query",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.isocalendar()"
+    },
+    {
+      "id": "month-4",
+      "group": "query",
+      "role": "core",
+      "size": 4,
+      "expression": "x.is_month(5)"
+    },
+    {
+      "id": "month-16384",
+      "group": "query",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.is_month(5)"
+    },
+    {
+      "id": "days-4",
+      "group": "query",
+      "role": "core",
+      "size": 4,
+      "expression": "x.days_in_year()"
+    },
+    {
+      "id": "days-16384",
+      "group": "query",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.days_in_year()"
+    },
+    {
+      "id": "wide-4",
+      "group": "query",
+      "role": "core",
+      "size": 4,
+      "expression": "x.year",
+      "setup": "x = Pddt(np.arange(size) + 10**17, unit='s')"
+    },
+    {
+      "id": "wide-16384",
+      "group": "query",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.year",
+      "setup": "x = Pddt(np.arange(size) + 10**17, unit='s')"
+    },
+    {
+      "id": "missing-4",
+      "group": "query",
+      "role": "core",
+      "size": 4,
+      "expression": "x.year",
+      "setup": "x = missing"
+    },
+    {
+      "id": "missing-16384",
+      "group": "query",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.year",
+      "setup": "x = missing"
+    },
+    {
+      "id": "time-4",
+      "group": "export",
+      "role": "core",
+      "size": 4,
+      "expression": "x.timedf()",
+      "setup": "x = missing.tz_localize(UTC)"
+    },
+    {
+      "id": "time-16384",
+      "group": "export",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.timedf()",
+      "setup": "x = missing.tz_localize(UTC)"
+    },
+    {
+      "id": "utc-4",
+      "group": "export",
+      "role": "core",
+      "size": 4,
+      "expression": "x.utctimedf()",
+      "setup": "x = missing.tz_localize(fixed)"
+    },
+    {
+      "id": "utc-16384",
+      "group": "export",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.utctimedf()",
+      "setup": "x = missing.tz_localize(fixed)"
+    },
+    {
+      "id": "regional-4",
+      "group": "export",
+      "role": "core",
+      "size": 4,
+      "expression": "x.utctimedf()",
+      "setup": "x = missing.tz_localize(ny)"
+    },
+    {
+      "id": "regional-16384",
+      "group": "export",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.utctimedf()",
+      "setup": "x = missing.tz_localize(ny)"
+    },
+    {
+      "id": "zone-4",
+      "group": "export",
+      "role": "core",
+      "size": 4,
+      "expression": "x.timedf()",
+      "setup": "x = missing.tz_localize(ny)"
+    },
+    {
+      "id": "zone-16384",
+      "group": "export",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.timedf()",
+      "setup": "x = missing.tz_localize(ny)"
+    },
+    {
+      "id": "seconds-4",
+      "group": "export",
+      "role": "core",
+      "size": 4,
+      "expression": "x.toseconds()",
+      "setup": "x = missing.tz_localize(fixed)"
+    },
+    {
+      "id": "seconds-16384",
+      "group": "export",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.toseconds()",
+      "setup": "x = missing.tz_localize(fixed)"
+    },
+    {
+      "id": "timestamp-4",
+      "group": "export",
+      "role": "core",
+      "size": 4,
+      "expression": "x.timestamp()",
+      "setup": "x = missing.tz_localize(UTC)"
+    },
+    {
+      "id": "timestamp-16384",
+      "group": "export",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.timestamp()",
+      "setup": "x = missing.tz_localize(UTC)"
+    },
+    {
+      "id": "start-Y-4",
+      "group": "boundary",
+      "role": "core",
+      "size": 4,
+      "expression": "x.to_start_of('Y')"
+    },
+    {
+      "id": "start-Y-16384",
+      "group": "boundary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.to_start_of('Y')"
+    },
+    {
+      "id": "end-Y-4",
+      "group": "boundary",
+      "role": "core",
+      "size": 4,
+      "expression": "x.to_end_of('Y')",
+      "setup": "x = x.tz_localize(fixed)"
+    },
+    {
+      "id": "end-Y-16384",
+      "group": "boundary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.to_end_of('Y')",
+      "setup": "x = x.tz_localize(fixed)"
+    },
+    {
+      "id": "start-Q-4",
+      "group": "boundary",
+      "role": "core",
+      "size": 4,
+      "expression": "x.to_start_of('Q')"
+    },
+    {
+      "id": "start-Q-16384",
+      "group": "boundary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.to_start_of('Q')"
+    },
+    {
+      "id": "end-Q-4",
+      "group": "boundary",
+      "role": "core",
+      "size": 4,
+      "expression": "x.to_end_of('Q')",
+      "setup": "x = x.tz_localize(fixed)"
+    },
+    {
+      "id": "end-Q-16384",
+      "group": "boundary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.to_end_of('Q')",
+      "setup": "x = x.tz_localize(fixed)"
+    },
+    {
+      "id": "start-M-4",
+      "group": "boundary",
+      "role": "core",
+      "size": 4,
+      "expression": "x.to_start_of('M')"
+    },
+    {
+      "id": "start-M-16384",
+      "group": "boundary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.to_start_of('M')"
+    },
+    {
+      "id": "end-M-4",
+      "group": "boundary",
+      "role": "core",
+      "size": 4,
+      "expression": "x.to_end_of('M')",
+      "setup": "x = x.tz_localize(fixed)"
+    },
+    {
+      "id": "end-M-16384",
+      "group": "boundary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.to_end_of('M')",
+      "setup": "x = x.tz_localize(fixed)"
+    },
+    {
+      "id": "start-W-4",
+      "group": "boundary",
+      "role": "core",
+      "size": 4,
+      "expression": "x.to_start_of('W')"
+    },
+    {
+      "id": "start-W-16384",
+      "group": "boundary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.to_start_of('W')"
+    },
+    {
+      "id": "end-W-4",
+      "group": "boundary",
+      "role": "core",
+      "size": 4,
+      "expression": "x.to_end_of('W')",
+      "setup": "x = x.tz_localize(fixed)"
+    },
+    {
+      "id": "end-W-16384",
+      "group": "boundary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.to_end_of('W')",
+      "setup": "x = x.tz_localize(fixed)"
+    },
+    {
+      "id": "diff-s-4",
+      "group": "diff",
+      "role": "core",
+      "size": 4,
+      "expression": "x.diff(epoch, 's')"
+    },
+    {
+      "id": "diff-s-16384",
+      "group": "diff",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.diff(epoch, 's')"
+    },
+    {
+      "id": "diff-M-4",
+      "group": "diff",
+      "role": "core",
+      "size": 4,
+      "expression": "x.diff(epoch, 'M')"
+    },
+    {
+      "id": "diff-M-16384",
+      "group": "diff",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.diff(epoch, 'M')"
+    },
+    {
+      "id": "diff-Y-4",
+      "group": "diff",
+      "role": "core",
+      "size": 4,
+      "expression": "x.diff(epoch, 'Y')"
+    },
+    {
+      "id": "diff-Y-16384",
+      "group": "diff",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.diff(epoch, 'Y')"
+    },
+    {
+      "id": "format-1",
+      "group": "format",
+      "role": "core",
+      "size": 1,
+      "expression": "x.strftime('%Y-%m-%d %H:%M:%S.%f %z')",
+      "setup": "x = missing.tz_localize(fixed)"
+    },
+    {
+      "id": "format-16",
+      "group": "format",
+      "role": "core",
+      "size": 16,
+      "expression": "x.strftime('%Y-%m-%d %H:%M:%S.%f %z')",
+      "setup": "x = missing.tz_localize(fixed)"
+    },
+    {
+      "id": "format-16384",
+      "group": "format",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.strftime('%Y-%m-%d %H:%M:%S.%f %z')",
+      "setup": "x = missing.tz_localize(fixed)"
+    },
+    {
+      "id": "clockplus-16",
+      "group": "binary",
+      "role": "core",
+      "size": 16,
+      "expression": "x + right",
+      "setup": "right = Delta(nanoseconds=1)"
+    },
+    {
+      "id": "clockplus-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x + right",
+      "setup": "right = Delta(nanoseconds=1)"
+    },
+    {
+      "id": "clockminus-16",
+      "group": "binary",
+      "role": "core",
+      "size": 16,
+      "expression": "x - right",
+      "setup": "right = Delta(nanoseconds=1)"
+    },
+    {
+      "id": "clockminus-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x - right",
+      "setup": "right = Delta(nanoseconds=1)"
+    },
+    {
+      "id": "monthsplus-16",
+      "group": "binary",
+      "role": "core",
+      "size": 16,
+      "expression": "x + right",
+      "setup": "right = Delta(months=1)"
+    },
+    {
+      "id": "monthsplus-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x + right",
+      "setup": "right = Delta(months=1)"
+    },
+    {
+      "id": "monthsminus-16",
+      "group": "binary",
+      "role": "core",
+      "size": 16,
+      "expression": "x - right",
+      "setup": "right = Delta(months=1)"
+    },
+    {
+      "id": "monthsminus-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x - right",
+      "setup": "right = Delta(months=1)"
+    },
+    {
+      "id": "daysplus-16",
+      "group": "binary",
+      "role": "core",
+      "size": 16,
+      "expression": "x + right",
+      "setup": "right = Delta(days=1)"
+    },
+    {
+      "id": "daysplus-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x + right",
+      "setup": "right = Delta(days=1)"
+    },
+    {
+      "id": "daysminus-16",
+      "group": "binary",
+      "role": "core",
+      "size": 16,
+      "expression": "x - right",
+      "setup": "right = Delta(days=1)"
+    },
+    {
+      "id": "daysminus-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x - right",
+      "setup": "right = Delta(days=1)"
+    },
+    {
+      "id": "fieldplus-16",
+      "group": "binary",
+      "role": "core",
+      "size": 16,
+      "expression": "x + right",
+      "setup": "right = Delta(microsecond=1)"
+    },
+    {
+      "id": "fieldplus-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x + right",
+      "setup": "right = Delta(microsecond=1)"
+    },
+    {
+      "id": "fieldminus-16",
+      "group": "binary",
+      "role": "core",
+      "size": 16,
+      "expression": "x - right",
+      "setup": "right = Delta(microsecond=1)"
+    },
+    {
+      "id": "fieldminus-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x - right",
+      "setup": "right = Delta(microsecond=1)"
+    },
+    {
+      "id": "tdplus-16",
+      "group": "binary",
+      "role": "core",
+      "size": 16,
+      "expression": "x + right",
+      "setup": "right = timedelta(days=1)"
+    },
+    {
+      "id": "tdplus-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x + right",
+      "setup": "right = timedelta(days=1)"
+    },
+    {
+      "id": "tdminus-16",
+      "group": "binary",
+      "role": "core",
+      "size": 16,
+      "expression": "x - right",
+      "setup": "right = timedelta(days=1)"
+    },
+    {
+      "id": "tdminus-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x - right",
+      "setup": "right = timedelta(days=1)"
+    },
+    {
+      "id": "dates-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x - right",
+      "setup": "right = data.copy()"
+    },
+    {
+      "id": "dates-65536",
+      "group": "binary",
+      "role": "core",
+      "size": 65536,
+      "expression": "x - right",
+      "setup": "right = data.copy()"
+    },
+    {
+      "id": "spans-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x + right",
+      "setup": "right = np.arange(size, dtype='timedelta64[ns]')"
+    },
+    {
+      "id": "spans-65536",
+      "group": "binary",
+      "role": "core",
+      "size": 65536,
+      "expression": "x + right",
+      "setup": "right = np.arange(size, dtype='timedelta64[ns]')"
+    },
+    {
+      "id": "duration-16384",
+      "group": "binary",
+      "role": "core",
+      "size": 16384,
+      "expression": "x - right",
+      "setup": "right = pl.Series(np.arange(size)).cast(pl.Duration('ns'))"
+    },
+    {
+      "id": "duration-65536",
+      "group": "binary",
+      "role": "core",
+      "size": 65536,
+      "expression": "x - right",
+      "setup": "right = pl.Series(np.arange(size)).cast(pl.Duration('ns'))"
+    },
+    {
+      "id": "local-4",
+      "group": "timezone",
+      "role": "core",
+      "size": 4,
+      "expression": "x.tz_localize(UTC)"
+    },
+    {
+      "id": "local-16384",
+      "group": "timezone",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.tz_localize(UTC)"
+    },
+    {
+      "id": "ny-4",
+      "group": "timezone",
+      "role": "core",
+      "size": 4,
+      "expression": "x.tz_localize(ny)"
+    },
+    {
+      "id": "ny-16384",
+      "group": "timezone",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.tz_localize(ny)"
+    },
+    {
+      "id": "convert-4",
+      "group": "timezone",
+      "role": "core",
+      "size": 4,
+      "expression": "x.tz_convert(ny)",
+      "setup": "x = x.tz_localize(UTC)"
+    },
+    {
+      "id": "convert-16384",
+      "group": "timezone",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.tz_convert(ny)",
+      "setup": "x = x.tz_localize(UTC)"
+    },
+    {
+      "id": "astimezone-4",
+      "group": "timezone",
+      "role": "core",
+      "size": 4,
+      "expression": "x.astimezone(fixed)",
+      "setup": "x = x.tz_localize(UTC)"
+    },
+    {
+      "id": "astimezone-16384",
+      "group": "timezone",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.astimezone(fixed)",
+      "setup": "x = x.tz_localize(UTC)"
+    },
+    {
+      "id": "switch-4",
+      "group": "timezone",
+      "role": "core",
+      "size": 4,
+      "expression": "x.tz_switch(fixed, base_tz=UTC, naive=True)"
+    },
+    {
+      "id": "switch-16384",
+      "group": "timezone",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.tz_switch(fixed, base_tz=UTC, naive=True)"
+    },
+    {
+      "id": "aware-4",
+      "group": "timezone",
+      "role": "core",
+      "size": 4,
+      "expression": "x.tz_switch(ny, base_tz=UTC, naive=False)"
+    },
+    {
+      "id": "aware-16384",
+      "group": "timezone",
+      "role": "core",
+      "size": 16384,
+      "expression": "x.tz_switch(ny, base_tz=UTC, naive=False)"
+    },
+    {
+      "id": "array-4",
+      "group": "factory",
+      "role": "core",
+      "size": 4,
+      "expression": "Pddt(data)"
+    },
+    {
+      "id": "array-1024",
+      "group": "factory",
+      "role": "core",
+      "size": 1024,
+      "expression": "Pddt(data)"
+    },
+    {
+      "id": "index-4",
+      "group": "factory",
+      "role": "core",
+      "size": 4,
+      "expression": "Pddt(right)",
+      "setup": "right = pd.DatetimeIndex(data)"
+    },
+    {
+      "id": "index-1024",
+      "group": "factory",
+      "role": "core",
+      "size": 1024,
+      "expression": "Pddt(right)",
+      "setup": "right = pd.DatetimeIndex(data)"
+    },
+    {
+      "id": "list-4",
+      "group": "factory",
+      "role": "core",
+      "size": 4,
+      "expression": "Pddt(right)",
+      "setup": "right = [dt] * size"
+    },
+    {
+      "id": "list-1024",
+      "group": "factory",
+      "role": "core",
+      "size": 1024,
+      "expression": "Pddt(right)",
+      "setup": "right = [dt] * size"
+    },
+    {
+      "id": "doy-4",
+      "group": "factory",
+      "role": "core",
+      "size": 4,
+      "expression": "Pddt.fromdayofyear(years, 60)"
+    },
+    {
+      "id": "doy-1024",
+      "group": "factory",
+      "role": "core",
+      "size": 1024,
+      "expression": "Pddt.fromdayofyear(years, 60)"
+    },
+    {
+      "id": "week-4",
+      "group": "factory",
+      "role": "core",
+      "size": 4,
+      "expression": "Pddt.fromisocalendar(years, 9, 4)"
+    },
+    {
+      "id": "week-1024",
+      "group": "factory",
+      "role": "core",
+      "size": 1024,
+      "expression": "Pddt.fromisocalendar(years, 9, 4)"
+    },
+    {
+      "id": "ordinal-4",
+      "group": "factory",
+      "role": "core",
+      "size": 4,
+      "expression": "Pddt.fromordinal(right)",
+      "setup": "right = np.arange(size) + 730000"
+    },
+    {
+      "id": "ordinal-1024",
+      "group": "factory",
+      "role": "core",
+      "size": 1024,
+      "expression": "Pddt.fromordinal(right)",
+      "setup": "right = np.arange(size) + 730000"
+    },
+    {
+      "id": "numeric-4",
+      "group": "factory",
+      "role": "core",
+      "size": 4,
+      "expression": "Pddt.fromseconds(right)",
+      "setup": "right = np.arange(size)"
+    },
+    {
+      "id": "numeric-1024",
+      "group": "factory",
+      "role": "core",
+      "size": 1024,
+      "expression": "Pddt.fromseconds(right)",
+      "setup": "right = np.arange(size)"
+    },
+    {
+      "id": "range-4",
+      "group": "factory",
+      "role": "core",
+      "size": 4,
+      "expression": "Pddt.date_range(dt, periods=size, freq='s')"
+    },
+    {
+      "id": "range-1024",
+      "group": "factory",
+      "role": "core",
+      "size": 1024,
+      "expression": "Pddt.date_range(dt, periods=size, freq='s')"
+    },
+    {
+      "id": "utc-check-4",
+      "group": "guard",
+      "role": "guard",
+      "size": 4,
+      "expression": "x.is_utc()",
+      "setup": "x = x.tz_localize(UTC)"
+    },
+    {
+      "id": "unit-4",
+      "group": "guard",
+      "role": "guard",
+      "size": 4,
+      "expression": "x.unit",
+      "setup": "x = x.tz_localize(UTC)"
+    },
+    {
+      "id": "tz-4",
+      "group": "guard",
+      "role": "guard",
+      "size": 4,
+      "expression": "x.tz",
+      "setup": "x = x.tz_localize(UTC)"
+    },
+    {
+      "id": "pldt-1024",
+      "group": "guard",
+      "role": "guard",
+      "size": 1024,
+      "expression": "Pddt(right)",
+      "setup": "right = Pldt(data)"
+    },
+    {
+      "id": "series-2",
+      "group": "guard",
+      "role": "guard",
+      "size": 2,
+      "expression": "x + right",
+      "setup": "right = pd.Series(pd.to_timedelta([1, 2], unit='s'), index=['b', 'a'])"
+    },
+    {
+      "id": "bad-policy-4",
+      "group": "guard",
+      "role": "guard",
+      "size": 4,
+      "expression": "x.pddt.replace(day=2, ambiguous='bad')",
+      "error": "ValueError"
+    },
+    {
+      "id": "overflow-1",
+      "group": "guard",
+      "role": "guard",
+      "size": 1,
+      "expression": "x + right",
+      "setup": "x = Pddt([0], unit='s'); right = Delta(years=2**63 - 1)",
+      "error": "OverflowError"
+    }
+  ]
+}
