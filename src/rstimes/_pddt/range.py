@@ -2,7 +2,7 @@
 from datetime import timedelta,timezone
 from functools import cache
 from zoneinfo import ZoneInfo
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, cast
 import sys
 import numpy as np
 from .compat import pd, _ARRAY_HAS_FREQ, _MONTH_END_SUPPORTED, _PREPARED_RANGE_ARRAY
@@ -231,13 +231,6 @@ def attach_frequency(array, metadata, *, generated=False):
         return None
     except Exception as error:
         raise _external_error(error)
-
-
-def prepared_utc_array(values, unit: Literal["s", "ms", "us", "ns"]):
-    if _PREPARED_RANGE_ARRAY is None:
-        return None
-    dtype = pd.DatetimeTZDtype(unit=unit, tz=timezone.utc)
-    return _PREPARED_RANGE_ARRAY(values, freq=None, dtype=dtype)
 
 
 def prepared_range_array(values, metadata, source, plan, unit, *, normalize=None, trimmed=False, month_end_buffer=None):

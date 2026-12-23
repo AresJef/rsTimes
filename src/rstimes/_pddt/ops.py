@@ -42,6 +42,7 @@ from .buffer import (
 from .compat import pd, array_storage as _array_storage, _finish_derived, _finish_ticks, _integer_array, _integer_frame, _strftime_dtype, index_array as _index_array
 from .input import (
     _DEFAULT_POLICY,
+    _check_policies,
     _component,
     _numeric_source,
     _numeric_values,
@@ -144,9 +145,7 @@ def _from_dates(cls: type[_PddtT], data, size, tz, unit, name, ambiguous, nonexi
                 and multiplier == 1 and (unit is None or unit == source)
                 and source_zone is None and target is None and validity is None
             ):
-                from .._native import _pddt_check_policies
-
-                _pddt_check_policies(policy, len(values))
+                _check_policies(policy, len(values))
                 if native:
                     values = values.copy()
                 return _finish_ticks(cls, values, name=source_name if name is None else name)
@@ -341,11 +340,7 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, *, error_p
                 values = _read_ticks(cast(bytes, packed), dtype, count=count, offset=offset)
                 columns[name] = _native_integer_array(values, dtype, missing)
             return pd.DataFrame(columns, index=self, copy=False)
-        if type(packed) is bytearray and type(mask) is bytearray:
-            array = _integer_array(packed, mask, "int64")
-        else:
-            missing = None if mask is None else _boolean_ticks(mask)
-            array = _native_integer_array(_int_ticks(packed), "int64", missing)
+        array = _integer_array(packed, mask, "int64")
         return pd.Index(array, name=entry.rsplit(".", 1)[-1], copy=False)
     except Exception as error:
         _raise_argument_context(
