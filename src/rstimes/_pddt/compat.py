@@ -216,14 +216,15 @@ def _supports_integer_buffers():
     columns = {}
     buffers = {}
     try:
-        for dtype in ("int64", "uint32", "int16", "int8"):
+        # String labels would make pandas infer the optional string backend at import.
+        for key, dtype in enumerate(("int64", "uint32", "int16", "int8")):
             data = np.frombuffer(bytearray(2 * np.dtype(dtype).itemsize), dtype=dtype)
             mask = np.frombuffer(bytearray([0, 1]), dtype=np.bool_)
-            buffers[dtype] = data, mask
-            columns[dtype] = pd.arrays.IntegerArray(data, mask, copy=False)
+            buffers[key] = data, mask
+            columns[key] = pd.arrays.IntegerArray(data, mask, copy=False)
         frame = pd.DataFrame(columns, copy=False)
-        for dtype, (data, mask) in buffers.items():
-            for array in (columns[dtype], frame[dtype].array):
+        for key, (data, mask) in buffers.items():
+            for array in (columns[key], frame[key].array):
                 if not (np.shares_memory(array._data, data) and np.shares_memory(array._mask, mask)
                         and array._data.flags.writeable and array._mask.flags.writeable):
                     return False

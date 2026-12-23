@@ -4,8 +4,11 @@ from contextlib import nullcontext
 from copy import copy, deepcopy
 from datetime import timedelta, timezone
 from importlib.resources import files
+from importlib.util import find_spec
 import pickle
 from pathlib import Path
+import subprocess
+import sys
 from threading import Barrier, local
 from zoneinfo import TZPATH, ZoneInfo
 
@@ -15,6 +18,36 @@ import pytest
 
 from rstimes import Pddt, _native
 from rstimes._pddt import compat, ops
+
+
+@pytest.mark.skipif(find_spec("pyarrow") is not None, reason="requires an absent PyArrow backend")
+def test_cold_import_defers_string_backend_until_formatting():
+    script = """
+import sys
+import pandas as pd
+
+assert "rstimes" not in sys.modules
+pd.options.future.infer_string = True
+pd.options.mode.string_storage = "pyarrow"
+
+from rstimes import Pddt
+from rstimes._pddt import compat
+
+assert compat._INTEGER_BUFFERS
+assert pd.options.future.infer_string is True
+assert pd.options.mode.string_storage == "pyarrow"
+source = Pddt([0], unit="s")
+assert source.year.tolist() == [1970]
+assert source.strftime(chr(0xd800)).dtype == object
+for index in (pd.DatetimeIndex([0]), source):
+    try:
+        index.strftime("%Y")
+    except ImportError as error:
+        assert "pyarrow" in str(error).lower()
+    else:
+        raise AssertionError("ordinary formatting must require the selected backend")
+"""
+    subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
 
 
 @pytest.mark.parametrize("mask", [[], [0], [1, 1], [0, 1, 0]])
