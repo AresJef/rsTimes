@@ -263,32 +263,95 @@ def _business_index(array_type, ticks, unit, zone=None):
     return source
 
 
-@pytest.mark.parametrize("method", ["tz_localize", "tz_switch", "tz_convert", "astimezone"])
+@pytest.mark.parametrize("method,target", [
+    ("tz_localize", None),
+    ("tz_switch", None),
+    ("tz_switch", timezone(timedelta(hours=1))),
+    ("tz_convert", timezone(timedelta(hours=1))),
+    ("astimezone", timezone(timedelta(hours=1))),
+])
 @pytest.mark.parametrize("refresh", ["unit", "tz"])
-def test_timezone_snapshot_precedes_array_metadata_callbacks(method, refresh):
+def test_timezone_snapshot_order(method, target, refresh):
     ticks = np.array([0, 17], dtype="i8")
     armed = False
+    calls = []
 
     class Live(pd.arrays.DatetimeArray):
         @property
+        def asi8(self):
+            if armed:
+                calls.append("asi8")
+            return super().asi8
+
+        @property
         def unit(self):
-            if armed and refresh == "unit":
-                ticks[:] = 999
+            if armed:
+                calls.append("unit")
+                if refresh == "unit":
+                    ticks[:] = 999
             return super().unit
 
         @property
         def tz(self):
-            if armed and refresh == "tz":
-                ticks[:] = 999
+            if armed:
+                calls.append("tz")
+                if refresh == "tz":
+                    ticks[:] = 999
             return super().tz
 
     source = _business_index(Live, ticks, "ns", timezone.utc)
-    target = timezone(timedelta(hours=1)) if method in ("tz_convert", "astimezone") else None
     armed = True
     result = getattr(source, method)(target)
+    if method == "tz_switch" and target is not None:
+        assert calls == ["asi8", "unit", "tz"]
+        assert result.asi8.tolist() == [0, 17]
+    else:
+        assert calls == ["tz", "asi8", "unit"]
+        assert result.asi8.tolist() == ([0, 17] if refresh == "unit" else [999, 999])
     assert ticks.tolist() == [999, 999]
-    assert result.asi8.tolist() == [0, 17]
     assert result.unit == "ns" and result.tz is target and result.name == "market"
+
+
+@pytest.mark.parametrize("offline", [False, True])
+@pytest.mark.parametrize("zone,method,target,error,message", [
+    (None, "tz_localize", 5, TypeError, "tz=5: must be an IANA name, tzinfo, or None"),
+    (None, "astimezone", 5, TypeError, "tz=5: must be an IANA name, tzinfo, or None"),
+    (None, "tz_switch", "Not/AZone", ValueError,
+     "targ_tz='Not/AZone': timezone name 'Not/AZone' is invalid or timezone data is unavailable"),
+    (None, "tz_convert", "UTC", TypeError, "source is naive; attach its timezone with tz_localize first"),
+    (None, "tz_convert", 5, TypeError, "source is naive; attach its timezone with tz_localize first"),
+    (timezone.utc, "tz_convert", 5, TypeError, "tz=5: must be an IANA name, tzinfo, or None"),
+    (timezone.utc, "tz_localize", "UTC", TypeError,
+     "source already has a timezone; use tz_convert to preserve its instants"),
+    (None, "tz_localize", None, None, None),
+    (None, "tz_switch", None, None, None),
+    (timezone.utc, "tz_convert", timezone.utc, None, None),
+    (timezone.utc, "astimezone", timezone.utc, None, None),
+])
+def test_timezone_errors_and_identity_skip_storage(offline, zone, method, target, error, message):
+    armed = False
+    calls = []
+
+    class Live(pd.arrays.DatetimeArray):
+        @property
+        def asi8(self):
+            if armed:
+                calls.append("asi8")
+                if offline:
+                    raise LookupError("storage unavailable")
+            return super().asi8
+
+    source = _business_index(Live, np.array([0, 17], dtype="i8"), "ns", zone)
+    armed = True
+    if error is None:
+        assert getattr(source, method)(target) is source
+    else:
+        with pytest.raises(error) as caught:
+            getattr(source, method)(target)
+        assert type(caught.value) is error
+        assert caught.value.args == (f"Pddt.{method}(): {message}",)
+        assert getattr(caught.value, "__notes__", None) is None
+    assert calls == []
 
 
 @pytest.mark.parametrize("method,options", [

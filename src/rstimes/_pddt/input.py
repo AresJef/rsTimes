@@ -119,7 +119,7 @@ _DEFAULT_POLICY = _pddt_policies("raise", "raise")
 
 
 def _timezone_snapshot(array):
-    # An array subclass can refresh its storage in either tz or unit.
+    # Freeze subclass storage before reading unit, which can refresh the array.
     # Exact pandas arrays keep their existing view and native snapshot paths.
     if type(array) is pd.arrays.DatetimeArray:
         return None
