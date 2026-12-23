@@ -1,7 +1,7 @@
 //! Once-read integer components shared by column factories and operations.
 use crate::date_transform::{Role, Selector, roles};
 use pyo3::prelude::*;
-use pyo3::types::PyString;
+use pyo3::types::{PyBool, PyInt, PyList, PyString, PyTuple};
 
 pub(super) use crate::batch_shape::Column;
 
@@ -275,4 +275,46 @@ fn _pddt_component(
         ));
     }
     Ok(Integers(Column::Values(values)))
+}
+
+/// Builtin fields and sequences need no Python carrier. Other inputs retain
+/// host dtype, mask and protocol checks in their original exception order.
+pub(super) enum Component {
+    Native(Integers),
+    Prepared(Py<Integers>),
+}
+
+impl Component {
+    pub fn read(
+        value: &Bound<'_, PyAny>,
+        length: usize,
+        entry: &str,
+        kind: &str,
+        field: usize,
+        adapt: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let scalar = value.is_none()
+            || value.is_exact_instance_of::<PyInt>()
+            || value.is_exact_instance_of::<PyString>()
+            || value.is_exact_instance_of::<PyBool>();
+        if scalar
+            || value.is_exact_instance_of::<PyList>()
+            || value.is_exact_instance_of::<PyTuple>()
+        {
+            return _pddt_component(value, !scalar, length, entry, kind, field, None, None, None)
+                .map(Self::Native);
+        }
+        let role = roles(kind)
+            .and_then(|r| r.get(field))
+            .ok_or_else(|| crate::error_context::runtime("invalid calendar component field"))?;
+        let prepared = adapt.call1((value, length, entry, kind, field, role.parameter))?;
+        Ok(Self::Prepared(prepared.extract()?))
+    }
+
+    pub fn values(&self) -> &Integers {
+        match self {
+            Self::Native(value) => value,
+            Self::Prepared(value) => value.get(),
+        }
+    }
 }

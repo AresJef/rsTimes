@@ -320,7 +320,7 @@ pub(super) fn finish<'py>(
     entry: &str,
     policy: &super::zones::Policies,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
-    finalize::<true>(py, rows, requested, target, entry, policy)
+    finalize::<true>(py, rows, requested, target, entry, Some(policy))
 }
 
 /// Expand one already validated tick directly into an independently owned buffer.
@@ -352,16 +352,17 @@ pub(super) fn finish_truncated<'py>(
     entry: &str,
     policy: &super::zones::Policies,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
-    finalize::<false>(py, rows, requested, target, entry, policy)
+    finalize::<false>(py, rows, requested, target, entry, Some(policy))
 }
 
-fn finalize<'py, const LOSSLESS: bool>(
+/// None selects the strict scalar raise/raise policy without a Python wrapper.
+pub(super) fn finalize<'py, const LOSSLESS: bool>(
     py: Python<'py>,
     mut rows: Rows,
     requested: Option<Unit>,
     target: Option<&Bound<'py, PyAny>>,
     entry: &str,
-    policy: &super::zones::Policies,
+    policy: Option<&super::zones::Policies>,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
     let selected = if let Some(target) = target.filter(|t| !t.is_none()) {
         rows.zones.push(Zone::Object(target.clone().unbind()));
@@ -385,7 +386,9 @@ fn finalize<'py, const LOSSLESS: bool>(
         selected.unwrap_or(rows.empty_zone)
     };
     let unit = requested.unwrap_or(rows.unit);
-    policy.check_len(rows.values.len())?;
+    if let Some(policy) = policy {
+        policy.check_len(rows.values.len())?;
+    }
     if target.is_none() && selected == 0 && matches!(rows.zones[0], Zone::Naive) {
         return Ok((
             pack(py, &rows.values, unit, LOSSLESS, entry)?,
@@ -408,13 +411,14 @@ fn finalize<'py, const LOSSLESS: bool>(
     let mut pending = Vec::new();
     // Only non-instant rows reach localization. They must all share one target.
     // Rows with parsed source zones may already have been grouped by named rules.
-    let reusable = policy.is_scalar()
+    let reusable = policy.is_none_or(super::zones::Policies::is_scalar)
         && rows.zones.len() == 2
         && target.is_some_and(|target| !target.is_none())
         && prepared
             .get(selected)
             .and_then(|(_, region)| region.as_ref())
             .is_some_and(HostRegion::is_exact_zoneinfo);
+    let strict = rstimes_core::zone::policies::Policies::strict();
     let mut previous_localized = None;
     for (i, (value, source)) in rows.values.iter_mut().zip(&rows.sources).enumerate() {
         let Some(ns) = value else {
@@ -440,7 +444,7 @@ fn finalize<'py, const LOSSLESS: bool>(
                 .checked_sub(i128::from(offset) * 1000)
                 .ok_or_else(|| crate::error_context::overflow("date offset overflow"))?;
         } else {
-            if policy.infers() && pending.is_empty() {
+            if policy.is_some_and(super::zones::Policies::infers) && pending.is_empty() {
                 pending.resize(length, None);
             }
             let wall = *ns;
@@ -453,11 +457,13 @@ fn finalize<'py, const LOSSLESS: bool>(
             let region = region
                 .as_ref()
                 .ok_or_else(|| crate::error_context::runtime("missing regional timezone object"))?;
-            let localized = policy
-                .localize(wall, region, unit, i, zone, &mut pending)
-                .map_err(|error| {
-                    crate::error_context::location(py, error, entry, &format!("result[{i}]"))
-                })?;
+            let localized = match policy {
+                Some(policy) => policy.localize(wall, region, unit, i, zone, &mut pending),
+                None => strict.localize(wall, region, unit, i, zone, &mut pending),
+            }
+            .map_err(|error| {
+                crate::error_context::location(py, error, entry, &format!("result[{i}]"))
+            })?;
             if reusable {
                 previous_localized = Some((wall, localized));
             }
@@ -473,3 +479,56 @@ fn finalize<'py, const LOSSLESS: bool>(
         zone_object(py, &rows.zones[selected])?,
     ))
 }
+
+/// Read the virtual attributes in public evaluation order. In particular a
+/// reentrant unit getter cannot alter the already captured bytes or geometry.
+pub(super) struct Snapshot<'py> {
+    pub data: super::InputBytes<'py>,
+    pub unit: Bound<'py, pyo3::types::PyString>,
+    pub zone: Bound<'py, PyAny>,
+}
+
+impl<'py> Snapshot<'py> {
+    pub fn read(index: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let py = index.py();
+        let data = super::buffer::snapshot_ticks(&index.getattr(pyo3::intern!(py, "asi8"))?)?;
+        Self::metadata(index, data)
+    }
+
+    pub fn metadata(index: &Bound<'py, PyAny>, data: super::InputBytes<'py>) -> PyResult<Self> {
+        let py = index.py();
+        let unit = index.getattr(pyo3::intern!(py, "unit"))?;
+        let zone = index.getattr(pyo3::intern!(py, "tz"))?;
+        Ok(Self {
+            data,
+            unit: unit.cast_into()?,
+            zone,
+        })
+    }
+}
+
+pub(super) type IntegerColumn<'py> = (
+    Bound<'py, pyo3::types::PyByteArray>,
+    Bound<'py, pyo3::types::PyByteArray>,
+);
+
+/// Nest the private allocation callbacks so all column slices coexist only
+/// while unpublished. Owners unwind in reverse order after a successful fill.
+macro_rules! integer_table {
+    ($py:expr, $rows:expr, [$($name:ident: $width:literal),+], $body:block) => {{
+        let mut owners = Vec::new();
+        integer_table!(@fill owners, $py, $rows, [$($name: $width),+], $body)?;
+        owners.reverse();
+        owners
+    }};
+    (@fill $owners:ident, $py:expr, $rows:expr, [$name:ident: $width:literal $(, $next:ident: $size:literal)*], $body:block) => {{
+        let owner = super::buffer::integer_column($py, $rows, $width, |data, mask| {
+            let $name = (data, mask);
+            integer_table!(@fill $owners, $py, $rows, [$($next: $size),*], $body)
+        })?;
+        $owners.push(owner);
+        Ok::<(), pyo3::PyErr>(())
+    }};
+    (@fill $owners:ident, $py:expr, $rows:expr, [], $body:block) => { $body };
+}
+pub(super) use integer_table;

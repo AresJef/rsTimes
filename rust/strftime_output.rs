@@ -252,13 +252,28 @@ fn _pddt_strftime<'py>(
     zone: &Bound<'py, PyAny>,
     context: PyRef<'_, Context>,
 ) -> PyResult<(Bound<'py, PyList>, bool)> {
+    render_index(py, data, unit, zone, &context.plan)
+}
+
+/// Missing rows retain the initial NaN. A valid empty string always overwrites it.
+pub(crate) fn output_list(py: Python<'_>, rows: usize) -> PyResult<Bound<'_, PyList>> {
+    let missing = pyo3::types::PyFloat::new(py, f64::NAN);
+    PyList::new(py, std::iter::repeat_n(&missing, rows))
+}
+
+pub(crate) fn render_index<'py>(
+    py: Python<'py>,
+    data: crate::pddt::InputBytes<'py>,
+    unit: &str,
+    zone: &Bound<'py, PyAny>,
+    plan: &Plan,
+) -> PyResult<(Bound<'py, PyList>, bool)> {
     let data = data.as_slice()?;
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date output buffer"));
     }
     let quantum = crate::epoch::parse_unit(unit)?.nanos();
     let digits = if unit == "ns" { 9 } else { 6 };
-    let plan = &context.plan;
     let native = plan.native();
     let name_needed = native && plan.needs_name() && !zone.is_none();
     let fixed = if zone.is_none() {
@@ -296,11 +311,10 @@ fn _pddt_strftime<'py>(
             return Ok((values, false));
         }
     }
-    let out = PyList::empty(py);
+    let out = output_list(py, data.len() / 8)?;
     for (row, raw) in data.as_chunks::<8>().0.iter().enumerate() {
         let tick = i64::from_ne_bytes(*raw);
         if tick == i64::MIN {
-            out.append(f64::NAN)?;
             continue;
         }
         let ns = i128::from(tick) * quantum;
@@ -344,7 +358,7 @@ fn _pddt_strftime<'py>(
                         .render_with_name_points(wall, digits, offset, &points)
                         .map_err(crate::error_context::calendar_query_error)?;
                     surrogate = true;
-                    return out.append(crate::parser::text::unicode(py, &rendered)?);
+                    return out.set_item(row, crate::parser::text::unicode(py, &rendered)?);
                 }
                 plan.render_into(
                     wall,
@@ -354,7 +368,7 @@ fn _pddt_strftime<'py>(
                     &mut text,
                 )
                 .map_err(crate::error_context::calendar_query_error)?;
-                return out.append(text.as_str());
+                return out.set_item(row, text.as_str());
             }
             let local = match carrier {
                 Some(local) => local,
@@ -373,7 +387,7 @@ fn _pddt_strftime<'py>(
                 .call1((local, format))
                 .map_err(crate::error_context::external)?;
             surrogate |= has_surrogate(value.cast::<PyString>()?);
-            out.append(value)
+            out.set_item(row, value)
         })();
         result.map_err(|e| {
             crate::error_context::location(py, e, "Pddt.strftime", &format!("data[{row}]"))

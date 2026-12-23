@@ -35,8 +35,15 @@ def test_snapshot_consumers_and_owner_lifetime(monkeypatch):
     monkeypatch.setattr(public, "_snapshot_ticks", capture)
     monkeypatch.setattr(inputs, "_snapshot_ticks", capture)
     x = Pddt(np.arange(80), unit="us")[10:-10]
-    for call in (lambda: x.strftime("%Y"), lambda: Pddt.combine(x, x),
-                 lambda: Pddt.frommicroseconds(x.asi8)):
+    # The direct formatter captures the same immutable span inside Rust.
+    captured.clear()
+    assert x.strftime("%Y").tolist() == ["1970"] * 60
+    assert not captured
+    span = capture(x.asi8)
+    assert isinstance(span, _native._PddtTicks)
+    values, surrogate = _native._pddt_strftime(span, x.unit, x.tz, _native._strftime_prepare("%Y"))
+    assert values == ["1970"] * 60 and not surrogate
+    for call in (lambda: Pddt.combine(x, x), lambda: Pddt.frommicroseconds(x.asi8)):
         captured.clear()
         assert len(call()) == 60
         assert captured and all(isinstance(v, _native._PddtTicks) for v in captured)

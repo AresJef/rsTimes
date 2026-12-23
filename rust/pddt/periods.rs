@@ -218,27 +218,30 @@ fn apply<'py>(
             },
         );
     }
+    let query = matches!(operation, Operation::Boundary { query: true, .. });
+    if let Some(offset) = fixed_ns
+        && let Some(cache) = crate::period::FixedBoundaryCache::new(operation, offset, unit.nanos())
+    {
+        return cached_boundary(py, data, unit, cache, query, entry);
+    }
     let region = zone.filter(|_| fixed.is_none()).map(HostRegion::column);
     let reusable = region.as_ref().is_some_and(HostRegion::is_exact_zoneinfo);
     let mut driver = Driver::new(operation, unit.nanos(), fixed_ns, region, reusable)?;
-    let query = matches!(operation, Operation::Boundary { query: true, .. });
-    let mut cache = fixed_ns
-        .and_then(|offset| crate::period::FixedBoundaryCache::new(operation, offset, unit.nanos()));
     let mut transform = |tick: i64, row: usize| {
         let instant = i128::from(tick) * unit.nanos();
-        match &mut cache {
-            Some(cache) => cache.resolve(instant, |point| point.map_err(period_error)),
-            None => driver.point(instant),
-        }
-        .and_then(|target| {
-            if !query && target.is_none() {
-                return Err(crate::error_context::value_error(
-                    "the requested period has no existing representable local time",
-                ));
-            }
-            Ok(target)
-        })
-        .map_err(|error| crate::error_context::item(py, error, entry, "result", row, None, false))
+        driver
+            .point(instant)
+            .and_then(|target| {
+                if !query && target.is_none() {
+                    return Err(crate::error_context::value_error(
+                        "the requested period has no existing representable local time",
+                    ));
+                }
+                Ok(target)
+            })
+            .map_err(|error| {
+                crate::error_context::item(py, error, entry, "result", row, None, false)
+            })
     };
     if fixed.is_some() && !query {
         // Keep the host driver attached. As in pack(), a later transform
@@ -466,7 +469,117 @@ fn fixed_grid<'py>(
     Ok((output, changed))
 }
 
+fn cached_boundary<'py>(
+    py: Python<'py>,
+    data: &[u8],
+    unit: Unit,
+    mut cache: crate::period::FixedBoundaryCache<Option<i128>>,
+    query: bool,
+    entry: &str,
+) -> PyResult<Output<'py>> {
+    enum Failure {
+        Period(crate::period::Error),
+        Missing,
+        Pack(TickError),
+    }
+    let mut changed = false;
+    let width = if query { 1 } else { 8 };
+    let output = PyBytes::new_with(py, data.len() / 8 * width, |out| {
+        super::buffer::run_native(py, data.len(), || {
+            // A later calendar error wins over an earlier packing failure.
+            let mut failure = None;
+            for (row, (raw, cell)) in data
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .zip(out.chunks_exact_mut(width))
+                .enumerate()
+            {
+                let tick = i64::from_ne_bytes(*raw);
+                if tick == i64::MIN {
+                    if !query {
+                        cell.copy_from_slice(raw);
+                    }
+                    continue;
+                }
+                let instant = i128::from(tick) * unit.nanos();
+                let point = cache
+                    .resolve(instant, |point| point)
+                    .map_err(|error| (row, Failure::Period(error)))?;
+                if query {
+                    cell[0] = u8::from(point == Some(instant));
+                    continue;
+                }
+                let value = point.ok_or((row, Failure::Missing))?;
+                match pack_tick(value, unit, true) {
+                    Ok(result) => {
+                        cell.copy_from_slice(&result.to_ne_bytes());
+                        changed |= result != tick;
+                    }
+                    Err(error) => {
+                        failure.get_or_insert((row, Failure::Pack(error)));
+                    }
+                }
+            }
+            failure.map_or(Ok(()), Err)
+        })
+        .map_err(|(row, error)| {
+            let error = match error {
+                Failure::Pack(error) => return pack_error(py, error, entry, row),
+                Failure::Period(error) => period_error(error),
+                Failure::Missing => crate::error_context::value_error(
+                    "the requested period has no existing representable local time",
+                ),
+            };
+            crate::error_context::item(py, error, entry, "result", row, None, false)
+        })
+    })?;
+    Ok((output, changed))
+}
+
+#[pyfunction]
+fn _pddt_period_index<'py>(
+    index: &Bound<'py, PyAny>,
+    token: &Bound<'py, pyo3::types::PyString>,
+    mode: u8,
+    query: bool,
+    entry: &str,
+) -> PyResult<Output<'py>> {
+    let source = super::common::Snapshot::read(index)?;
+    _pddt_period(
+        index.py(),
+        source.data,
+        source.unit.to_str()?,
+        Some(&source.zone),
+        token,
+        mode,
+        query,
+        entry,
+    )
+}
+
+#[pyfunction]
+fn _pddt_round_index<'py>(
+    index: &Bound<'py, PyAny>,
+    step: i128,
+    mode: u8,
+    entry: &str,
+) -> PyResult<Output<'py>> {
+    let source = super::common::Snapshot::read(index)?;
+    _pddt_round(
+        index.py(),
+        source.data,
+        source.unit.to_str()?,
+        Some(&source.zone),
+        step,
+        mode,
+        entry,
+    )
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pddt_period_index, module)?)?;
+    module.add_function(wrap_pyfunction!(_pddt_round_index, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_period, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_snap, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_round, module)?)?;
