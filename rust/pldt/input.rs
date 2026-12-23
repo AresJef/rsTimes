@@ -415,7 +415,36 @@ fn _pldt_register_missing(py: Python<'_>, na: Py<PyAny>, nat: Py<PyAny>) {
     crate::date_input::register_missing(py, na, nat);
 }
 
+#[pyfunction]
+#[pyo3(signature=(source,unit,copy,tz,policy,name))]
+fn _pldt_input_eager<'py>(
+    source: &Bound<'py, PyAny>,
+    unit: Option<&str>,
+    copy: Truth,
+    tz: Option<PyRef<'_, Context>>,
+    policy: PyRef<'_, PolicyContext>,
+    name: Option<&Bound<'py, PyString>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = source.py();
+    let mut input = super::carrier::Snapshot::capture(source)?.read()?;
+    if let Some(name) = name {
+        input.0.rename(name.to_str()?.into());
+    }
+    _pldt_native(
+        input,
+        super::export::series_type(py)?,
+        unit,
+        copy,
+        Truth(false),
+        None,
+        None,
+        tz,
+        Some(policy),
+    )
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pldt_input_eager, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_as_unit, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_native, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_objects, module)?)?;

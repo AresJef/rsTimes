@@ -414,7 +414,29 @@ fn _pldt_check_temporal(
         })
     }).map_err(|e|e.python(py,"Pldt.to_pandas"))
 }
+
+#[pyfunction]
+#[pyo3(signature=(source,code,utc,sep,timespec,locale,entry))]
+fn _pldt_output_eager<'py>(
+    source: &Bound<'py, PyAny>,
+    code: u8,
+    utc: Truth,
+    sep: &Bound<'_, PyAny>,
+    timespec: &Bound<'_, PyAny>,
+    locale: Option<&Bound<'_, PyAny>>,
+    entry: String,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = source.py();
+    let context = _pldt_output_prepare(code, utc, sep, timespec, locale, entry)?;
+    let input = super::carrier::Snapshot::capture(source)?.read()?;
+    let result = py
+        .detach(|| dispatch(&input.0, &context.options))
+        .map_err(|e| e.python(py, &context.options.entry))?;
+    super::export(py, &result, super::export::series_type(py)?)
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pldt_output_eager, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_output_prepare, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_output, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_nat_collision, module)?)?;

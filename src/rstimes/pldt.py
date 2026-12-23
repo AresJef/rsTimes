@@ -265,7 +265,11 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             carrier = _construct(data, unit=unit, name=name, copy=copy, default=default,
                                  yearfirst=yearfirst, dayfirst=dayfirst, isoformat=isoformat,
                                  strict=strict, cfg=cfg, tz=target, policy=policy)
-            super().__init__(carrier)
+            if type(self) is Pldt:
+                # _construct returns a fresh base shell after any requested copy.
+                self._s = carrier._s
+            else:
+                super().__init__(carrier)
 
         except Exception as error:
             _raise_argument_context(error, "Pldt", "arguments", None)

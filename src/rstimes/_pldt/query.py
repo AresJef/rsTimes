@@ -6,7 +6,7 @@ import numpy as np
 from .._core import opcodes as _op
 from collections.abc import Mapping
 from polars.plugins import register_plugin_function
-from typing import TYPE_CHECKING, cast
+from typing import cast
 from . import _ExprIntegerInput, _ExprQuerySelection, _PLUGIN_PATH, _WIRE_VERSION, _bindings, pl
 from .._core.polars_interop import plain_series as _plain_series
 from .state import _arrow_result, _date_input
@@ -14,16 +14,14 @@ from .._core.types import is_text
 from .._native import (
     _DIFF_UNITS, _DIFF_INCLUSIVE,
     _bool_option, _pldt_diff, _pldt_diff_numpy, _pldt_diff_objects,
-    _pldt_diff_objects_eager, _pldt_query, _pldt_query_clock,
+    _pldt_diff_objects_eager, _pldt_query_eager, _pldt_query_clock,
 )
 from ..errors import _own_error, _raise_argument_context
 from .input import _NUMPY_DATE_CODES, _NUMPY_FLOAT_TYPES, _base_array, _pandas_timestamp_column
 from .pandas_interop import pandas_types as _pandas_types
-from .transform import _component
+from .transform import _component, _eager_component
 
 
-if TYPE_CHECKING:
-    from .._native import _PldtField
 
 _NO_QUERY_TARGET = object()
 
@@ -130,29 +128,24 @@ def _query_operation(owner, code, method, value=_NO_QUERY_TARGET, names=0, param
     try:
         expression = isinstance(owner, _bindings.expr)
         actual = owner._series if isinstance(owner, _bindings.series) else owner
-        source = owner._expr if expression else _plain_series(actual)
+        if not expression:
+            return _pldt_query_eager(actual, code, entry, value, _eager_component, _pldt_query_clock)
+        source = owner._expr
         target = None
         scalar = False
         if value is not _NO_QUERY_TARGET:
-            if expression and issubclass(type(value), pl.Expr):
+            if issubclass(type(value), pl.Expr):
                 target = cast(pl.Expr, value)
                 scalar = target.meta.is_scalar()
             else:
-                argument, scalar = _component(value, entry, f"is_{parameter}", 0, parameter, bool(names), eager=not expression)
-                target = argument
-                if expression:
-                    target = pl.lit(target, dtype=pl.Int64) if scalar else pl.lit(target)
-        reference = _pldt_query_clock() if code in (_op.QUERY_IS_PAST, _op.QUERY_IS_FUTURE) and (expression or cast(pl.Series, source).len() != cast(pl.Series, source).null_count()) else None
-        if expression:
-            return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_query",
-                                            args=[source] if target is None else [source, target],
-                                            kwargs={"version": _WIRE_VERSION, "code": code, "entry": entry,
-                                                    "scalar": scalar, "reference": reference},
-                                            is_elementwise=target is None)
-        series = cast(pl.Series, source)
-        carrier = _date_input(series, actual)
-        result = _pldt_query(carrier, code, entry, cast("_PldtField | None", target), scalar, reference)
-        return result.struct.unnest() if code in (_op.QUERY_TIMEDF, _op.QUERY_UTC_TIMEDF) else _arrow_result(series, carrier, result)
+                argument, scalar = _component(value, entry, f"is_{parameter}", 0, parameter, bool(names))
+                target = pl.lit(argument, dtype=pl.Int64) if scalar else pl.lit(argument)
+        reference = _pldt_query_clock() if code in (_op.QUERY_IS_PAST, _op.QUERY_IS_FUTURE) else None
+        return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_query",
+                                        args=[source] if target is None else [source, target],
+                                        kwargs={"version": _WIRE_VERSION, "code": code, "entry": entry,
+                                                "scalar": scalar, "reference": reference},
+                                        is_elementwise=target is None)
     except Exception as error:
         _raise_argument_context(error, entry, parameter or "arguments", None if value is _NO_QUERY_TARGET else value)
 

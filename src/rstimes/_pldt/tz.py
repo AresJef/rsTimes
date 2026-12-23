@@ -31,7 +31,7 @@ from .state import _arrow_input, _arrow_result, _date_input
 from .._core.types import is_text
 from .._native import (
     _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
-    _pldt_policies, _pldt_timezone, _pldt_zone_context,
+    _pldt_policies, _pldt_timezone, _pldt_timezone_eager, _pldt_zone_context,
 )
 from ..errors import _own_error, _raise_argument_context
 
@@ -75,6 +75,14 @@ def prepare_source_timezone(value: zoneinfo.ZoneInfo) -> _PldtZoneContext | None
     return _cached(value) if type(value) is zoneinfo.ZoneInfo else None
 
 
+@lru_cache(maxsize=128)
+def _target_key(value: str, parameter: str) -> _PldtZoneContext:
+    # Cache only complete target resolutions. Native source rules alone say
+    # nothing about Python ZoneInfo availability or Polars dtype support.
+    zone = resolve_timezone(value, parameter)
+    return prepare_timezone(zone, parameter)
+
+
 @overload
 def prepare_timezone(value: None, parameter: str | None = "tz") -> None: ...
 @overload
@@ -87,6 +95,8 @@ def prepare_timezone(value, parameter: str | None="tz"):
         return None
     try:
         kind = type(value)
+        if kind is str:
+            return _target_key(value, parameter or "tz")
         if issubclass(kind, str):
             value = resolve_timezone(value, parameter or "tz")
             kind = type(value)
@@ -153,6 +163,8 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
 
 def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, expression):
     kind = type(ambiguous)
+    if type(ambiguous) is str and ambiguous == "raise" and type(nonexistent) is str and nonexistent == "raise":
+        return _STRICT_POLICY, None, False
     if kind is str or kind is bool:
         return _pldt_policies(ambiguous, nonexistent), None, False
     if issubclass(kind, pl.Expr):
@@ -175,6 +187,20 @@ def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, ex
     # The policy decoder iterates masks directly, without Arrow exchange.
     return _pldt_policies(ambiguous, nonexistent), None, False
 
+def _timezone_targets(source, dtype, operation, tz, base_tz):
+    base_type = dtype.base_type()
+    if base_type not in (pl.Date, pl.Datetime):
+        raise _own_error(TypeError("source must be a Date/Datetime column"), "data", source)
+    source_aware = base_type == pl.Datetime and cast(pl.Datetime, dtype).time_zone is not None
+    target = prepare_timezone(_local_zone() if operation == "astimezone" and tz is None else tz,
+                           "targ_tz" if operation == "switch" else "tz")
+    base = None
+    if operation == "astimezone" and not source_aware:
+        base = target if tz is None else prepare_timezone(_local_zone())
+    elif operation == "switch" and tz is not None and not source_aware and base_tz is not None:
+        base = prepare_timezone(base_tz, "base_tz")
+    return target, base
+
 def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=False, ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
     entry = "Pldt." + {"localize": "tz_localize", "convert": "tz_convert", "switch": "tz_switch", "astimezone": "astimezone"}[operation]
     try:
@@ -183,19 +209,10 @@ def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=Fal
             policy = _STRICT_POLICY
         else:
             policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
+        if type(source) is _bindings.public or type(source) is pl.Series:
+            return cast(_SeriesT, _pldt_timezone_eager(source, operation, tz, base_tz, policy, naive, _timezone_targets))
         receiver = _plain_series(source)
-        dtype = receiver.dtype
-        base_type = dtype.base_type()
-        if base_type not in (pl.Date, pl.Datetime):
-            raise _own_error(TypeError("source must be a Date/Datetime column"), "data", source)
-        source_aware = base_type == pl.Datetime and cast(pl.Datetime, dtype).time_zone is not None
-        target = prepare_timezone(_local_zone() if operation == "astimezone" and tz is None else tz,
-                               "targ_tz" if operation == "switch" else "tz")
-        base = None
-        if operation == "astimezone" and not source_aware:
-            base = target if tz is None else prepare_timezone(_local_zone())
-        elif operation == "switch" and tz is not None and not source_aware and base_tz is not None:
-            base = prepare_timezone(base_tz, "base_tz")
+        target, base = _timezone_targets(source, receiver.dtype, operation, tz, base_tz)
         cls = type(source) if isinstance(source, _bindings.public) else _bindings.public
         carrier = _arrow_input(receiver)
         output = _bindings.public if cls is _bindings.public else pl.Series

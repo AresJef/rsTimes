@@ -9,13 +9,13 @@ from typing import cast
 from . import _Boolean, _PLUGIN_PATH, _bindings, pl
 from .._core.localization import resolve_timezone as _resolve_zone
 from .._core.polars_interop import plain_series as _plain_series
-from .state import _arrow_input, _arrow_result, _date_input
+from .state import _arrow_input, _date_input
 from .._native import (
     _pldt_nat_collision,
-    _pldt_output,
+    _pldt_output_eager,
     _pldt_output_prepare,
     _pldt_python_output,
-    _pldt_strftime,
+    _pldt_strftime_eager,
     _strftime_prepare,
 )
 from ..errors import _own_error, _raise_argument_context
@@ -38,15 +38,13 @@ def _output_operation(owner, code, method, utc: _Boolean=False, sep="T", timespe
     """Prepare one native output plan, preserving a plain result's role."""
     entry = "Pldt." + method
     try:
-        context = _pldt_output_prepare(code, utc, sep, timespec, locale, entry)
         if isinstance(owner, _bindings.expr):
+            context = _pldt_output_prepare(code, utc, sep, timespec, locale, entry)
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_output",
                                             args=[owner._expr], kwargs={"prepared": context.plugin_data()},
                                             is_elementwise=True)
         actual = owner._series if isinstance(owner, _bindings.series) else owner
-        source = _plain_series(actual)
-        carrier = _date_input(source, actual)
-        return _arrow_result(source, carrier, _pldt_output(carrier, context, pl.Series))
+        return _pldt_output_eager(actual, code, utc, sep, timespec, locale, entry)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -133,12 +131,7 @@ def _strftime_operation(owner, format):
                                             args=[owner._expr], kwargs={"prepared": context.plugin_data()},
                                             is_elementwise=True)
         actual = owner._series if isinstance(owner, _bindings.series) else owner
-        source = _plain_series(actual)
-        zone = None
-        if not context.native() and source.dtype.base_type() is pl.Datetime and cast(pl.Datetime, source.dtype).time_zone is not None:
-            zone = _resolve_zone(cast(pl.Datetime, source.dtype).time_zone)
-        carrier = _date_input(source, actual)
-        return _arrow_result(source, carrier, _pldt_strftime(carrier, context, zone, pl.Series))
+        return _pldt_strftime_eager(actual, context, _resolve_zone)
     except Exception as error:
         _raise_argument_context(error, entry, "format", format)
 

@@ -50,6 +50,33 @@ fn _pldt_timezone<'py>(
     super::export(py, &result, target_type)
 }
 
+#[pyfunction]
+fn _pldt_timezone_eager<'py>(
+    source: &Bound<'py, PyAny>,
+    operation: &str,
+    tz: &Bound<'py, PyAny>,
+    base_tz: &Bound<'py, PyAny>,
+    policy: PyRef<'_, PolicyContext>,
+    naive: bool,
+    prepare: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = source.py();
+    let snapshot = super::carrier::Snapshot::capture(source)?;
+    let targets = prepare.call1((source, snapshot.dtype()?, operation, tz, base_tz))?;
+    let (target, base): (Option<Bound<'_, Context>>, Option<Bound<'_, Context>>) =
+        targets.extract()?;
+    _pldt_timezone(
+        snapshot.read()?,
+        super::export::public_type(py)?,
+        operation,
+        target.as_ref().map(Bound::borrow),
+        base.as_ref().map(Bound::borrow),
+        policy,
+        naive,
+    )
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pldt_timezone_eager, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_timezone, module)?)
 }

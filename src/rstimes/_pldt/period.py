@@ -6,10 +6,8 @@ from .._core import opcodes as _op
 from polars.plugins import register_plugin_function
 from typing import TYPE_CHECKING, Literal, SupportsIndex, overload
 from . import _PLUGIN_PATH, _PldtT, _bindings, pl
-from .._core.polars_interop import plain_series as _plain_series
-from .state import _arrow_result, _date_input
 from .._core.types import is_text
-from .._native import _integer_arg, _pldt_frequency, _pldt_period, _pldt_period_prepare
+from .._native import _integer_arg, _pldt_frequency, _pldt_period_eager, _pldt_period_prepare
 from ..errors import _own_error, _raise_argument_context
 from .pandas_interop import pandas_types as _pandas_types
 
@@ -71,17 +69,12 @@ def _period_operation(owner, kind, token, value, mode, query, method):
             if step is None or step <= 0:
                 raise _own_error(ValueError("requires a positive fixed frequency such as '15min', 'h' or 'D'"), "freq", value)
             value = step
-        context = _pldt_period_prepare(kind, token, value, mode, query, entry)
         if isinstance(owner, _bindings.expr):
+            context = _pldt_period_prepare(kind, token, value, mode, query, entry)
             return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_period", args=[owner._expr],
                                             kwargs={"prepared": context.plugin_data()}, is_elementwise=True)
         actual = owner._series if isinstance(owner, _bindings.series) else owner
-        cls = type(actual) if isinstance(actual, _bindings.public) else _bindings.public
-        target = pl.Series if query or cls is not _bindings.public else _bindings.public
-        source = _plain_series(actual)
-        carrier = _date_input(source, actual)
-        result = _arrow_result(source, carrier, _pldt_period(carrier, context, target))
-        return result if query or cls is _bindings.public else cls(result)
+        return _pldt_period_eager(actual, kind, token, value, mode, query, entry)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 

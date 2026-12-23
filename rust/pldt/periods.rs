@@ -69,7 +69,33 @@ fn _pldt_period<'py>(
         .map_err(|e| e.python(py, &spec.entry))?;
     super::export(py, &result, target)
 }
+
+#[pyfunction]
+#[pyo3(signature=(source,kind,token,value,mode,query,entry))]
+fn _pldt_period_eager<'py>(
+    source: &Bound<'py, PyAny>,
+    kind: &str,
+    token: Option<&Bound<'_, pyo3::types::PyString>>,
+    value: i128,
+    mode: u8,
+    query: bool,
+    entry: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = source.py();
+    let context = _pldt_period_prepare(kind, token, value, mode, query, entry)?;
+    let input = super::carrier::Snapshot::capture(source)?.read()?;
+    let result = py
+        .detach(|| execute(&input.0, &context.spec))
+        .map_err(|e| e.python(py, entry))?;
+    if query {
+        super::export(py, &result, super::export::series_type(py)?)
+    } else {
+        super::carrier::date_result(source, &result)
+    }
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pldt_period_eager, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_period_prepare, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_period, module)?)
 }

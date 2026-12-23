@@ -456,6 +456,28 @@ fn _pldt_binary<'py>(
     reader: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
+    let result = binary_result(
+        &source.0,
+        &operand,
+        subtract,
+        entry,
+        return_only,
+        carrier,
+        reader,
+    )?;
+    super::export(py, &result, target)
+}
+
+fn binary_result(
+    source: &Series,
+    operand: &PyRef<'_, Operand>,
+    subtract: bool,
+    entry: &str,
+    return_only: bool,
+    carrier: Option<&Bound<'_, PyAny>>,
+    reader: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Series> {
+    let py = operand.py();
     if return_only && (operand.data.kind != op::OPERAND_DATE || operand.data.scalar) {
         return Err(crate::error_context::type_error(
             "a whole-column callback must return an equal-length date collection",
@@ -463,7 +485,7 @@ fn _pldt_binary<'py>(
     }
     let result = if operand.callbacks.is_empty() {
         let data = &operand.data;
-        py.detach(|| calculate(&source.0, data, subtract, return_only))
+        py.detach(|| calculate(source, data, subtract, return_only))
             .map_err(|e| e.python(py, entry))?
     } else {
         if operand.data.scalar {
@@ -473,8 +495,8 @@ fn _pldt_binary<'py>(
         }
         dynamic(
             py,
-            &source.0,
-            &operand,
+            source,
+            operand,
             subtract,
             entry,
             carrier.ok_or_else(|| {
@@ -483,7 +505,7 @@ fn _pldt_binary<'py>(
             reader.ok_or_else(|| crate::error_context::runtime("missing callback date reader"))?,
         )?
     };
-    super::export(py, &result, target)
+    Ok(result)
 }
 #[pyfunction]
 fn _pldt_scalar_callback<'py>(
@@ -502,7 +524,64 @@ fn _pldt_scalar_callback<'py>(
     }
     crate::protocol::call_special(value.bind(source.py()), name, source)
 }
+
+#[pyfunction]
+fn _pldt_binary_eager<'py>(
+    source: &Bound<'py, PyAny>,
+    other: &Bound<'py, PyAny>,
+    entry: &str,
+    flags: (bool, bool, bool),
+    adapter: &Bound<'py, PyAny>,
+    reader: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use super::carrier::Snapshot;
+    let py = source.py();
+    let (subtract, reflected, named) = flags;
+    let snapshot = Snapshot::capture(source)?;
+    let (operand, return_only) = if other.is_exact_instance_of::<Delta>()
+        || (!named && other.is_exact_instance_of::<PyDelta>())
+    {
+        let Some(operand) = prepare(other, false, subtract, reflected, named, entry)? else {
+            return Ok(py.NotImplemented().into_bound(py));
+        };
+        (Bound::new(py, operand)?, false)
+    } else if !named && other.get_type().is(super::export::public_type(py)?) {
+        let input = Snapshot::capture(other)?.read()?;
+        (
+            Bound::new(py, _pldt_operand_column(py, input, subtract, false)?)?,
+            false,
+        )
+    } else {
+        let response = adapter.call1((source, other, entry, subtract, reflected, named))?;
+        if response.is(py.NotImplemented()) {
+            return Ok(response);
+        }
+        response.extract::<(Bound<'_, Operand>, bool)>()?
+    };
+    let duration = operand.get().data.kind == op::OPERAND_DATE && !return_only;
+    if duration && !subtract {
+        return Ok(py.NotImplemented().into_bound(py));
+    }
+    let input = snapshot.read_checked("requires a Date/Datetime source")?;
+    let base = super::export::series_type(py)?;
+    let result = binary_result(
+        &input.0,
+        &operand.borrow(),
+        subtract,
+        entry,
+        return_only,
+        Some(base),
+        Some(reader),
+    )?;
+    if duration {
+        super::export(py, &result, base)
+    } else {
+        super::carrier::date_result(source, &result)
+    }
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pldt_binary_eager, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_operand_objects, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_operand_column, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_operand_ticks, module)?)?;

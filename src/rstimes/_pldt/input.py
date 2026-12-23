@@ -33,6 +33,7 @@ from .._native import (
     _pldt_integer_objects,
     _pldt_iso_column,
     _pldt_iso_objects,
+    _pldt_input_eager,
     _pldt_native,
     _pldt_now,
     _pldt_number_column,
@@ -218,6 +219,11 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
             copy = False
         source_type = type(data)
     if issubclass(source_type, pl.Series):
+        if original is data and (source_type is pl.Series or source_type is _bindings.public):
+            data = cast(pl.Series, data)
+            dtype = data.dtype
+            if dtype.base_type() in (pl.Date, pl.Datetime, pl.Null) or dtype.is_numeric():
+                return _pldt_input_eager(data, unit, copy, tz, policy, name)
         data = _plain_series(data)  # Independent shell; retain typed native owner/chunks.
         source_name = data.name
         kind = data.dtype.base_type()

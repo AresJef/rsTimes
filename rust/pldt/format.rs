@@ -117,6 +117,37 @@ fn host_values<'py>(
     }
     Ok(())
 }
+
+#[pyfunction]
+fn _pldt_strftime_eager<'py>(
+    source: &Bound<'py, PyAny>,
+    context: PyRef<'_, Context>,
+    resolver: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = source.py();
+    let snapshot = super::carrier::Snapshot::capture(source)?;
+    let mut zone = py.None().into_bound(py);
+    if !context.plan.native() {
+        let dtype = snapshot.dtype()?;
+        if dtype
+            .call_method0("base_type")?
+            .is(py.import("polars")?.getattr("Datetime")?)
+        {
+            let key = dtype.getattr("time_zone")?;
+            if !key.is_none() {
+                zone = resolver.call1((key,))?;
+            }
+        }
+    }
+    _pldt_strftime(
+        snapshot.read()?,
+        context,
+        &zone,
+        super::export::series_type(py)?,
+    )
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pldt_strftime_eager, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_strftime, module)?)
 }

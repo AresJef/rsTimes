@@ -6,7 +6,8 @@ import numpy as np
 from .._core import opcodes as _op
 from collections.abc import Mapping
 from polars.plugins import register_plugin_function
-from typing import TYPE_CHECKING, cast, overload
+from types import NotImplementedType
+from typing import TYPE_CHECKING, Literal, cast, overload
 from . import (
     _ExprAmbiguous,
     _ExprIntegerInput,
@@ -22,19 +23,18 @@ from . import (
 from .._core.polars_interop import plain_series as _plain_series
 from .._native import (
     _date_transform_roles,
-    _pldt_binary,
+    _pldt_binary_eager,
     _pldt_component_column,
     _pldt_component_objects,
     _pldt_operand_column,
     _pldt_operand_objects,
     _pldt_operand_ticks,
     _pldt_scalar_callback,
-    _pldt_transform,
+    _pldt_transform_eager,
 )
 from ..errors import _location_error, _own_error, _raise_argument_context
 from .input import _NUMPY_DATE_CODES, _arrow_input, _base_array, _pandas_timestamp_column
 from .pandas_interop import pandas_types as _pandas_types
-from .state import _named_result
 from .tz import _timezone_policy, prepare_timezone as _prepare_zone
 
 if TYPE_CHECKING:
@@ -90,6 +90,20 @@ def _component(value, entry, transform, field, parameter, names, *, eager=False)
             return _pldt_component_column(_arrow_input(value), transform, field, entry, eager), False
     return _pldt_component_objects(value, column, transform, field, entry, eager)
 
+def _eager_component(value, entry, kind, field, parameter, names):
+    if issubclass(type(value), pl.Expr):
+        raise _own_error(TypeError("Expr fields require the Expr namespace"), parameter, value)
+    return _component(value, entry, kind, field, parameter, names, eager=True)[0]
+
+
+def _replace_options(arguments):
+    tzinfo, ambiguous, nonexistent = arguments
+    replace_zone = tzinfo is not _UNCHANGED_ZONE
+    target = _prepare_zone(tzinfo, "tzinfo") if replace_zone else None
+    policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
+    return target, replace_zone, policy
+
+
 @overload
 def _date_operation(owner: _PldtT, kind: object, components: object, method: object, *, tzinfo: object=_UNCHANGED_ZONE, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT:
     ...
@@ -111,61 +125,50 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
     """Prepare roles once and enter one native Series/Expr calendar kernel."""
     entry = "Pldt." + method
     try:
-        expression = isinstance(owner, _bindings.expr)
-        source = owner._expr if expression else _plain_series(owner._series if isinstance(owner, _bindings.series) else owner)
+        if not isinstance(owner, _bindings.expr):
+            actual = owner._series if isinstance(owner, _bindings.series) else owner
+            return _pldt_transform_eager(actual, kind, entry, components, _eager_component,
+                                         _replace_options, (tzinfo, ambiguous, nonexistent))
+        source = owner._expr
         replace_zone = tzinfo is not _UNCHANGED_ZONE
         target = _prepare_zone(tzinfo, "tzinfo") if replace_zone else None
         if kind == "replace":
-            policy, mask, mask_scalar = _timezone_policy(ambiguous, nonexistent, expression=expression)
+            policy, mask, mask_scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
         else:
             policy, mask, mask_scalar = None, None, False
-        args, scalars = [], []
+        args, scalars, slots = [source], [], []
         has_expr_component = False
         increment = kind in ("add", "sub")
-        zero = None
         roles = _TRANSFORM_ROLES.get(kind) or _TRANSFORM_ROLES.setdefault(kind, tuple(_date_transform_roles(kind)))
         for field, (value, (parameter, names)) in enumerate(zip(components, roles, strict=True)):
-            if increment and type(value) is int and value == 0:
-                if zero is None:
-                    # Every increment role accepts the same required integer.
-                    zero = pl.lit(0, dtype=pl.Int64) if expression else _component(value, entry, kind, field, parameter, names, eager=True)[0]
-                argument, scalar = zero, True
-            elif issubclass(type(value), pl.Expr):
+            if issubclass(type(value), pl.Expr):
                 has_expr_component = True
-                if not expression:
-                    raise _own_error(TypeError("Expr fields require the Expr namespace"), parameter, value)
                 argument = cast(pl.Expr, value)
                 scalar = argument.meta.is_scalar()
+                args.append(argument)
+                slots.append(None)
+            elif increment and type(value) is int and value == 0:
+                scalar = True
+                slots.append({"value": 0})
             else:
-                argument, scalar = _component(value, entry, kind, field, parameter, names, eager=not expression)
-                if expression:
-                    argument = pl.lit(argument, dtype=pl.Int64) if scalar else pl.lit(argument)
-            args.append(argument)
+                argument, scalar = _component(value, entry, kind, field, parameter, names)
+                if scalar:
+                    slots.append({"value": argument})
+                else:
+                    args.append(pl.lit(argument))
+                    slots.append(None)
             scalars.append(scalar)
-        if expression:
-            options = {"version": _WIRE_VERSION, "kind": kind, "entry": entry, "scalars": scalars,
-                       "target": None if target is None else target.plugin_kwargs(),
-                       "replace_zone": replace_zone, "policy": None if policy is None else policy.plugin_kwargs(),
-                       "mask_scalar": mask_scalar}
-            if mask is not None:
-                args.append(mask)
-            # Only basic columns prove row-wise input without a schema.
-            # Selectors and composed sources retain the general plugin path.
-            return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_transform",
-                                            args=[source, *args], kwargs=options,
-                                            is_elementwise=all(scalars) and not has_expr_component
-                                            and mask is None and (options["policy"] is None or options["policy"]["ambiguous"] not in ("infer", "mask"))
-                                            and cast(pl.Expr, source).meta.is_column())
-        cls = type(owner._series) if isinstance(owner, _bindings.series) and isinstance(owner._series, _bindings.public) else type(owner) if isinstance(owner, _bindings.public) else _bindings.public
-        series = cast(pl.Series, source)
-        if series.dtype.is_nested():
-            raise _own_error(TypeError("requires a Datetime source; use parse/fromdate first for field replacement"))
-        carrier = _arrow_input(series)
-        result = _pldt_transform(carrier, cast("list[_PldtField]", args),
-                                _bindings.public if cls is _bindings.public else pl.Series, kind, entry, target, replace_zone, policy)
-        if carrier is not series:
-            result = _named_result(series, result, series.name)
-        return result if cls is _bindings.public else cls(result)
+        options = {"version": _WIRE_VERSION, "kind": kind, "entry": entry, "scalars": scalars,
+                   "target": None if target is None else target.plugin_kwargs(),
+                   "replace_zone": replace_zone, "policy": None if policy is None else policy.plugin_kwargs(),
+                   "mask_scalar": mask_scalar, "layout": {"slots": slots, "mask": mask is not None}}
+        if mask is not None:
+            args.append(mask)
+        return register_plugin_function(plugin_path=_PLUGIN_PATH, function_name="pldt_transform",
+                                        args=args, kwargs=options,
+                                        is_elementwise=all(scalars) and not has_expr_component
+                                        and mask is None and (options["policy"] is None or options["policy"]["ambiguous"] not in ("infer", "mask"))
+                                        and source.meta.is_column())
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
@@ -228,42 +231,41 @@ def _callback_arithmetic_result(result, entry):
     """Read only already-supported temporal values; never parse callback text."""
     return _prepare_arithmetic(result, entry, True)
 
+def _binary_operand(actual, other, entry, subtract, reflected, named):
+    operand = _prepare_arithmetic(other, entry, subtract, reflected, named)
+    if operand is None:
+        if named:
+            raise _own_error(TypeError("requires actual Delta values or a strict equal-length Delta collection"), "delta", other)
+        return NotImplemented
+    if named and operand.kind != _op.OPERAND_DELTA:
+        raise _own_error(TypeError("requires actual Delta values"), "delta", other)
+    result_only = False
+    if operand.scalar_dynamic:
+        if not named:
+            return NotImplemented
+        result = _pldt_scalar_callback(operand, actual)
+        if result is NotImplemented:
+            raise TypeError("the actual arithmetic callback returned NotImplemented")
+        operand = _prepare_arithmetic(result, entry, True)
+        if operand is None or operand.kind != _op.OPERAND_DATE or operand.dynamic:
+            raise TypeError("a named arithmetic callback must return an equal-length date collection")
+        result_only = True
+    return operand, result_only
+
+@overload
+def _binary_eager(owner: object, other: object, subtract: bool = False, reflected: bool = False, *, named: Literal[True]) -> Pldt: ...
+
+@overload
+def _binary_eager(owner: object, other: object, subtract: bool = False, reflected: bool = False, named: Literal[False] = False) -> pl.Series | NotImplementedType: ...
+
 def _binary_eager(owner, other, subtract=False, reflected=False, named=False):
     """Own arithmetic dispatch; external scalar negotiation remains Python's."""
     method = "sub_delta" if named and subtract else "add_delta" if named else "__sub__" if subtract else "__radd__" if reflected else "__add__"
     entry = "Pldt." + method
     actual = owner._series if isinstance(owner, _bindings.series) else owner
-    source = _plain_series(actual)
     try:
-        operand = _prepare_arithmetic(other, entry, subtract, reflected, named)
-        if operand is None:
-            if named:
-                raise _own_error(TypeError("requires actual Delta values or a strict equal-length Delta collection"), "delta", other)
-            return NotImplemented
-        if named and operand.kind != _op.OPERAND_DELTA:
-            raise _own_error(TypeError("requires actual Delta values"), "delta", other)
-        result_only = False
-        if operand.scalar_dynamic:
-            if not named:
-                return NotImplemented
-            result = _pldt_scalar_callback(operand, actual)
-            if result is NotImplemented:
-                raise TypeError("the actual arithmetic callback returned NotImplemented")
-            operand = _prepare_arithmetic(result, entry, True)
-            if operand is None or operand.kind != _op.OPERAND_DATE or operand.dynamic:
-                raise TypeError("a named arithmetic callback must return an equal-length date collection")
-            result_only = True
-        if operand.kind == _op.OPERAND_DATE and not subtract and not result_only:
-            return NotImplemented
-        cls = type(actual) if isinstance(actual, _bindings.public) else _bindings.public
-        output = pl.Series if operand.kind == _op.OPERAND_DATE and not result_only else _bindings.public if cls is _bindings.public else pl.Series
-        if source.dtype.is_nested():
-            raise _own_error(TypeError("requires a Date/Datetime source"))
-        carrier = _arrow_input(source)
-        result = _pldt_binary(carrier, operand, output, subtract, entry, result_only, pl.Series, _callback_arithmetic_result)
-        if carrier is not source:
-            result = _named_result(source, result, source.name)
-        return result if output is _bindings.public or operand.kind == _op.OPERAND_DATE and not result_only else cls(result)
+        return _pldt_binary_eager(actual, other, entry, (subtract, reflected, named),
+                                  _binary_operand, _callback_arithmetic_result)
     except Exception as error:
         _raise_argument_context(error, entry, "other", other)
 

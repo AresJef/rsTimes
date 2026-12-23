@@ -70,11 +70,11 @@ fn series_stream(source: Series) -> ArrowArrayStream {
     export_iterator(Box::new(chunks), field)
 }
 
-pub(crate) fn export<'py>(
-    py: Python<'py>,
-    result: &Series,
-    target: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+static PUBLIC_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+static SERIES_WRAP: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static PUBLIC_WRAP: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+
+pub(super) fn series_type(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
     let base = crate::python_cache::get_or_prepare(&SERIES_TYPE, py, || {
         Ok::<_, PyErr>(
             py.import("polars")?
@@ -83,15 +83,57 @@ pub(crate) fn export<'py>(
                 .unbind(),
         )
     })?;
+    Ok(base.bind(py))
+}
+
+pub(super) fn public_type(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
+    let public = crate::python_cache::get_or_prepare(&PUBLIC_TYPE, py, || {
+        Ok::<_, PyErr>(
+            py.import("rstimes.pldt")?
+                .getattr("Pldt")?
+                .cast_into::<PyType>()?
+                .unbind(),
+        )
+    })?;
+    Ok(public.bind(py))
+}
+
+fn wrapper<'py>(
+    target: &Bound<'py, PyAny>,
+    cache: &'static PyOnceLock<Py<PyAny>>,
+) -> PyResult<&'py Bound<'py, PyAny>> {
+    let py = target.py();
+    let wrap = crate::python_cache::get_or_prepare(cache, py, || {
+        target.getattr("_from_pyseries").map(Bound::unbind)
+    })?;
+    Ok(wrap.bind(py))
+}
+
+pub(super) fn wrap_base<'py>(handle: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    wrapper(series_type(handle.py())?, &SERIES_WRAP)?.call1((handle,))
+}
+
+pub(crate) fn export<'py>(
+    py: Python<'py>,
+    result: &Series,
+    target: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let base = series_type(py)?;
     let target_type = target.cast::<PyType>().map_err(|_| {
         crate::error_context::type_error("Series export target must be a Polars Series class")
     })?;
-    if !target_type.is_subclass(base.bind(py))? {
+    if !target_type.is_subclass(base)? {
         return Err(crate::error_context::type_error(
             "Series export target must be a Polars Series class",
         ));
     }
-    let wrap = target.getattr("_from_pyseries")?;
+    let wrap = if target.is(base) {
+        wrapper(target, &SERIES_WRAP)?.clone()
+    } else if target.is(public_type(py)?) {
+        wrapper(target, &PUBLIC_WRAP)?.clone()
+    } else {
+        target.getattr("_from_pyseries")?
+    };
     let import = crate::python_cache::get_or_prepare(&IMPORT_STREAM, py, || {
         Ok::<_, PyErr>(
             py.import("polars._plr")?
