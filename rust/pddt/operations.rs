@@ -137,11 +137,25 @@ fn _pddt_transform_index<'py>(
     replace_zone: bool,
 ) -> PyResult<Output<'py>> {
     let length = index.len()?;
-    let mut components = Vec::with_capacity(values.len());
-    for (field, value) in values.iter().enumerate() {
+    let roles = date_transform::roles(kind)
+        .ok_or_else(|| crate::error_context::runtime("unknown calendar transform"))?;
+    let mut components = Vec::with_capacity(roles.len());
+    // As with zip(values, roles, strict=True), adapt the common prefix first.
+    // A field error precedes a length mismatch, which precedes the snapshot.
+    for (field, value) in values.iter().take(roles.len()).enumerate() {
         components.push(super::arguments::Component::read(
             &value, length, entry, kind, field, adapt,
         )?);
+    }
+    if values.len() < roles.len() {
+        return Err(crate::error_context::value_error(
+            "zip() argument 2 is longer than argument 1",
+        ));
+    }
+    if values.len() > roles.len() {
+        return Err(crate::error_context::value_error(
+            "zip() argument 2 is shorter than argument 1",
+        ));
     }
     let args: Vec<_> = components
         .iter()
@@ -163,12 +177,6 @@ fn _pddt_transform_index<'py>(
         source
     };
     let count = data.len() / 8;
-    let expected = crate::date_transform::roles(kind).map_or(0, <[_]>::len);
-    if expected == 0 || args.len() != expected {
-        return Err(crate::error_context::runtime(
-            "invalid prepared transform components",
-        ));
-    }
     if args.iter().any(|a| a.0.len().is_some_and(|n| n != count)) {
         return Err(crate::error_context::value_error(
             "every target column must match source length",
