@@ -1,6 +1,8 @@
 //! Storage-free descriptors for the public Python subclass.
 //! Bind the frame first. Each operation then chooses when to read its operands.
+use super::boundary::RoundingMode;
 use super::inputs::{FieldIndex, Integer};
+use super::movement::MoveKind;
 use super::state::{CLASS, DEFAULT_FROMDATETIME, DEFAULT_TIMETUPLE};
 use super::{
     arithmetic, boundary, calendar, create, epoch, fields, movement, time_output, timezone,
@@ -146,9 +148,14 @@ unsafe fn bind<'a, 'py, const N: usize>(
 
 // Preserve the extraction notes previously added by the PyO3 wrappers.
 // Apply this only at the point of conversion, never while binding the frame.
-fn named<T>(py: Python<'_>, name: &str, result: PyResult<T>) -> PyResult<T> {
-    result
-        .map_err(|error| pyo3::impl_::extract_argument::argument_extraction_error(py, name, error))
+pub(super) fn named<T>(py: Python<'_>, name: &str, result: PyResult<T>) -> PyResult<T> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(error) if crate::error_context::critical(py, &error)? => Err(error),
+        Err(error) => Err(pyo3::impl_::extract_argument::argument_extraction_error(
+            py, name, error,
+        )),
+    }
 }
 
 fn field(value: Option<&Bound<'_, PyAny>>) -> PyResult<Option<FieldIndex>> {
@@ -235,17 +242,23 @@ fn class_attribute<'py>(
 }
 
 /// Saving and restoring Pydt.fromdatetime by assignment puts a bound builtin
-/// in the class dictionary. Only the original C method bound to Pydt may
+/// in the class dictionary. Only the original C method bound to Pydt or a subtype may
 /// bypass dispatch and copy into the actual subclass.
 fn restored_default(
     bound: &Bound<'_, PyAny>,
     base: &Bound<'_, PyType>,
     original: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
-    // SAFETY: PyCFunction_GetSelf and GetFunction only inspect live C functions.
+    // SAFETY: the checked builtin retains its receiver. Check for null and
+    // real type identity before passing the borrowed type to PyType_IsSubtype.
     let current = unsafe {
-        if ffi::PyCFunction_Check(bound.as_ptr()) == 0
-            || ffi::PyCFunction_GetSelf(bound.as_ptr()) != base.as_ptr()
+        if ffi::PyCFunction_Check(bound.as_ptr()) == 0 {
+            return Ok(false);
+        }
+        let receiver = ffi::PyCFunction_GetSelf(bound.as_ptr());
+        if receiver.is_null()
+            || ffi::PyType_Check(receiver) == 0
+            || ffi::PyType_IsSubtype(receiver.cast(), base.as_type_ptr()) == 0
         {
             return Ok(false);
         }
@@ -262,10 +275,30 @@ fn restored_default(
     })
 }
 
+fn declares_copy_delegate(bound: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if crate::protocol::method_definition(&bound.get_type(), "__func__")?.is_some() {
+        return Ok(true);
+    }
+    let py = bound.py();
+    // SAFETY: bound is live. GenericGetDict takes a null closure and returns
+    // a new reference or an exception, bypassing arbitrary __dict__ hooks.
+    let storage = unsafe {
+        Bound::<PyAny>::from_owned_ptr_or_err(
+            py,
+            ffi::PyObject_GenericGetDict(bound.as_ptr(), ptr::null_mut()),
+        )
+    };
+    match storage {
+        Ok(dict) => dict.cast::<PyDict>()?.contains(intern!(py, "__func__")),
+        Err(error) if error.is_instance_of::<pyo3::exceptions::PyAttributeError>(py) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 pub(super) fn base_copy<'py>(
     class: &Bound<'py, PyType>,
     dt: &Bound<'py, PyDateTime>,
-    tz: Option<&Bound<'py, PyAny>>,
+    tz: impl FnOnce() -> PyResult<Option<Bound<'py, PyAny>>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = class.py();
     let base = public(py)?;
@@ -276,18 +309,21 @@ pub(super) fn base_copy<'py>(
         .ok_or_else(|| runtime("missing default fromdatetime"))?
         .bind(py);
     if definition.is(original) {
-        return from_datetime(class, dt, tz);
+        return from_datetime(class, dt, tz()?.as_ref());
     }
     let bound = class_attribute(&definition, base).map_err(external)?;
     if restored_default(&bound, base, original)? {
-        return from_datetime(class, dt, tz);
+        return from_datetime(class, dt, tz()?.as_ref());
     }
-    match (
-        bound
-            .getattr_opt(intern!(py, "__func__"))
-            .map_err(external)?,
-        tz,
-    ) {
+    // Snapshot declarations before a getter can rebind or remove itself.
+    let key = intern!(py, "__func__");
+    let function = if declares_copy_delegate(&bound).map_err(external)? {
+        Some(bound.getattr(key).map_err(external)?)
+    } else {
+        // Dynamic proxies can still provide a delegate through __getattr__.
+        bound.getattr_opt(key).map_err(external)?
+    };
+    match (function, tz()?) {
         (Some(function), Some(zone)) => function.call1((class, dt, zone)),
         (Some(function), None) => function.call1((class, dt)),
         (None, Some(zone)) => bound.call1((dt, zone)),
@@ -389,7 +425,7 @@ fn with_zone<'py>(
     if tz.is_none_or(|v| v.is_none()) {
         return Ok(value);
     }
-    epoch::replace_zone(&value, &zone(value.py(), tz)?)
+    epoch::replace_zone(&value, || zone(value.py(), tz))
 }
 
 fn ordinary(value: &Bound<'_, PyDateTime>) -> PyResult<bool> {
@@ -638,7 +674,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         is_long_year,
         0,
         "is_long_year($self, /)\n--\n\nReturn whether the local calendar year contains 53 ISO weeks.",
-        |py, value: PyDateTime| calendar::_pydt_flag(value, opcodes::QUERY_IS_LONG_YEAR)?
+        |py, value: PyDateTime| calendar::_pydt_is_long_year(value)?
     ),
     simple!(
         days_in_year,
@@ -951,7 +987,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, offset, month, day| movement::_pydt_move(
             value,
-            0,
+            MoveKind::Year,
             named(py, "offset", required(offset)?.extract())?,
             month,
             named(py, "day", field(day))?
@@ -966,7 +1002,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         |py, value: PyDateTime, month, day| movement::_pydt_move(
             value,
-            0,
+            MoveKind::Year,
             Integer(0),
             month,
             named(py, "day", field(day))?
@@ -981,7 +1017,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         |py, value: PyDateTime, month, day| movement::_pydt_move(
             value,
-            0,
+            MoveKind::Year,
             Integer(-1),
             month,
             named(py, "day", field(day))?
@@ -996,7 +1032,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         |py, value: PyDateTime, month, day| movement::_pydt_move(
             value,
-            0,
+            MoveKind::Year,
             Integer(1),
             month,
             named(py, "day", field(day))?
@@ -1011,7 +1047,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, offset, month, day| movement::_pydt_move(
             value,
-            1,
+            MoveKind::Quarter,
             named(py, "offset", required(offset)?.extract())?,
             month,
             named(py, "day", field(day))?
@@ -1026,7 +1062,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         |py, value: PyDateTime, month, day| movement::_pydt_move(
             value,
-            1,
+            MoveKind::Quarter,
             Integer(0),
             month,
             named(py, "day", field(day))?
@@ -1041,7 +1077,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         |py, value: PyDateTime, month, day| movement::_pydt_move(
             value,
-            1,
+            MoveKind::Quarter,
             Integer(-1),
             month,
             named(py, "day", field(day))?
@@ -1056,7 +1092,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         |py, value: PyDateTime, month, day| movement::_pydt_move(
             value,
-            1,
+            MoveKind::Quarter,
             Integer(1),
             month,
             named(py, "day", field(day))?
@@ -1071,7 +1107,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, offset, weekday| movement::_pydt_move(
             value,
-            3,
+            MoveKind::Week,
             named(py, "offset", required(offset)?.extract())?,
             weekday,
             None
@@ -1084,7 +1120,13 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         "to_curr_weekday($self, /, weekday=None)\n--\n\nSelect a weekday in the current Monday..Sunday week, keeping the clock when valid.",
         0,
-        |py, value: PyDateTime, weekday| movement::_pydt_move(value, 3, Integer(0), weekday, None)?,
+        |py, value: PyDateTime, weekday| movement::_pydt_move(
+            value,
+            MoveKind::Week,
+            Integer(0),
+            weekday,
+            None
+        )?,
         "arguments",
         None
     ),
@@ -1095,7 +1137,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         |py, value: PyDateTime, weekday| movement::_pydt_move(
             value,
-            3,
+            MoveKind::Week,
             Integer(-1),
             weekday,
             None
@@ -1108,7 +1150,13 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         "to_next_weekday($self, /, weekday=None)\n--\n\nSelect a weekday in the next Monday..Sunday week, keeping the clock when valid.",
         0,
-        |py, value: PyDateTime, weekday| movement::_pydt_move(value, 3, Integer(1), weekday, None)?,
+        |py, value: PyDateTime, weekday| movement::_pydt_move(
+            value,
+            MoveKind::Week,
+            Integer(1),
+            weekday,
+            None
+        )?,
         "arguments",
         None
     ),
@@ -1163,7 +1211,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         "to_monday($self, /)\n--\n\nReturn Monday of this week, keeping the clock when valid in the timezone.",
         |py, value: PyDateTime| movement::_pydt_move(
             value,
-            3,
+            MoveKind::Week,
             Integer(0),
             Some(&PyInt::new(py, 0)),
             None
@@ -1175,7 +1223,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         "to_tuesday($self, /)\n--\n\nReturn Tuesday of this week, keeping the clock when valid in the timezone.",
         |py, value: PyDateTime| movement::_pydt_move(
             value,
-            3,
+            MoveKind::Week,
             Integer(0),
             Some(&PyInt::new(py, 1)),
             None
@@ -1187,7 +1235,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         "to_wednesday($self, /)\n--\n\nReturn Wednesday of this week, keeping the clock when valid in the timezone.",
         |py, value: PyDateTime| movement::_pydt_move(
             value,
-            3,
+            MoveKind::Week,
             Integer(0),
             Some(&PyInt::new(py, 2)),
             None
@@ -1199,7 +1247,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         "to_thursday($self, /)\n--\n\nReturn Thursday of this week, keeping the clock when valid in the timezone.",
         |py, value: PyDateTime| movement::_pydt_move(
             value,
-            3,
+            MoveKind::Week,
             Integer(0),
             Some(&PyInt::new(py, 3)),
             None
@@ -1211,7 +1259,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         "to_friday($self, /)\n--\n\nReturn Friday of this week, keeping the clock when valid in the timezone.",
         |py, value: PyDateTime| movement::_pydt_move(
             value,
-            3,
+            MoveKind::Week,
             Integer(0),
             Some(&PyInt::new(py, 4)),
             None
@@ -1223,7 +1271,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         "to_saturday($self, /)\n--\n\nReturn Saturday of this week, keeping the clock when valid in the timezone.",
         |py, value: PyDateTime| movement::_pydt_move(
             value,
-            3,
+            MoveKind::Week,
             Integer(0),
             Some(&PyInt::new(py, 5)),
             None
@@ -1235,7 +1283,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         "to_sunday($self, /)\n--\n\nReturn Sunday of this week, keeping the clock when valid in the timezone.",
         |py, value: PyDateTime| movement::_pydt_move(
             value,
-            3,
+            MoveKind::Week,
             Integer(0),
             Some(&PyInt::new(py, 6)),
             None
@@ -1450,7 +1498,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         |py, value: PyDateTime, freq| boundary::_pydt_round(
             value,
             named(py, "unit", required(freq)?.cast().map_err(PyErr::from))?,
-            opcodes::ROUNDING_NEAREST
+            RoundingMode::Nearest
         )?,
         "arguments",
         None
@@ -1463,7 +1511,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         |py, value: PyDateTime, freq| boundary::_pydt_round(
             value,
             named(py, "unit", required(freq)?.cast().map_err(PyErr::from))?,
-            opcodes::ROUNDING_CEIL
+            RoundingMode::Ceil
         )?,
         "arguments",
         None
@@ -1476,7 +1524,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         |py, value: PyDateTime, freq| boundary::_pydt_round(
             value,
             named(py, "unit", required(freq)?.cast().map_err(PyErr::from))?,
-            opcodes::ROUNDING_FLOOR
+            RoundingMode::Floor
         )?,
         "arguments",
         None

@@ -74,18 +74,22 @@ fn factory_result<'py>(
         return normalize_construct(allocate(class, fields, &zone, 0)?);
     }
     let naive = allocate(class, fields, py.None().bind(py), 0)?;
-    replace_zone(&naive, &zone)
+    replace_zone(&naive, || Ok(zone))
 }
 
 pub(super) fn replace_zone<'py>(
     value: &Bound<'py, PyAny>,
-    zone: &Bound<'py, PyAny>,
+    resolve: impl FnOnce() -> PyResult<Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = value.py();
+    let replace = value
+        .getattr(pyo3::intern!(py, "replace"))
+        .map_err(crate::error_context::external)?;
+    let zone = resolve()?;
     let kwargs = pyo3::types::PyDict::new(py);
     kwargs.set_item("tzinfo", zone)?;
-    value
-        .call_method("replace", (), Some(&kwargs))
+    replace
+        .call((), Some(&kwargs))
         .map_err(crate::error_context::external)
 }
 

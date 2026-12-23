@@ -75,7 +75,7 @@ fn rounded_target(
     source_wall: i64,
     fields: [i64; 7],
     factor: i64,
-    mode: u8,
+    mode: RoundingMode,
     zone: &Bound<'_, PyAny>,
 ) -> PyResult<([i64; 7], i32)> {
     let offset = offset_us(&utc_offset(value)?)?;
@@ -85,7 +85,7 @@ fn rounded_target(
         i128::from(wall_us(fields)) * 1000,
         source,
         i128::from(factor) * 1000,
-        mode,
+        mode as u8,
         &region,
     )?;
     local_fields(selected, &region, value, offset.is_none())
@@ -366,16 +366,21 @@ pub(super) fn _pydt_snap<'py>(
     build_selected(&value.get_type(), fields, &zone, fold)
 }
 
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(super) enum RoundingMode {
+    Nearest = op::ROUNDING_NEAREST,
+    Ceil = op::ROUNDING_CEIL,
+    Floor = op::ROUNDING_FLOOR,
+}
+
 /// Round wall-clock epoch microseconds with integer half-to-even arithmetic.
 pub(super) fn _pydt_round<'py>(
     value: &Bound<'py, PyDateTime>,
     unit: &Bound<'_, PyString>,
-    mode: u8,
+    mode: RoundingMode,
 ) -> PyResult<Bound<'py, PyAny>> {
     let freq = argument_text(unit, "freq")?;
-    if mode > op::ROUNDING_FLOOR {
-        return Err(crate::error_context::value_error("invalid rounding mode"));
-    }
     // Read only the suffix that can change. Every parent clock field
     // contains an even number of child units, so ties need one field only.
     let us = || i64::from(value.get_microsecond());
@@ -402,7 +407,7 @@ pub(super) fn _pydt_round<'py>(
     }
     let source = parts(value);
     let mut fields = source;
-    let up = round_up(remainder as u128, factor as u128, mode, || {
+    let up = round_up(remainder as u128, factor as u128, mode as u8, || {
         let quotient = match factor {
             1000 => fields[6] / 1000,
             1_000_000 => fields[5],

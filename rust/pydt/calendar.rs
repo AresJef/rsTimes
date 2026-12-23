@@ -1,7 +1,6 @@
 //! Calendar fields, name queries and predicates.
 
 use super::inputs::Integer;
-use crate::opcodes as op;
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
 use pyo3::types::PyDateTime;
@@ -134,15 +133,9 @@ pub(super) fn _pydt_leaps(value: &Bound<'_, PyDateTime>, year: Integer) -> PyRes
     Ok((leap_count(i64::from(value.get_year())) - leap_count(year.0)).abs() as i64)
 }
 
-/// Return calendar predicates directly without an intermediate Python integer.
-pub(super) fn _pydt_flag(value: &Bound<'_, PyDateTime>, query: u8) -> PyResult<bool> {
-    let year = i64::from(value.get_year());
-    match query {
-        op::QUERY_IS_LEAP_YEAR => Ok(crate::calendar::leap(year)),
-        op::QUERY_IS_LONG_YEAR => crate::calendar_query::long_year(year)
-            .map_err(crate::error_context::calendar_query_error),
-        _ => Err(crate::error_context::runtime("unknown Pydt boolean query")),
-    }
+pub(super) fn _pydt_is_long_year(value: &Bound<'_, PyDateTime>) -> PyResult<bool> {
+    crate::calendar_query::long_year(i64::from(value.get_year()))
+        .map_err(crate::error_context::calendar_query_error)
 }
 
 /// Compare a checked integer with the stored Gregorian year.

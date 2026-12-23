@@ -257,12 +257,8 @@ pub(super) fn _pydt_diff(
     })?;
     // Delay PyO3 argument extraction until both earlier public checks have run.
     let other = other.cast::<PyDateTime>()?;
-    let unit = unit
-        .extract::<&str>()
-        .map_err(|err| pyo3::impl_::extract_argument::argument_extraction_error(py, "unit", err))?;
-    let inclusive = inclusive.extract::<&str>().map_err(|err| {
-        pyo3::impl_::extract_argument::argument_extraction_error(py, "inclusive", err)
-    })?;
+    let unit = super::slots::named(py, "unit", unit.extract::<&str>())?;
+    let inclusive = super::slots::named(py, "inclusive", inclusive.extract::<&str>())?;
     // A custom tzinfo can observe the type of its callback argument. Keep
     // the parser's builtin carrier for that case only.
     let carrier;

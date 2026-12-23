@@ -243,10 +243,15 @@ pub(super) fn stored_weekday(value: &Bound<'_, PyDateTime>) -> i64 {
         .rem_euclid(7)
 }
 
-/// Apply a year, quarter, month, week or day movement in one native operation.
+pub(super) enum MoveKind {
+    Year,
+    Quarter,
+    Week,
+}
+
 pub(super) fn _pydt_move<'py>(
     value: &Bound<'py, PyDateTime>,
-    kind: u8,
+    kind: MoveKind,
     offset: Integer,
     selection: Option<&Bound<'py, PyAny>>,
     day: Option<FieldIndex>,
@@ -257,11 +262,11 @@ pub(super) fn _pydt_move<'py>(
     let mut days = 0;
     let overflow = || crate::error_context::overflow("Pydt calendar offset overflow");
     match kind {
-        0 => {
+        MoveKind::Year => {
             months = offset.checked_mul(12).ok_or_else(overflow)?;
             month = selector(selection, false)?;
         }
-        1 => {
+        MoveKind::Quarter => {
             months = offset.checked_mul(3).ok_or_else(overflow)?;
             let part = optional_field(
                 selection
@@ -276,18 +281,13 @@ pub(super) fn _pydt_move<'py>(
             month =
                 part.map(|part| date_transform::quarter_month(i64::from(value.get_month()), part));
         }
-        2 => months = offset,
-        3 => {
+        MoveKind::Week => {
             days = offset.checked_mul(7).ok_or_else(overflow)?;
             if let Some(target) = selector(selection, true)? {
                 days = days
                     .checked_add(date_transform::weekday_shift(stored_weekday(value), target))
                     .ok_or_else(overflow)?;
             }
-        }
-        4 => days = offset,
-        _ => {
-            return Err(crate::error_context::runtime("unknown calendar movement"));
         }
     }
     let day = optional_field(day, FIELDS[2])?;

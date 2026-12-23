@@ -82,9 +82,6 @@ def test_critical_callback_error_gets_no_preview_or_added_entry_note(exception, 
     original.add_note("already present")
     value = bad_value("raises", calls, original)
     expected_notes = ["already present"]
-    if entry == "Pydt.fromordinal":
-        # The frozen public factory adds exactly one argument extraction note.
-        expected_notes.append("while processing 'ordinal'")
     with pytest.raises(exception) as caught:
         call(value)
     assert caught.value is original and original.__notes__ == expected_notes

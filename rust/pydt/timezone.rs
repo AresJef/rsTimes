@@ -188,7 +188,7 @@ pub(super) fn _pydt_convert<'py>(
                 .map_err(crate::error_context::external)
                 .map(Some);
         }
-        return super::slots::base_copy(&class, local, None).map(Some);
+        return super::slots::base_copy(&class, local, || Ok(None)).map(Some);
     }
     if class.is(base.bind(py)) {
         // ZoneInfo.fromutc already supplied a valid instant and stored fold.
@@ -210,11 +210,9 @@ pub(super) fn astimezone<'py>(
     if let Some(result) = _pydt_convert(value, &target, None, false, true, None)? {
         return Ok(result);
     }
-    let local = super::slots::base_copy(
-        &value.get_type(),
-        value,
-        Some(&super::slots::local_timezone(py)?),
-    )?;
+    let local = super::slots::base_copy(&value.get_type(), value, || {
+        super::slots::local_timezone(py).map(Some)
+    })?;
     _pydt_convert(local.cast()?, &target, None, false, true, None)?
         .ok_or_else(|| crate::error_context::value_error("local timezone has no usable UTC offset"))
 }

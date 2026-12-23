@@ -1,7 +1,7 @@
 """Exercise the installed scalar descriptors, their frames and Python hooks."""
 
 import ast
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 import ctypes
 from datetime import UTC, datetime, timedelta, tzinfo
 import inspect
@@ -12,6 +12,7 @@ import sys
 import types
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import numpy as np
 import pytest
 
 from rstimes import Pydt, _native, pydt
@@ -410,15 +411,196 @@ def test_base_copy_restored_builtin_and_live_bindings(monkeypatch, cls, naive):
         assert type(restored) is cls
         assert restored.tz is target and restored.year == 2024
 
+    class DynamicProxy:
+        def __getattr__(self, name):
+            assert name == "__func__"
+            return hook
+
+    monkeypatch.setattr(Pydt, "fromdatetime", DynamicProxy())
+    with pytest.raises(RuntimeError) as caught:
+        convert()
+    assert caught.value is failure
+    assert calls.pop() == (cls, 2 if naive else 1)
+
     class Callable:
+        __slots__ = ()
+
         def __call__(self, *args):
             assert len(args) == (2 if naive else 1)
             raise failure
 
-    monkeypatch.setattr(Pydt, "fromdatetime", Callable())
+    class DictCallable(Callable):
+        pass
+
+    for replacement in (Callable(), DictCallable()):
+        monkeypatch.setattr(Pydt, "fromdatetime", replacement)
+        with pytest.raises(RuntimeError) as caught:
+            convert()
+        assert caught.value is failure
+
+
+@pytest.mark.parametrize("naive", [True, False])
+def test_base_copy_subclass_bound_builtin(monkeypatch, naive):
+    class A(Pydt):
+        pass
+
+    class B(Pydt):
+        pass
+
+    monkeypatch.setattr(pydt, "_local_timezone", lambda: UTC)
+    monkeypatch.setattr(Pydt, "fromdatetime", A.fromdatetime)
+    target = UTC if naive else DynamicZone()
+    result = B(2024, tzinfo=None if naive else UTC).astimezone(target)
+    assert type(result) is B and result.tz is target
+
+
+@pytest.mark.parametrize("naive", [True, False])
+@pytest.mark.parametrize("declaration", ["property", "instance"])
+def test_base_copy_declared_delegate_failure(monkeypatch, naive, declaration):
+    events = []
+    failure = AttributeError("missing delegate")
+    cause = LookupError("delegate storage")
+    failure.add_note("original note")
+
+    class Proxy:
+        def __call__(self, *args):
+            events.append("call")
+            return Pydt(2001)
+
+    def fail(self):
+        events.append("get")
+        raise failure from cause
+
+    class PropertyProxy(Proxy):
+        __func__ = property(fail)
+
+    class InstanceProxy(Proxy):
+        def __init__(self):
+            self.__func__ = None
+
+        def __getattribute__(self, name):
+            if name == "__func__":
+                return fail(self)
+            return super().__getattribute__(name)
+
+    proxy = PropertyProxy() if declaration == "property" else InstanceProxy()
+
+    monkeypatch.setattr(Pydt, "fromdatetime", proxy)
+    monkeypatch.setattr(pydt, "_local_timezone", lambda: events.append("local") or UTC)
+    source = Pydt(2024, tzinfo=None if naive else UTC)
+    with pytest.raises(AttributeError) as caught:
+        source.astimezone(UTC if naive else DynamicZone())
+    assert caught.value is failure and failure.args == ("missing delegate",)
+    assert failure.__cause__ is cause
+    assert failure.__notes__ == ["original note", "Pydt.astimezone(): processing arguments failed"]
+    assert events == ["get"]
+
+
+@pytest.mark.parametrize(
+    "entry, argument", [("fromseconds", 0), ("fromdatetime64", np.datetime64("2024-01-01"))]
+)
+def test_child_factory_binds_replace_before_zone(monkeypatch, entry, argument):
+    events = []
+    failure = LookupError("replace lookup")
+    reject_lookup = True
+
+    class Child(Pydt):
+        def __getattribute__(self, name):
+            if name == "replace":
+                events.append("lookup")
+                if reject_lookup:
+                    raise failure
+            return super().__getattribute__(name)
+
+        def replace(self, *, tzinfo):
+            events.append(("call", tzinfo))
+            return super().replace(tzinfo=tzinfo)
+
+    resolve = localization._named_timezone
+
+    def observe(name):
+        events.append(name)
+        return UTC if name == "Test/Zone" else resolve(name)
+
+    monkeypatch.setattr(localization, "_named_timezone", observe)
+    factory = getattr(Child, entry)
+    assert factory(argument).tzinfo is None and events == []
+    with pytest.raises(LookupError) as caught:
+        factory(argument, "Not/Real")
+    assert caught.value is failure and events == ["lookup"]
+    reject_lookup = False
+    events.clear()
+    with pytest.raises(ValueError) as caught:
+        factory(argument, "Not/Real")
+    assert str(caught.value).startswith(f"Pydt.{entry}(): tz='Not/Real'")
+    assert events == ["lookup", "Not/Real"]
+    events.clear()
+    result = factory(argument, "Test/Zone")
+    assert type(result) is Child and result.tzinfo is UTC
+    assert events == ["lookup", "Test/Zone", ("call", UTC)]
+
+
+def test_naive_copy_binds_before_local_zone(monkeypatch):
+    events = []
+    failure = RuntimeError("binding")
+    reject_binding = True
+    saved = Pydt.fromdatetime
+
+    class Proxy:
+        @property
+        def __func__(self):
+            events.append("delegate")
+            return copy
+
+    class Descriptor:
+        def __get__(self, instance, owner):
+            events.append("bind")
+            if reject_binding:
+                raise failure
+            return Proxy()
+
+    def copy(cls, value, zone):
+        events.append(("call", cls, zone))
+        return saved(value, zone)
+
+    def local():
+        events.append("local")
+        if reject_binding:
+            raise ValueError("unresolved local timezone")
+        return UTC
+
+    monkeypatch.setattr(pydt, "_local_timezone", local)
+    monkeypatch.setattr(Pydt, "fromdatetime", Descriptor())
     with pytest.raises(RuntimeError) as caught:
-        convert()
-    assert caught.value is failure
+        Pydt(2024).astimezone(UTC)
+    assert caught.value is failure and events == ["bind"]
+    reject_binding = False
+    events.clear()
+    assert Pydt(2024).astimezone(UTC).tzinfo is UTC
+    assert events == ["bind", "delegate", "local", ("call", Pydt, UTC)]
+
+
+@pytest.mark.parametrize("exception", [MemoryError, CancelledError, KeyboardInterrupt, SystemExit])
+@pytest.mark.parametrize("entry", ["add", "to_month", "frommicroseconds", "diff"])
+def test_critical_argument_failure_preserves_notes(exception, entry):
+    failure = exception("critical")
+    failure.add_note("original note")
+
+    class Index:
+        def __index__(self):
+            raise failure
+
+    class Seconds(int):
+        def __float__(self):
+            raise failure
+
+    value = Pydt(2024)
+    with pytest.raises(exception) as caught:
+        if entry == "diff":
+            value.diff(Seconds(1), "D")
+        else:
+            getattr(value, entry)(Index())
+    assert caught.value is failure and failure.__notes__ == ["original note"]
 
 
 @pytest.mark.parametrize("factory, parameter", [(Pydt(2024).to_day, "offset"), (Pydt.fromordinal, "ordinal")])
