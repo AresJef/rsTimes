@@ -5,6 +5,9 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.polars
+
+
 pl = pytest.importorskip("polars")
 from rstimes import parse, parse_to_epoch
 

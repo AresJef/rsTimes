@@ -7,6 +7,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize('unit',['s','ms','us','ns'])
 @pytest.mark.parametrize('year,month,day',[(1900,2,28),(2000,2,29),(2023,1,31),(2024,12,31)])
 def test_month_year_and_day_moves(unit,year,month,day):
@@ -92,6 +95,7 @@ def test_diff_inclusive_and_checked_overflow():
     b=Pddt(np.array([-np.iinfo('i8').max],dtype='i8').view('datetime64[us]'))
     with pytest.raises(OverflowError):a.diff(b,'us')
 
+@pytest.mark.oracle
 def test_calendar_cache_is_correct_for_shuffled_and_repeated_days():
     rng=np.random.default_rng(2718)
     ticks=np.datetime64('2024-01-28','ns').astype('i8')+rng.integers(0,8*86400000000000,size=128,dtype='i8')

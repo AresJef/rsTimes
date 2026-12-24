@@ -7,6 +7,8 @@ import pytest
 
 from rstimes import Pydt, parse_to_epoch
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("year", [1, 1969, 1970, 2024, 9999])
 @pytest.mark.parametrize("unit,scale", [("s", 10**9), ("ms", 10**6), ("us", 1000), ("ns", 1)])

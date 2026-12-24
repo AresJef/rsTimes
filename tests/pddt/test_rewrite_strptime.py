@@ -5,6 +5,8 @@ import pandas as pd
 import pytest
 from rstimes import Pddt,Configs
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("text,fmt",[
     ("2024-05-07","%Y-%m-%d"),("2024-5-7","%Y-%m-%d"),

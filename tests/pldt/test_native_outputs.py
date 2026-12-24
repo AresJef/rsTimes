@@ -8,6 +8,8 @@ import pytest
 
 from rstimes import Pldt, Pydt
 
+pytestmark = pytest.mark.polars
+
 
 @pytest.mark.parametrize('mode', ['direct', 'namespace', 'expr'])
 @pytest.mark.parametrize('method,args,dtype,expected', [

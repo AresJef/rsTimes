@@ -7,6 +7,9 @@ import pytest
 from rstimes import Configs, Pddt, Pldt, Pydt, _native
 from rstimes.errors import ConfigError
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
+
 FMT = "%d %B %Y"
 
 

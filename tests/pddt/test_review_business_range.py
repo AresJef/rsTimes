@@ -7,6 +7,9 @@ import pytest
 
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
+
 NS_EPOCH = datetime(1970, 1, 1)
 
 

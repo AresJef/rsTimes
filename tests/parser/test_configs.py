@@ -6,6 +6,9 @@ import pytest
 from rstimes.parser import Configs
 from rstimes_test_support.parser_oracle import reference_configs
 
+pytestmark = pytest.mark.oracle
+
+
 NAMES = ('jump', 'pertain', 'utc', 'tzoffset', 'month', 'weekday', 'hms', 'ampm')
 REFERENCE_NAMES = tuple("tz" if name == "tzoffset" else name for name in NAMES)
 

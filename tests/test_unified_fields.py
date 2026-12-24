@@ -5,6 +5,9 @@ import numpy as np
 import pytest
 from rstimes import Delta, Pydt
 
+pytestmark = pytest.mark.core
+
+
 ABSOLUTE = {'year': (1, 9999), 'month': (1, 12), 'day': (1, 31),
             'weekday': (0, 6), 'hour': (0, 23), 'minute': (0, 59),
             'second': (0, 59), 'millisecond': (0, 999), 'microsecond': (0, 999999)}
@@ -146,6 +149,7 @@ def test_relative_zero_and_signed_duration_mean_real_increments():
     with pytest.raises(TypeError):
         Delta(days=None)
 
+@pytest.mark.dateutil
 @pytest.mark.parametrize('options', [dict(year=0),dict(month=0),dict(day=0),dict(hour=0),dict(minute=0),dict(second=0),dict(microsecond=0),dict(day=32),dict(days=-1),dict(days=1.5),dict(month=13,months=-1),dict(year=-1,years=2025),dict(month=25,months=-1)])
 def test_relativedelta_source_meaning_is_preserved(options):
     from dateutil.relativedelta import relativedelta
@@ -154,12 +158,14 @@ def test_relativedelta_source_meaning_is_preserved(options):
     for start in (datetime(2024,5,17,13,14,15,123456), datetime(2023,1,31,9),datetime(2020,2,29)):
         assert start+converted == start+rd
 
+@pytest.mark.dateutil
 @pytest.mark.parametrize('options',[dict(year=-1),dict(month=-1),dict(day=-1),dict(month=13),dict(hour=24),dict(minute=-1)])
 def test_unrepresentable_relative_source_is_rejected(options):
     from dateutil.relativedelta import relativedelta
     with pytest.raises(ValueError,match='cannot be represented'):
         Delta.from_relativedelta(relativedelta(**options))
 
+@pytest.mark.dateutil
 def test_relative_mixed_operators_and_batch_reuse_source_adapter():
     from dateutil.relativedelta import relativedelta
     zero=Delta()
@@ -181,6 +187,7 @@ def test_wide_optional_replacements_report_the_calendar_bound():
         BASE.to_date(year=2**40)
 
 
+@pytest.mark.dateutil
 @pytest.mark.parametrize('options',[dict(year=2024.0),dict(month=5.0),dict(day=30.0),dict(hour=0.0),dict(minute=1.9)])
 def test_relative_source_does_not_silently_coerce_invalid_absolute_floats(options):
     from dateutil.relativedelta import relativedelta
@@ -190,6 +197,7 @@ def test_relative_source_does_not_silently_coerce_invalid_absolute_floats(option
     with pytest.raises(TypeError):
         Delta.from_relativedelta(source)
 
+@pytest.mark.dateutil
 @pytest.mark.parametrize('options',[dict(year=0.0,month=0.0,day=0.0),dict(day=31.5)])
 def test_relative_false_dates_and_always_month_end_keep_the_source_meaning(options):
     from dateutil.relativedelta import relativedelta

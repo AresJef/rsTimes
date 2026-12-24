@@ -7,6 +7,9 @@ import sys
 
 import pytest
 
+pytestmark = [pytest.mark.core, pytest.mark.heavy]
+
+
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
 guard = runpy.run_path(str(TOOLS / "check_test_hygiene.py"))
@@ -158,9 +161,13 @@ def test_real_attributes(tree, source, rule):
 
 @pytest.mark.parametrize("command", ["# " + COMMAND, COMMAND + " --no-run", COMMAND + " -- --list",
                                     COMMAND + " --ignored", "cargo test --workspace --locked --lib"])
-def test_rust_workflow_requires_execution(tree, command):
+@pytest.mark.parametrize("release", [False, True])
+def test_rust_workflow_requires_execution(tree, command, release):
     path = tree / ".github/workflows/build.yml"
-    path.write_text(path.read_text(encoding="utf-8").replace(COMMAND, command, 1), encoding="utf-8")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    index = -1 if release else -2
+    lines[index] = lines[index].replace(COMMAND, command)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     assert rules(tree) == {"RST04"}
 
 
@@ -376,9 +383,9 @@ def test_release_lane_rejects_partial_selection(tmp_path, lane):
 def test_parameter_selection_cannot_replace_full_module(tmp_path, partial):
     tests = tmp_path / "tests"
     tests.mkdir()
-    (tmp_path / "pyproject.toml").write_text("[tool.pytest.ini_options]\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text('[tool.pytest.ini_options]\nmarkers=["core"]\n', encoding="utf-8")
     (tests / "test_pair.py").write_text(
-        "import pytest\n@pytest.mark.parametrize('x', [1, 2])\n"
+        "import pytest\npytestmark = pytest.mark.core\n@pytest.mark.parametrize('x', [1, 2])\n"
         "def test_pair(x): assert 0 < x < 3\n", encoding="utf-8")
     command = """
 from pathlib import Path
@@ -404,3 +411,18 @@ sys.exit(run(options))
         data = json.loads(receipt.read_bytes())
         assert data["passed_cases"] == 2
         assert data["required"] == {"tests/test_pair.py::test_pair": 2}
+
+
+@pytest.mark.parametrize("lane", ["core", "fast"])
+@pytest.mark.parametrize("statement", ["import pandas", "from rstimes import Pldt", "import rstimes.pddt"])
+def test_core_rejects_optional_imports_before_collection(tmp_path, monkeypatch, lane, statement):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_adapter.py").write_text(
+        f"import pytest\npytestmark = pytest.mark.core\n{statement}\n", encoding="utf-8"
+    )
+    select = runpy.run_path(str(TOOLS / "run_release_tests.py"))["selection_for"]
+    monkeypatch.setitem(select.__globals__, "ROOT", tmp_path)
+    monkeypatch.setitem(select.__globals__, "CORE", ["test_adapter.py"])
+    with pytest.raises(ValueError, match="Optional import.*test_adapter"):
+        select(lane)

@@ -10,6 +10,8 @@ import pytest
 from rstimes import Pddt
 import rstimes._native as native
 
+pytestmark = pytest.mark.pandas
+
 
 def _rescale(snapshot):
     packed = native._pddt_rescale(snapshot, "us", "ns", False, "Pddt.as_unit")

@@ -6,6 +6,8 @@ import pytest
 
 from rstimes import Pydt
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize("target", [timezone.utc, ZoneInfo("America/New_York")])
 @pytest.mark.parametrize("fields", [

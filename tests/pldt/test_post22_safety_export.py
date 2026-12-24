@@ -12,6 +12,8 @@ import pytest
 from rstimes import Pldt, _native
 from rstimes._pldt import input as inputs
 
+pytestmark = pytest.mark.polars
+
 
 @pytest.mark.parametrize("dtype", [
     np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint16, np.uint32,

@@ -10,6 +10,8 @@ from dateutil.parser import parserinfo
 
 from rstimes import Configs, Pddt, Pldt, Pydt, parse, parse_str, parse_to_epoch
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars, pytest.mark.dateutil]
+
 
 @pytest.mark.parametrize("yearfirst,dayfirst", [(True, False), (False, True), (False, False), (True, True), (np.bool_(False), np.bool_(True))])
 def test_public_new_returns_a_complete_configuration(yearfirst, dayfirst):

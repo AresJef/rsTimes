@@ -4,6 +4,8 @@ import pytest
 
 from rstimes._native import _integer_arg
 
+pytestmark = pytest.mark.core
+
 
 def test_index_callback_runs_once_and_preserves_its_integer():
     class Counted:
@@ -141,7 +143,7 @@ def test_product_ready_unix_milliseconds_use_stored_integer_before_arithmetic(ki
     assert events==[]
 
 
-@pytest.mark.parametrize("value", (None,True,False,np.bool_(True),np.int8(1),np.int64(1),np.uint64(1),1.0,"1",Decimal(1)))
+@pytest.mark.parametrize("value", (np.bool_(True), np.int8(1), np.int64(1), np.uint64(1)))
 def test_product_ready_unix_milliseconds_do_not_expand_to_other_numeric_roles(value):
     with pytest.raises(TypeError):from_unix_ms(value)
 

@@ -6,6 +6,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize('unit',[None,'s','ms','us','ns'])
 def test_integer_nat_is_missing_at_construction_only(unit):
     result=Pddt([-2**63],unit=unit)

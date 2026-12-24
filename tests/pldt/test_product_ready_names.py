@@ -5,6 +5,9 @@ import pytest
 from rstimes import Pldt
 from rstimes_test_support.pldt_fixtures import ENTRIES, named_input
 
+pytestmark = pytest.mark.polars
+
+
 EVENTS = []
 
 class FalseText(str):

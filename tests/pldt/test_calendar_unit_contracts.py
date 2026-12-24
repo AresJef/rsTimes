@@ -10,6 +10,8 @@ import pytest
 from rstimes import Pldt
 from rstimes.pldt import _ExprNamespace, _SeriesNamespace
 
+pytestmark = pytest.mark.polars
+
 
 OMITTED = object()
 METHODS = ("fromordinal", "fromisocalendar", "fromdayofyear")

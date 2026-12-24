@@ -6,6 +6,8 @@ import sys
 
 import pytest
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize('mode', ['valid', 'no_name', 'modern_name', 'nested_name', 'reentrant'])
 def test_actual_numpy_provider_failure_retry_cache_and_reentrancy(mode):
@@ -55,6 +57,6 @@ assert nested==([9] if mode=='reentrant' else [])
 print(json.dumps({'mode':mode,'attempts':attempts,'nested':nested,'retry':1,'hot':7}))
 '''.replace('MODE', repr(mode))
     actual = subprocess.run([sys.executable, '-I', '-B', '-c', code],
-                            capture_output=True, text=True, timeout=30)
+                            capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert actual.returncode == 0, actual.stdout + actual.stderr
     assert json.loads(actual.stdout)['retry'] == 1

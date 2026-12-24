@@ -7,6 +7,8 @@ import pytest
 from rstimes import Pldt
 import polars as pl
 
+pytestmark = pytest.mark.polars
+
 
 def values(result):
     return result.to_list()

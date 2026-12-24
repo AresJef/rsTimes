@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
+pytestmark = [pytest.mark.core, pytest.mark.heavy]
+
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ("tests.pldt.test_arrow_outputs", "tests.pldt.test_arrow_timestamp_inputs",
@@ -148,7 +150,7 @@ def test_invalid_lane_stops_before_evidence(tmp_path, mode, case, reason):
                "--evidence", str(evidence)]
     if free != (case == "abi"):
         command.append("--free-threaded")
-    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert result.returncode != 0 and reason in result.stderr, result.stderr
     assert not evidence.exists()
 

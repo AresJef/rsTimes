@@ -10,6 +10,9 @@ import sys
 
 import pytest
 
+pytestmark = [pytest.mark.core, pytest.mark.heavy]
+
+
 TOOL = Path(__file__).resolve().parents[1] / "tools/release_records.py"
 
 
@@ -255,7 +258,7 @@ def run_blocked_report(args, optimized):
     flags = ["-O"] if optimized else []
     result = subprocess.run(
         [sys.executable, *flags, "-I", "-B", "-c", REPORT_PROBE, TOOL, "report", *args],
-        cwd=args[0], text=True, capture_output=True, timeout=60,
+        cwd=args[0], text=True, encoding="utf-8", capture_output=True, timeout=60,
     )
     assert json.loads(result.stdout) == {"packaging": 0, "rstimes": 0}
     return result

@@ -9,6 +9,8 @@ import pytest
 
 from rstimes import Delta, Pydt, parse_to_epoch
 
+pytestmark = [pytest.mark.pandas, pytest.mark.dateutil]
+
 
 class Child(Pydt):
     pass
@@ -213,5 +215,3 @@ def test_repeated_day_and_clock_periods_keep_distinct_boundary_meanings():
     assert value.to_start_of("D").fold == 0
     assert value.is_start_of("h")
     assert value.to_start_of("h") is value
-
-

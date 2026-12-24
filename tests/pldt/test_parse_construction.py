@@ -8,6 +8,8 @@ import pytest
 
 from rstimes import Configs, Pldt
 
+pytestmark = pytest.mark.polars
+
 
 def tick(text, unit="us"):
     return int(np.datetime64(text, unit).astype(np.int64))

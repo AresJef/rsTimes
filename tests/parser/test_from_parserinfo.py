@@ -8,6 +8,9 @@ import pytest
 from dateutil.parser import parserinfo
 from rstimes import Configs, parse_str
 
+pytestmark = pytest.mark.dateutil
+
+
 TABLES = ("JUMP", "PERTAIN", "UTCZONE", "TZOFFSET", "MONTHS", "WEEKDAYS", "HMS", "AMPM")
 NAMES = ("jump", "pertain", "utc", "tzoffset", "month", "weekday", "hms", "ampm")
 INDEXED = ("MONTHS", "WEEKDAYS", "HMS", "AMPM")
@@ -312,4 +315,3 @@ def test_custom_parserinfo_methods_are_not_migrated():
             raise AssertionError("custom validation must not be imported")
     cfg = import_info(MethodsInfo())
     assert parse("14 Jan 2024", cfg) == datetime(2024, 1, 14)
-

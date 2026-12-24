@@ -8,6 +8,9 @@ import pytest
 from rstimes import Configs, Delta, Pydt, parse, parse_str, parse_to_epoch
 from rstimes_test_support.subproc import run_isolated_python
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize('entry,call', [
  ('parse',lambda:parse(pd.NaT)),('Pydt.parse',lambda:Pydt.parse(pd.NaT)),
  ('Pydt.fromdate',lambda:Pydt.fromdate(pd.NaT)),('Pydt.fromdatetime',lambda:Pydt.fromdatetime(pd.NaT)),

@@ -7,6 +7,8 @@ import pytest
 
 from rstimes import Configs, Pydt, parse, parse_str, parse_to_epoch
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize("value,expected", [
     (1e-9, 1), (-1e-9, -1), (0.5e-9, 0), (-0.5e-9, -1),
@@ -71,6 +73,7 @@ def test_unused_default_is_not_parsed_for_native_values(call):
         call("2024-05-07", default=True)
 
 
+@pytest.mark.pandas
 def test_negative_reference_century_uses_the_approved_window():
     import pandas as pd
     reference = pd.Timestamp(np.datetime64("-0051-05-07", "s"))

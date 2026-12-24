@@ -5,6 +5,8 @@ import pytest
 
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 @pytest.mark.parametrize("unit", ["ms", "us", "ns"])
 @pytest.mark.parametrize("readonly", [False, True])

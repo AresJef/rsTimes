@@ -3,6 +3,8 @@ from datetime import timedelta
 import pytest
 from rstimes import Delta
 
+pytestmark = pytest.mark.core
+
 
 class Unhashable(Delta):
     __hash__ = None

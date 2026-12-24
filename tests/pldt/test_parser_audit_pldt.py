@@ -10,6 +10,8 @@ import pytest
 
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 class CustomPldt(Pldt):
     pass

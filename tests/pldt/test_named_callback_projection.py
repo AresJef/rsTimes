@@ -6,6 +6,8 @@ import pytest
 
 from rstimes import Delta, Pldt
 
+pytestmark = pytest.mark.polars
+
 
 METHODS = ("add_delta", "sub_delta")
 

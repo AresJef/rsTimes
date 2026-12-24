@@ -8,6 +8,8 @@ import pytest
 from rstimes import Configs, parse_str as parse
 from rstimes.errors import ParseError
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize("isoformat", [True, False])
 @pytest.mark.parametrize("offset", ["+08:00", "-05:30"])

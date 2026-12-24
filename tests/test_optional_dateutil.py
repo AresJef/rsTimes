@@ -11,6 +11,8 @@ import textwrap
 
 import pytest
 
+pytestmark = pytest.mark.core
+
 
 BOOTSTRAP = """
 import importlib.abc
@@ -34,7 +36,7 @@ def installed_process(source):
     """Execute assertions through a clean interpreter, outside the source tree."""
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", textwrap.dedent(source)],
-        cwd=Path(sys.prefix), text=True, capture_output=True, timeout=30,
+        cwd=Path(sys.prefix), text=True, encoding="utf-8", capture_output=True, timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -120,6 +122,7 @@ assert attempts.count("dateutil") == 1
 """)
 
 
+@pytest.mark.polars
 def test_polars_epoch_adapter_does_not_require_dateutil():
     pytest.importorskip("polars")
     installed_process(BOOTSTRAP.replace(
@@ -165,6 +168,7 @@ else:
 """)
 
 
+@pytest.mark.dateutil
 def test_installed_dateutil_loads_only_for_the_explicit_adapter():
     pytest.importorskip("dateutil")
     installed_process("""

@@ -8,6 +8,8 @@ import pytest
 
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("values", [[], [None], [None, None],
                                     ["2024-01-02T03:04:05.123456789", None]])

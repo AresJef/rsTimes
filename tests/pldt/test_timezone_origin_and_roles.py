@@ -12,6 +12,9 @@ import pytest
 from rstimes import Pldt
 from rstimes_test_support.pldt_fixtures import PassiveZone, file_zone
 
+pytestmark = pytest.mark.polars
+
+
 if find_spec("pandas") is not None:
     import pandas as pd
 else:

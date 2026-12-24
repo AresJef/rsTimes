@@ -10,6 +10,8 @@ import pytest
 
 from rstimes import Delta, Pydt, parse, parse_str, parse_to_epoch
 
+pytestmark = pytest.mark.pandas
+
 
 class HiddenTimestamp(pd.Timestamp):
     @property
@@ -227,4 +229,3 @@ def test_timestamp_span_keeps_real_arithmetic_dispatch_once(mode):
     actual = value.to_timedelta(start)
     assert type(actual) is timedelta and actual == expected
     assert calls == expected_calls
-

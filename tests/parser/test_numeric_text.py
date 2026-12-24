@@ -13,6 +13,8 @@ import pytest
 import rstimes
 from rstimes.parser import parse_to_float, parse_to_integer
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize("text,expected", [
     ("0", 0), ("+0", 0), ("-0", 0), ("123", 123), ("-123", -123),

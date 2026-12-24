@@ -5,6 +5,9 @@ import pytest
 import rstimes
 from rstimes import Configs, parse, parse_str, parse_to_epoch
 
+pytestmark = pytest.mark.core
+
+
 @pytest.mark.parametrize('entry', [parse_str, parse])
 @pytest.mark.parametrize('text', ['9999-W52-7','9999W527'])
 @pytest.mark.parametrize('isoformat',[True,False])

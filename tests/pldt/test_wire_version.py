@@ -13,15 +13,17 @@ from polars.testing import assert_frame_equal
 from rstimes import Delta, Pldt
 from rstimes._pldt import _WIRE_VERSION, _bindings, output, period, transform
 
+pytestmark = pytest.mark.polars
+
 
 def test_wire_contract_and_explicit_bindings():
     root = Path(__file__).resolve().parents[2]
     wire = root / "crates/rstimes-polars/src/wire.rs"
-    version, = re.findall(r"pub const VERSION: u8 = (\d+);", wire.read_text())
+    version, = re.findall(r"pub const VERSION: u8 = (\d+);", wire.read_text(encoding="utf-8"))
     assert _WIRE_VERSION == int(version)
     package = root / "src/rstimes"
     for path in [package / "pldt.py", *(package / "_pldt").glob("*.py")]:
-        for node in ast.walk(ast.parse(path.read_text())):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Dict):
                 for key, value in zip(node.keys, node.values):
                     if isinstance(key, ast.Constant) and key.value == "version":

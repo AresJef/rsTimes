@@ -7,6 +7,8 @@ import polars as pl
 import pytest
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 def ticks(value):
     return value.to_physical().to_list()

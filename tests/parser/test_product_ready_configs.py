@@ -3,6 +3,8 @@ import pytest
 
 from rstimes import Configs, parse_str
 
+pytestmark = pytest.mark.core
+
 
 def state_with_month(mapping):
     namespaces = (set(), set(), set(), {}, mapping, {}, {}, {})

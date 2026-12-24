@@ -18,6 +18,9 @@ from rstimes_test_support.packaging import (
     sdist_payload, wheel_payload, write_sdist, write_wheel,
 )
 
+pytestmark = [pytest.mark.core, pytest.mark.heavy]
+
+
 sys.path.insert(0, str(ROOT / "tools"))
 try:
     import github_release as publisher
@@ -58,6 +61,7 @@ def successful_ci():
                                           "wrong-attempt", "failed-job", "missing-job"])
 def test_ci_gate_requires_same_successful_complete_attempt(change):
     run, jobs = successful_ci()
+    assert jobs["total_count"] == len(jobs["jobs"]) == 47
     if change == "failed-run":
         run["conclusion"] = "failure"
     elif change == "wrong-source":

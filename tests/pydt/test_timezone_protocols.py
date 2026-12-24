@@ -4,6 +4,9 @@ from zoneinfo import ZoneInfo
 import pytest
 from rstimes import Pydt
 
+pytestmark = pytest.mark.core
+
+
 @pytest.mark.parametrize('zone,utcfields', [('America/New_York',(2024,3,10,2,30)),('Europe/Berlin',(2024,3,31,2,30)),('Australia/Lord_Howe',(2024,10,5,15,45))])
 def test_conversion_preserves_instant(zone,utcfields):
  p=Pydt(*utcfields,tzinfo=timezone.utc)

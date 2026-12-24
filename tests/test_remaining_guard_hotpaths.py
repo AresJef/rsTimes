@@ -9,6 +9,8 @@ import pytest
 
 from rstimes import Delta, parse_to_epoch
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
 @pytest.mark.parametrize("value", [0, 1, -1, 2**31-1, 2**31, -(2**31), -(2**31)-1, 2**63-1, -(2**63), 2**80, -(2**80)])
@@ -67,6 +69,7 @@ def pddt_class():
     return Pddt
 
 
+@pytest.mark.pandas
 @pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
 @pytest.mark.parametrize("size", [0, 1, 8, 9])
 def test_small_query_snapshot_keeps_year_dtype_missing_and_boolean(unit, size):
@@ -80,6 +83,7 @@ def test_small_query_snapshot_keeps_year_dtype_missing_and_boolean(unit, size):
     assert missing.is_long_year().tolist() == [False]
 
 
+@pytest.mark.pandas
 def test_second_storage_wide_year_keeps_int64():
     Pddt = pddt_class()
     ticks = 2**63-1
@@ -101,6 +105,7 @@ def test_second_storage_wide_year_keeps_int64():
     assert str(x.year.dtype) == "int64"
 
 
+@pytest.mark.pandas
 def test_subclass_query_still_reads_the_live_source_once():
     Pddt = pddt_class()
 

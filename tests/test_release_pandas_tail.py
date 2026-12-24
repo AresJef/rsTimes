@@ -8,6 +8,8 @@ import pytest
 
 from rstimes import Delta, Pddt, Pldt, Pydt, parse_to_epoch
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
 
 class HiddenTail(pd.Timestamp):
     """Hide Python properties without changing the actual Timestamp value."""

@@ -5,6 +5,8 @@ import pytest
 
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 class Format(str):
     """A passive, supported subclass with ordinary stored format text."""

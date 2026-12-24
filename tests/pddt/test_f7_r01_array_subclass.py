@@ -9,6 +9,8 @@ import pytest
 from rstimes import Pddt
 import rstimes.pddt as pddt_module
 
+pytestmark = pytest.mark.pandas
+
 
 NY = ZoneInfo("America/New_York")
 TOKYO = ZoneInfo("Asia/Tokyo")

@@ -9,6 +9,8 @@ import pandas as pd
 import pytest
 from rstimes import Pddt, Pydt, Configs, parse_str
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("key,text", [("America/New_York","2024-11-03 01:30"),
     ("Europe/Warsaw","1915-08-04 23:50"),("Europe/Kyiv","1990-07-01 01:30"),

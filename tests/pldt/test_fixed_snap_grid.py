@@ -8,6 +8,9 @@ import pytest
 from rstimes import Pldt
 from rstimes._core.optional import optional_pandas
 
+pytestmark = pytest.mark.polars
+
+
 PANDAS = optional_pandas()
 
 

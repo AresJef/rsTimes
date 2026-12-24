@@ -51,5 +51,15 @@ exclude = ["AGENTS.md", "CLAUDE.md", "**/CLAUDE.local.md", ".claude/**", "**/.cl
 [tool.pytest.ini_options]
 pythonpath = ["tests/_support"]
 testpaths = ["tests"]
-addopts = "-q"
-markers = ["heavy: isolated scheduling and native computation probes"]
+addopts = "-q --strict-markers"
+markers = [
+    "core: runs with only the minimum package and pytest",
+    "polars: Polars Series or expression integration",
+    "pandas: pandas adapters and DatetimeIndex integration",
+    "dateutil: dateutil parser or relative calendar integration",
+    "arrow: real Arrow buffers and validity",
+    "oracle: comparison with the pinned upstream implementation",
+    "heavy: isolated scheduling, subprocess or native computation probes",
+    "free_threaded: concurrency and interpreter GIL contracts",
+    "narrow_probe: observes an otherwise invisible intermediate state",
+]

@@ -7,6 +7,8 @@ import pytest
 
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("region", ["America/New_York", "Australia/Lord_Howe", "Pacific/Apia"])
 @pytest.mark.parametrize("period", ["h", "D", "Monday", "M", "April"])

@@ -1,0 +1,1015 @@
+"""Exercise the installed native boundary and inline public documentation gate."""
+
+import ast
+from datetime import date, datetime
+import inspect
+import json
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+from types import (BuiltinFunctionType, MethodDescriptorType, ModuleType, SimpleNamespace,
+                   WrapperDescriptorType)
+
+import pytest
+from rstimes_test_support.subproc import run_env_optimized_python, run_isolated_python
+
+pytestmark = [pytest.mark.core, pytest.mark.heavy]
+
+
+ROOT = Path(__file__).resolve().parents[2]
+PACKAGE = ROOT / "src/rstimes"
+TOOLS = ROOT / "tools"
+
+
+def _without_signatures(monkeypatch, hidden):
+    """Hide signature metadata on real descriptors without changing their types."""
+    tool = runpy.run_path(str(TOOLS / "check_typing.py"))
+    namespace = tool["check_native"].__globals__
+    signature = inspect.signature
+
+    def read_attribute(value, name, *default):
+        if name == "__text_signature__":
+            if hidden(value):
+                return None
+        return getattr(value, name, *default)
+
+    def read_signature(value, **kwargs):
+        if hidden(value):
+            raise ValueError("no signature found for builtin")
+        return signature(value, **kwargs)
+
+    monkeypatch.setitem(namespace, "getattr", read_attribute)
+    local_inspect = ModuleType("inspect")
+    vars(local_inspect).update(vars(inspect), signature=read_signature)
+    monkeypatch.setitem(namespace, "inspect", local_inspect)
+    return tool
+
+
+@pytest.mark.parametrize("old_host", [False, True])
+def test_typing_rejects_python_312_before_setup(monkeypatch, tmp_path, capsys, old_host):
+    main = runpy.run_path(str(TOOLS / "check_typing.py"))["main"]
+    output = tmp_path / "evidence"
+    argv = ["check_typing.py", "--full", "--evidence-dir", str(output)]
+    if not old_host:
+        argv.extend(["--python-version", "3.12"])
+    host = SimpleNamespace(version_info=(3, 12) if old_host else sys.version_info, argv=argv)
+    monkeypatch.setitem(main.__globals__, "sys", host)
+    monkeypatch.setattr(sys, "argv", argv)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("unexpected subprocess or directory creation")
+
+    monkeypatch.setattr(subprocess, "run", unexpected)
+    monkeypatch.setattr(subprocess, "check_output", unexpected)
+    monkeypatch.setattr(Path, "mkdir", unexpected)
+    with pytest.raises(SystemExit) as error:
+        main()
+    if old_host:
+        assert "requires Python >= 3.13" in str(error.value)
+    else:
+        assert error.value.code == 2
+        assert "invalid choice" in capsys.readouterr().err
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("text", [None, "(year, month, day)"])
+def test_native_datetime_constructor_signature(tmp_path, monkeypatch, text):
+    import rstimes._native as native
+
+    tool = runpy.run_path(str(TOOLS / "check_typing.py"))
+    namespace = tool["check_native"].__globals__
+    checked = []
+    runtime_signature = tool["_runtime_signature"]
+
+    def read_attribute(value, name, *default):
+        if value is datetime and name == "__text_signature__":
+            return text
+        return getattr(value, name, *default)
+
+    def signature(location, value):
+        if value is datetime or value is native._PydtBase:
+            checked.append(value)
+            return inspect.signature(lambda year, month, day: None)
+        return runtime_signature(location, value)
+
+    monkeypatch.setitem(namespace, "getattr", read_attribute)
+    monkeypatch.setitem(namespace, "_runtime_signature", signature)
+    check = tool["check_native"]
+    report = check(PACKAGE, native)
+    assert checked == ([native._PydtBase, datetime, native._PydtBase] if text else [])
+    assert report["classes"]["_PydtBase"]["inherited_or_generated_slots"] == 7
+    assert report["classes"]["Delta"]["inherited_or_generated_slots"] == 4
+
+    package = tmp_path / "rstimes"
+    shutil.copytree(PACKAGE, package)
+    (package / "probe.py").write_text("from ._native import _integer_arg\n_integer_arg(1)\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="probe.py:2: _integer_arg: missing a required argument"):
+        check(package, native)
+
+
+@pytest.mark.parametrize(("bases", "body", "error"), [
+    ("(datetime)", "...", None),
+    ("(datetime)", "pass", None),
+    ("(datetime)", '"""Native datetime base."""\n    ...', None),
+    ("(datetime)", "quarter: int\n    ...", "quarter: int"),
+    ("(datetime)", "quarter = ...", "quarter ="),
+    ("(datetime)", "def snap(self): ...", "def snap"),
+    ("(datetime)", "async def snap(self): ...", "async def snap"),
+    ("(datetime)", "class Nested: ...", "class Nested"),
+    ("", "...", "must inherit only datetime"),
+    ("(datetime, object)", "...", "must inherit only datetime"),
+])
+def test_native_pydt_base_is_an_empty_datetime_stub(tmp_path, bases, body, error):
+    import rstimes._native as native
+
+    package = tmp_path / "rstimes"
+    shutil.copytree(PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__"))
+    stub = package / "_native.pyi"
+    source = stub.read_text(encoding="utf-8")
+    original = "class _PydtBase(datetime):\n    ..."
+    assert source.count(original) == 1
+    stub.write_text(source.replace(original, f"class _PydtBase{bases}:\n    {body}"), encoding="utf-8")
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_native"]
+    if error is None:
+        check(package, native)
+    else:
+        with pytest.raises(ValueError, match=f"_PydtBase.*{error}"):
+            check(package, native)
+
+
+@pytest.mark.parametrize("params", ["self", "self, other", "self, other, /, *args"])
+def test_native_checks_each_delta_binary_overload(params):
+    import rstimes._native as native
+
+    tool = runpy.run_path(str(TOOLS / "check_typing.py"))
+    tree = ast.parse((PACKAGE / "delta.pyi").read_text(encoding="utf-8"))
+    owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Delta")
+    overloads = [node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "__add__"]
+    assert len(overloads) > 1
+    overloads[-1].args = ast.parse(f"def f({params}): ...").body[0].args
+    with pytest.raises(ValueError, match="Delta.__add__: stub signature .* differs from runtime"):
+        tool["_check_native_class"]("Delta", native.Delta, owner)
+
+
+def test_native_requires_delta_signature_from_313(monkeypatch):
+    import rstimes._native as native
+
+    tool = _without_signatures(monkeypatch, lambda obj: obj is native.Delta.__add__)
+    with pytest.raises(ValueError, match="Delta.__add__: no usable runtime signature"):
+        tool["check_native"](PACKAGE, native)
+
+
+def test_native_rejects_unrelated_binary_descriptor(monkeypatch):
+    tool = _without_signatures(monkeypatch, lambda obj: isinstance(obj, MethodDescriptorType))
+    cls = type("Delta", (), {"__add__": str.join})
+    declaration = ast.parse("class Delta:\n    def __add__(self, other, /): ...").body[0]
+    with pytest.raises(ValueError, match="Delta.__add__: no usable runtime signature"):
+        tool["_check_native_class"]("Delta", cls, declaration)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("__add__", "self"), ("__neg__", "self, other"), ("__add__", "self, *args"),
+    ("__add__", "self, other=None"), ("__add__", "self, *, other"),
+    ("__add__", "self, other, **kwargs"), ("__invert__", "self, other"),
+])
+def test_native_rejects_invalid_slot_stub(method, args):
+    tool = runpy.run_path(str(TOOLS / "check_typing.py"))
+    cls = type("Example", (), {method: getattr(int, method)})
+    declaration = ast.parse(f"class Example:\n    def {method}({args}): ...").body[0]
+    with pytest.raises(ValueError, match=f"Example.{method}: stub signature .* differs from runtime"):
+        tool["_check_native_class"]("Example", cls, declaration)
+
+
+@pytest.mark.parametrize("hidden", [(int.__lt__,), (object.__lt__,), (int.__lt__, object.__lt__)])
+def test_native_rejects_missing_slot_signatures(monkeypatch, hidden):
+    tool = _without_signatures(monkeypatch, lambda obj: obj in hidden)
+    with pytest.raises(ValueError, match="no usable runtime signature"):
+        tool["_slot_matches_base"]("Example.__lt__", int.__lt__, object, "__lt__")
+
+
+@pytest.mark.parametrize("descriptor, location", [
+    (MethodDescriptorType, "Configs"),
+    (BuiltinFunctionType, "_"),
+    (WrapperDescriptorType, r"(Configs|Delta)\."),
+])
+def test_native_requires_runtime_signature(monkeypatch, descriptor, location):
+    import rstimes._native as native
+
+    tool = _without_signatures(monkeypatch, lambda obj: isinstance(obj, descriptor))
+    with pytest.raises(ValueError, match=rf"{location}.*: no usable runtime signature"):
+        tool["check_native"](PACKAGE, native)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("missing", "native functions missing from _native.pyi: ['_free_threaded_build']"),
+        ("arity", "_free_threaded_build: stub signature (extra) differs from runtime ()"),
+        ("call", "probe.py:2: _integer_arg: missing a required argument"),
+        ("qualified", "probe.py:2: _bool_option: got an unexpected keyword argument 'typo'"),
+        ("default", "_pldt_operand_column: stub signature"),
+        ("default_type", "_pldt_operand_column: stub signature"),
+        ("sentinel", "_pldt_operand_column.named: unexpected ellipsis default"),
+        ("binding", "Configs.from_parserinfo: stub binding staticmethod differs from runtime classmethod"),
+        ("carrier_member", "_RangeFrequency: native methods missing from stub []; missing from runtime ['imaginary']"),
+        ("fixed_metadata_scale", "_RangeFrequency: native properties missing from stub ['fixed_metadata_scale']"),
+        ("calendar_metadata", "_RangeFrequency: native properties missing from stub ['calendar_metadata']"),
+        ("with_inferred_precision", "_RangeFrequency: native methods missing from stub ['with_inferred_precision']"),
+        ("*args", "probe.py:2: _integer_arg: cannot statically bind starred arguments"),
+        ("*(1, 'x', 'y')", "probe.py:2: _integer_arg: cannot statically bind starred arguments"),
+        ("carrier_class", "missing from native factories: ['_InventedCarrier']"),
+    ],
+)
+def test_native_signature_rejects_drift(tmp_path, change, message):
+    package = tmp_path / "rstimes"
+    shutil.copytree(PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__"))
+    stub = package / "_native.pyi"
+    if change == "missing":
+        text = stub.read_text(encoding="utf-8")
+        definition = next(node for node in ast.parse(text).body if isinstance(node, ast.FunctionDef)
+                          and node.name == "_free_threaded_build")
+        lines = text.splitlines(keepends=True)
+        del lines[definition.lineno - 1:definition.end_lineno]
+        stub.write_text("".join(lines), encoding="utf-8")
+    elif change == "arity":
+        stub.write_text(stub.read_text(encoding="utf-8").replace(
+            "def _free_threaded_build()", "def _free_threaded_build(extra: object)"), encoding="utf-8")
+    elif change.startswith("*"):
+        (package / "probe.py").write_text(f"from . import _native\n_native._integer_arg({change})\n", encoding="utf-8")
+    elif change == "call":
+        (package / "probe.py").write_text("from ._native import _integer_arg as integer\ninteger(1)\n", encoding="utf-8")
+    elif change == "qualified":
+        (package / "probe.py").write_text(
+            "from . import _native as ffi\nffi._bool_option(True, 'entry', 'parameter', typo='name')\n",
+            encoding="utf-8",
+        )
+    elif change in {"default", "default_type", "sentinel"}:
+        replacement = {"default": "True", "default_type": "0", "sentinel": "..."}[change]
+        original = "named: bool = False"
+        contents = stub.read_text(encoding="utf-8")
+        assert contents.count(original) == 1
+        stub.write_text(contents.replace(original, f"named: bool = {replacement}"), encoding="utf-8")
+    elif change == "binding":
+        parser = package / "parser.pyi"
+        contents = parser.read_text(encoding="utf-8")
+        original = "@classmethod\n    def from_parserinfo("
+        assert contents.count(original) == 1
+        parser.write_text(contents.replace(original, original.replace("classmethod", "staticmethod")), encoding="utf-8")
+    elif change in {"carrier_member", "fixed_metadata_scale", "calendar_metadata", "with_inferred_precision"}:
+        contents = stub.read_text(encoding="utf-8")
+        original = "class _RangeFrequency:"
+        assert contents.count(original) == 1
+        owner = next(node for node in ast.parse(contents).body
+                     if isinstance(node, ast.ClassDef) and node.name == "_RangeFrequency")
+        lines = contents.splitlines(keepends=True)
+        if change == "carrier_member":
+            lines.insert(owner.end_lineno, "    def imaginary(self) -> int: ...\n")
+        else:
+            member = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == change)
+            first = min([member.lineno] + [d.lineno for d in member.decorator_list])
+            del lines[first - 1:member.end_lineno]
+        stub.write_text("".join(lines), encoding="utf-8")
+    else:
+        with stub.open("a", encoding="utf-8") as file:
+            file.write("\n@type_check_only\nclass _InventedCarrier: ...\n")
+
+    result = run_isolated_python("-c", """
+from pathlib import Path
+import runpy
+import sys
+import rstimes._native as native
+
+tool = runpy.run_path(sys.argv[1])
+tool["check_native"](Path(sys.argv[2]), native)
+""", str(TOOLS / "check_typing.py"), str(package), cwd=tmp_path)
+    assert result.returncode != 0
+    assert message in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("with_stub", [False, True])
+def test_public_docs_rejects_errors_stub_and_checks_inline_annotations(tmp_path, with_stub, monkeypatch):
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    source = tmp_path / "errors.py"
+    source.write_text(
+        '''def public(value: int, /, *items: int, extra: int = 0, **named: int) -> int:
+    """Run an inline example.
+
+    >>> 1 + 1
+    2
+    """
+    def helper(untyped):
+        pass
+    return value
+
+def _private(untyped):
+    pass
+
+class Public:
+    """Public class."""
+
+    def __private_impl__(self, untyped):
+        pass
+''',
+        encoding="utf-8",
+    )
+    runtime = ModuleType("rstimes.errors")
+    exec(compile(source.read_text(encoding="utf-8"), str(source), "exec"), vars(runtime))
+    monkeypatch.setitem(sys.modules, runtime.__name__, runtime)
+    (tmp_path / "_native.pyi").write_text("this is invalid Python", encoding="utf-8")
+    expected = "errors.py"
+    if with_stub:
+        (tmp_path / "errors.pyi").write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+        with pytest.raises(ValueError, match="errors.pyi"):
+            audit(tmp_path, ("errors",))
+        return
+    result = audit(tmp_path, ("errors",))
+    assert result["files"] == [{"file": expected, "definitions": 2, "runtime_definitions": 2,
+                               "inherited_declarations": 0}]
+    assert result["missing"] == []
+    assert result["examples"] == 1
+    assert result["example_failures"] == 0
+
+    path = tmp_path / expected
+    path.write_text(path.read_text(encoding="utf-8").replace("*items: int", "*items")
+                    .replace("**named: int", "**named").replace(" -> int:", ":")
+                    .replace("    2\n", "    3\n").replace('"""Public class."""', "pass"), encoding="utf-8")
+    result = audit(tmp_path, ("errors",))
+    assert (expected, "public", "items") in result["missing"]
+    assert (expected, "public", "named") in result["missing"]
+    assert (expected, "public", "return annotation") in result["missing"]
+    assert (expected, "Public", "docstring") in result["missing"]
+    assert result["example_failures"] == 1
+
+
+@pytest.mark.parametrize(("filename", "before", "after", "reason"), [
+    ("pddt.py", "def as_unit(", "def missing(", "differing members"),
+    ("pddt.pyi", "def replace(", "def missing(", "differing members"),
+    ("pddt.pyi", "_data: _PandasDateTicks", "_data: object", "storage declaration"),
+    ("pddt.py", "def asi8(", "def ticks(", "differing members"),
+    ("pddt.pyi", "type _Boolean = bool", "type _Boolean = int", "type aliases"),
+    ("pddt.pyi", "@classmethod", "@staticmethod", "decorators"),
+    ("pddt.pyi", "copy: _Boolean=False", "copy: _Boolean=0", "arguments"),
+    ("pddt.py", "copy: _Boolean=False", "copy: bool=False", "arguments"),
+    ("pddt.pyi", "unit: str, round_ok:", "unit: str, *, round_ok:", "arguments"),
+    ("pddt.pyi", "def asi8(self) -> NDArray[np.int64]", "def asi8(self) -> int", "return annotation"),
+    ("pddt.pyi", " = _UNSET,", " = None,", "tzinfo"),
+    ("pddt.py", 'cast("_dt.tzinfo | str | None", _UNSET)', "_UNSET", "tzinfo"),
+    ("pddt.py", 'None", _UNSET)', 'None", None)', "tzinfo"),
+    ("pddt.pyi", "@overload", "@classmethod", "overload"),
+    ("pddt.pyi", "def __radd__(self, other:", "def __radd__(self, *, other:", "overload"),
+    ("pddt.pyi", "def __sub__(self, other: object)", "def __sub__(self, other: str)", "fallback"),
+    ("pddt.pyi", "other: object) -> Self | pd.DatetimeIndex", "other: object) -> pd.DatetimeIndex",
+     "return annotation"),
+])
+def test_pddt_core_pair_detects_drift(tmp_path, monkeypatch, filename, before, after, reason):
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_pddt_stub"]
+    package = tmp_path / "src/rstimes"
+    package.mkdir(parents=True)
+    for name in ("pddt.py", "pddt.pyi"):
+        shutil.copyfile(PACKAGE / name, package / name)
+    monkeypatch.setitem(check.__globals__, "find_spec", lambda name: None)
+    monkeypatch.setitem(check.__globals__, "import_module", lambda name: pytest.fail(name))
+    check(package)
+    path = package / filename
+    source = path.read_text(encoding="utf-8")
+    assert before in source
+    path.write_text(source.replace(before, after, 1), encoding="utf-8")
+    with pytest.raises(ValueError, match="installed bytes"):
+        check(package)
+    # Let both copies agree on the mutation to exercise the AST checks alone.
+    monkeypatch.setitem(check.__globals__, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match=reason):
+        check(package)
+
+
+@pytest.mark.parametrize("core", [True, False])
+@pytest.mark.parametrize("filename", ["pddt.py", "pddt.pyi"])
+@pytest.mark.parametrize(("owner", "alias"), [
+    ("Pddt", "to_next_day = to_tomorrow"),
+    ("_PddtNamespace", "replace_fields = replace"),
+])
+def test_pddt_rejects_unchecked_class_statements(tmp_path, monkeypatch, core, filename, owner, alias):
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_pddt_stub"]
+    package = tmp_path / "src/rstimes"
+    package.mkdir(parents=True)
+    for name in ("pddt.py", "pddt.pyi"):
+        shutil.copyfile(PACKAGE / name, package / name)
+    monkeypatch.setitem(check.__globals__, "ROOT", tmp_path)
+    if core:
+        monkeypatch.setitem(check.__globals__, "find_spec", lambda name: None)
+        monkeypatch.setitem(check.__globals__, "import_module", lambda name: pytest.fail(name))
+    check(package)
+    path = package / filename
+    source = path.read_text(encoding="utf-8")
+    cls = next(node for node in ast.parse(source).body if isinstance(node, ast.ClassDef) and node.name == owner)
+    lines = source.splitlines(keepends=True)
+    for statement in (alias, f"if TYPE_CHECKING: {alias}", "extra: int", "class Nested: ...",
+                      "async def extra(self): ...", '"second string"', "if TYPE_CHECKING: pass"):
+        changed = [*lines[:cls.end_lineno], f"    {statement}\n", *lines[cls.end_lineno:]]
+        path.write_text("".join(changed), encoding="utf-8")
+        with pytest.raises(ValueError, match=rf"{owner}.*(unsupported class|storage declaration)"):
+            check(package)
+
+
+@pytest.mark.pandas
+def test_pddt_runtime_descriptors_and_defaults(monkeypatch):
+    import rstimes.pddt as runtime
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_pddt_stub"]
+    package = Path(runtime.__file__).parent
+    check(package)
+    replace = runtime._PddtNamespace.replace
+    for owner, key, value, reason in [
+        (runtime, "_UNSET", object(), "ops._UNSET"),
+        (replace, "__defaults__", (*replace.__defaults__[:-1], object()), "tzinfo"),
+        (runtime.Pddt, "asi8", property(lambda self: None), "inherited pandas"),
+        (runtime.Pddt, "parse", runtime.Pddt.parse.__func__, "expected classmethod"),
+        (runtime.Pddt.as_unit, "__defaults__", (False,), "stub signature"),
+        (runtime.Pddt.as_unit, "__annotations__", {"return": "object"}, "annotations"),
+    ]:
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, key, value)
+            with pytest.raises(ValueError, match=reason):
+                check(package)
+
+
+@pytest.mark.parametrize("module", [
+    pytest.param("__init__", marks=[pytest.mark.pandas, pytest.mark.polars]),
+    pytest.param("delta", marks=pytest.mark.dateutil),
+    pytest.param("parser", marks=pytest.mark.dateutil),
+    "pydt",
+    pytest.param("pddt", marks=pytest.mark.pandas),
+    pytest.param("pldt", marks=[pytest.mark.polars, pytest.mark.pandas]),
+])
+def test_public_module_requires_stub_and_exact_summary(tmp_path, module, monkeypatch):
+    from importlib import import_module
+
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    imported = import_module("rstimes" if module == "__init__" else f"rstimes.{module}")
+    (tmp_path / f"{module}.py").write_text('"""Fallback."""', encoding="utf-8")
+    with pytest.raises(ValueError, match="missing public stub"):
+        audit(tmp_path, (module,))
+    monkeypatch.setattr(imported, "__doc__", imported.__doc__ + "\nExtra line.")
+    result = audit(Path(imported.__file__).parent, (module,))
+    assert (f"{module}.pyi", "__doc__", "runtime summary") in result["missing"]
+
+
+@pytest.mark.pandas
+def test_public_docs_strict_raw_summaries(monkeypatch):
+    import rstimes.pddt as runtime
+    from rstimes import Pydt
+
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    targets = {
+        "Pydt": Pydt,
+        "Pydt.combine": Pydt.combine.__func__,
+        "Pydt.__new__": vars(Pydt)["__new__"].__func__,
+        "Pddt.__sub__": runtime.Pddt.__sub__,
+        "_PddtNamespace": runtime._PddtNamespace,
+        "_PddtNamespace.replace": runtime._PddtNamespace.replace,
+        "Pddt.pddt": vars(runtime.Pddt)["pddt"],
+    }
+    for name, target in targets.items():
+        suffix = " " if name == "Pydt" else "\nExtra line."
+        monkeypatch.setattr(target, "__doc__", target.__doc__ + suffix)
+    result = audit(Path(runtime.__file__).parent, ("pydt", "pddt"))
+    assert {name for _, name, reason in result["missing"] if reason == "runtime summary"} == set(targets)
+
+
+def test_public_docs_descriptor_identity():
+    from rstimes import Delta, Pydt
+
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    slot = tool["_is_slot"]
+    assert slot(Delta, "__new__", vars(Delta)["__new__"])
+    assert not slot(Delta, "__new__", len)
+    assert not slot(Delta, "__new__", object.__new__)
+    assert not slot(Delta, "__repr__", vars(int)["__repr__"])
+    for key in ("__add__", "__radd__", "__sub__", "__rsub__"):
+        raw = vars(Delta)[key]
+        assert isinstance(raw, MethodDescriptorType)
+        assert not slot(Delta, key, raw)
+    assert tool["_host_alias"](Pydt, "weekday", datetime.weekday)
+    assert not tool["_host_alias"](Pydt, "weekday", datetime.isoweekday)
+
+
+@pytest.mark.dateutil
+@pytest.mark.parametrize("change", [
+    "multiline", "comment", "blank", "doc_attribute", "ordinary_only", "drift", "missing", "duplicate",
+])
+def test_public_docs_all_rust_slots(tmp_path, monkeypatch, change):
+    import rstimes.delta as delta
+    import rstimes.parser as parser
+
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    audit = tool["audit_public_docs"]
+    rust = tmp_path / "rust"
+    rust.mkdir()
+    expected = set()
+    for module, owner, path in [("delta", delta.Delta, "delta.rs"), ("parser", parser.Configs, "parser/config/api.rs")]:
+        text = (ROOT / "rust" / path).read_text(encoding="utf-8")
+        declarations = dict(tool["public_definitions"](ast.parse((PACKAGE / f"{module}.pyi").read_text(encoding="utf-8")), module))
+        for name, declaration in declarations.items():
+            if not name.startswith(owner.__name__ + "."):
+                continue
+            key = declaration.name
+            if not tool["_is_slot"](owner, key, vars(owner)[key]):
+                continue
+            expected.add((f"{module}.pyi", name, "Rust slot summary"))
+            line = "/// " + ast.get_docstring(declaration).splitlines()[0]
+            assert text.count(line) == 1
+            if change == "multiline":
+                text = text.replace(line, line + "\n    /// Extra line.")
+            elif change == "comment":
+                text = text.replace(line, "/// Extra line.\n    // Ordinary comment.\n    " + line)
+            elif change == "blank":
+                text = text.replace(line, "/// Extra line.\n\n    " + line)
+            elif change == "doc_attribute":
+                text = text.replace(line, '#[doc = "Extra line."]\n    //// Ordinary comment.\n    ' + line)
+            elif change == "ordinary_only":
+                text = text.replace(line, line + "\n\n    // Ordinary comment.\n    //// Still ordinary.")
+            elif change == "drift":
+                text = text.replace(line, line + " drift")
+        if change == "ordinary_only":
+            text = text.replace("#[new]", "#[new]\n\n    // Keep constructor binding.\n    //// Not a doc.")
+        if change != "missing":
+            (rust / f"{module}.rs").write_text(text, encoding="utf-8")
+        if change == "duplicate":
+            (rust / f"{module}_copy.rs").write_text(text, encoding="utf-8")
+    assert len(expected) == 12
+    monkeypatch.setitem(audit.__globals__, "ROOT", tmp_path)
+    result = audit(Path(delta.__file__).parent, ("delta", "parser"))
+    assert set(result["missing"]) == (set() if change == "ordinary_only" else expected)
+
+
+def test_public_docs_preserves_stub_summary_whitespace(tmp_path):
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    path = tmp_path / "pydt.pyi"
+    text = (PACKAGE / path.name).read_text(encoding="utf-8")
+    summary = ast.get_docstring(ast.parse(text))
+    path.write_text(text.replace(summary, summary + " ", 1), encoding="utf-8")
+    assert audit(tmp_path, ("pydt",))["missing"] == [(path.name, "__doc__", "runtime summary")]
+
+
+@pytest.mark.dateutil
+def test_public_docs_narrow_overload_and_doctest(tmp_path):
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    path = tmp_path / "delta.pyi"
+    text = (PACKAGE / path.name).read_text(encoding="utf-8")
+    owner = next(node for node in ast.parse(text).body if isinstance(node, ast.ClassDef) and node.name == "Delta")
+    method = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "__add__")
+    lines = text.splitlines(keepends=True)
+    first = method.body[0].lineno - 1
+    lines[first] = lines[first].replace('"""', '"""Drift. ', 1)
+    lines.insert(first + 1, "\n        >>> 1 + 1\n        3\n\n")
+    path.write_text("".join(lines), encoding="utf-8")
+    result = audit(tmp_path, ("delta",))
+    assert result["missing"] == [("delta.pyi", "Delta.__add__", "runtime summary")]
+    assert result["example_failures"] == 1
+
+
+def test_pydt_combine_default_rejected_by_both_gates(monkeypatch):
+    from rstimes import Pydt, _native
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_native"]
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    monkeypatch.setattr(Pydt.combine.__func__, "__defaults__", (date(2000, 1, 1), None, None))
+    with pytest.raises(ValueError, match="Pydt.combine: stub signature"):
+        check(PACKAGE, _native)
+    with pytest.raises(ValueError, match="Pydt.combine: stub signature"):
+        audit(PACKAGE, ("pydt",))
+
+
+def test_pydt_combine_runtime_summary(monkeypatch):
+    from rstimes import Pydt
+
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    monkeypatch.setattr(Pydt.combine.__func__, "__doc__", "Changed summary.")
+    result = audit(PACKAGE, ("pydt",))
+    assert ("pydt.pyi", "Pydt.combine", "runtime summary") in result["missing"]
+
+
+@pytest.mark.parametrize("member", ["strptime", "is_leap_year", "today"])
+def test_pydt_retained_signature_and_binding(monkeypatch, member):
+    from rstimes import Pydt, _native
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_native"]
+    if member == "strptime":
+        monkeypatch.setattr(Pydt.strptime.__func__, "__kwdefaults__", {})
+    elif member == "is_leap_year":
+        monkeypatch.setattr(Pydt, member, lambda self: True)
+    else:
+        monkeypatch.setattr(Pydt, member, Pydt.today.__func__)
+    with pytest.raises(ValueError, match=f"Pydt.{member}"):
+        check(PACKAGE, _native)
+
+
+def test_pydt_replace_requires_named_default_and_runtime_identity(monkeypatch):
+    from rstimes import pydt
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_pydt_signature"]
+    tree = ast.parse((PACKAGE / "pydt.pyi").read_text(encoding="utf-8"))
+    owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Pydt")
+    node = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "replace")
+    check(node, pydt.Pydt)
+    sentinel = node.args.defaults[-1]
+    assert isinstance(sentinel, ast.Name) and sentinel.id == "_UNSET"
+    node.args.defaults[-1] = ast.Constant(value=Ellipsis)
+    with pytest.raises(ValueError, match="_UNSET"):
+        check(node, pydt.Pydt)
+    node.args.defaults[-1] = sentinel
+    monkeypatch.setattr(pydt, "_UNSET", object())
+    with pytest.raises(ValueError, match="_UNSET"):
+        check(node, pydt.Pydt)
+
+
+@pytest.mark.parametrize("reason", ["public declaration", "runtime summary"])
+def test_public_docs_rejects_native_drift(tmp_path, reason):
+    import rstimes
+
+    package = tmp_path / "rstimes"
+    shutil.copytree(Path(rstimes.__file__).parent, package, ignore=shutil.ignore_patterns("__pycache__"))
+    path = package / "pydt.pyi"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    owner = next(node for node in ast.parse("".join(lines)).body
+                 if isinstance(node, ast.ClassDef) and node.name == "Pydt")
+    method = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "snap")
+    if reason == "public declaration":
+        del lines[method.lineno - 1:method.end_lineno]
+    else:
+        first = method.body[0].lineno - 1
+        lines[first] = lines[first].replace('"""', '"""Incorrect summary. ', 1)
+    path.write_text("".join(lines), encoding="utf-8")
+    result = run_isolated_python("-c", """
+from pathlib import Path
+import runpy
+import sys
+
+tool = runpy.run_path(sys.argv[1])
+result = tool["audit_public_docs"](Path(sys.argv[2]), ("pydt",))
+print(result["missing"])
+raise SystemExit(bool(result["missing"] or result["example_failures"]))
+""", str(TOOLS / "check_public_docs.py"), str(package), cwd=tmp_path)
+    assert result.returncode == 1, result.stderr
+    assert f"('{path.name}', 'Pydt.snap', '{reason}')" in result.stdout
+
+
+def test_generator_reads_owner_templates(tmp_path, monkeypatch):
+    generator = runpy.run_path(str(TOOLS / "generate_pldt_stubs.py"))
+    render = generator["render_stub"]
+    shutil.copytree(TOOLS / "stubs", tmp_path / "stubs")
+    monkeypatch.setitem(render.__globals__, "SPEC", tmp_path / "stubs")
+    template = tmp_path / "stubs/pldt_sources.toml"
+    text = template.read_text(encoding="utf-8")
+    baseline = render()
+    start = text.index("tz_convert = ")
+    marker = "Synthetic shared documentation."
+    position = text.index("\n\n", start)
+    text = text[:position] + "\n" + marker + text[position:]
+    start = text.index("[_ExprNamespace]")
+    start = text.index("fromisoformat = ", start)
+    text = text[:start] + text[start:].replace("Use an IANA name", "Synthetic Expr target rule", 1)
+    template.write_text(text, encoding="utf-8")
+    generated = render()
+    assert marker not in baseline
+    assert generated.count(marker) == 3
+    assert generated.count("Synthetic Expr target rule") == 1
+    template.write_text(text.replace("{version}", "1.0.0", 1), encoding="utf-8")
+    with pytest.raises(ValueError, match="use .*version"):
+        render()
+
+
+@pytest.mark.polars
+def test_pldt_owner_summaries_and_projections(monkeypatch):
+    import rstimes.pldt as runtime
+
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    package = Path(runtime.__file__).parent
+    stub = ast.parse((package / "pldt.pyi").read_text(encoding="utf-8"))
+    owners = tool["runtime_definitions"]("pldt", runtime)
+    roles = {}
+    for cls in (node for node in stub.body if isinstance(node, ast.ClassDef)):
+        summaries = {}
+        for node in cls.body:
+            if isinstance(node, ast.FunctionDef):
+                # The final declaration is the general arithmetic overload.
+                summaries[node.name] = ast.get_docstring(node).splitlines()[0]
+        roles[cls.name] = summaries
+        for name, summary in summaries.items():
+            if name == "pldt":
+                continue
+            owner = owners[f"{cls.name}.{name}"]
+            target = getattr(owner, name)
+            actual = target.fget.__doc__ if isinstance(target, property) else target.__doc__
+            assert actual and len(actual.splitlines()) == 1
+            if name == "isocalendar":
+                assert actual == "Get the ISO week year, week number, and weekday for each date."
+                assert summary != actual
+            else:
+                assert actual == summary
+    common = set.intersection(*(set(role) for role in roles.values()))
+    assert {name for name in common if not name.startswith("_")
+            and len({role[name] for role in roles.values()}) > 1} == {
+        "isocalendar", "parse", "strptime", "fromseconds", "combine", "fromisoformat", "as_unit",
+    }
+    missing = []
+    tool["check_pldt_docs"](package, stub, owners, missing)
+    assert not missing
+    for method in (runtime.Pldt.isocalendar, runtime.Pldt.__sub__, runtime._ExprNamespace.parse,
+                   runtime._SeriesNamespace, runtime._ExprNamespace):
+        monkeypatch.setattr(method, "__doc__", method.__doc__ + " drift")
+    tool["check_pldt_docs"](package, stub, owners, missing)
+    assert {name for _, name, _ in missing} == {
+        "Pldt.isocalendar", "_SeriesNamespace.isocalendar", "_ExprNamespace.isocalendar",
+        "Pldt.__sub__", "_ExprNamespace.parse", "_SeriesNamespace", "_ExprNamespace",
+    }
+
+
+def test_generator_check_rejects_version_link_drift(tmp_path, monkeypatch, capsys):
+    script = TOOLS / "generate_pldt_stubs.py"
+    generator = runpy.run_path(str(script))
+    main = generator["main"]
+    monkeypatch.setattr(sys, "argv", [str(script), "--check"])
+    assert main() == 0
+    capsys.readouterr()
+
+    original = (PACKAGE / "pldt.pyi").read_bytes()
+    docs_root = generator["DOCS_ROOT"]
+    current_link = f"{docs_root}{generator['DOCS_VERSION']}/".encode("utf-8")
+    stale_link = f"{docs_root}1.0.0/".encode("utf-8")
+    assert current_link in original and current_link != stale_link
+    shutil.copyfile(PACKAGE / "pldt.py", tmp_path / "pldt.py")
+    shutil.copytree(PACKAGE / "_pldt", tmp_path / "_pldt", ignore=shutil.ignore_patterns("__pycache__"))
+    stub = tmp_path / "pldt.pyi"
+    stub.write_bytes(original.replace(current_link, stale_link, 1))
+    monkeypatch.setitem(main.__globals__, "STUB", stub)
+
+    assert main() != 0
+    assert "src/rstimes/pldt.pyi drifted" in capsys.readouterr().err
+
+
+def test_typing_gate_has_no_removable_assertions():
+    tree = ast.parse((TOOLS / "check_typing.py").read_text(encoding="utf-8"))
+    assert not any(isinstance(node, ast.Assert) for node in ast.walk(tree))
+
+
+@pytest.mark.parametrize("mode", ["explicit", "environment"])
+def test_typing_rejects_optimized_execution(tmp_path, mode):
+    script = TOOLS / "check_typing.py"
+    evidence = tmp_path / "evidence"
+    if mode == "explicit":
+        result = run_isolated_python("-O", script, "--evidence-dir", evidence, cwd=tmp_path)
+    else:
+        result = run_env_optimized_python(script, "--evidence-dir", evidence, cwd=tmp_path)
+    assert result.returncode != 0
+    assert "RuntimeError: check_typing requires unoptimized Python" in result.stderr
+    assert not evidence.exists()
+
+    # Use explicit failures in the optimized interpreter, including when bypassing
+    # the entry guard to exercise the diagnostic comparison itself.
+    probe = """
+from pathlib import Path
+import runpy
+import sys
+
+tool = runpy.run_path(sys.argv[1])
+output = Path(sys.argv[2])
+for name, args in [
+    ("main", ()), ("check_native", (output, None)), ("_exceptions", ()),
+    ("_installed", ([], output, {}, "3.15")), ("_full", ([], output, {}, output, "3.15")),
+    ("_run", ([], output, {})),
+]:
+    try:
+        tool[name](*args)
+    except RuntimeError as error:
+        if "requires unoptimized Python" not in str(error):
+            raise
+    else:
+        raise AssertionError(name)
+if output.exists():
+    raise AssertionError("guard wrote evidence")
+
+installed = tool["_installed"]
+installed.__globals__["_require_debug"] = lambda: None
+extra = {"severity": "error", "range": {"start": {"line": 999}}}
+installed.__globals__["_run"] = lambda *args: (0, {"generalDiagnostics": [extra]})
+try:
+    installed([], Path.cwd(), {}, "3.15")
+except AssertionError as error:
+    if "1000" not in str(error):
+        raise
+else:
+    raise AssertionError("unexpected diagnostic accepted")
+
+import ast
+class Carrier:
+    @property
+    def missing(self):
+        return 1
+
+try:
+    tool["_check_native_class"]("Carrier", Carrier, ast.parse("class Carrier: pass").body[0])
+except ValueError as error:
+    if "native properties missing from stub ['missing']" not in str(error):
+        raise
+else:
+    raise AssertionError("missing declaration accepted")
+"""
+    if mode == "explicit":
+        result = run_isolated_python("-O", "-c", probe, script, evidence, cwd=tmp_path)
+    else:
+        result = run_env_optimized_python("-c", probe, script, evidence, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert not evidence.exists()
+    assert not (tmp_path / "typing.json").exists()
+
+
+def test_typing_counts_checked_locations(tmp_path, monkeypatch):
+    import rstimes
+
+    script = TOOLS / "check_typing.py"
+    tool = runpy.run_path(str(script))
+    main = tool["main"]
+    fixtures = dict(tool["FIXTURES"])
+
+    def run(command, output, env):
+        if "--verifytypes" in command:
+            return 0, {"generalDiagnostics": [], "typeCompleteness": {
+                "packageRootDirectory": str(Path(rstimes.__file__).parent),
+                "exportedSymbolCounts": {"withUnknownType": 0, "withAmbiguousType": 0},
+                "completenessScore": 1,
+            }}
+        filename = Path(command[-1]).name
+        lines = fixtures[filename]
+        reasons = {}
+        if filename == "native_boundary_invalid.py":
+            reasons = {7: {"rule": "reportArgumentType", "message": "SupportsIndex"},
+                       8: {"rule": "reportCallIssue", "message": "Expected 1 more positional argument"}}
+        return int(bool(lines)), {"generalDiagnostics": [
+            {"severity": "error", "range": {"start": {"line": line - 1}}, **reasons.get(line, {})} for line in lines
+        ]}
+
+    # Exercise the JSON writer without requiring Node or npm in the release suite.
+    checker = tmp_path / "tools/typing/node_modules/pyright/index.js"
+    checker.parent.mkdir(parents=True)
+    checker.touch()
+    shutil.copytree(ROOT / "tests/typing", tmp_path / "tests/typing")
+    monkeypatch.setitem(main.__globals__, "ROOT", tmp_path)
+    monkeypatch.setitem(main.__globals__, "check_native", lambda *args: {
+        "functions": 0, "classes": {}, "call_sites": 0,
+    })
+    monkeypatch.setitem(main.__globals__, "_run", run)
+    monkeypatch.setattr(shutil, "which", lambda name: name)
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(subprocess, "check_output", lambda *args, **kwargs: tool["NODE_VERSION"])
+    monkeypatch.setattr(sys, "argv", [str(script), "--evidence-dir", str(tmp_path)])
+    main()
+    installed = json.loads((tmp_path / "typing.json").read_text(encoding="utf-8"))["installed"]
+    counts = {row["file"]: len(row["error_lines"]) for row in installed["fixtures"]}
+    assert len(counts) == 18
+    assert installed["negative_locations_by_fixture"] == counts
+    assert installed["negative_locations_total"] == sum(counts.values()) == 79
+    assert {"original_negative_locations", "new_negative_locations", "repair_negative_locations",
+            "configs_construction_negative_locations"}.isdisjoint(installed)
+
+    # A new checked location must change both totals without editing the report.
+    fixtures["range_carrier_invalid.py"].add(99)
+    main()
+    updated = json.loads((tmp_path / "typing.json").read_text(encoding="utf-8"))["installed"]
+    assert updated["negative_locations_total"] == 80
+    assert updated["negative_locations_by_fixture"]["range_carrier_invalid.py"] == 2
+
+
+@pytest.mark.dateutil
+@pytest.mark.polars
+@pytest.mark.pandas
+@pytest.mark.parametrize(
+    ("filename", "origin", "version", "drift"),
+    [
+        ("pydt.py", "https://aresjef.github.io", "1.1.1", True),
+        ("parser.pyi", "https://aresjef.github.io", "1.1.1", True),
+        ("_pldt/namespaces.py", "https://aresjef.github.io", "1.1.1", True),
+        ("_pldt/namespaces.py", "https://AresJef.github.io", "1.1.1", True),
+        ("_pldt/namespaces.py", "http://AresJef.GitHub.IO", "1.1.1", True),
+        ("_pldt/namespaces.py", "", "1.1.1", True),
+        ("_pldt/namespaces.py", "https://AresJef.github.io", None, False),
+        ("_pldt/namespaces.py", "http://AresJef.GitHub.IO", None, False),
+        ("_pldt/namespaces.py", "", None, False),
+        ("_pldt/namespaces.py", "https://example.com", "1.1.1", False),
+        ("_pldt/namespaces.py", "https://github.com/AresJef", "1.1.1", False),
+    ],
+)
+def test_public_docs_detects_version_drift(tmp_path, filename, origin, version, drift):
+    import rstimes
+
+    script = TOOLS / "check_public_docs.py"
+    tool = runpy.run_path(str(script))
+    installed = Path(rstimes.__file__).parent
+    assert tool["version_link_mismatches"](installed) == []
+    package = tmp_path / "rstimes"
+    shutil.copytree(installed, package, ignore=shutil.ignore_patterns("__pycache__"))
+    path = package / filename
+    current = tool["DOCS_VERSION"]
+    prefix = f"{origin}/rsTimes/{version or current}/"
+    text = path.read_text(encoding="utf-8")
+    # Runtime summaries no longer contain guide links. Inject the same target
+    # into the installed copy so shadowed .py files remain covered.
+    text += f"\n# {prefix}guides/example/\n"
+    line = len(text.splitlines())
+    path.write_text(text, encoding="utf-8")
+    expected = []
+    if drift:
+        expected.append({"file": filename, "line": line, "expected": current, "actual": version})
+    assert tool["audit_public_docs"](package, ())["version_link_mismatches"] == expected
+    result = run_isolated_python("-c", """
+import runpy
+import sys
+import rstimes
+
+rstimes.__file__ = sys.argv.pop(1)
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+""", str(package / "__init__.py"), str(script), "--evidence-dir", str(tmp_path), cwd=tmp_path)
+    assert result.returncode == int(drift), result.stderr
+    report = json.loads((tmp_path / "public-docs-audit.json").read_text(encoding="utf-8"))
+    assert report["version_link_mismatches"] == expected
+    assert not report["missing"] and not report["example_failures"]
+
+
+def test_docs_link_boundaries(tmp_path):
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    current = tool["DOCS_VERSION"]
+    (tmp_path / "links.py").write_text(
+        f"/rsTimes/{current}rc1/ [guide](/rsTimes/old/)\n"
+        'href="/rsTimes/older/" https://AresJef.github.io/rstimes/old/\n'
+        "https://example.com/path/rsTimes/old/ //example.com/rsTimes/old/\n"
+        "[英文文档站](https://aresjef.github.io/rsTimes/)、[项目说明](../README.md)\n"
+        "https://evil.example/?next=/rsTimes/1.0.0/a\n"
+        '/rsTimes/1.0.0?foo=1 href="https://AresJef.github.io/rsTimes/1.0.1#sec"\n'
+        "'/rsTimes/1.0.0#sec' /rsTimes/、../README.md\n",
+        encoding="utf-8",
+    )
+    assert tool["version_link_mismatches"](tmp_path) == [
+        {"file": "links.py", "line": line, "expected": current, "actual": version}
+        for line, version in [(1, f"{current}rc1"), (1, "old"), (2, "older"),
+                              (6, "1.0.0"), (6, "1.0.1"), (7, "1.0.0")]
+    ]
+
+
+def test_docs_link_prose_and_nested_targets(tmp_path):
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    current = tool["DOCS_VERSION"]
+    lines = [
+        "https://aresjef.github.io/rsTimes/（详见 ../README.md）",
+        "“https://aresjef.github.io/rsTimes/”和 ../README.md",
+        f"/rsTimes/{current}/、/rsTimes/1.0.0#sec",
+        "[外站](https://example.org/a(b)?next=/rsTimes/1.0.0/a)",
+        "[外站](https://example.org/?filters[]=x&next=/rsTimes/1.0.0/a)",
+        "[外站](https://[::1]/?next=/rsTimes/1.0.0/a)",
+        "[外站](https://example.org/a(b(c))?next=/rsTimes/fake/)（/rsTimes/old）",
+        '“/rsTimes/rc1”，说明：/rsTimes/older、href="/rsTimes/1.0.0"',
+        "https://aresjef.github.io/rsTimes/中文正文。/rsTimes/old；/rsTimes/rc1！",
+    ]
+    (tmp_path / "links.py").write_text("\n".join(lines), encoding="utf-8")
+    assert tool["version_link_mismatches"](tmp_path) == [
+        {"file": "links.py", "line": line, "expected": current, "actual": version}
+        for line, version in [
+            (3, "1.0.0"), (7, "old"), (8, "rc1"), (8, "older"), (8, "1.0.0"),
+            (9, "old"), (9, "rc1"),
+        ]
+    ]
+
+
+def test_expr_guide_filenames_and_ambiguous_headings():
+    tool = runpy.run_path(str(TOOLS / "generate_pldt_stubs.py"))
+    root = tool["LINK_ROOT"]
+    pages = {"pldt": "expressions", "pldt-operations": "expressions-operations",
+             "pldt-timezones": "expressions-timezones-output",
+             "pldt-interop-state": "expressions-timezones-output"}
+    args = ast.parse("def f(ambiguous: _ExprAmbiguous): ...").body[0].args
+    fragments = {"expr-result": "result", "expr-notes": "notes"}
+
+    def links(names, role):
+        return "\n".join(f"{root}{name}.html#reader-{role}-mask" for name in names)
+
+    for label in ("bool", "bool,", "bool, numpy.bool_"):
+        sections = {"Examples": links(pages, "series"),
+                    "Parameters": f"ambiguous : str, {label} or one-dimensional boolean mask\n    Mask."}
+        docs = tool["namespace_doc"](args, "expr", sections, fragments, pages)
+        assert docs["Examples"] == links(pages.values(), "expr")
+        assert docs["Parameters"].splitlines()[0] == (
+            f"ambiguous : str, {label.rstrip(',')}, one-dimensional boolean mask or polars.Expr"
+        )
+    for invalid in ({}, {"": "expressions"}, {"pldt": ""}, {"pldt": "../escape"},
+                    {"pldt.foo": "expressions"}, {"pldt": "expressions"}):
+        with pytest.raises(ValueError):
+            tool["namespace_doc"](args, "expr", sections, fragments, invalid)
+
+
+def test_pldt_stub_check_preserves_bytes(tmp_path):
+    stub = PACKAGE / "pldt.pyi"
+    before = stub.read_bytes()
+    run_isolated_python(TOOLS / "generate_pldt_stubs.py", "--check", cwd=tmp_path, check=True)
+    assert stub.read_bytes() == before

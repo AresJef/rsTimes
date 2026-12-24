@@ -4,6 +4,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt,Pydt
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize('target',[1,np.int64(1),1.0,np.float32(1),[1],(1,),iter([1]),np.array([1]),pd.Series([1]),pd.Index([1]),pd.array([1],dtype='Int64')])
 def test_numeric_targets_always_mean_seconds(target):
     result=Pddt([np.datetime64(2,'s')]).diff(target,'s')

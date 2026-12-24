@@ -11,6 +11,8 @@ import pytest
 from rstimes import Configs, Pydt, parse, parse_str, parse_to_epoch
 import rstimes.parser as parser_module
 
+pytestmark = pytest.mark.core
+
 
 ENTRIES = (parse_str, parse, parse_to_epoch, Pydt.parse)
 

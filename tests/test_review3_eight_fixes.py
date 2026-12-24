@@ -13,6 +13,8 @@ import pytest
 from rstimes import Configs, Pydt, parse, parse_str, parse_to_epoch
 from rstimes_test_support.subproc import run_isolated_python
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("operation,expected", [
     (operator.eq, False), (operator.ne, True), (operator.lt, True),

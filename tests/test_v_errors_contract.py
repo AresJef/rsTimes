@@ -7,6 +7,8 @@ import rstimes
 from rstimes import Configs, Delta, Pydt, parse, parse_str
 from rstimes.errors import RstimesError, ParseError, ConfigError
 
+pytestmark = pytest.mark.core
+
 
 def test_three_domain_classes_have_unambiguous_bases():
     from rstimes import errors

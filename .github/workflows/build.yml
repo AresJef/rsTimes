@@ -62,8 +62,8 @@ jobs:
           rustc --version
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked --lib
-          cargo test --workspace --release --locked --lib
+          python -I -B -S tools/verify_rust_tests.py --workspace --locked --lib
+          python -I -B -S tools/verify_rust_tests.py --workspace --release --locked --lib
       - name: Verify shared crate isolation and generated Polars stubs
         run: |
           core_tree=$(cargo tree -p rstimes-core --locked --target all --prefix none)

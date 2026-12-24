@@ -5,6 +5,8 @@ import pytest
 
 from rstimes import Configs, parse_str
 
+pytestmark = pytest.mark.dateutil
+
 
 @pytest.mark.parametrize("flag", [0, 1, None, [], object()])
 def test_order_flags_do_not_apply_generic_truth_conversion(flag):

@@ -6,6 +6,8 @@ import pandas as pd
 import pytest
 from rstimes import Pddt, Pydt
 
+pytestmark = pytest.mark.pandas
+
 
 def test_strict_replace_and_convenient_month_end_are_distinct():
     x=Pddt(["2024-01-31 12:34:56.123456789",None])

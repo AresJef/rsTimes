@@ -4,6 +4,8 @@ import importlib
 import inspect
 import pytest
 
+pytestmark = pytest.mark.core
+
 
 def functions():
     m=importlib.import_module("rstimes.parser")

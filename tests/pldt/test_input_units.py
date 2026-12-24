@@ -9,6 +9,8 @@ import pytest
 
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 def ticks(value):
     return value.to_physical().to_list()
@@ -63,6 +65,7 @@ def test_wide_unsigned_owned_ticks_do_not_alias_numpy_input():
     assert (copied.name, ticks(copied)) == ("event", [1, 2, 2**63 - 1])
 
 
+@pytest.mark.arrow
 @pytest.mark.parametrize("dtype,type_code", [
     (pl.Int8, "b"), (pl.Int16, "h"), (pl.Int32, "i"), (pl.UInt64, "Q"),
 ])

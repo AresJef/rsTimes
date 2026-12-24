@@ -5,6 +5,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt,Pydt
 
+pytestmark = pytest.mark.pandas
+
+
 _FACTS=['isoyear','isoweek','isoweekday','days_in_year','days_bf_year','days_in_quarter','days_bf_quarter','day_of_quarter','days_bf_month','day_of_month','millisecond','is_long_year']
 @pytest.mark.parametrize('method',_FACTS)
 @pytest.mark.parametrize('text',['2024-02-29 12:34:56.123456','2021-01-01','2020-12-31'])

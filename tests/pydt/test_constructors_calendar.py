@@ -6,6 +6,9 @@ import pytest
 from rstimes import Pydt,Configs
 from cytimes import Pydt as Official
 
+pytestmark = pytest.mark.oracle
+
+
 @pytest.mark.parametrize('factory,args,expected',[
  ('fromordinal',(738886,),datetime(2024,1,1)),
  ('fromseconds',(-.000001,),datetime(1969,12,31,23,59,59,999999)),

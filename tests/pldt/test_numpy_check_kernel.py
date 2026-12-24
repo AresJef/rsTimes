@@ -6,6 +6,8 @@ import pytest
 
 from rstimes._native import _pldt_check_numpy
 
+pytestmark = pytest.mark.polars
+
 
 LINEAR_UNITS = [(2, 604_800_000_000_000), (4, 86_400_000_000_000),
                 (5, 3_600_000_000_000), (6, 60_000_000_000),

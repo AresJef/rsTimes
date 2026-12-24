@@ -9,7 +9,11 @@ import pandas as pd
 import pytest
 from rstimes import Pddt
 
-pytestmark = pytest.mark.skipif(find_spec("cytimes") is None, reason="official comparison requires cytimes")
+pytestmark = [
+    pytest.mark.oracle,
+    pytest.mark.pandas,
+    pytest.mark.skipif(find_spec("cytimes") is None, reason="official comparison requires cytimes"),
+]
 
 CASES=[
  ('to_curr_year',(),{'month':'Feb','day':31}),('to_prev_year',(),{}),('to_next_year',(),{}),

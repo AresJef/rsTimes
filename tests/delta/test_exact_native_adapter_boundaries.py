@@ -7,6 +7,8 @@ import pytest
 
 from rstimes import Delta
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize(
     "start,changes,target",

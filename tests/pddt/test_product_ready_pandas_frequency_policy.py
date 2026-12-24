@@ -7,6 +7,8 @@ import pandas as pd
 import pytest
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("mode", ("plain","passive","display"))
 @pytest.mark.parametrize("operation", ("range","round","ceil","floor"))

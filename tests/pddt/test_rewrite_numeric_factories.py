@@ -7,6 +7,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
+
 if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes

@@ -10,6 +10,9 @@ import pytest
 
 from rstimes import Delta, Pydt
 
+pytestmark = pytest.mark.core
+
+
 NS_DAY = 86_400_000_000_000
 
 

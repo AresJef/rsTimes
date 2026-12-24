@@ -8,6 +8,8 @@ import pytest
 from rstimes import Pydt
 from rstimes_test_support.subproc import run_isolated_python
 
+pytestmark = pytest.mark.core
+
 
 def test_all_preexisting_locale_names_match_frozen_supported_values():
     reference = json.loads((Path(__file__).parent / "data/localization-baseline-final07.json").read_text(encoding='utf-8'))
@@ -76,4 +78,3 @@ assert not any(name == "babel" or name.startswith("babel.") for name in sys.modu
 '''
     result = run_isolated_python("-c", code, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr
-

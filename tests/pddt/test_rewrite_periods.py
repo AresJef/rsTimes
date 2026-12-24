@@ -5,6 +5,8 @@ import pandas as pd
 import pytest
 from rstimes import Pddt,Pydt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("unit",["Y","Q","M","W","January","February"])
 @pytest.mark.parametrize("which",["first","last"])

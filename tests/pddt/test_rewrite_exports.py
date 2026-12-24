@@ -7,6 +7,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt,Pydt
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize('unit,scale',[('s',10**9),('ms',10**6),('us',1000),('ns',1)])
 def test_seconds_are_single_rounded_from_complete_integer_coordinates(unit,scale):
     r=random.Random(72)

@@ -4,6 +4,9 @@ import pytest
 from rstimes import Configs, Pydt, parse, parse_str, parse_to_epoch
 from rstimes.errors import ParseError
 
+pytestmark = pytest.mark.core
+
+
 ENTRIES=[parse_str,parse,Pydt.parse,parse_to_epoch]
 
 

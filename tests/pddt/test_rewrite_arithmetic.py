@@ -6,6 +6,8 @@ import pandas as pd
 import pytest
 from rstimes import Pddt,Delta
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("duration",[timedelta(days=1),pd.Timedelta(days=1),np.timedelta64(24,"h")])
 def test_fixed_elapsed_and_calendar_days_differ_at_dst(duration):

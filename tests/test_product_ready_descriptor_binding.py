@@ -8,8 +8,13 @@ import pytest
 
 from rstimes import Delta
 
+pytestmark = pytest.mark.core
 
-@pytest.mark.parametrize('host', ['pddt', 'pldt'])
+
+@pytest.mark.parametrize("host", [
+    pytest.param("pddt", marks=pytest.mark.pandas),
+    pytest.param("pldt", marks=pytest.mark.polars),
+])
 def test_selected_descriptor_is_owned_until_after_its_returned_callable(host):
     if host == 'pddt':
         pytest.importorskip('pandas')

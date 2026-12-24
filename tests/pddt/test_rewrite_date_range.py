@@ -10,6 +10,9 @@ from _fixed_pandas3 import date_range as fixed_date_range
 import pytest
 from rstimes import Pddt, Configs
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize("value", ["", "0", "1"])
 def test_frozen_ranges_reject_recording(value, monkeypatch):
     fixture = Path(__file__).with_name("_fixed_pandas3.py")

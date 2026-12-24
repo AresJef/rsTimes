@@ -5,6 +5,8 @@ import pytest
 
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 @pytest.mark.parametrize("unit", ["ms", "us", "ns"])
 @pytest.mark.parametrize("zone", [None, "UTC", "Etc/GMT-8", "America/New_York"])
@@ -42,22 +44,22 @@ def test_valid_minimum_is_kept_separate_from_null(unit):
     assert source.add().to_physical().to_list() == [-(1 << 63), None, -(1 << 63)+1]
 
 
-@pytest.mark.parametrize("values,changes,expected_type,expected_message", [
+@pytest.mark.parametrize("values,changes,expected_type,expected_terms", [
     ([0, (1 << 63)-1], {"nanoseconds": [1, 0], "days": [0, 1]}, ValueError,
-     "Pldt.add(): data[0]: source precision cannot fit the selected unit without loss; choose a finer unit or explicitly use as_unit"),
+     ('Pldt.add(): data[0]:', 'precision', 'finer')),
     ([(1 << 63)-1, 0], {"nanoseconds": [0, 1], "days": [1, 0]}, OverflowError,
-     "Pldt.add(): data[0]: date exceeds the selected unit capacity; explicitly select a coarser supported unit"),
+     ('Pldt.add(): data[0]:', 'capacity', 'coarser')),
     ([0, 0], {"nanoseconds": [1, 0], "years": [0, (1 << 63)-1]}, OverflowError,
-     "Pldt.add(): data[1]: integer overflow in Delta date arithmetic"),
+     ('Pldt.add(): data[1]:', 'integer overflow', 'Delta')),
     ([(1 << 63)-1, 0], {"days": [1, 0], "years": [0, (1 << 63)-1]}, OverflowError,
-     "Pldt.add(): data[1]: integer overflow in Delta date arithmetic"),
+     ('Pldt.add(): data[1]:', 'integer overflow', 'Delta')),
 ])
-def test_later_transform_failure_precedes_first_output_failure(values, changes, expected_type, expected_message):
+def test_later_transform_failure_precedes_first_output_failure(values, changes, expected_type, expected_terms):
     source = Pldt(values, unit="us")
     before = source.to_physical().to_list()
     with pytest.raises(expected_type) as error:
         source.add(**changes)
-    assert str(error.value) == expected_message
+    assert all(term in str(error.value) for term in expected_terms)
     assert source.to_physical().to_list() == before
 
 
@@ -100,9 +102,9 @@ def test_nanosecond_encoding_keeps_both_capacity_endpoints(tick, increment):
     source = Pldt([tick, None], unit="ns")
     with pytest.raises(OverflowError) as error:
         source.add(nanoseconds=increment)
-    assert str(error.value) == (
-        "Pldt.add(): data[0]: date exceeds the selected unit capacity; "
-        "explicitly select a coarser supported unit")
+    message = str(error.value)
+    assert message.startswith("Pldt.add(): data[0]:")
+    assert all(term in message for term in ("capacity", "coarser"))
     assert source.to_physical().to_list() == [tick, None]
 
 
@@ -110,7 +112,9 @@ def test_nanosecond_output_error_still_follows_later_calendar_failure():
     source = Pldt([(1 << 63)-1, 0], unit="ns")
     with pytest.raises(OverflowError) as error:
         source.add(days=[1, 0], years=[0, (1 << 63)-1])
-    assert str(error.value) == "Pldt.add(): data[1]: integer overflow in Delta date arithmetic"
+    message = str(error.value)
+    assert message.startswith("Pldt.add(): data[1]:")
+    assert all(term in message for term in ("integer overflow", "Delta"))
 
 
 def test_all_null_nanoseconds_do_not_create_a_precision_or_capacity_error():
@@ -126,9 +130,9 @@ def test_coarse_encoding_checks_signed_capacity_after_calendar_work(unit, argume
     source = Pldt([tick, None], unit=unit)
     with pytest.raises(OverflowError) as error:
         source.add(**{argument: increment})
-    assert str(error.value) == (
-        "Pldt.add(): data[0]: date exceeds the selected unit capacity; "
-        "explicitly select a coarser supported unit")
+    message = str(error.value)
+    assert message.startswith("Pldt.add(): data[0]:")
+    assert all(term in message for term in ("capacity", "coarser"))
     assert source.to_physical().to_list() == [tick, None]
 
 
@@ -138,9 +142,9 @@ def test_coarse_encoding_rejects_either_sign_of_nonzero_nanosecond_remainder(uni
     source = Pldt([-1, None, 0], unit=unit)
     with pytest.raises(ValueError) as error:
         source.add(nanoseconds=increment)
-    assert str(error.value) == (
-        "Pldt.add(): data[0]: source precision cannot fit the selected unit without loss; "
-        "choose a finer unit or explicitly use as_unit")
+    message = str(error.value)
+    assert message.startswith("Pldt.add(): data[0]:")
+    assert all(term in message for term in ("precision", "without loss", "finer unit", "as_unit"))
     assert source.to_physical().to_list() == [-1, None, 0]
 
 

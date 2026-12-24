@@ -89,7 +89,7 @@ def test_free_threaded_interpreters_keep_actual_abi_and_dependency_floor():
 def test_dependency_policy_matches_approved_platform_boundaries():
     from rstimes._core.optional import _minimum_dependency_version
 
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert project["dependencies"] == [
         "numpy>=2.5.3", "packaging>=22.0", "tzdata>=2026.5; sys_platform == 'win32'",
     ]
@@ -103,7 +103,7 @@ def test_dependency_policy_matches_approved_platform_boundaries():
 def test_dependency_policy_rejects_a_unix_intel_only_conflict():
     from rstimes._core.optional import _minimum_dependency_version
 
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     requirements = manifest.declared_requirements(project)
     conflict = Requirement('pandas>=9.9; extra == "pandas" and platform_machine == "x86_64"')
     unix_intel = {"macos-x86_64", "linux-x86_64", "linux-musl-x86_64"}
@@ -176,7 +176,7 @@ def test_normalized_markers_are_compared_by_meaning_and_not_text():
 
 @pytest.mark.parametrize("machine,should_reject", [("aarch64", True), ("arm64", False)])
 def test_release_checker_uses_linux_arm64_marker_spelling(machine, should_reject):
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     metadata = Message()
     for extra in project["optional-dependencies"]:
         metadata["Provides-Extra"] = extra
@@ -297,11 +297,11 @@ def test_internal_runtime_fingerprint(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
 
     def fingerprint(values):
-        output.write_text("")
+        output.write_text("", encoding="utf-8")
         for name, value in values.items():
             monkeypatch.setenv(name, value)
         exec(code, {})
-        line = output.read_text().strip()
+        line = output.read_text(encoding="utf-8").strip()
         assert re.fullmatch("sha256=[a-f0-9]{64}", line)
         return line
 
@@ -350,3 +350,6 @@ def test_internal_runtime_fingerprint(tmp_path, monkeypatch):
             "manylinux": "matrix.platform.manylinux", "container": "matrix.platform.container",
             "interpreter": "runner.os == 'Linux' && matrix.python.linux_interpreter || steps.python.outputs.python-path",
         }
+
+
+pytestmark = pytest.mark.core

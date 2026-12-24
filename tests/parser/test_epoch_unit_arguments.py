@@ -7,6 +7,8 @@ import pytest
 
 from rstimes import parse_to_epoch
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize("unit,expected", [
     ("s", 0), ("ms", 123), ("us", 123456), ("ns", 123456789),

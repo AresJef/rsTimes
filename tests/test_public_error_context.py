@@ -5,6 +5,8 @@ import pytest
 
 from rstimes import Configs, Delta, Pydt, parse, parse_to_epoch, parse_str
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize("call, category, entry, field", [
     (lambda: Delta(days="one"), TypeError, "Delta()", "days"),

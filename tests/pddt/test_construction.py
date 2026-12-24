@@ -7,6 +7,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt, Configs
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.skipif(not pd.__version__.startswith("3."), reason="default resolution reference requires pandas 3")
 @pytest.mark.parametrize('data',[
  [],[None,None],[pd.NaT],['2024-01-02'],['2024-01-02 12:34:56.123456'],

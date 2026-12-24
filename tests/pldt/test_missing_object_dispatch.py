@@ -5,6 +5,8 @@ import pytest
 from rstimes import Pldt
 from rstimes.errors import ParseError
 
+pytestmark = pytest.mark.polars
+
 
 @pytest.mark.parametrize("unit", ["ms", "us", "ns"])
 def test_missing_object_rows_do_not_read_an_irrelevant_default(unit):
@@ -110,6 +112,8 @@ def test_concurrent_list_replacements_keep_current_scalar_type():
 
 
 @pytest.mark.parametrize("mode", ["mixed", "iterator", "race"])
+# Force a source edit at the callback boundary without timing assumptions.
+@pytest.mark.narrow_probe
 def test_default_date_is_frozen_but_text_rules_follow_callbacks(mode):
     import sys
     from datetime import datetime, timedelta, timezone
@@ -180,6 +184,8 @@ def test_default_date_is_frozen_but_text_rules_follow_callbacks(mode):
     ]
 
 
+# Force a source edit at the callback boundary without timing assumptions.
+@pytest.mark.narrow_probe
 def test_live_list_downgrade_keeps_prepared_default_and_refreshes_rules():
     import sys
     from datetime import datetime, timedelta, timezone

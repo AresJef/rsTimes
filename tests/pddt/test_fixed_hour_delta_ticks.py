@@ -7,6 +7,8 @@ import pytest
 
 from rstimes import Delta, Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("unit,fraction", [("s", ""), ("ms", ".123"), ("us", ".123456"), ("ns", ".123456789")])
 @pytest.mark.parametrize("zone", [None, timezone.utc, timezone(timedelta(hours=8)), timezone(timedelta(seconds=1, microseconds=500000))])

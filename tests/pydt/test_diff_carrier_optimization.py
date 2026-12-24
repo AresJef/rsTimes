@@ -5,6 +5,8 @@ import pytest
 
 from rstimes import Pydt
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize('zone', [None, timezone.utc, timezone(timedelta(hours=5, minutes=30))])
 @pytest.mark.parametrize('unit,expected', [('D', 6), ('M', 0), ('us', 522000000001)])

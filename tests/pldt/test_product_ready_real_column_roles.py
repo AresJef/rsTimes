@@ -7,6 +7,8 @@ import polars as pl
 import pytest
 from rstimes import Delta, Pldt
 
+pytestmark = pytest.mark.polars
+
 
 DAY = 86_400_000_000
 DATES = [datetime(2024, 1, 1), datetime(2024, 1, 2)]

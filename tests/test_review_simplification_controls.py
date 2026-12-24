@@ -6,6 +6,8 @@ import pytest
 
 from rstimes import Delta, Pydt, parse_str
 
+pytestmark = pytest.mark.core
+
 
 def test_delta_restores_private_slots_even_when_setter_modifies_incoming_state():
     payload = []
@@ -64,6 +66,7 @@ def test_real_default_date_still_supplies_missing_prefix(base, strict):
         assert parse_str("12:34:56", default=value, strict=strict) == datetime(1970, 1, 1, 12, 34, 56)
 
 
+@pytest.mark.pandas
 def test_pddt_calendar_precheck_still_sees_values_hidden_by_empty_or_missing_rows():
     pytest.importorskip("pandas")
     from rstimes import Pddt
@@ -77,6 +80,8 @@ def test_pddt_calendar_precheck_still_sees_values_hidden_by_empty_or_missing_row
     ]
 
 
+@pytest.mark.pandas
+@pytest.mark.polars
 @pytest.mark.parametrize("with_values", (False, True))
 @pytest.mark.parametrize("name", (None, "", "override"))
 @pytest.mark.parametrize("timezone", (None, "America/New_York", "UTC"))

@@ -5,6 +5,9 @@ from datetime import datetime, timedelta, tzinfo
 import pytest
 from rstimes import Pddt, errors
 
+pytestmark = pytest.mark.pandas
+
+
 ENTRIES = ("year","is_dst","utcoffset_seconds","timedf","isoformat",
            "normalize","round","fsp","snap")
 

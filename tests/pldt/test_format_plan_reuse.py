@@ -8,6 +8,8 @@ import pytest
 
 from rstimes import Pldt, Pydt, _native
 
+pytestmark = pytest.mark.polars
+
 
 @pytest.mark.parametrize('prefix', ['', '日期🌏', 'x' * 512])
 def test_same_format_with_distinct_dates_and_after_eviction(prefix):

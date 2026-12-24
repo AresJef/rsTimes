@@ -8,6 +8,8 @@ import pytest
 from rstimes import Pldt, _native
 from rstimes._pldt.tz import prepare_timezone
 
+pytestmark = pytest.mark.polars
+
 
 def us(text):
     return int(np.datetime64(text, "us").astype(np.int64))

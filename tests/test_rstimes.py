@@ -5,6 +5,9 @@ import pytest
 
 from rstimes import from_unix_ms, to_unix_ms
 
+pytestmark = pytest.mark.core
+
+
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 MIN_MS = -62_135_596_800_000
 MAX_MS = 253_402_300_799_999

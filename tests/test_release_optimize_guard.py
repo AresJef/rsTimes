@@ -9,6 +9,8 @@ from textwrap import dedent
 
 import pytest
 
+pytestmark = [pytest.mark.core, pytest.mark.heavy]
+
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 ENTRY_POINTS = {

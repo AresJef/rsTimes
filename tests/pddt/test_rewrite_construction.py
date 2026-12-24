@@ -9,6 +9,8 @@ import pytest
 
 from rstimes import Configs, Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("make", [list, tuple, deque, iter,
     lambda x:np.array(x,dtype=object),lambda x:pd.Series(x),

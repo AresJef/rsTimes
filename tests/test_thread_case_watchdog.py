@@ -11,6 +11,8 @@ import pytest
 from rstimes_test_support import watchdog
 from rstimes_test_support.watchdog import run_case
 
+pytestmark = [pytest.mark.core, pytest.mark.heavy]
+
 
 CASES = Path(__file__).with_name("_thread_watchdog_cases.py")
 

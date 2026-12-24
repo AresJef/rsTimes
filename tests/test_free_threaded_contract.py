@@ -19,7 +19,11 @@ from rstimes import Configs, Delta, Pydt, parse_str
 from rstimes_test_support.subproc import run_isolated_python
 from rstimes_test_support.watchdog import bounded_case, stage
 
+pytestmark = [pytest.mark.core, pytest.mark.free_threaded]
 
+
+@pytest.mark.pandas
+@pytest.mark.polars
 @pytest.mark.skipif(not sysconfig.get_config_var("Py_GIL_DISABLED"),
                     reason="requires a free-threaded CPython build")
 def test_complete_import_and_work_keep_unforced_gil_disabled():
@@ -81,6 +85,7 @@ def test_native_reports_its_actual_compiled_threading_abi():
     assert native._free_threaded_build() is bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
 
 
+@pytest.mark.heavy
 @pytest.mark.parametrize("workers", [1, 2, 4])
 @bounded_case
 def test_shared_cold_delta_hash_repr_and_state_are_consistent(workers):
@@ -104,6 +109,7 @@ def test_shared_cold_delta_hash_repr_and_state_are_consistent(workers):
         assert all(pool.map(lambda _: read(), range(workers)))
 
 
+@pytest.mark.heavy
 @pytest.mark.parametrize("workers", [1, 2, 4])
 @bounded_case
 def test_shared_configs_first_display_and_parse_are_read_only(workers):
@@ -125,6 +131,7 @@ def test_shared_configs_first_display_and_parse_are_read_only(workers):
         assert all(pool.map(lambda _: read(), range(workers)))
 
 
+@pytest.mark.heavy
 @bounded_case
 def test_parser_does_not_retain_a_configs_borrow_across_constructor_callback():
     """A real target-class callback may inspect the shared configuration again."""
@@ -143,6 +150,7 @@ def test_parser_does_not_retain_a_configs_borrow_across_constructor_callback():
     assert visits == [10]
 
 
+@pytest.mark.heavy
 @bounded_case
 def test_configs_numeric_callback_can_reenter_the_same_instance():
     """An edit admission flag must not become a lock around user callbacks."""
@@ -159,6 +167,7 @@ def test_configs_numeric_callback_can_reenter_the_same_instance():
     assert cfg.weekday["workday"] == 2
 
 
+@pytest.mark.heavy
 @bounded_case
 def test_different_configs_instances_can_edit_in_overlapping_callbacks():
     """Per-instance business admission cannot serialize independent objects."""
@@ -179,6 +188,7 @@ def test_different_configs_instances_can_edit_in_overlapping_callbacks():
         assert list(pool.map(edit, configs)) == [datetime(2024, 10, 7)] * 2
 
 
+@pytest.mark.heavy
 @pytest.mark.skipif(not sysconfig.get_config_var("Py_GIL_DISABLED"),
                     reason="edit admission is specific to free-threaded builds")
 @bounded_case
@@ -227,6 +237,7 @@ def test_configs_overlapping_edit_reports_conflict_before_a_second_conversion():
     assert cfg.month["harvest"] == 10
 
 
+@pytest.mark.heavy
 @pytest.mark.parametrize("descriptor", [False, True])
 @bounded_case
 def test_delta_special_method_reads_the_actual_mro_without_metaclass_hooks(descriptor):
@@ -259,6 +270,7 @@ def test_delta_special_method_reads_the_actual_mro_without_metaclass_hooks(descr
     assert visits == [other]
 
 
+@pytest.mark.heavy
 @bounded_case
 def test_two_constructor_callbacks_can_overlap_and_read_the_shared_configs():
     """No library-wide lock or mutable Configs borrow may enclose a callback."""
@@ -281,6 +293,9 @@ def test_two_constructor_callbacks_can_overlap_and_read_the_shared_configs():
     assert all(type(value) is Date and value == datetime(2024, 10, 7) for value in result)
 
 
+@pytest.mark.pandas
+@pytest.mark.polars
+@pytest.mark.heavy
 @pytest.mark.parametrize("workers", [1, 2, 4])
 @bounded_case(optional_modules=("pandas", "polars"))
 def test_stable_shared_date_columns_and_expression_execute_independently(workers):
@@ -323,6 +338,9 @@ def test_stable_shared_date_columns_and_expression_execute_independently(workers
         assert all(pool.map(calculate, range(workers)))
 
 
+@pytest.mark.pandas
+@pytest.mark.polars
+@pytest.mark.heavy
 @pytest.mark.parametrize("workers", [2, 4])
 @bounded_case(optional_modules=("pandas", "polars"))
 def test_shared_region_conversion_keeps_both_dst_instants_and_nanoseconds(workers):
@@ -362,6 +380,8 @@ def test_shared_region_conversion_keeps_both_dst_instants_and_nanoseconds(worker
         assert all(pool.map(convert, range(workers)))
 
 
+@pytest.mark.polars
+@pytest.mark.heavy
 @pytest.mark.parametrize("workers", [2, 4])
 @bounded_case(optional_modules=("polars",))
 def test_shared_cold_zone_provenance_keeps_real_rules_and_gil_state(workers):

@@ -9,6 +9,9 @@ import pytest
 from rstimes import Pydt,Delta
 from cytimes import Pydt as Official
 
+pytestmark = pytest.mark.oracle
+
+
 @pytest.mark.parametrize('amount',[{'years':1,'months':2,'days':3},{'months':-13,'hours':-25,'microseconds':-1},{'quarters':3,'weeks':2,'minutes':70},{'days':1.9},{'years':0}])
 @pytest.mark.parametrize('method',['add','sub'])
 def test_relative_arithmetic_equal_official(amount,method):

@@ -10,6 +10,8 @@ import pytest
 from rstimes import Pldt,Delta
 from rstimes import _native
 
+pytestmark = pytest.mark.polars
+
 
 def ticks(value):return value.to_physical().to_list()
 def tick(text,unit="ns"):return int(np.datetime64(text,unit).astype(np.int64))

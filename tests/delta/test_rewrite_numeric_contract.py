@@ -9,6 +9,8 @@ import pytest
 
 from rstimes import Delta
 
+pytestmark = pytest.mark.dateutil
+
 
 @pytest.mark.parametrize("field", ["years", "quarters", "months"])
 @pytest.mark.parametrize("value", [1.0, np.float32(1.0), "1", Decimal(1)])

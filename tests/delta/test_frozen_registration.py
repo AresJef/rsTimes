@@ -12,6 +12,8 @@ import pytest
 from rstimes import Delta
 from rstimes_test_support.subproc import run_isolated_python
 
+pytestmark = pytest.mark.core
+
 
 def test_delta_class_is_frozen():
     assert Delta.__flags__ & 256  # Py_TPFLAGS_IMMUTABLETYPE
@@ -199,6 +201,8 @@ def test_pep590_empty_names_and_offset():
         assert reference() is None
 
 
+@pytest.mark.heavy
+@pytest.mark.free_threaded
 @pytest.mark.skipif(not bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
                     reason="concurrent constructor frames require a free-threaded ABI")
 def test_concurrent_constructor_frames():

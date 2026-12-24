@@ -4,6 +4,8 @@ from datetime import datetime, timedelta
 import pytest
 from rstimes import Delta, Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 DATES = [datetime(2024, 1, 1), datetime(2024, 1, 2)]
 DAY = 86_400_000_000

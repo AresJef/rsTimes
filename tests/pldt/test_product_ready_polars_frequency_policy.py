@@ -5,6 +5,8 @@ import polars as pl
 import pytest
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 @pytest.mark.parametrize("operation", ("range","round","ceil","floor"))
 @pytest.mark.parametrize("mode", ("plain","passive","display"))

@@ -6,6 +6,9 @@ import numpy as np
 import polars as pl
 import pytest
 
+pytestmark = [pytest.mark.polars, pytest.mark.pandas]
+
+
 pd = pytest.importorskip("pandas", reason="pandas source unit integration requires optional pandas")
 from rstimes import Pldt
 from rstimes_test_support.pldt_fixtures import file_zone, PassiveZone

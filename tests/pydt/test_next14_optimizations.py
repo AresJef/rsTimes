@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 from rstimes import Pydt
 
+pytestmark = pytest.mark.core
+
 
 def test_short_day_shifts_match_the_standard_calendar_at_month_and_year_edges():
     for year in (1, 1900, 2000, 2024, 9999):

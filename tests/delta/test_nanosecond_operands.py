@@ -9,6 +9,9 @@ import pytest
 from rstimes import Delta
 from rstimes_test_support.subproc import run_isolated_python
 
+pytestmark = pytest.mark.core
+
+
 DAY = 86_400_000_000_000
 SCALES = {"Y":31_556_952_000_000_000,"M":2_629_746_000_000_000,
           "W":604_800_000_000_000,"D":DAY,"h":3_600_000_000_000,
@@ -103,6 +106,7 @@ def test_numpy_nat_does_not_erase_into_a_generic_missing_operand(kind):
             operation()
 
 
+@pytest.mark.pandas
 def test_timestamp_absolute_and_relative_fraction_use_one_exact_clock():
     pd=pytest.importorskip("pandas")
     source=pd.Timestamp("2024-01-01 00:00:00.123456789")
@@ -119,6 +123,7 @@ def test_timestamp_absolute_and_relative_fraction_use_one_exact_clock():
     assert source-Delta(nanoseconds=789) == pd.Timestamp("2024-01-01 00:00:00.123456000")
 
 
+@pytest.mark.pandas
 @pytest.mark.parametrize("ns", [1,500,999,1500,-1,-1500])
 def test_pandas_duration_four_directions_keep_true_ticks(ns):
     pd=pytest.importorskip("pandas")
@@ -131,6 +136,7 @@ def test_pandas_duration_four_directions_keep_true_ticks(ns):
     assert fixed_ns(delta.apply_many([source])[0]) == ns+1
 
 
+@pytest.mark.pandas
 def test_timestamp_anchor_rounds_actual_span_after_exact_target():
     pd=pytest.importorskip("pandas")
     source=pd.Timestamp("2024-01-01 00:00:00.000001")
@@ -138,6 +144,7 @@ def test_timestamp_anchor_rounds_actual_span_after_exact_target():
     assert Delta(nanoseconds=1500).to_timedelta(source)==timedelta(microseconds=2)
 
 
+@pytest.mark.pandas
 @pytest.mark.parametrize("year", [-10000,0,12024,100000])
 def test_coarse_wide_timestamp_does_not_force_ns_to_preserve_zero(year):
     pd=pytest.importorskip("pandas")
@@ -284,4 +291,3 @@ def test_exact_us_numpy_exit_preserves_absolute_calendar_and_weekday_order(unit)
     assert source + delta == forward
     assert source - delta == backward
     assert delta.apply_many([source]) == [forward]
-

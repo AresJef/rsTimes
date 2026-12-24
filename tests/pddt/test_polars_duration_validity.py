@@ -2,6 +2,9 @@
 import numpy as np
 import pytest
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
+
 pl = pytest.importorskip("polars")
 pytest.importorskip("pandas")
 from rstimes import Pddt

@@ -10,6 +10,8 @@ import pytest
 from rstimes import Configs, Pddt, Pldt, Pydt, _native, parse_str, parse_to_epoch
 from rstimes.errors import ParseError
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
 
 @pytest.mark.parametrize("date", ["1970-01-01", "2500-01-01"])
 @pytest.mark.parametrize("seconds", ["39", "40", "40.123456", "41"])

@@ -5,6 +5,9 @@ from cytimes.parser import parse as original_parse
 from rstimes.parser import parse_str as parse
 from rstimes_test_support.parser_oracle import load_cases, outcomes_equal
 
+pytestmark = pytest.mark.oracle
+
+
 cases = load_cases()
 
 
@@ -96,6 +99,3 @@ def test_base_configuration_type_is_immutable():
     for cls in (OriginalConfigs, Configs):
         with pytest.raises(TypeError, match="immutable type"):
             cls.add_month = cls.add_month
-
-
-

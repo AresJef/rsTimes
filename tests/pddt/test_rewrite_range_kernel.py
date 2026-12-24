@@ -7,6 +7,8 @@ import pytest
 from rstimes._pddt.range import frequency
 from rstimes._native import _pddt_range_sequence,_pddt_policies
 
+pytestmark = pytest.mark.pandas
+
 
 def coordinate(value):
     return None if value is None else int(np.datetime64(value,"ns").view("i8"))

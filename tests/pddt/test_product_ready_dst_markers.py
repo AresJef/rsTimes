@@ -7,6 +7,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt, Pydt
 
+pytestmark = pytest.mark.pandas
+
+
 DAY_NS = 86400 * 10**9
 
 

@@ -10,6 +10,8 @@ import pytest
 from rstimes import Configs
 import rstimes._native as native
 
+pytestmark = pytest.mark.polars
+
 
 def expression(source=None, *, unit="us", **options):
     context = native._pldt_prepare_text(**options)

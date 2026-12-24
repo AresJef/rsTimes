@@ -5,6 +5,9 @@ import pytest
 from cytimes import Pydt as Original
 from rstimes import Pydt
 
+pytestmark = pytest.mark.oracle
+
+
 @pytest.mark.parametrize('name', ['is_first_of', 'is_last_of', 'is_start_of', 'is_end_of'])
 @pytest.mark.parametrize('unit', [None, '', 'invalid', 'Y', 'Q', 'M', 'W', 'D', 'h', 'min', 's', 'ms', 'us', 'ns', 'December', 'Mon'])
 @pytest.mark.parametrize('fields', [(9999,12,31,23,59,59,999999),(1,1,1,0,0,0,0),(2024,3,1,0,0,0,0)])

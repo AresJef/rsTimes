@@ -9,6 +9,8 @@ import pytest
 
 from rstimes import Pydt, parse, pydt
 
+pytestmark = pytest.mark.core
+
 
 class Index:
     def __init__(self, value):

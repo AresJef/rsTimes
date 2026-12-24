@@ -5,6 +5,9 @@ import copyreg
 import pytest
 from rstimes import Delta
 
+pytestmark = pytest.mark.core
+
+
 OPERATIONS = (copy.copy, copy.deepcopy)
 FIELDS = ("years", "months", "days", "hours", "minutes", "seconds", "microseconds",
           "nanoseconds", "year", "month", "day", "weekday", "hour", "minute", "second",
