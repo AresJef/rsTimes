@@ -3,8 +3,6 @@
 import copy
 import gc
 import operator
-import subprocess
-import sys
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
 
@@ -13,6 +11,7 @@ import pandas as pd
 import pytest
 
 from rstimes import Configs, Pydt, parse, parse_str, parse_to_epoch
+from rstimes_test_support.subproc import run_isolated_python
 
 
 @pytest.mark.parametrize("operation,expected", [
@@ -104,7 +103,7 @@ p = Pydt(2024, 1, 1)
 assert p - pd.Timestamp('2024-01-02') == timedelta(days=-1)
 assert p - pd.Timestamp('2024-01-01 00:00:00.000000877') == timedelta(microseconds=-1)
 """
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=20)
+    result = run_isolated_python("-c", code, timeout=20)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -348,6 +347,6 @@ else:
         assert (left == Alias()) is False
 print("native-layout-guard-ok")
 """
-    result = subprocess.run([sys.executable, "-c", code, mode], capture_output=True, text=True, timeout=10)
+    result = run_isolated_python("-c", code, mode, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "native-layout-guard-ok" in result.stdout

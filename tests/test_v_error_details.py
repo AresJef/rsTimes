@@ -2,14 +2,13 @@
 from datetime import datetime, timedelta, timezone, tzinfo
 from concurrent.futures import CancelledError
 from pathlib import Path
-import subprocess
-import sys
 import zoneinfo
 from dateutil.parser import parserinfo
 import pytest
 from rstimes import Configs, Delta, Pddt, Pydt, parse, parse_str, parse_to_epoch, from_unix_ms, to_unix_ms
 from rstimes import _native
 from rstimes.errors import ParseError, ConfigError
+from rstimes_test_support.subproc import run_isolated_python
 
 
 @pytest.mark.parametrize('operation', ['add', 'sub'])
@@ -50,10 +49,7 @@ except MemoryError as error:
 else:
     raise AssertionError('the real secondary failure was lost')
 '''
-    result = subprocess.run(
-        [sys.executable, '-I', '-c', script, operation, str(Path(_native.__file__).resolve())],
-        capture_output=True, text=True, check=False,
-    )
+    result = run_isolated_python('-c', script, operation, str(Path(_native.__file__).resolve()))
     assert result.returncode == 0, result.stdout + result.stderr
 
 

@@ -4,12 +4,12 @@ import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
-import subprocess
 import sys
 
 import pytest
 
-from test_release_candidate import HISTORICAL, complete_performance_receipt, gate
+from rstimes_test_support.subproc import run_isolated_python
+from rstimes_test_support.packaging import HISTORICAL, complete_performance_receipt, gate
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 try:
@@ -98,8 +98,7 @@ def test_public_position_rejects_unsupported_interpreters(minor, free):
 
 def test_public_verifier_cli_starts_in_isolated_mode_from_another_directory(tmp_path):
     script = Path(download_public.__file__).resolve()
-    result = subprocess.run([sys.executable, "-I", "-B", str(script), "--help"],
-                            cwd=tmp_path, capture_output=True, text=True, check=False)
+    result = run_isolated_python(str(script), "--help", cwd=tmp_path)
     assert result.returncode == 0, result.stderr
     assert "--free-threaded" in result.stdout and "--internal-polars" in result.stdout
 
@@ -115,7 +114,7 @@ def test_public_download_propagates_abi_and_internal_dependency_to_real_verifier
     (bundle / "release-manifest.json").write_text(json.dumps({"version": "0.2.0b3",
         "source_commit": "a" * 40, "wheels": [{"filename": filename,
         "tags": [f"cp314-{abi}-macosx_11_0_arm64"],
-        "sha256": hashlib.sha256(content).hexdigest(), "native_sha256": "b" * 64}]}))
+        "sha256": hashlib.sha256(content).hexdigest(), "native_sha256": "b" * 64}]}), encoding="utf-8")
     runtime = tmp_path / "qualified-internal-runtime"
     if free:
         runtime.mkdir()
@@ -146,4 +145,4 @@ def test_public_download_propagates_abi_and_internal_dependency_to_real_verifier
     assert ("--internal-polars" in verification) is free
     if free:
         assert verification[verification.index("--internal-polars") + 1] == str(runtime)
-    assert json.loads((tmp_path / "evidence/pypi-download.json").read_text())["abi_tag"] == abi
+    assert json.loads((tmp_path / "evidence/pypi-download.json").read_text(encoding="utf-8"))["abi_tag"] == abi

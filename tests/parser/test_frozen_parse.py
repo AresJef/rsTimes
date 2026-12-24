@@ -10,11 +10,12 @@ from pathlib import Path
 import pytest
 from rstimes import Configs, parse_str
 
-from cases import configured, outcome
-from outcomes import error_category
+from rstimes_test_support.parser_oracle import error_category, load_cases
+
+cases = load_cases()
 
 DATA = json.loads((Path(__file__).with_name("data") / "frozen_parse_contract.json").read_text(encoding='utf-8'))
-CONFIG = configured(Configs)
+CONFIG = cases.configured(Configs)
 
 
 @pytest.mark.parametrize("case", DATA["cases"], ids=lambda case: case["id"])
@@ -24,7 +25,7 @@ def test_retained_string_contract_without_importing_upstream(case):
     kind, values = case["default"]
     kwargs["default"] = (date if kind == "date" else datetime)(*values)
     kwargs["cfg"] = CONFIG if case["configured"] else None
-    actual = outcome(lambda: parse_str(case["text"], **kwargs))
+    actual = cases.outcome(lambda: parse_str(case["text"], **kwargs))
     if "error_category" in case:
         assert "error" in actual, (case, actual)
         assert error_category(actual["error"]) == case["error_category"]

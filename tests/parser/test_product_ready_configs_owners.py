@@ -100,14 +100,10 @@ def test_expr_captures_original_config_owner_before_edit_and_reset():
 
 @pytest.mark.parametrize('workers', [2, 4])
 def test_concurrent_owned_copies_detach_cache_and_rules(workers):
-    import importlib.util
     from pathlib import Path
-    path = Path(__file__).resolve()
-    spec = importlib.util.spec_from_file_location(
-        'configs_thread_deadline', path.parents[1] / '_thread_case_watchdog.py')
-    deadline = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(deadline)
-    result = deadline.run_case(path, '_concurrent_owned_copies', (workers,))
+    from rstimes_test_support.watchdog import run_case
+
+    result = run_case(Path(__file__), '_concurrent_owned_copies', (workers,))
     assert result['status'] == 'passed', result
 
 

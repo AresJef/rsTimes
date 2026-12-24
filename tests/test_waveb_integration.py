@@ -3,8 +3,6 @@ import copy
 from datetime import datetime, timedelta, timezone
 from inspect import signature
 import pickle
-import subprocess
-import sys
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -14,6 +12,7 @@ import pytest
 
 from rstimes import Delta, Pddt, Pldt, Pydt, _native
 from rstimes._pldt import tz as pldt_tz
+from rstimes_test_support.subproc import run_isolated_python
 
 
 def test_as_unit_uses_the_dedicated_eager_and_worker_paths(monkeypatch):
@@ -141,7 +140,9 @@ blocked = {"dateutil", "pandas", "polars"}
 assert not blocked.intersection(name.split(".")[0] for name in sys.modules)
 print(hash(rstimes.Delta(months=2, days=-5, nanoseconds=17)))
 """
-    other_hash = subprocess.check_output([sys.executable, "-I", "-B", "-c", command], text=True)
+    result = run_isolated_python("-c", command)
+    assert result.returncode == 0, result.stderr
+    other_hash = result.stdout
     delta = Delta(months=2, days=-5, nanoseconds=17)
     clone = copy.copy(delta)
     assert clone == delta

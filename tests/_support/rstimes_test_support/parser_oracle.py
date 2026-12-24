@@ -5,13 +5,66 @@ frozen official parser. Short years are expanded in the input before that
 parser is called, so its system-year window cannot determine our answer.
 """
 from datetime import date, datetime, timedelta, timezone
-import operator
+import importlib.util
+from pathlib import Path
 import re
 
-from outcomes import _legacy_error, error_category, outcomes_equal
+def load_cases():
+    """Load the parser corpus by location without publishing a bare cases module."""
+    path = Path(__file__).resolve().parents[2] / "parser" / "cases.py"
+    spec = importlib.util.spec_from_file_location("parser_cases", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(path)
+    cases = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cases)
+    return cases
 
-from cytimes.parser import Configs as OriginalConfigs, parse as original_parse
-from cytimes.errors import InvalidConfigsValue
+
+def reference_configs(*flags):
+    """Add the approved Turkish month spelling to a fresh upstream vocabulary."""
+    from cytimes.parser import Configs
+
+    configs = Configs(*flags)
+    configs.add_month("haziran", 6)
+    return configs
+
+
+def _legacy_error(record):
+    """Remove the oracle's superseded parse/constructor wrappers only."""
+    name = record.get('type', '').rsplit('.', 1)[-1]
+    cause = record.get('cause')
+    if cause and (name == 'ParserFailedError' or 'Cannot create datetime using custom' in record.get('message', '')):
+        return _legacy_error(cause)
+    return record
+
+
+def error_category(record, *, legacy=False):
+    """Classify approved input errors; unwrap only the legacy oracle."""
+    if legacy:
+        record = _legacy_error(record)
+    name = record.get('type', '').rsplit('.', 1)[-1]
+    if name in ('ParseError', 'ConfigError', 'ParserFailedError', 'InvalidArgumentError', 'InvalidConfigsValue', 'InvalidConfigsToken', 'InvalidMonthError', 'InvalidWeekdayError'):
+        message = record.get('message', '')
+        if legacy and name == 'InvalidArgumentError' and any(text in message for text in ('must be a string', 'incorrect type', 'an integer is required')):
+            return 'TypeError'
+        return 'ValueError'
+    if name in ('InvalidTypeError', 'InvalidParserInfo', 'cyTimesTypeError'):
+        return 'TypeError'
+    return name
+
+
+def outcomes_equal(actual, expected):
+    """Keep every successful field exact; D37 changes only failure presentation."""
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        if 'error' in actual and 'error' in expected:
+            category = error_category(expected['error'], legacy=True)
+            if category in ('TypeError', 'ValueError', 'OverflowError'):
+                return error_category(actual['error']) == category
+            return actual['error'] == _legacy_error(expected['error'])
+        return actual.keys() == expected.keys() and all(outcomes_equal(actual[key], expected[key]) for key in actual)
+    if isinstance(actual, list) and isinstance(expected, list):
+        return len(actual) == len(expected) and all(outcomes_equal(a, e) for a, e in zip(actual, expected))
+    return actual == expected
 
 
 def reference_year(short, reference):
@@ -28,9 +81,12 @@ def reference_year(short, reference):
 
 def expanded_year(text, kwargs):
     """Find a short-year role by verifying a full-century substitution."""
+    from cytimes.errors import ParserFailedError
+    from cytimes.parser import parse as original_parse
+
     try:
         old = original_parse(text, **kwargs)
-    except Exception:
+    except ParserFailedError:
         return None
     reference = kwargs.get('default')
     if not isinstance(reference, date):
@@ -47,7 +103,7 @@ def expanded_year(text, kwargs):
             proof = original_parse(explicit, **proof_kwargs)
             if proof != old and (proof.year, proof.month, proof.day) != (old.year, old.day, old.month):
                 continue
-        except Exception:
+        except ParserFailedError:
             continue
         year = reference_year(int(match[0]), reference.year)
         # With an explicit year-first input the old dayfirst path changes its
@@ -60,7 +116,7 @@ def expanded_year(text, kwargs):
         try:
             if original_parse(explicit, **kwargs) != old:
                 continue
-        except Exception:
+        except ParserFailedError:
             continue
         year = reference_year(old.year % 100, reference.year)
         candidates.append(text[:match.start()] + f'{year:04}{old.month:02}{old.day:02}' + text[match.end():])
@@ -78,6 +134,8 @@ def expanded_year(text, kwargs):
 
 def expected_parse(text, **kwargs):
     """Return the approved value without consulting a candidate's output."""
+    from cytimes.parser import parse as original_parse
+
     default = kwargs.get('default', date(2024, 1, 31))
     if re.match(r'^0000(?:[-/.]|$)', text):
         raise ValueError("explicit year must be at least 1")
@@ -91,7 +149,7 @@ def expected_parse(text, **kwargs):
         '0 PM': datetime(default.year, default.month, default.day, 13),
         '2023.02.08 22:01 PM': datetime(2023, 2, 8, 12, 1),
         'Jan 29, 1945 14:45 AM I going to see you there?': datetime(1945, 1, 29, 0, 45),
-        
+
         '2023-366': datetime(2023, 12, 31),
         '2024-02-29T24:00:00': datetime(2024, 2, 29, 23),
         '2024-02-29T23:60:00': datetime(2024, 2, 29, 23, 59),
@@ -132,67 +190,3 @@ def expected_parse(text, **kwargs):
             return result.replace(tzinfo=timezone(timedelta(minutes=minutes)))
     expanded = expanded_year(text, kwargs)
     return original_parse(text, **kwargs) if expanded is None else expanded
-
-
-def integer(value):
-    if not isinstance(value, int) and not hasattr(type(value), '__index__') and not isinstance(value, float):
-        raise TypeError('an integer is required')
-    return operator.index(value)
-
-
-class ExpectedConfigs:
-    """Apply approved numeric, month-data and construction policies to the oracle."""
-    def __init__(self, *args, **kwargs):
-        # 2026-11-06: construction owns flags/defaults; repeated init is a
-        # no-op. The independent oracle still supplies all vocabulary rules.
-        if '_original' not in self.__dict__:
-            self._original = OriginalConfigs(*args, **kwargs)
-            self._original.add_month('haziran', 6)
-
-    def __repr__(self):
-        return repr(self._original)
-
-    @classmethod
-    def from_parserinfo(cls, info):
-        try:
-            original = OriginalConfigs.from_parserinfo(info)
-        except InvalidConfigsValue as error:
-            raise InvalidConfigsValue(str(error).replace('-86400..86400', '-86399..86399')) from None
-        result = cls()
-        result._original = original
-        return result
-
-    def __getattr__(self, name):
-        name = name.replace("tzoffset", "tz")
-        if name.startswith("del_"): name = "remove_" + name[4:]
-        if name.startswith("set_"): name = "replace_" + name[4:]
-        method = getattr(self._original, name)
-        if name == 'reset_settings':
-            def reset():
-                result = method()
-                self._original.add_month('haziran', 6)
-                return result
-            return reset
-        if not name.startswith(('add_', 'replace_')) or name.split('_', 1)[1] not in ('month', 'weekday', 'hms', 'ampm', 'tz'):
-            return method
-        namespace = name.split('_', 1)[1]
-        def call(*args, **kwargs):
-            if name.startswith('replace_'):
-                if args and type(args[0]) is dict:
-                    for value in args[0].values():
-                        integer(value)
-            elif namespace == 'tz':
-                for value in (*args[1:], *kwargs.values()):
-                    integer(value)
-            elif len(args) > 1:
-                integer(args[1])
-            try:
-                result = method(*args, **kwargs)
-                if name == 'replace_month' and (not args or args[0] is None):
-                    self._original.add_month('haziran', 6)
-                return result
-            except InvalidConfigsValue as error:
-                if namespace != 'tz':
-                    raise
-                raise InvalidConfigsValue(str(error).replace('-86400..86400', '-86399..86399')) from None
-        return call

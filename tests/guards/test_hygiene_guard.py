@@ -333,7 +333,7 @@ except ValueError:
     if probe == "deselected":
         args.append("--deselect=test_mixed.py::test_required[2]")
     result = subprocess.run([sys.executable, "-I", "-B", "-c", command, TOOLS / "_test_receipt.py", *args],
-                            cwd=tmp_path, capture_output=True, text=True, timeout=60)
+                            cwd=tmp_path, capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert result.returncode == (0 if probe == "full" else 42), (result.stdout, result.stderr)
 
 

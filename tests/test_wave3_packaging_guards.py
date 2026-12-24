@@ -1,11 +1,7 @@
 """Packaging and contributor documentation checks that only need Python."""
 import ast
-import base64
-import csv
-from email.message import Message
 import hashlib
 import importlib.util
-import io
 import json
 from pathlib import Path
 import re
@@ -15,6 +11,9 @@ from urllib.parse import unquote, urlsplit
 import zipfile
 
 from packaging.version import Version
+from rstimes_test_support.packaging import (
+    VERSION, manifest, sdist_payload, wheel_payload, write_sdist, write_wheel,
+)
 import pytest
 
 
@@ -27,9 +26,6 @@ def load_tool(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-manifest = load_tool("distribution_manifest")
 
 
 def test_maturin_excludes_agent_files():
@@ -109,7 +105,7 @@ def test_wheel_smoke_checks_all_manifest_licenses():
     assert not any(isinstance(node, ast.Name) and node.id == "LICENSES"
                    and isinstance(node.ctx, ast.Store) for node in ast.walk(tree))
     smoke = load_tool("wheel_smoke")
-    assert smoke.LICENSES == manifest.LICENSES
+    assert smoke.LICENSES is manifest.LICENSES
     installed = ["licenses/" + name for name in manifest.LICENSES]
     smoke._check_licenses(installed)
     for missing in manifest.LICENSES:
@@ -129,68 +125,6 @@ def test_production_files_include_workspace_and_python_subpackages():
         directory = ROOT / "src/rstimes" / package
         assert directory / "__init__.py" in inputs
         assert set(directory.rglob("*.py")) <= inputs
-
-
-PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-VERSION = PROJECT["version"]
-INFO = f"rstimes-{VERSION}.dist-info"
-
-
-def package_metadata():
-    metadata = Message()
-    metadata["Name"] = PROJECT["name"]
-    metadata["Version"] = VERSION
-    metadata["Requires-Python"] = PROJECT["requires-python"]
-    for classifier in PROJECT["classifiers"]:
-        metadata["Classifier"] = classifier
-    for extra in PROJECT["optional-dependencies"]:
-        metadata["Provides-Extra"] = extra
-    for requirement in manifest.declared_requirements(PROJECT):
-        metadata["Requires-Dist"] = str(requirement)
-    metadata.set_payload((ROOT / "README.md").read_text(encoding="utf-8"))
-    return metadata.as_string(maxheaderlen=0).encode()
-
-
-def wheel_payload():
-    members = {f"{INFO}/METADATA": package_metadata(), "rstimes/_native.so": b"fixture"}
-    for filename in manifest.LICENSES:
-        members[f"{INFO}/licenses/{filename}"] = (ROOT / filename).read_bytes()
-    package = ROOT / "src/rstimes"
-    for source in package.rglob("*"):
-        name = source.relative_to(package)
-        if source.is_file() and "__pycache__" not in name.parts and source.suffix not in (".so", ".pyd", ".pyc"):
-            members["rstimes/" + name.as_posix()] = source.read_bytes()
-    return members
-
-
-def write_wheel(wheel, payload, *, bad_tag=False, bad_record=False):
-    tag = "cp312-cp312-win_amd64" if bad_tag else wheel.stem.split("-", 2)[2]
-    members = dict(payload)
-    members[f"{INFO}/WHEEL"] = f"Wheel-Version: 1.0\nTag: {tag}\n".encode()
-    record = io.StringIO(newline="")
-    writer = csv.writer(record)
-    with zipfile.ZipFile(wheel, "w") as archive:
-        for name, data in members.items():
-            archive.writestr(name, data)
-            digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip("=")
-            size = len(data) + 1 if bad_record and name == "rstimes/_native.so" else len(data)
-            writer.writerow([name, "sha256=" + digest, size])
-        writer.writerow([f"{INFO}/RECORD", "", ""])
-        archive.writestr(f"{INFO}/RECORD", record.getvalue())
-
-
-def sdist_payload():
-    members = {path.relative_to(ROOT).as_posix(): path.read_bytes() for path in manifest.production_files()}
-    members["PKG-INFO"] = package_metadata()
-    return members
-
-
-def write_sdist(sdist, members):
-    with tarfile.open(sdist, "w:gz", compresslevel=1) as archive:
-        for name, data in members.items():
-            info = tarfile.TarInfo(f"rstimes-{VERSION}/{name}")
-            info.size = len(data)
-            archive.addfile(info, io.BytesIO(data))
 
 
 def damage_member(members, name, damage):

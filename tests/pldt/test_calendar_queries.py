@@ -1,13 +1,12 @@
 """J01/J02/J04: independent query results, dtypes, pairing and clock snapshots."""
 from datetime import date
 import os
-import subprocess
-import sys
 
 import numpy as np
 import polars as pl
 import pytest
 from rstimes import Pldt
+from rstimes_test_support.subproc import run_isolated_python
 
 
 def tick(value, unit="ns"):
@@ -225,7 +224,7 @@ print('PASS')
 """
     env = os.environ.copy()
     env["TZ"] = "invalid-zone-for-query"
-    result = subprocess.run([sys.executable, "-c", code], env=env, text=True, capture_output=True)
+    result = run_isolated_python("-c", code, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

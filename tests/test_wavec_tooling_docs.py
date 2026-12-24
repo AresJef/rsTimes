@@ -4,7 +4,6 @@ import ast
 from datetime import date, datetime
 import inspect
 import json
-import os
 from pathlib import Path
 import runpy
 import shutil
@@ -14,6 +13,7 @@ from types import (BuiltinFunctionType, MethodDescriptorType, ModuleType, Simple
                    WrapperDescriptorType)
 
 import pytest
+from rstimes_test_support.subproc import run_env_optimized_python, run_isolated_python
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src/rstimes"
@@ -272,9 +272,7 @@ def test_native_signature_rejects_drift(tmp_path, change, message):
         with stub.open("a") as file:
             file.write("\n@type_check_only\nclass _InventedCarrier: ...\n")
 
-    result = subprocess.run(
-        [sys.executable, "-I", "-B", "-c",
-         """
+    result = run_isolated_python("-c", """
 from pathlib import Path
 import runpy
 import sys
@@ -282,10 +280,7 @@ import rstimes._native as native
 
 tool = runpy.run_path(sys.argv[1])
 tool["check_native"](Path(sys.argv[2]), native)
-""",
-         str(TOOLS / "check_typing.py"), str(package)],
-        cwd=tmp_path, text=True, capture_output=True, check=False,
-    )
+""", str(TOOLS / "check_typing.py"), str(package), cwd=tmp_path)
     assert result.returncode != 0
     assert message in result.stderr, result.stderr
 
@@ -502,7 +497,7 @@ def test_public_docs_all_rust_slots(tmp_path, monkeypatch, change):
     expected = set()
     for module, owner, path in [("delta", delta.Delta, "delta.rs"), ("parser", parser.Configs, "parser/config/api.rs")]:
         text = (ROOT / "rust" / path).read_text(encoding="utf-8")
-        declarations = dict(tool["public_definitions"](ast.parse((PACKAGE / f"{module}.pyi").read_text()), module))
+        declarations = dict(tool["public_definitions"](ast.parse((PACKAGE / f"{module}.pyi").read_text(encoding="utf-8")), module))
         for name, declaration in declarations.items():
             if not name.startswith(owner.__name__ + "."):
                 continue
@@ -633,9 +628,7 @@ def test_public_docs_rejects_native_drift(tmp_path, reason):
         first = method.body[0].lineno - 1
         lines[first] = lines[first].replace('"""', '"""Incorrect summary. ', 1)
     path.write_text("".join(lines), encoding="utf-8")
-    result = subprocess.run(
-        [sys.executable, "-I", "-B", "-c",
-         """
+    result = run_isolated_python("-c", """
 from pathlib import Path
 import runpy
 import sys
@@ -644,10 +637,7 @@ tool = runpy.run_path(sys.argv[1])
 result = tool["audit_public_docs"](Path(sys.argv[2]), ("pydt",))
 print(result["missing"])
 raise SystemExit(bool(result["missing"] or result["example_failures"]))
-""",
-         str(TOOLS / "check_public_docs.py"), str(package)],
-        cwd=tmp_path, text=True, capture_output=True, check=False,
-    )
+""", str(TOOLS / "check_public_docs.py"), str(package), cwd=tmp_path)
     assert result.returncode == 1, result.stderr
     assert f"('{path.name}', 'Pydt.snap', '{reason}')" in result.stdout
 
@@ -750,18 +740,14 @@ def test_typing_gate_has_no_removable_assertions():
     assert not any(isinstance(node, ast.Assert) for node in ast.walk(tree))
 
 
-@pytest.mark.parametrize("flags", [("-O", "-I", "-B"), ("-P", "-s", "-B")])
-def test_typing_rejects_optimized_execution(tmp_path, flags):
+@pytest.mark.parametrize("mode", ["explicit", "environment"])
+def test_typing_rejects_optimized_execution(tmp_path, mode):
     script = TOOLS / "check_typing.py"
-    env = os.environ.copy()
-    if "-O" not in flags:
-        env["PYTHONOPTIMIZE"] = "1"
-    command = [sys.executable, *flags]
     evidence = tmp_path / "evidence"
-    result = subprocess.run(
-        [*command, str(script), "--evidence-dir", str(evidence)],
-        cwd=tmp_path, env=env, text=True, capture_output=True,
-    )
+    if mode == "explicit":
+        result = run_isolated_python("-O", script, "--evidence-dir", evidence, cwd=tmp_path)
+    else:
+        result = run_env_optimized_python(script, "--evidence-dir", evidence, cwd=tmp_path)
     assert result.returncode != 0
     assert "RuntimeError: check_typing requires unoptimized Python" in result.stderr
     assert not evidence.exists()
@@ -816,10 +802,10 @@ except ValueError as error:
 else:
     raise AssertionError("missing declaration accepted")
 """
-    result = subprocess.run(
-        [*command, "-c", probe, str(script), str(evidence)],
-        cwd=tmp_path, env=env, text=True, capture_output=True,
-    )
+    if mode == "explicit":
+        result = run_isolated_python("-O", "-c", probe, script, evidence, cwd=tmp_path)
+    else:
+        result = run_env_optimized_python("-c", probe, script, evidence, cwd=tmp_path)
     assert result.returncode == 0, result.stderr
     assert not evidence.exists()
     assert not (tmp_path / "typing.json").exists()
@@ -919,8 +905,7 @@ def test_public_docs_detects_version_drift(tmp_path, filename, origin, version, 
     if drift:
         expected.append({"file": filename, "line": line, "expected": current, "actual": version})
     assert tool["audit_public_docs"](package, ())["version_link_mismatches"] == expected
-    result = subprocess.run(
-        [sys.executable, "-I", "-B", "-c", """
+    result = run_isolated_python("-c", """
 import runpy
 import sys
 import rstimes
@@ -928,9 +913,7 @@ import rstimes
 rstimes.__file__ = sys.argv.pop(1)
 sys.argv.pop(0)
 runpy.run_path(sys.argv[0], run_name="__main__")
-""", str(package / "__init__.py"), str(script), "--evidence-dir", str(tmp_path)],
-        cwd=tmp_path, text=True, capture_output=True,
-    )
+""", str(package / "__init__.py"), str(script), "--evidence-dir", str(tmp_path), cwd=tmp_path)
     assert result.returncode == int(drift), result.stderr
     report = json.loads((tmp_path / "public-docs-audit.json").read_text(encoding="utf-8"))
     assert report["version_link_mismatches"] == expected
@@ -1010,6 +993,5 @@ def test_expr_guide_filenames_and_ambiguous_headings():
 def test_pldt_stub_check_preserves_bytes(tmp_path):
     stub = PACKAGE / "pldt.pyi"
     before = stub.read_bytes()
-    subprocess.run([sys.executable, "-I", "-B", TOOLS / "generate_pldt_stubs.py", "--check"],
-                   cwd=tmp_path, check=True)
+    run_isolated_python(TOOLS / "generate_pldt_stubs.py", "--check", cwd=tmp_path, check=True)
     assert stub.read_bytes() == before

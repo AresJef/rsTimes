@@ -4,7 +4,7 @@ from datetime import datetime
 import pytest
 from cytimes.parser import parse as reference_parse
 from rstimes.parser import parse_str as parse
-from approved_behavior import expected_parse, error_category
+from rstimes_test_support.parser_oracle import expected_parse, error_category
 
 DEFAULT = datetime(2001, 2, 3, 4, 5, 6, 7)
 

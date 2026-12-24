@@ -2,13 +2,12 @@
 
 from calendar import monthrange
 from datetime import date, datetime, timedelta
-import subprocess
-import sys
 
 import numpy as np
 import pytest
 
 from rstimes import Delta
+from rstimes_test_support.subproc import run_isolated_python
 
 DAY = 86_400_000_000_000
 SCALES = {"Y":31_556_952_000_000_000,"M":2_629_746_000_000_000,
@@ -236,7 +235,7 @@ def test_ns_first_real_use_works_in_a_fresh_process_before_cache_warmup(expressi
     else:
         expected=1499 if "-Delta" in expression else 1501
         code+=f"assert result==Delta(nanoseconds={expected}), result\n"
-    run=subprocess.run([sys.executable,"-I","-c",code],capture_output=True,text=True,timeout=20)
+    run=run_isolated_python("-c", code, timeout=20)
     assert run.returncode==0,run.stderr
 
 

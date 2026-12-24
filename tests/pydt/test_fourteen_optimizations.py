@@ -30,8 +30,7 @@ def test_numpy_factory_retains_the_parsers_keyword_constructor_shape():
 
 
 def test_local_timezone_resolves_at_first_use_and_then_stays_cached():
-    import subprocess
-    import sys
+    from rstimes_test_support.subproc import run_isolated_python
     code = """import os
 os.environ['TZ'] = 'UTC'
 import rstimes
@@ -41,4 +40,4 @@ assert str(_local_timezone()) == 'America/New_York'
 os.environ['TZ'] = 'UTC'
 assert str(_local_timezone()) == 'America/New_York'
 """
-    subprocess.run([sys.executable, '-P', '-c', code], check=True)
+    run_isolated_python('-c', code, check=True)

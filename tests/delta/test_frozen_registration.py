@@ -1,7 +1,6 @@
 """Delta's immutable type must expose direct methods and numeric slots together."""
 import ctypes
 import operator
-import subprocess
 import sys
 import sysconfig
 import weakref
@@ -11,6 +10,7 @@ from types import MethodDescriptorType
 import pytest
 
 from rstimes import Delta
+from rstimes_test_support.subproc import run_isolated_python
 
 
 def test_delta_class_is_frozen():
@@ -258,7 +258,7 @@ assert d.__add__(datetime(2024, 1, 1)) == datetime(2024, 1, 2)
 assert d.__add__(timedelta(days=1)) == Delta(days=2)
 assert "dateutil" not in sys.modules and "dateutil.relativedelta" not in sys.modules
 """
-    subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
+    run_isolated_python("-c", script, check=True)
 
 
 @pytest.mark.parametrize(
@@ -310,4 +310,4 @@ expected = {expected}
 assert type(result) is type(expected) and result == expected, (result, expected)
 assert "dateutil" not in sys.modules and "dateutil.relativedelta" not in sys.modules
 """
-    subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
+    run_isolated_python("-c", script, check=True)

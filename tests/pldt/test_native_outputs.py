@@ -201,9 +201,7 @@ def test_iso_uppercase_aliases_are_rejected_even_without_valid_rows(timespec, va
 
 
 def test_local_timestamp_preparation_is_conditional_and_failed_zone_is_retryable():
-    import os
-    import subprocess
-    import sys
+    from rstimes_test_support.subproc import run_isolated_python
     script = '''
 import os
 from rstimes import Pldt
@@ -219,7 +217,7 @@ else:
 os.environ['TZ'] = 'UTC'
 assert Pldt([0]).timestamp().to_list() == [0.0]
 '''
-    result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True, env=os.environ.copy())
+    result = run_isolated_python('-c', script)
     assert result.returncode == 0, result.stderr
 
 

@@ -5,7 +5,7 @@ import threading
 import numpy as np
 import pytest
 
-from _thread_case_watchdog import bounded_case
+from rstimes_test_support.watchdog import bounded_case
 
 
 @pytest.mark.parametrize("workers", [2, 4])

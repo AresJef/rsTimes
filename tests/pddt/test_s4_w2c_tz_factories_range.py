@@ -2,8 +2,6 @@
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from importlib.resources import files
 from pathlib import Path
-import subprocess
-import sys
 from zoneinfo import TZPATH, ZoneInfo
 
 import numpy as np
@@ -11,6 +9,7 @@ import pandas as pd
 import pytest
 
 from rstimes import Pddt, _native
+from rstimes_test_support.subproc import run_isolated_python
 
 
 MIN = -(1 << 63)
@@ -198,7 +197,7 @@ result = Pldt.date_range('1970-01-01', periods=3, freq=rule)
 assert result.to_physical().to_list() == [0, 1, 2]
 assert 'rstimes.pddt' not in sys.modules
 """
-    subprocess.run([sys.executable, "-I", "-B", "-c", code], cwd=tmp_path, check=True)
+    run_isolated_python("-c", code, cwd=tmp_path, check=True)
 
 
 def test_switch_target_error_keeps_provider_history_and_position():

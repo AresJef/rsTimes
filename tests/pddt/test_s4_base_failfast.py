@@ -7,8 +7,6 @@ from importlib.resources import files
 from importlib.util import find_spec
 import pickle
 from pathlib import Path
-import subprocess
-import sys
 from threading import Barrier, local
 from zoneinfo import TZPATH, ZoneInfo
 
@@ -18,6 +16,7 @@ import pytest
 
 from rstimes import Pddt, _native
 from rstimes._pddt import compat, ops
+from rstimes_test_support.subproc import run_isolated_python
 
 
 @pytest.mark.skipif(find_spec("pyarrow") is not None, reason="requires an absent PyArrow backend")
@@ -47,7 +46,7 @@ for index in (pd.DatetimeIndex([0]), source):
     else:
         raise AssertionError("ordinary formatting must require the selected backend")
 """
-    subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
+    run_isolated_python("-c", script, check=True)
 
 
 @pytest.mark.parametrize("mask", [[], [0], [1, 1], [0, 1, 0]])

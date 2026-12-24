@@ -1,7 +1,5 @@
 """Native target rules require provenance; aware sources retain actual values."""
 from datetime import datetime, time, timedelta, timezone
-from io import BytesIO
-import struct
 import gc
 import weakref
 from zoneinfo import ZoneInfo
@@ -12,22 +10,12 @@ import polars as pl
 import pytest
 
 from rstimes import Pldt
+from rstimes_test_support.pldt_fixtures import PassiveZone, file_zone
 
 if find_spec("pandas") is not None:
     import pandas as pd
 else:
     pd = None
-
-
-class PassiveZone(ZoneInfo):
-    pass
-
-
-def file_zone(kind=ZoneInfo, key="UTC"):
-    # Frozen valid TZif v1: no transitions, one +02:00 type and its abbreviation.
-    data = (b"TZif\0" + bytes(15) + struct.pack(">6l", 0, 0, 0, 0, 1, 4)
-            + struct.pack(">lbb", 7200, 0, 0) + b"X+2\0")
-    return kind.from_file(BytesIO(data), key=key)
 
 
 def test_fixture_has_real_offset_independent_of_display_key():

@@ -2,12 +2,11 @@
 
 import json
 from pathlib import Path
-import subprocess
-import sys
 
 import pytest
 
 from rstimes import Pydt
+from rstimes_test_support.subproc import run_isolated_python
 
 
 def test_all_preexisting_locale_names_match_frozen_supported_values():
@@ -75,6 +74,6 @@ os.environ["TZ"] = "America/New_York"
 assert local_timezone() is first
 assert not any(name == "babel" or name.startswith("babel.") for name in sys.modules)
 '''
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10)
+    result = run_isolated_python("-c", code, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr
 

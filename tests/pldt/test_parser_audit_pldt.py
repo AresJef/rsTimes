@@ -2,8 +2,6 @@
 
 from datetime import date, time
 from pathlib import Path
-import runpy
-import subprocess
 import sys
 
 import numpy as np
@@ -67,10 +65,9 @@ def _check_names(entry):
 
 
 def _isolated(entry, tmp_path):
-    child = subprocess.run(
-        [sys.executable, "-I", "-B", str(Path(__file__).resolve()), entry],
-        cwd=tmp_path, capture_output=True, text=True, timeout=90,
-    )
+    from rstimes_test_support.subproc import run_isolated_python
+
+    child = run_isolated_python(Path(__file__).resolve(), entry, cwd=tmp_path, timeout=90)
     assert child.returncode == 0, child.stdout + child.stderr
     assert "PanicException" not in child.stderr
     assert "panicked" not in child.stderr
@@ -146,11 +143,14 @@ def _check_factory(case):
 
 def _check_product_names():
     # Reuse the product matrix and its independent tick expectations.
-    matrix = runpy.run_path(str(Path(__file__).with_name("test_product_ready_names.py")))
-    for entry in matrix["ENTRIES"]:
+    if __name__ == "__main__":
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "_support"))
+    from rstimes_test_support.pldt_fixtures import ENTRIES, named_input
+
+    for entry in ENTRIES:
         for length in (0, 2):
-            normal = matrix["named_input"](entry, "clock", length)
-            actual = matrix["named_input"](entry, _NUL, length)
+            normal = named_input(entry, "clock", length)
+            actual = named_input(entry, _NUL, length)
             assert actual.name == _NUL and normal.name == "clock"
             assert actual.dtype == normal.dtype
             assert actual.null_count() == normal.null_count() == 0

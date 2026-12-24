@@ -49,6 +49,7 @@ features = ["extension-module"]
 exclude = ["AGENTS.md", "CLAUDE.md", "**/CLAUDE.local.md", ".claude/**", "**/.claude/**", "orca.yaml", "clippy.toml", ".worktreeinclude", "demo/README.md", ".local/**", "reference/**", "target/**", "benchmarks/**", "tasks/**", "evidence/**", "docs/**", "tests/**", "tools/**", "**/__pycache__/**", ".pytest_cache/**", ".git/**", "build/**", "dist/**", ".delta-oracle/**", ".wheel-test*/**", ".venv/**", "htmlcov/**"]
 
 [tool.pytest.ini_options]
+pythonpath = ["tests/_support"]
 testpaths = ["tests"]
 addopts = "-q"
 markers = ["heavy: isolated scheduling and native computation probes"]

@@ -143,7 +143,6 @@ def run_tests(options: list[str]) -> int:
         if selection and selection != plan:
             parser.error("Partial selections cannot certify a release lane")
         selection = plan
-        sys.path.insert(0, str(ROOT / "tests/parser"))
     if args.lane == "oracle" and importlib.metadata.version("cytimes") != "3.1.0":
         raise ValueError("Expected the frozen cytimes 3.1.0 oracle")
     free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))

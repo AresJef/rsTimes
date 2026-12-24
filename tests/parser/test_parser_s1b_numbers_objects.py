@@ -1,6 +1,4 @@
 """Integer grammar, signed epoch projection and object dispatch boundaries."""
-import subprocess
-import sys
 from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
@@ -8,6 +6,7 @@ import pytest
 
 from rstimes import parse, parse_to_epoch, parse_to_float, parse_to_integer
 from rstimes.errors import _EntryNote
+from rstimes_test_support.subproc import run_isolated_python
 
 
 @pytest.mark.parametrize("sign", ["", "+", "-"])
@@ -137,7 +136,7 @@ def test_numpy_decode_overflow_retries_with_wide_calendar():
 
 
 def test_builtin_paths_do_not_prepare_numpy_or_retry_import_overflow():
-    subprocess.run([sys.executable, "-I", "-B", "-c", """
+    run_isolated_python("-c", """
 import sys
 from datetime import date, datetime
 from rstimes import parse, parse_to_epoch, parse_to_integer, parse_to_float
@@ -170,4 +169,4 @@ except OverflowError as error:
 else:
     raise AssertionError("lost import failure")
 assert attempts == ["numpy"]
-"""], check=True)
+""", check=True)

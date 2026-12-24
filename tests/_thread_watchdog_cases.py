@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from _thread_case_watchdog import stage
+from rstimes_test_support.watchdog import stage
 
 
 def passes(workers=2):

@@ -4,7 +4,6 @@ from email.message import Message
 import importlib
 import os
 from pathlib import Path
-import subprocess
 import sys
 from textwrap import dedent
 
@@ -41,10 +40,9 @@ def test_no_removable_assertions(name):
 
 @pytest.mark.parametrize("name", ENTRY_POINTS)
 def test_optimized_cli_refuses_before_argument_parsing(name, tmp_path):
-    result = subprocess.run(
-        [sys.executable, "-O", "-I", "-B", TOOLS / f"{name}.py", "--help"],
-        cwd=tmp_path, capture_output=True, text=True, timeout=60,
-    )
+    from rstimes_test_support.subproc import run_isolated_python
+
+    result = run_isolated_python("-O", TOOLS / f"{name}.py", "--help", cwd=tmp_path)
     assert result.returncode != 0
     assert "RuntimeError: Release checks" in result.stderr
     assert "PYTHONOPTIMIZE" in result.stderr
@@ -52,13 +50,10 @@ def test_optimized_cli_refuses_before_argument_parsing(name, tmp_path):
 
 
 def test_imported_gates_and_invalid_inputs_under_optimization(tmp_path):
-    subprocess.run([sys.executable, "-O", "-I", "-B", __file__], cwd=tmp_path, check=True, timeout=60)
-    env = os.environ.copy()
-    env.pop("PYTHONPATH", None)
-    env.pop("PYTHON_GIL", None)
-    env["PYTHONOPTIMIZE"] = "1"
-    subprocess.run([sys.executable, "-B", "-s", "-P", __file__], cwd=tmp_path,
-                   env=env, check=True, timeout=60)
+    from rstimes_test_support.subproc import run_env_optimized_python, run_isolated_python
+
+    run_isolated_python("-O", __file__, cwd=tmp_path, check=True)
+    run_env_optimized_python(__file__, cwd=tmp_path, check=True)
     assert not list(tmp_path.iterdir())
 
 
@@ -73,9 +68,15 @@ def _optimized_checks():
     if __debug__:
         raise RuntimeError("Run this probe under -O")
     sys.path.insert(0, str(TOOLS))
-    modules = {name: importlib.import_module(name) for name in ENTRY_POINTS}
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from test_release_candidate import HISTORICAL, complete_performance_receipt
+    try:
+        modules = {name: importlib.import_module(name) for name in ENTRY_POINTS}
+    finally:
+        sys.path.pop(0)
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "_support"))
+    try:
+        from rstimes_test_support.packaging import HISTORICAL, complete_performance_receipt
+    finally:
+        sys.path.pop(0)
 
     sys.addaudithook(_reject_actions)
     for name, functions in ENTRY_POINTS.items():
@@ -132,8 +133,8 @@ def test_workflow_gate_has_no_removable_assertions(workflow_gate):
     assert not [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
 
 
-@pytest.mark.parametrize("flags", [["-I", "-O"], ["-s", "-P"]], ids=["explicit", "environment"])
-def test_workflow_gate_refuses_optimization_before_io(tmp_path, workflow_gate, flags):
+@pytest.mark.parametrize("mode", ["explicit", "environment"])
+def test_workflow_gate_refuses_optimization_before_io(tmp_path, workflow_gate, mode):
     probe = """
 import sys
 
@@ -145,14 +146,12 @@ def reject_io(event, args):
 
 sys.addaudithook(reject_io)
 """
-    env = os.environ.copy()
-    env.pop("PYTHONPATH", None)
-    env.pop("PYTHON_GIL", None)
-    if "-O" not in flags:
-        env["PYTHONOPTIMIZE"] = "1"
-    result = subprocess.run([sys.executable, "-B", *flags, "-c", probe + workflow_gate],
-                            cwd=tmp_path, capture_output=True, text=True, timeout=60,
-                            env=env)
+    from rstimes_test_support.subproc import run_env_optimized_python, run_isolated_python
+
+    if mode == "explicit":
+        result = run_isolated_python("-O", "-c", probe + workflow_gate, cwd=tmp_path)
+    else:
+        result = run_env_optimized_python("-c", probe + workflow_gate, cwd=tmp_path)
     assert result.returncode != 0
     error = "RuntimeError: Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE."
     assert result.stderr.rstrip().endswith(error)

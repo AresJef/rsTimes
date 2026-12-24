@@ -175,7 +175,7 @@ def config_copy_scenario(cls, operation, kind):
         result.extra['nested'][0].append('changed')
         records['extra_result_after'] = value(result.extra)
         records['extra_source_after'] = value(source.extra)
-    package = 'cytimes.parser' if cls.__module__.startswith('cytimes.parser') or cls.__name__.startswith('Baseline') else 'cytimes_rewrite'
+    package = 'cytimes.parser' if cls.__module__.startswith('cytimes.parser') or cls.__name__.startswith('Baseline') else 'rstimes'
     parse_api = importlib.import_module(package).parse
     records['copied_parse'] = outcome(lambda: parse_api('15 zzcopy 2024', cfg=result))
     records['source_parse'] = outcome(lambda: parse_api('15 zzcopy 2024', cfg=source))

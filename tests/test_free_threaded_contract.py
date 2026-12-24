@@ -8,9 +8,7 @@ import copy
 from datetime import datetime, timedelta
 from datetime import timezone
 import json
-from pathlib import Path
 import pickle
-import subprocess
 import sys
 import sysconfig
 import threading
@@ -18,7 +16,8 @@ import threading
 import pytest
 
 from rstimes import Configs, Delta, Pydt, parse_str
-from _thread_case_watchdog import bounded_case, stage
+from rstimes_test_support.subproc import run_isolated_python
+from rstimes_test_support.watchdog import bounded_case, stage
 
 
 @pytest.mark.skipif(not sysconfig.get_config_var("Py_GIL_DISABLED"),
@@ -48,8 +47,7 @@ print(json.dumps({'native':native.__file__,'gil_enabled':sys._is_gil_enabled()})
     import os
     env = dict(os.environ)
     env.pop("PYTHON_GIL", None)
-    result = subprocess.run([sys.executable, "-I", "-c", code], env=env,
-                            cwd=Path(sys.prefix), capture_output=True, text=True, timeout=60)
+    result = run_isolated_python("-c", code, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["gil_enabled"] is False
 
@@ -73,8 +71,7 @@ assert not sys._is_gil_enabled()
     import os
     env = dict(os.environ)
     env.pop("PYTHON_GIL", None)
-    result = subprocess.run([sys.executable, "-I", "-c", code], env=env,
-                            cwd=Path(sys.prefix), capture_output=True, text=True, timeout=60)
+    result = run_isolated_python("-c", code, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

@@ -3,8 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
-import subprocess
-import sys
+from rstimes_test_support.subproc import run_isolated_python
 
 import numpy as np
 import pytest
@@ -249,7 +248,7 @@ from rstimes import Pddt
 assert (Pddt([0], unit='us') + timedelta(seconds=1)).asi8.tolist() == [1000000]
 assert sys.modules['polars'] is None
 """
-    subprocess.run([sys.executable, "-I", "-B", "-c", code], cwd=tmp_path, check=True)
+    run_isolated_python("-c", code, cwd=tmp_path, check=True)
 
 
 def test_duration_snapshot_precedes_reentrant_length():

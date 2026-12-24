@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import _thread_case_watchdog as watchdog
-from _thread_case_watchdog import run_case
+from rstimes_test_support import watchdog
+from rstimes_test_support.watchdog import run_case
 
 
 CASES = Path(__file__).with_name("_thread_watchdog_cases.py")

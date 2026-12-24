@@ -1,4 +1,4 @@
-"""Bound only the native/reentrant cases in test_free_threaded_contract.
+"""Bound native and reentrant thread cases in a separate interpreter.
 
 A fresh interpreter owns all test threads. The parent can terminate that one
 process even when an executor's shutdown cannot finish. This helper never
@@ -23,6 +23,7 @@ import traceback
 from typing import Callable
 
 
+_SUPPORT = Path(__file__).resolve().parents[1]
 STARTUP_SECONDS = 60.0
 CASE_SECONDS = 30.0
 CLEANUP_SECONDS = 5.0
@@ -105,7 +106,7 @@ def run_case(module: Path, function: str, args: tuple = (), kwargs: dict | None 
     with tempfile.TemporaryDirectory(prefix="rstimes-thread-case-") as directory:
         root = Path(directory)
         payload, progress, output = root / "case.json", root / "progress.jsonl", root / "output.txt"
-        payload.write_text(json.dumps({"module": str(module.resolve()), "function": function,
+        payload.write_text(json.dumps({"module": str(module.resolve()), "support": str(_SUPPORT), "function": function,
             "args": args, "kwargs": kwargs or {}, "case_id": case_id or function,
             "startup": startup, "startup_deadline": started + startup,
             "execution": execution, "cleanup": cleanup}), encoding="utf-8")
@@ -116,7 +117,7 @@ def run_case(module: Path, function: str, args: tuple = (), kwargs: dict | None 
         latest: dict = {"case_id": case_id or function, "status": "startup", "stage": "launch"}
         phase, deadline, timed_out = "startup", started + startup, False
         with output.open("w", encoding="utf-8") as stream:
-            process = subprocess.Popen(command, cwd=module.parent, env=env,
+            process = subprocess.Popen(command, cwd=root, env=env,
                                        stdout=stream, stderr=subprocess.STDOUT)
             reaped = False
             try:
@@ -194,7 +195,8 @@ def _child(payload_path: Path, progress_path: Path) -> int:
     _PROGRESS_PATH = progress_path
     _PROGRESS.update(case_id=payload["case_id"], child_pid=os.getpid())
     # The imported test module must share this exact progress sink/lock.
-    sys.modules["_thread_case_watchdog"] = sys.modules[__name__]
+    sys.path.insert(0, payload["support"])
+    sys.modules["rstimes_test_support.watchdog"] = sys.modules[__name__]
     faulthandler.enable(all_threads=True)
     # Interpreter/bootstrap imports already consume the parent's startup
     # budget. Schedule diagnostics before that same absolute deadline.
@@ -203,7 +205,6 @@ def _child(payload_path: Path, progress_path: Path) -> int:
     pytest_module = None
     try:
         module_path = Path(payload["module"])
-        sys.path.insert(0, str(module_path.parent))
         spec = importlib.util.spec_from_file_location("_rstimes_bounded_test", module_path)
         assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
