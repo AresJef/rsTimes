@@ -386,6 +386,35 @@ def test_pddt_core_pair_detects_drift(tmp_path, monkeypatch, filename, before, a
         check(package)
 
 
+@pytest.mark.parametrize("core", [True, False])
+@pytest.mark.parametrize("filename", ["pddt.py", "pddt.pyi"])
+@pytest.mark.parametrize(("owner", "alias"), [
+    ("Pddt", "to_next_day = to_tomorrow"),
+    ("_PddtNamespace", "replace_fields = replace"),
+])
+def test_pddt_rejects_unchecked_class_statements(tmp_path, monkeypatch, core, filename, owner, alias):
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_pddt_stub"]
+    package = tmp_path / "src/rstimes"
+    package.mkdir(parents=True)
+    for name in ("pddt.py", "pddt.pyi"):
+        shutil.copyfile(PACKAGE / name, package / name)
+    monkeypatch.setitem(check.__globals__, "ROOT", tmp_path)
+    if core:
+        monkeypatch.setitem(check.__globals__, "find_spec", lambda name: None)
+        monkeypatch.setitem(check.__globals__, "import_module", lambda name: pytest.fail(name))
+    check(package)
+    path = package / filename
+    source = path.read_text(encoding="utf-8")
+    cls = next(node for node in ast.parse(source).body if isinstance(node, ast.ClassDef) and node.name == owner)
+    lines = source.splitlines(keepends=True)
+    for statement in (alias, f"if TYPE_CHECKING: {alias}", "extra: int", "class Nested: ...",
+                      "async def extra(self): ...", '"second string"', "if TYPE_CHECKING: pass"):
+        changed = [*lines[:cls.end_lineno], f"    {statement}\n", *lines[cls.end_lineno:]]
+        path.write_text("".join(changed), encoding="utf-8")
+        with pytest.raises(ValueError, match=rf"{owner}.*(unsupported class|storage declaration)"):
+            check(package)
+
+
 def test_pddt_runtime_descriptors_and_defaults(monkeypatch):
     import rstimes.pddt as runtime
 
@@ -459,7 +488,9 @@ def test_public_docs_descriptor_identity():
     assert not tool["_host_alias"](Pydt, "weekday", datetime.isoweekday)
 
 
-@pytest.mark.parametrize("change", ["multiline", "drift", "missing", "duplicate"])
+@pytest.mark.parametrize("change", [
+    "multiline", "comment", "blank", "doc_attribute", "ordinary_only", "drift", "missing", "duplicate",
+])
 def test_public_docs_all_rust_slots(tmp_path, monkeypatch, change):
     import rstimes.delta as delta
     import rstimes.parser as parser
@@ -483,8 +514,18 @@ def test_public_docs_all_rust_slots(tmp_path, monkeypatch, change):
             assert text.count(line) == 1
             if change == "multiline":
                 text = text.replace(line, line + "\n    /// Extra line.")
+            elif change == "comment":
+                text = text.replace(line, "/// Extra line.\n    // Ordinary comment.\n    " + line)
+            elif change == "blank":
+                text = text.replace(line, "/// Extra line.\n\n    " + line)
+            elif change == "doc_attribute":
+                text = text.replace(line, '#[doc = "Extra line."]\n    //// Ordinary comment.\n    ' + line)
+            elif change == "ordinary_only":
+                text = text.replace(line, line + "\n\n    // Ordinary comment.\n    //// Still ordinary.")
             elif change == "drift":
                 text = text.replace(line, line + " drift")
+        if change == "ordinary_only":
+            text = text.replace("#[new]", "#[new]\n\n    // Keep constructor binding.\n    //// Not a doc.")
         if change != "missing":
             (rust / f"{module}.rs").write_text(text, encoding="utf-8")
         if change == "duplicate":
@@ -492,7 +533,16 @@ def test_public_docs_all_rust_slots(tmp_path, monkeypatch, change):
     assert len(expected) == 12
     monkeypatch.setitem(audit.__globals__, "ROOT", tmp_path)
     result = audit(Path(delta.__file__).parent, ("delta", "parser"))
-    assert set(result["missing"]) == expected
+    assert set(result["missing"]) == (set() if change == "ordinary_only" else expected)
+
+
+def test_public_docs_preserves_stub_summary_whitespace(tmp_path):
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    path = tmp_path / "pydt.pyi"
+    text = (PACKAGE / path.name).read_text(encoding="utf-8")
+    summary = ast.get_docstring(ast.parse(text))
+    path.write_text(text.replace(summary, summary + " ", 1), encoding="utf-8")
+    assert audit(tmp_path, ("pydt",))["missing"] == [(path.name, "__doc__", "runtime summary")]
 
 
 def test_public_docs_narrow_overload_and_doctest(tmp_path):

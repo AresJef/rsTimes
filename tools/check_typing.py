@@ -564,22 +564,38 @@ def _opaque_native_classes(native: ModuleType) -> dict[str, type]:
     return classes
 
 
-def _pddt_members(tree: ast.Module, name: str) -> dict[str, list[ast.FunctionDef]]:
+def _pddt_members(tree: ast.Module, name: str, *, stub: bool) -> dict[str, list[ast.FunctionDef]]:
+    """Account for every class statement before comparing callable members."""
     owner, = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == name]
     body: list[ast.stmt] = []
     for node in owner.body:
-        if isinstance(node, ast.If) and ast.unparse(node.test) in {"TYPE_CHECKING", "typing.TYPE_CHECKING"}:
+        if (isinstance(node, ast.If) and not node.orelse
+                and ast.unparse(node.test) in {"TYPE_CHECKING", "typing.TYPE_CHECKING"}):
             body.extend(node.body)
         else:
             body.append(node)
-    fields = [node for node in body if isinstance(node, ast.AnnAssign)]
-    if name == "Pddt":
-        if [ast.unparse(field) for field in fields] != ["_data: _PandasDateTicks"]:
-            raise ValueError("Pddt._data: expected static pandas storage declaration")
-    elif fields:
-        raise ValueError(f"{name}: unexpected static fields")
-    owner.body = body
-    return _definition_groups(owner)
+
+    methods: dict[str, list[ast.FunctionDef]] = {}
+    fields = []
+    slots = []
+    for node in body:
+        if node is owner.body[0] and ast.get_docstring(owner, clean=False) is not None:
+            continue
+        if isinstance(node, ast.FunctionDef):
+            if node.type_params:
+                raise ValueError(f"{name}.{node.name}: unsupported method type parameters")
+            methods.setdefault(node.name, []).append(node)
+        elif isinstance(node, ast.AnnAssign) and name == "Pddt":
+            fields.append(ast.unparse(node))
+        elif isinstance(node, ast.Assign) and name == "_PddtNamespace" and not stub:
+            slots.append(ast.unparse(node))
+        else:
+            raise ValueError(f"{name}:{node.lineno}: unsupported class statement {type(node).__name__}")
+    if name == "Pddt" and fields != ["_data: _PandasDateTicks"]:
+        raise ValueError("Pddt._data: expected static pandas storage declaration")
+    if name == "_PddtNamespace" and not stub and slots != ["__slots__ = ('_index',)"]:
+        raise ValueError(f"{name}: unsupported class assignment or missing private storage")
+    return methods
 
 
 def _pddt_sentinel(implementation: ast.arguments, stub: ast.arguments) -> None:
@@ -652,8 +668,8 @@ def check_pddt_stub(package: Path) -> None:
     runtime_members: list[tuple[str, ast.FunctionDef]] = []
     arithmetic = {"__add__", "__radd__", "__sub__"}
     for name in ("Pddt", "_PddtNamespace"):
-        methods = _pddt_members(implementation, name)
-        declarations = _pddt_members(stub, name)
+        methods = _pddt_members(implementation, name, stub=False)
+        declarations = _pddt_members(stub, name, stub=True)
         if methods.keys() != declarations.keys():
             raise ValueError(f"{name}: differing members {sorted(methods.keys() ^ declarations.keys())}")
         if name == "Pddt":

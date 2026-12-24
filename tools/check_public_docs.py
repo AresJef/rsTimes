@@ -222,12 +222,14 @@ def _rust_methods(root: Path) -> dict[tuple[str, str], list[list[str]]]:
             constructor = False
             for line in body.splitlines():
                 line = line.lstrip()
-                if line.startswith("///"):
-                    docs.append(line[3:].removeprefix(" "))
+                # Blank lines and ordinary comments do not detach outer attributes.
+                if not line or line.startswith("//"):
+                    if line.startswith("///") and not line.startswith("////"):
+                        docs.append(line[3:].removeprefix(" "))
                     continue
                 if line.startswith("#["):
-                    constructor |= line == "#[new]"
-                    if line.startswith("#[doc"):
+                    constructor |= line.startswith("#[new]")
+                    if re.match(r"#\[\s*doc\b", line):
                         docs.append(line)
                     continue
                 if (match := function.match(line)) and match[1] != "__new__":
@@ -252,7 +254,7 @@ def _host_alias(owner: type, member: str, raw: object) -> bool:
 
 
 def _summary(doc: str | None) -> str:
-    return (doc or "").partition("\n")[0].strip()
+    return (doc or "").partition("\n")[0]
 
 
 def _check_summaries(imported: ModuleType, tree: ast.Module, module: str,
@@ -278,7 +280,7 @@ def _check_summaries(imported: ModuleType, tree: ast.Module, module: str,
                 if rust is None:
                     rust = _rust_methods(ROOT / "rust")
                 docs = rust.get((owner.__name__, member))
-                if any(docs != [[_summary(ast.get_docstring(node))]] for node in variants):
+                if any(docs != [[_summary(ast.get_docstring(node, clean=False))]] for node in variants):
                     missing.append((filename, name, "Rust slot summary"))
                 continue
         else:
@@ -291,7 +293,7 @@ def _check_summaries(imported: ModuleType, tree: ast.Module, module: str,
                 and len(last.args.args) == 2 and isinstance(other := last.args.args[1].annotation, ast.Name)
                 and other.id in {"Any", "object"}):
             variants = [last]
-        if raw is None or any(raw.__doc__ != _summary(ast.get_docstring(node)) for node in variants):
+        if raw is None or any(raw.__doc__ != _summary(ast.get_docstring(node, clean=False)) for node in variants):
             missing.append((filename, name, "runtime summary"))
 
 
@@ -323,7 +325,7 @@ def check_pldt_docs(package: Path, stub: ast.Module, expected: dict[str, type | 
             # Only these projections replace the implementation's first line.
             doc = sources[owner.__name__][member or "__doc__"]
         else:
-            doc = ast.get_docstring(declarations[name]) or ""
+            doc = ast.get_docstring(declarations[name], clean=False) or ""
         if target is None or target.__doc__ != _summary(doc):
             missing.append(("pldt.pyi", name, "runtime summary"))
 
@@ -348,7 +350,8 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
         expected = runtime_definitions(module, imported)
         module_doc = ast.get_docstring(tree)
         if path.suffix == ".pyi":
-            if not _summary(module_doc) or imported.__doc__ != _summary(module_doc):
+            summary = _summary(ast.get_docstring(tree, clean=False))
+            if not summary or imported.__doc__ != summary:
                 missing.append((path.name, "__doc__", "runtime summary"))
             if module == "pldt":
                 check_pldt_docs(package, tree, expected, missing)
