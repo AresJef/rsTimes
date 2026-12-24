@@ -107,7 +107,7 @@ pub fn apply_fixed_hours_tick(
     unit: Unit,
     offset_us: i64,
     fields: &DeltaValue,
-    hours: i64,
+    hours: &crate::calendar::PreparedHours,
     sign: i64,
 ) -> Result<i64, &'static str> {
     // Split at the source resolution before adding the offset. The remainder
@@ -243,7 +243,7 @@ impl RelativeDateMove {
 
     /// Resolve a valid source date and bounded clock carry without wide casts.
     #[inline(always)]
-    pub fn apply(self, input: [i64; 3], clock_carry: i64) -> Option<[i64; 3]> {
+    pub fn apply(&self, input: [i64; 3], clock_carry: i64) -> Option<[i64; 3]> {
         let mut year = input[0].checked_add(self.years)?;
         let mut month = input[1] + self.months;
         if month > 12 {

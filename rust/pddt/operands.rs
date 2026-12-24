@@ -576,15 +576,15 @@ fn binary<'py, const DYNAMIC: bool>(
     let sign = if subtract { -1 } else { 1 };
     // A scalar's canonical Delta never changes across rows. Per-row operands
     // and real callback results retain their complete generic path.
-    let scalar_hours = match &operand.values {
+    let scalar_delta = match &operand.values {
         // Zero-clock calendar moves must retain the wide path's packing error stage.
-        Column::Scalar(Value::Delta(value)) if value.clock_ns() != 0 => {
+        Column::Scalar(Value::Delta(value)) if value.clock_ns() != 0 => Some(
             crate::calendar::PreparedDelta::new(*value, sign as i64)
-                .map_err(crate::error_context::overflow)?
-                .whole_hours()
-        }
+                .map_err(crate::error_context::overflow)?,
+        ),
         _ => None,
     };
+    let scalar_hours = scalar_delta.as_ref().and_then(|delta| delta.whole_hours());
     if let (Some(offset), Some(hours), Column::Scalar(Value::Delta(fields))) =
         (fixed, scalar_hours, &operand.values)
         && operand.callbacks.is_empty()
