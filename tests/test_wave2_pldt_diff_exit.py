@@ -2,16 +2,22 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
-from threading import Barrier
+from threading import Barrier, BrokenBarrierError
 
 import numpy as np
 import polars as pl
 import pytest
 
 from rstimes import Pldt, Pydt
+from rstimes._core.optional import optional_pandas
 from rstimes._pldt import query
 
-pd = pytest.importorskip("pandas")
+
+def require_pandas():
+    pd = optional_pandas()
+    if pd is None:
+        pytest.skip("pandas column target requires pandas")
+    return pd
 
 
 def assert_result(result, expected):
@@ -43,8 +49,8 @@ def test_scalar_eager_and_expression(target):
 
 @pytest.mark.parametrize("make_target", [
     lambda ticks: ticks,
-    pd.DatetimeIndex,
-    pd.Series,
+    pytest.param(lambda ticks: require_pandas().DatetimeIndex(ticks), id="DatetimeIndex"),
+    pytest.param(lambda ticks: require_pandas().Series(ticks), id="Series"),
     lambda ticks: list(ticks),
     lambda ticks: pl.Series("native", ticks),
 ])
@@ -70,13 +76,18 @@ def test_numpy_layout_multiplier_and_validity(dtype):
 def test_aware_targets_and_empty_domain():
     source = Pldt([1, None], unit="ns", tz="UTC", name="clock")
     scalar = datetime(1970, 1, 1, tzinfo=timezone.utc)
-    target = pd.DatetimeIndex([pd.Timestamp(1, unit="ns", tz="Asia/Shanghai"), pd.NaT])
     assert_result(source.pldt.diff(scalar, "ns"), [1, None])
-    assert_result(source.pldt.diff(target, "ns"), [0, None])
     assert_expr(source.to_frame(), scalar, [1, None])
-    assert_expr(source.to_frame(), target, [0, None])
     with pytest.raises(TypeError, match="cannot mix naive and aware date columns"):
         source.head(0).pldt.diff(np.array([], dtype="datetime64[ns]"), "ns")
+
+
+def test_aware_pandas_target():
+    pd = require_pandas()
+    source = Pldt([1, None], unit="ns", tz="UTC", name="clock")
+    target = pd.DatetimeIndex([pd.Timestamp(1, unit="ns", tz="Asia/Shanghai"), pd.NaT])
+    assert_result(source.pldt.diff(target, "ns"), [0, None])
+    assert_expr(source.to_frame(), target, [0, None])
 
 
 def test_error_locations_and_external_iterator_error():
@@ -165,13 +176,37 @@ def test_eager_tick_snapshot_is_immutable_at_native_entry(monkeypatch):
 
 
 def test_concurrent_calls_with_numpy_and_python_targets():
+    def prepare(offset):
+        return np.array([offset, offset + 1, 0], dtype="datetime64[ns]")
+
+    check_concurrent_targets(prepare)
+
+
+def test_preparation_failure_releases_barrier_peers():
+    original = RuntimeError("target preparation failed")
+
+    def prepare(offset):
+        if offset == 3:
+            raise original
+        return np.zeros(3, dtype="datetime64[ns]")
+
+    with pytest.raises(RuntimeError) as caught:
+        check_concurrent_targets(prepare)
+    assert caught.value is original
+
+
+def check_concurrent_targets(prepare):
     source = Pldt([5, 7, None], unit="ns", name="clock")
     frame = source.to_frame()
-    ready = Barrier(4)
+    ready = Barrier(4, timeout=15)
 
     def check(offset):
-        ticks = np.array([offset, offset + 1, 0], dtype="datetime64[ns]")
-        ready.wait()
+        try:
+            ticks = prepare(offset)
+            ready.wait()
+        except BaseException:
+            ready.abort()
+            raise
         for _ in range(12):
             assert_result(source.pldt.diff(ticks, "ns"), [5 - offset, 6 - offset, None])
             assert_result(source.pldt.diff([0, 0, None], "ns"), [5, 7, None])
@@ -180,4 +215,11 @@ def test_concurrent_calls_with_numpy_and_python_targets():
         assert_result(source.pldt.diff(ticks, "ns"), [-15 - offset, -13 - offset, None])
 
     with ThreadPoolExecutor(max_workers=4) as executor:
-        list(executor.map(check, range(4)))
+        futures = [executor.submit(check, offset) for offset in range(4)]
+        # Surface the original preparation failure before broken peer barriers.
+        failures = [future.exception() for future in futures]
+        for error in failures:
+            if error is not None and not isinstance(error, BrokenBarrierError):
+                raise error
+        for future in futures:
+            future.result()

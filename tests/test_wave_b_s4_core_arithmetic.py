@@ -2,7 +2,10 @@
 
 from datetime import date, datetime, timedelta, timezone, tzinfo
 import sys
-from threading import Event, Thread
+import subprocess
+import sysconfig
+from time import monotonic
+from threading import Event, Lock, Thread
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -64,40 +67,67 @@ def test_pandas_reserved_tick_vs_polars_valid_minimum():
     check_expression(values, pl.col("stamp").pldt.sub_delta(delta), values.dtype, [MIN, None])
 
 
-@pytest.mark.parametrize("other", [timedelta(days=1), datetime(1970, 1, 2)])
-def test_long_native_write_allows_another_python_thread(other):
-    # The observer can run only when the native call releases the GIL. Keep
-    # setup, operand preparation and output decoding outside this interval.
-    count = 1 << 19
-    subtract = isinstance(other, datetime)
+@pytest.mark.heavy
+@pytest.mark.parametrize("operation", ["add", "subtract"])
+def test_long_native_write_allows_another_python_thread(operation):
+    run_observer(operation)
+
+
+def run_observer(operation):
+    previous = sys.getswitchinterval()
+    subprocess.run([sys.executable, "-I", "-B", __file__, operation], check=True, timeout=60)
+    assert sys.getswitchinterval() == previous
+
+
+@pytest.mark.heavy
+def observe_native_compute(operation):
+    # Only the isolated interpreter changes scheduling. Give the observer
+    # multiple native calls but no Python timeslice between the calls.
+    column = operation == "column"
+    subtract = operation == "subtract"
+    count = 1 << (20 if column else 19)
     entry = "Pddt.__sub__" if subtract else "Pddt.__add__"
-    operand = _native._pddt_operand(other, False, count, entry, subtract)
+    if column:
+        assert sys._is_gil_enabled()
+        rhs = np.ones(count, dtype="timedelta64[us]")
+        operand = _native._pddt_operand(rhs, True, count, entry, False, False,
+                                        rhs.tobytes(), "m", "us")
+        expected = 1
+    else:
+        other = datetime(1970, 1, 2) if subtract else timedelta(days=1)
+        operand = _native._pddt_operand(other, False, count, entry, subtract)
+        expected = (-1 if subtract else 1) * 86_400_000_000
     data = bytes(8 * count)
-    ready, start, ran = Event(), Event(), Event()
+    compute = _native._pddt_binary
+    ready = Event()
+    start = Lock()
+    progressed = False
 
     def observe():
+        nonlocal progressed
         ready.set()
-        start.wait()
-        ran.set()
+        with start:
+            progressed = True
 
+    sys.setswitchinterval(120)
     observer = Thread(target=observe)
-    observer.start()
-    ready.wait()
-    previous = sys.getswitchinterval()
+    with start:
+        observer.start()
+        assert ready.wait(timeout=10)
+        # Fast kernels may finish many calls before a runnable observer gets
+        # its first CPU slice. Never sleep or yield the GIL to make it pass.
+        deadline = monotonic() + 5
     try:
-        sys.setswitchinterval(1)
-        start.set()
-        for _ in range(8):
-            packed, unit, duration, changed = _native._pddt_binary(
-                data, "us", None, operand, subtract, entry)
-            if ran.is_set():
+        while True:
+            packed, unit, duration, changed = compute(data, "us", None, operand, subtract, entry)
+            if progressed:
                 break
-        assert ran.is_set()
+            if monotonic() >= deadline:
+                pytest.fail("no observer progress during native column computation")
     finally:
-        sys.setswitchinterval(previous)
-        observer.join()
-    assert unit == "us" and duration == subtract and changed
-    expected = (-1 if subtract else 1) * 86_400_000_000
+        observer.join(timeout=10)
+        assert not observer.is_alive()
+    assert (unit, duration, changed) == ("us", subtract, True)
     assert np.all(np.frombuffer(packed, dtype="i8") == expected)
 
 
@@ -328,47 +358,12 @@ def test_date_scale_on_both_sides_of_signed_nanosecond_limit(days):
     assert source.asi8.tolist() == [0, 1, 2]
 
 
+@pytest.mark.heavy
+@pytest.mark.skipif(sys.version_info[:2] != (3, 15) or bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+                    reason="requires the ordinary CPython 3.15 build")
 def test_cp315_native_column_compute_releases_gil():
-    """Isolate the kernel from all RHS protocols and Python container assembly."""
-    import sysconfig
-    from threading import Lock
+    run_observer("column")
 
-    if sys.version_info[:2] != (3, 15) or sysconfig.get_config_var("Py_GIL_DISABLED"):
-        pytest.skip("requires the ordinary CPython 3.15 build")
-    assert sys._is_gil_enabled()
-    count = 1 << 20
-    entry = "Pddt.__add__"
-    rhs = np.ones(count, dtype="timedelta64[us]")
-    operand = _native._pddt_operand(rhs, True, count, entry, False, False,
-                                    rhs.tobytes(), "m", "us")
-    data = bytes(count * 8)
-    compute = _native._pddt_binary
-    ready = Event()
-    start = Lock()
-    start.acquire()
-    progressed = False
 
-    def observe():
-        nonlocal progressed
-        ready.set()
-        with start:
-            progressed = True
-
-    observer = Thread(target=observe)
-    previous = sys.getswitchinterval()
-    try:
-        sys.setswitchinterval(60)
-        observer.start()
-        ready.wait()
-        # Lock.release does not wait. A pending observer can only acquire
-        # the GIL during the extension call, before this direct flag read.
-        start.release()
-        packed, unit, duration, changed = compute(data, "us", None, operand, False, entry)
-        observed = progressed
-    finally:
-        sys.setswitchinterval(previous)
-        observer.join()
-    print(f"cp315 GIL={sys._is_gil_enabled()} compute observer progressed={observed}")
-    assert observed, "no observer progress during native column computation"
-    assert (unit, duration, changed) == ("us", False, True)
-    assert np.all(np.frombuffer(packed, dtype="i8") == 1)
+if __name__ == "__main__":
+    observe_native_compute(sys.argv[1])

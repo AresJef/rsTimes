@@ -1,6 +1,7 @@
 """Batch calendar behavior with independent Gregorian and pandas expectations."""
 from datetime import datetime, timedelta
 import warnings
+from importlib.util import find_spec
 import numpy as np
 import pandas as pd
 import pytest
@@ -96,8 +97,8 @@ def test_calendar_cache_is_correct_for_shuffled_and_repeated_days():
     ticks=np.datetime64('2024-01-28','ns').astype('i8')+rng.integers(0,8*86400000000000,size=128,dtype='i8')
     data=np.concatenate([ticks,np.sort(ticks)])
     x=Pddt(data.view('datetime64[ns]'))
-    if not pd.__version__.startswith('2.3.'):
-        pytest.skip('fixed official comparison environment')
+    if find_spec("cytimes") is None:
+        pytest.skip("official comparison requires cytimes")
     from cytimes import Pddt as Original
     y=Original(data.view('datetime64[ns]'))
     # Only the new library moved date-field replacement to its namespace.

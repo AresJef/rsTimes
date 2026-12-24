@@ -6,6 +6,7 @@ import sys
 import sysconfig
 
 import numpy as np
+import pandas as pd
 import polars as pl
 import pytest
 
@@ -451,7 +452,6 @@ def test_factory_output_and_subclass_c_name_boundary(capfd):
 
 
 def test_c_name_checked_exports(monkeypatch):
-    pd = pytest.importorskip("pandas")
     source = Pldt([1, None], unit="us", name="d\0x")
     expected = np.array([1000, "NaT"], dtype="datetime64[ns]")
     np.testing.assert_array_equal(np.asarray(source, dtype="datetime64[ns]"), expected)

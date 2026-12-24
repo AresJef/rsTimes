@@ -24,6 +24,7 @@ ENTRY_POINTS = {
     "verify_wheel": {},
     "check_test_hygiene": {},
     "verify_rust_tests": {},
+    "record_fixed_pandas3": {},
     "_test_receipt": {"prepare": 1, "xml_counts": 1, "read": 2, "check_docs": 2},
     "run_release_tests": {"run_tests": 1},
     "wheel_smoke": {},

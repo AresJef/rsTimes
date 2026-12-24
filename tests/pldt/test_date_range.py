@@ -199,10 +199,14 @@ def test_range_shared_default_and_source_unit_capacity():
 
 
 def test_special_range_uses_optional_mature_executor_only():
-    try:import pandas as pd
-    except ImportError:
-        with pytest.raises(ImportError,match="pandas"):Pldt.date_range("2024-01-01 09:00",periods=3,freq="bh")
-        return
+    try:
+        import pandas as pd
+    except ModuleNotFoundError as err:
+        if err.name != "pandas":
+            raise
+        with pytest.raises(ImportError, match="pandas"):
+            Pldt.date_range("2024-01-01 09:00", periods=3, freq="bh")
+        pytest.skip("business-hour and custom offset results require pandas")
     result=Pldt.date_range("2024-01-01 09:00",periods=3,freq="bh")
     assert ticks(result)==[tick("2024-01-01T09:00"),tick("2024-01-01T10:00"),tick("2024-01-01T11:00")]
     rule=pd.offsets.CustomBusinessDay(weekmask="Mon Tue Wed Thu",holidays=["2024-01-02"])
@@ -213,7 +217,7 @@ def test_special_range_uses_optional_mature_executor_only():
 def _frozen_simple_cases():
     from pathlib import Path
     import json
-    data=json.loads((Path(__file__).resolve().parents[1]/"pddt/data/fixed-pandas3-ranges.json").read_text())["cases"]
+    data=json.loads((Path(__file__).resolve().parents[1]/"pddt/data/fixed-pandas3-ranges.json").read_text(encoding="utf-8"))["cases"]
     for key,expected in data.items():
         args,kwargs=json.loads(key)
         if args or kwargs.get("unit")=="s" or not isinstance(kwargs.get("freq"),(str,type(None))):

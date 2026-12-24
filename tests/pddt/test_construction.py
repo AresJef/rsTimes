@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 from rstimes import Pddt, Configs
 
+@pytest.mark.skipif(not pd.__version__.startswith("3."), reason="default resolution reference requires pandas 3")
 @pytest.mark.parametrize('data',[
  [],[None,None],[pd.NaT],['2024-01-02'],['2024-01-02 12:34:56.123456'],
  ['2024-01-02 12:34:56.123456789'],['2024-01-02 12:34:56.123456000'],
@@ -15,7 +16,6 @@ from rstimes import Pddt, Configs
  ['2024-01-02T12:34:56+08:00'],
 ])
 def test_default_follows_pandas3(data):
-    if pd.__version__.split('.')[0]!='3':pytest.skip('reference environment only')
     # P05.2: bare numeric construction requires integral ticks, unlike pandas coercion.
     if data==[0.,1.5]:
         with pytest.raises(ValueError):Pddt(data)

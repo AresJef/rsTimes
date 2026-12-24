@@ -51,3 +51,4 @@ exclude = ["AGENTS.md", "CLAUDE.md", "**/CLAUDE.local.md", ".claude/**", "**/.cl
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["heavy: isolated scheduling and native computation probes"]

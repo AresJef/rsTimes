@@ -1277,7 +1277,6 @@ def _build_subprocesses(tokens):
 
 def test_handrolled_build_rs_no_python_subprocess():
     build = ROOT / "build.rs"
-    if not build.is_file():
-        return
+    assert build.is_file(), "missing workspace build.rs"
     violations = list(dict.fromkeys(_build_subprocesses(_rust_tokens(build))))
     assert not violations, "build.rs launches external Python or a Unicode generator: " + "; ".join(violations)

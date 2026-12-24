@@ -93,8 +93,12 @@ def test_names_use_original_babel_context(locale):
 
 def test_remaining_constructor_and_predicate_types():
  p=Pydt(2024,5,7,12,30)
- assert Pydt.today().date()==date.today()
- assert Pydt.combine().date()==date.today() and Pydt.combine().hour==0
+ before = date.today()
+ today = Pydt.today().date()
+ combined = Pydt.combine()
+ after = date.today()
+ assert before <= today <= after
+ assert before <= combined.date() <= after and combined.hour == 0
  assert Pydt.fromtimestamp(0,'UTC')==datetime(1970,1,1,tzinfo=timezone.utc)
  assert Pydt.fromseconds(0,'Asia/Shanghai').hour==0
  assert Pydt.fromtimestamp(0,'Asia/Shanghai').hour==8

@@ -3,6 +3,7 @@ import ctypes
 import operator
 import subprocess
 import sys
+import sysconfig
 import weakref
 from datetime import timedelta
 from types import MethodDescriptorType
@@ -171,9 +172,8 @@ def test_constructor_frame_order_and_reentry(construct):
         construct(b"rstDlt\0\x02")
 
 
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="Delta vectorcall requires CPython 3.14+")
 def test_pep590_empty_names_and_offset():
-    if sys.version_info < (3, 14):
-        return
     call = ctypes.pythonapi.PyObject_Vectorcall
     call.argtypes = (ctypes.py_object, ctypes.POINTER(ctypes.py_object), ctypes.c_size_t, ctypes.py_object)
     call.restype = ctypes.py_object
@@ -199,11 +199,12 @@ def test_pep590_empty_names_and_offset():
         assert reference() is None
 
 
+@pytest.mark.skipif(not bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+                    reason="concurrent constructor frames require a free-threaded ABI")
 def test_concurrent_constructor_frames():
     from concurrent.futures import ThreadPoolExecutor
 
-    if sys.version_info < (3, 13) or sys._is_gil_enabled():
-        return
+    assert not sys._is_gil_enabled()
 
     def exercise(seed):
         for number in range(seed, seed + 1000):

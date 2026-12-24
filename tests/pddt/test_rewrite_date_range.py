@@ -1,11 +1,25 @@
 """Public range contracts: native generation, shared parsing and final ownership."""
 from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
+import runpy
 from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 from _fixed_pandas3 import date_range as fixed_date_range
 import pytest
 from rstimes import Pddt, Configs
+
+@pytest.mark.parametrize("value", ["", "0", "1"])
+def test_frozen_ranges_reject_recording(value, monkeypatch):
+    fixture = Path(__file__).with_name("_fixed_pandas3.py")
+    frozen = fixture.parent / "data" / "fixed-pandas3-ranges.json"
+    before = frozen.read_bytes()
+    monkeypatch.setattr(os, "environ", dict(os.environ, RSTIMES_RECORD_FIXED_PANDAS3=value))
+    with pytest.raises(RuntimeError, match="read-only"):
+        runpy.run_path(str(fixture))
+    assert frozen.read_bytes() == before
+
 
 FREQUENCIES = ["500ns", "2us", "3ms", "5s", "15min", "2h", "D", "2D", "W", "W-MON", "MS", "ME", "QS", "QE", "YS", "YE", "B", "BMS", "BME", "BQS", "BQE", "BYS", "BYE", "SMS", "SME", "WOM-2MON", "LWOM-FRI", "-2h", "-1D", "-1ME"]
 

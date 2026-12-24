@@ -72,6 +72,31 @@ def _stop(process: subprocess.Popen, seconds: float) -> bool:
     return True
 
 
+def _read_progress(path: Path, previous: dict, *, final: bool = False) -> dict:
+    """Ignore in-flight writes, then validate the complete journal after exit."""
+    if not path.is_file():
+        if final:
+            return dict(previous, status="failed", stage="missing progress journal")
+        return previous
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    if final and not lines:
+        return dict(previous, status="failed", stage="empty progress journal")
+    latest = previous
+    for line in lines if final else lines[-1:]:
+        if not line.endswith("\n"):
+            if final:
+                return dict(previous, status="failed", stage="incomplete progress record")
+            break
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            return dict(previous, status="failed", stage="invalid progress JSON")
+        if not isinstance(record, dict) or "status" not in record:
+            return dict(previous, status="failed", stage="invalid progress record")
+        latest = record
+    return latest
+
+
 def run_case(module: Path, function: str, args: tuple = (), kwargs: dict | None = None,
              *, case_id: str | None = None, startup: float = STARTUP_SECONDS,
              execution: float = CASE_SECONDS, cleanup: float = CLEANUP_SECONDS) -> dict:
@@ -86,7 +111,7 @@ def run_case(module: Path, function: str, args: tuple = (), kwargs: dict | None 
             "execution": execution, "cleanup": cleanup}), encoding="utf-8")
         env = dict(os.environ)
         env.pop("PYTHON_GIL", None)
-        command = [sys.executable, "-I", "-X", "faulthandler", str(Path(__file__).resolve()),
+        command = [sys.executable, "-I", "-B", "-X", "faulthandler", str(Path(__file__).resolve()),
                    "--child", str(payload), str(progress)]
         latest: dict = {"case_id": case_id or function, "status": "startup", "stage": "launch"}
         phase, deadline, timed_out = "startup", started + startup, False
@@ -96,11 +121,7 @@ def run_case(module: Path, function: str, args: tuple = (), kwargs: dict | None 
             reaped = False
             try:
                 while True:
-                    if progress.is_file():
-                        lines = progress.read_text(encoding="utf-8").splitlines(keepends=True)
-                        complete = [line for line in lines if line.endswith("\n")]
-                        if complete:
-                            latest = json.loads(complete[-1])
+                    latest = _read_progress(progress, latest)
                     now = time.monotonic()
                     if phase == "startup" and latest["status"] == "running":
                         phase, deadline = "execution", now + execution
@@ -115,6 +136,8 @@ def run_case(module: Path, function: str, args: tuple = (), kwargs: dict | None 
                     time.sleep(0.02)
             finally:
                 reaped = _stop(process, cleanup) if process.poll() is None else True
+            # The child can append its terminal record between the read and poll.
+            latest = _read_progress(progress, latest, final=True)
             result = dict(latest, returncode=process.returncode, child_pid=process.pid,
                           reaped=reaped, elapsed_seconds=time.monotonic() - started,
                           timed_out=timed_out, timeout_phase=phase if timed_out else None)

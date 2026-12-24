@@ -12,7 +12,11 @@ from _thread_case_watchdog import bounded_case, stage
 @pytest.mark.parametrize("unit", ["us", "ns"])
 @bounded_case(optional_modules=("pandas",))
 def test_shared_large_public_transforms_and_errors_complete_in_real_callers(workers, unit):
-    np = pytest.importorskip("numpy", reason="Pddt requires optional NumPy")
+    import numpy as np
+    from rstimes._core.optional import optional_pandas
+
+    if optional_pandas() is None:
+        pytest.skip("Pddt requires pandas")
     from rstimes import Pddt
 
     size = 65536
