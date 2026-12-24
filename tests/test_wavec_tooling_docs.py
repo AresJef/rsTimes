@@ -291,7 +291,7 @@ tool["check_native"](Path(sys.argv[2]), native)
 
 
 @pytest.mark.parametrize("with_stub", [False, True])
-def test_public_docs_prefers_stubs_and_checks_inline_annotations(tmp_path, with_stub, monkeypatch):
+def test_public_docs_rejects_errors_stub_and_checks_inline_annotations(tmp_path, with_stub, monkeypatch):
     audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
     source = tmp_path / "errors.py"
     source.write_text(
@@ -323,8 +323,9 @@ class Public:
     expected = "errors.py"
     if with_stub:
         (tmp_path / "errors.pyi").write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
-        source.write_text("def untyped(missing): ...", encoding="utf-8")
-        expected = "errors.pyi"
+        with pytest.raises(ValueError, match="errors.pyi"):
+            audit(tmp_path, ("errors",))
+        return
     result = audit(tmp_path, ("errors",))
     assert result["files"] == [{"file": expected, "definitions": 2, "runtime_definitions": 2,
                                "inherited_declarations": 0}]
@@ -341,6 +342,172 @@ class Public:
     assert (expected, "public", "named") in result["missing"]
     assert (expected, "public", "return annotation") in result["missing"]
     assert (expected, "Public", "docstring") in result["missing"]
+    assert result["example_failures"] == 1
+
+
+@pytest.mark.parametrize(("filename", "before", "after", "reason"), [
+    ("pddt.py", "def as_unit(", "def missing(", "differing members"),
+    ("pddt.pyi", "def replace(", "def missing(", "differing members"),
+    ("pddt.pyi", "_data: _PandasDateTicks", "_data: object", "storage declaration"),
+    ("pddt.py", "def asi8(", "def ticks(", "differing members"),
+    ("pddt.pyi", "type _Boolean = bool", "type _Boolean = int", "type aliases"),
+    ("pddt.pyi", "@classmethod", "@staticmethod", "decorators"),
+    ("pddt.pyi", "copy: _Boolean=False", "copy: _Boolean=0", "arguments"),
+    ("pddt.py", "copy: _Boolean=False", "copy: bool=False", "arguments"),
+    ("pddt.pyi", "unit: str, round_ok:", "unit: str, *, round_ok:", "arguments"),
+    ("pddt.pyi", "def asi8(self) -> NDArray[np.int64]", "def asi8(self) -> int", "return annotation"),
+    ("pddt.pyi", " = _UNSET,", " = None,", "tzinfo"),
+    ("pddt.py", 'cast("_dt.tzinfo | str | None", _UNSET)', "_UNSET", "tzinfo"),
+    ("pddt.py", 'None", _UNSET)', 'None", None)', "tzinfo"),
+    ("pddt.pyi", "@overload", "@classmethod", "overload"),
+    ("pddt.pyi", "def __radd__(self, other:", "def __radd__(self, *, other:", "overload"),
+    ("pddt.pyi", "def __sub__(self, other: object)", "def __sub__(self, other: str)", "fallback"),
+    ("pddt.pyi", "other: object) -> Self | pd.DatetimeIndex", "other: object) -> pd.DatetimeIndex",
+     "return annotation"),
+])
+def test_pddt_core_pair_detects_drift(tmp_path, monkeypatch, filename, before, after, reason):
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_pddt_stub"]
+    package = tmp_path / "src/rstimes"
+    package.mkdir(parents=True)
+    for name in ("pddt.py", "pddt.pyi"):
+        shutil.copyfile(PACKAGE / name, package / name)
+    monkeypatch.setitem(check.__globals__, "find_spec", lambda name: None)
+    monkeypatch.setitem(check.__globals__, "import_module", lambda name: pytest.fail(name))
+    check(package)
+    path = package / filename
+    source = path.read_text(encoding="utf-8")
+    assert before in source
+    path.write_text(source.replace(before, after, 1), encoding="utf-8")
+    with pytest.raises(ValueError, match="installed bytes"):
+        check(package)
+    # Let both copies agree on the mutation to exercise the AST checks alone.
+    monkeypatch.setitem(check.__globals__, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match=reason):
+        check(package)
+
+
+def test_pddt_runtime_descriptors_and_defaults(monkeypatch):
+    import rstimes.pddt as runtime
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_pddt_stub"]
+    package = Path(runtime.__file__).parent
+    check(package)
+    replace = runtime._PddtNamespace.replace
+    for owner, key, value, reason in [
+        (runtime, "_UNSET", object(), "ops._UNSET"),
+        (replace, "__defaults__", (*replace.__defaults__[:-1], object()), "tzinfo"),
+        (runtime.Pddt, "asi8", property(lambda self: None), "inherited pandas"),
+        (runtime.Pddt, "parse", runtime.Pddt.parse.__func__, "expected classmethod"),
+        (runtime.Pddt.as_unit, "__defaults__", (False,), "stub signature"),
+        (runtime.Pddt.as_unit, "__annotations__", {"return": "object"}, "annotations"),
+    ]:
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, key, value)
+            with pytest.raises(ValueError, match=reason):
+                check(package)
+
+
+@pytest.mark.parametrize("module", ["__init__", "delta", "parser", "pydt", "pddt", "pldt"])
+def test_public_module_requires_stub_and_exact_summary(tmp_path, module, monkeypatch):
+    from importlib import import_module
+
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    imported = import_module("rstimes" if module == "__init__" else f"rstimes.{module}")
+    (tmp_path / f"{module}.py").write_text('"""Fallback."""', encoding="utf-8")
+    with pytest.raises(ValueError, match="missing public stub"):
+        audit(tmp_path, (module,))
+    monkeypatch.setattr(imported, "__doc__", imported.__doc__ + "\nExtra line.")
+    result = audit(Path(imported.__file__).parent, (module,))
+    assert (f"{module}.pyi", "__doc__", "runtime summary") in result["missing"]
+
+
+def test_public_docs_strict_raw_summaries(monkeypatch):
+    import rstimes.pddt as runtime
+    from rstimes import Pydt
+
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    targets = {
+        "Pydt": Pydt,
+        "Pydt.combine": Pydt.combine.__func__,
+        "Pydt.__new__": vars(Pydt)["__new__"].__func__,
+        "Pddt.__sub__": runtime.Pddt.__sub__,
+        "_PddtNamespace": runtime._PddtNamespace,
+        "_PddtNamespace.replace": runtime._PddtNamespace.replace,
+        "Pddt.pddt": vars(runtime.Pddt)["pddt"],
+    }
+    for name, target in targets.items():
+        suffix = " " if name == "Pydt" else "\nExtra line."
+        monkeypatch.setattr(target, "__doc__", target.__doc__ + suffix)
+    result = audit(Path(runtime.__file__).parent, ("pydt", "pddt"))
+    assert {name for _, name, reason in result["missing"] if reason == "runtime summary"} == set(targets)
+
+
+def test_public_docs_descriptor_identity():
+    from rstimes import Delta, Pydt
+
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    slot = tool["_is_slot"]
+    assert slot(Delta, "__new__", vars(Delta)["__new__"])
+    assert not slot(Delta, "__new__", len)
+    assert not slot(Delta, "__new__", object.__new__)
+    assert not slot(Delta, "__repr__", vars(int)["__repr__"])
+    for key in ("__add__", "__radd__", "__sub__", "__rsub__"):
+        raw = vars(Delta)[key]
+        assert isinstance(raw, MethodDescriptorType)
+        assert not slot(Delta, key, raw)
+    assert tool["_host_alias"](Pydt, "weekday", datetime.weekday)
+    assert not tool["_host_alias"](Pydt, "weekday", datetime.isoweekday)
+
+
+@pytest.mark.parametrize("change", ["multiline", "drift", "missing", "duplicate"])
+def test_public_docs_all_rust_slots(tmp_path, monkeypatch, change):
+    import rstimes.delta as delta
+    import rstimes.parser as parser
+
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    audit = tool["audit_public_docs"]
+    rust = tmp_path / "rust"
+    rust.mkdir()
+    expected = set()
+    for module, owner, path in [("delta", delta.Delta, "delta.rs"), ("parser", parser.Configs, "parser/config/api.rs")]:
+        text = (ROOT / "rust" / path).read_text(encoding="utf-8")
+        declarations = dict(tool["public_definitions"](ast.parse((PACKAGE / f"{module}.pyi").read_text()), module))
+        for name, declaration in declarations.items():
+            if not name.startswith(owner.__name__ + "."):
+                continue
+            key = declaration.name
+            if not tool["_is_slot"](owner, key, vars(owner)[key]):
+                continue
+            expected.add((f"{module}.pyi", name, "Rust slot summary"))
+            line = "/// " + ast.get_docstring(declaration).splitlines()[0]
+            assert text.count(line) == 1
+            if change == "multiline":
+                text = text.replace(line, line + "\n    /// Extra line.")
+            elif change == "drift":
+                text = text.replace(line, line + " drift")
+        if change != "missing":
+            (rust / f"{module}.rs").write_text(text, encoding="utf-8")
+        if change == "duplicate":
+            (rust / f"{module}_copy.rs").write_text(text, encoding="utf-8")
+    assert len(expected) == 12
+    monkeypatch.setitem(audit.__globals__, "ROOT", tmp_path)
+    result = audit(Path(delta.__file__).parent, ("delta", "parser"))
+    assert set(result["missing"]) == expected
+
+
+def test_public_docs_narrow_overload_and_doctest(tmp_path):
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    path = tmp_path / "delta.pyi"
+    text = (PACKAGE / path.name).read_text(encoding="utf-8")
+    owner = next(node for node in ast.parse(text).body if isinstance(node, ast.ClassDef) and node.name == "Delta")
+    method = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "__add__")
+    lines = text.splitlines(keepends=True)
+    first = method.body[0].lineno - 1
+    lines[first] = lines[first].replace('"""', '"""Drift. ', 1)
+    lines.insert(first + 1, "\n        >>> 1 + 1\n        3\n\n")
+    path.write_text("".join(lines), encoding="utf-8")
+    result = audit(tmp_path, ("delta",))
+    assert result["missing"] == [("delta.pyi", "Delta.__add__", "runtime summary")]
     assert result["example_failures"] == 1
 
 

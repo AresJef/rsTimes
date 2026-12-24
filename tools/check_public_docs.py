@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import sys
 import tomllib
-from types import ModuleType
+from types import BuiltinFunctionType, ModuleType, WrapperDescriptorType
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -203,6 +203,98 @@ def version_link_mismatches(package: Path) -> list[dict[str, object]]:
     return mismatches
 
 
+def _rust_methods(root: Path) -> dict[tuple[str, str], list[list[str]]]:
+    """Index adjacent docs in formatted impls, including macro-supplied methods."""
+    methods: dict[tuple[str, str], list[list[str]]] = {}
+    blocks = re.compile(r"^(?:impl (\w+)|macro_rules! (\w+)) \{(.*?)^\}", re.M | re.S)
+    function = re.compile(r"^(?:pub(?:\([^)]+\))?\s+)?fn (\w+)\b")
+    for path in root.rglob("*.rs"):
+        source = path.read_text(encoding="utf-8")
+        for owner, macro, body in blocks.findall(source):
+            if macro:
+                # The config macro inserts its methods token tree into an impl.
+                target = re.search(r"impl (\w+) \{\s*\$\(\$methods\)\*", body)
+                if not target:
+                    continue
+                owner = target[1]
+                body = "\n".join(re.findall(rf"^{macro}! \{{(.*?)^\}}", source, re.M | re.S))
+            docs: list[str] = []
+            constructor = False
+            for line in body.splitlines():
+                line = line.lstrip()
+                if line.startswith("///"):
+                    docs.append(line[3:].removeprefix(" "))
+                    continue
+                if line.startswith("#["):
+                    constructor |= line == "#[new]"
+                    if line.startswith("#[doc"):
+                        docs.append(line)
+                    continue
+                if (match := function.match(line)) and match[1] != "__new__":
+                    key = "__new__" if constructor else match[1]
+                    methods.setdefault((owner, key), []).append(docs)
+                docs = []
+                constructor = False
+    return methods
+
+
+def _is_slot(owner: type, member: str, raw: object) -> bool:
+    return (isinstance(raw, WrapperDescriptorType) and raw.__objclass__ is owner and raw.__name__ == member
+            or member == "__new__" and isinstance(raw, BuiltinFunctionType)
+            and getattr(raw, "__self__", None) is owner and raw.__name__ == "__new__")
+
+
+def _host_alias(owner: type, member: str, raw: object) -> bool:
+    return raw is not None and any(
+        not base.__module__.startswith("rstimes.") and raw is getattr(base, member, None)
+        for base in owner.__mro__[1:]
+    )
+
+
+def _summary(doc: str | None) -> str:
+    return (doc or "").partition("\n")[0].strip()
+
+
+def _check_summaries(imported: ModuleType, tree: ast.Module, module: str,
+                     expected: dict[str, type | None], missing: list[tuple[str, str, str]]) -> None:
+    filename = f"{module}.pyi"
+    groups: dict[str, list[Definition]] = {}
+    for name, node in public_definitions(tree, module):
+        groups.setdefault(name, []).append(node)
+    rust = None
+    for name, variants in groups.items():
+        root, _, member = name.partition(".")
+        if member:
+            owner = expected.get(name)
+            if owner is None:
+                # A typing-only inherited declaration has no local descriptor.
+                owner = getattr(imported, root)
+                raw = getattr(owner, member, None)
+            else:
+                raw = vars(owner)[member]
+            if _host_alias(owner, member, raw):
+                continue
+            if _is_slot(owner, member, raw):
+                if rust is None:
+                    rust = _rust_methods(ROOT / "rust")
+                docs = rust.get((owner.__name__, member))
+                if any(docs != [[_summary(ast.get_docstring(node))]] for node in variants):
+                    missing.append((filename, name, "Rust slot summary"))
+                continue
+        else:
+            raw = getattr(imported, root, None)
+        if isinstance(raw, (classmethod, staticmethod)):
+            raw = raw.__func__
+        last = variants[-1]
+        if (len(variants) > 1 and isinstance(last, ast.FunctionDef)
+                and any(ast.unparse(d) == "overload" for d in last.decorator_list)
+                and len(last.args.args) == 2 and isinstance(other := last.args.args[1].annotation, ast.Name)
+                and other.id in {"Any", "object"}):
+            variants = [last]
+        if raw is None or any(raw.__doc__ != _summary(ast.get_docstring(node)) for node in variants):
+            missing.append((filename, name, "runtime summary"))
+
+
 def check_pldt_docs(package: Path, stub: ast.Module, expected: dict[str, type | None],
                     missing: list[tuple[str, str, str]]) -> None:
     """Check installed projections, including narrow overloads and injected accessors."""
@@ -225,16 +317,14 @@ def check_pldt_docs(package: Path, stub: ast.Module, expected: dict[str, type | 
             missing.append(("pldt.pyi", name, "runtime owner"))
             continue
         target = vars(owner)[member] if member else owner
-        if isinstance(target, property):
-            target = target.fget
-        elif isinstance(target, (classmethod, staticmethod)):
+        if isinstance(target, (classmethod, staticmethod)):
             target = target.__func__
         if member == "isocalendar" or name in NAMESPACES["pldt"]:
             # Only these projections replace the implementation's first line.
             doc = sources[owner.__name__][member or "__doc__"]
         else:
             doc = ast.get_docstring(declarations[name]) or ""
-        if target is None or target.__doc__ != doc.partition("\n")[0]:
+        if target is None or target.__doc__ != _summary(doc):
             missing.append(("pldt.pyi", name, "runtime summary"))
 
 
@@ -246,14 +336,24 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
     missing = []
     for module in modules:
         path = package / f"{module}.pyi"
-        if not path.is_file():
+        if module == "errors":
+            if path.exists():
+                raise ValueError("errors.pyi must not shadow errors.py")
             path = path.with_suffix(".py")
+        elif not path.is_file():
+            raise ValueError(f"{path.name}: missing public stub")
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         definitions = [(name, path, node) for name, node in public_definitions(tree, module)]
         imported = import_module("rstimes" if module == "__init__" else f"rstimes.{module}")
         expected = runtime_definitions(module, imported)
-        if module == "pldt":
-            check_pldt_docs(package, tree, expected, missing)
+        module_doc = ast.get_docstring(tree)
+        if path.suffix == ".pyi":
+            if not _summary(module_doc) or imported.__doc__ != _summary(module_doc):
+                missing.append((path.name, "__doc__", "runtime summary"))
+            if module == "pldt":
+                check_pldt_docs(package, tree, expected, missing)
+            else:
+                _check_summaries(imported, tree, module, expected, missing)
         declared = {name for name, _, _ in definitions}
         if module == "__init__":
             declared.update(alias.name for node in tree.body
@@ -271,7 +371,6 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
             if not matches:
                 missing.append((path.name, name, "public declaration"))
         namespace = example_globals(imported, path, tree)
-        module_doc = ast.get_docstring(tree)
         if module_doc:
             runner.run(doc_parser.get_doctest(module_doc, namespace, path.name, str(path), 0))
         for name, source, node in definitions:
@@ -279,12 +378,6 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
             doc = ast.get_docstring(node)
             if (module == "pydt" and isinstance(node, ast.FunctionDef)
                     and expected.get(name) in (imported.Pydt, imported.Pydt.__base__)):
-                descriptor = getattr(imported.Pydt, node.name)
-                # CPython strips the Argument Clinic header when exposing __doc__.
-                summary = (descriptor.__doc__ or "").strip().partition("\n")[0]
-                if (node.name not in {"weekday", "isoweekday"}
-                        and (not summary or summary != (doc or "").strip().partition("\n")[0])):
-                    missing.append((filename, name, "runtime summary"))
                 check_pydt_signature(node, imported.Pydt)
             if not doc:
                 missing.append((filename, name, "docstring"))

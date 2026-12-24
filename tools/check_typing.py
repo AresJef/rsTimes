@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta
 import hashlib
 from importlib import import_module
+from importlib.util import find_spec
 import inspect
 import io
 from itertools import product
@@ -170,7 +171,8 @@ def _literal_default(node: ast.expr | None) -> object:
         raise ValueError(f"unsupported native default {ast.unparse(node)}") from error
 
 
-def _declared_signature(args: ast.arguments) -> inspect.Signature:
+def _declared_signature(args: ast.arguments,
+                        resolve: Callable[[ast.expr | None], object] = _literal_default) -> inspect.Signature:
     """Preserve argument kinds and requiredness without evaluating annotations."""
     parameter = inspect.Parameter
     positional = [*args.posonlyargs, *args.args]
@@ -179,13 +181,13 @@ def _declared_signature(args: ast.arguments) -> inspect.Signature:
         parameter(arg.arg,
                   parameter.POSITIONAL_ONLY if index < len(args.posonlyargs)
                   else parameter.POSITIONAL_OR_KEYWORD,
-                  default=_literal_default(defaults[index]))
+                  default=resolve(defaults[index]))
         for index, arg in enumerate(positional)
     ]
     if args.vararg:
         parameters.append(parameter(args.vararg.arg, parameter.VAR_POSITIONAL))
     parameters.extend(parameter(arg.arg, parameter.KEYWORD_ONLY,
-                                default=_literal_default(default))
+                                default=resolve(default))
                       for arg, default in zip(args.kwonlyargs, args.kw_defaults))
     if args.kwarg:
         parameters.append(parameter(args.kwarg.arg, parameter.VAR_KEYWORD))
@@ -562,6 +564,141 @@ def _opaque_native_classes(native: ModuleType) -> dict[str, type]:
     return classes
 
 
+def _pddt_members(tree: ast.Module, name: str) -> dict[str, list[ast.FunctionDef]]:
+    owner, = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == name]
+    body: list[ast.stmt] = []
+    for node in owner.body:
+        if isinstance(node, ast.If) and ast.unparse(node.test) in {"TYPE_CHECKING", "typing.TYPE_CHECKING"}:
+            body.extend(node.body)
+        else:
+            body.append(node)
+    fields = [node for node in body if isinstance(node, ast.AnnAssign)]
+    if name == "Pddt":
+        if [ast.unparse(field) for field in fields] != ["_data: _PandasDateTicks"]:
+            raise ValueError("Pddt._data: expected static pandas storage declaration")
+    elif fields:
+        raise ValueError(f"{name}: unexpected static fields")
+    owner.body = body
+    return _definition_groups(owner)
+
+
+def _pddt_sentinel(implementation: ast.arguments, stub: ast.arguments) -> None:
+    """Validate both spellings before normalizing the cast for AST comparison."""
+    for args in (implementation, stub):
+        if not args.defaults or not args.args or args.args[-1].arg != "tzinfo":
+            raise ValueError("_PddtNamespace.replace.tzinfo: missing default")
+    default = implementation.defaults[-1]
+    sentinel = stub.defaults[-1]
+    if not (isinstance(sentinel, ast.Name) and sentinel.id == "_UNSET"
+            and isinstance(default, ast.Call) and isinstance(default.func, ast.Name)
+            and default.func.id == "cast" and len(default.args) == 2 and not default.keywords
+            and ast.dump(default.args[1]) == ast.dump(sentinel)):
+        raise ValueError("_PddtNamespace.replace.tzinfo: expected cast of _UNSET and stub _UNSET")
+    implementation.defaults[-1] = sentinel
+
+
+def _check_pddt_runtime(owner: type, node: ast.FunctionDef, sentinel: object) -> None:
+    location = f"{owner.__name__}.{node.name}"
+    raw = vars(owner).get(node.name)
+    binding = _stub_binding(node)
+    if isinstance(raw, property) and raw.fset is None and raw.fdel is None:
+        actual_binding, method = "property", raw.fget
+    elif isinstance(raw, classmethod):
+        actual_binding, method = "classmethod", raw.__func__
+    elif node.name == "__new__":
+        if not isinstance(raw, staticmethod):
+            raise ValueError(f"{location}: expected implicit staticmethod")
+        actual_binding, method = "method", raw.__func__
+    else:
+        actual_binding, method = "method", raw
+    if binding != actual_binding or not inspect.isfunction(method):
+        raise ValueError(f"{location}: expected {binding}")
+
+    def resolve(default: ast.expr | None) -> object:
+        if isinstance(default, ast.Name) and default.id == "_UNSET":
+            return sentinel
+        return _literal_default(default)
+
+    expected = _declared_signature(node.args, resolve)
+    actual = _runtime_signature(location, method)
+    if location == "_PddtNamespace.replace" and (
+            "tzinfo" not in actual.parameters or actual.parameters["tzinfo"].default is not sentinel):
+        raise ValueError(f"{location}.tzinfo: expected _UNSET identity")
+    if (list(actual.parameters) != list(expected.parameters)
+            or _signature_shape(actual) != _signature_shape(expected)):
+        raise ValueError(f"{location}: stub signature {expected} differs from runtime {actual}")
+    # The implementation uses postponed annotations on every supported Python.
+    annotations = {arg.arg: ast.unparse(arg.annotation) for arg in ast.walk(node.args)
+                   if isinstance(arg, ast.arg) and arg.annotation is not None}
+    if (node.returns is None or actual.return_annotation != ast.unparse(node.returns)
+            or any(param.annotation != annotations.get(key, inspect.Parameter.empty)
+                   for key, param in actual.parameters.items())):
+        raise ValueError(f"{location}: runtime annotations differ from stub")
+
+
+def check_pddt_stub(package: Path) -> None:
+    """Check the installed pair even in core wheels with no pandas runtime."""
+    _require_debug()
+    for filename in ("pddt.py", "pddt.pyi"):
+        if (package / filename).read_bytes() != (ROOT / "src/rstimes" / filename).read_bytes():
+            raise ValueError(f"{filename}: installed bytes differ from source")
+    implementation = _read_ast(package / "pddt.py")
+    stub = _read_ast(package / "pddt.pyi")
+    aliases = [[ast.dump(node) for node in tree.body if isinstance(node, ast.TypeAlias)]
+               for tree in (implementation, stub)]
+    if aliases[0] != aliases[1]:
+        raise ValueError("Pddt: type aliases differ")
+
+    runtime_members: list[tuple[str, ast.FunctionDef]] = []
+    arithmetic = {"__add__", "__radd__", "__sub__"}
+    for name in ("Pddt", "_PddtNamespace"):
+        methods = _pddt_members(implementation, name)
+        declarations = _pddt_members(stub, name)
+        if methods.keys() != declarations.keys():
+            raise ValueError(f"{name}: differing members {sorted(methods.keys() ^ declarations.keys())}")
+        if name == "Pddt":
+            if "asi8" not in methods or _stub_binding(methods["asi8"][0]) != "property":
+                raise ValueError("Pddt.asi8: expected inherited property")
+            if not arithmetic <= methods.keys():
+                raise ValueError("Pddt: missing arithmetic overload group")
+        elif "replace" not in methods:
+            raise ValueError("_PddtNamespace.replace: missing method")
+        for key, variants in declarations.items():
+            location = f"{name}.{key}"
+            method, = methods[key]
+            broad = variants[-1]
+            if location == "_PddtNamespace.replace":
+                _pddt_sentinel(method.args, broad.args)
+            if key in arithmetic:
+                if (len(variants) != (3 if key == "__sub__" else 2) or method.decorator_list
+                        or ast.unparse(broad.args) != "self, other: object"):
+                    raise ValueError(f"{location}: invalid overload group or fallback")
+                for variant in variants:
+                    if ([ast.unparse(d) for d in variant.decorator_list] != ["overload"]
+                            or _declared_signature(variant.args) != _declared_signature(method.args)
+                            or variant.args.args[-1].annotation is None or variant.returns is None):
+                        raise ValueError(f"{location}: invalid overload declaration")
+            elif (len(variants) != 1 or [ast.dump(d) for d in method.decorator_list]
+                  != [ast.dump(d) for d in broad.decorator_list]):
+                raise ValueError(f"{location}: differing decorators or duplicate declarations")
+            if (ast.dump(method.args) != ast.dump(broad.args) or method.returns is None
+                    or broad.returns is None or ast.dump(method.returns) != ast.dump(broad.returns)):
+                raise ValueError(f"{location}: differing arguments or return annotation")
+            if location != "Pddt.asi8":
+                runtime_members.append((name, broad))
+
+    if find_spec("pandas") is None:
+        return
+    pandas = import_module("pandas")
+    runtime = import_module("rstimes.pddt")
+    if runtime.Pddt.asi8 is not pandas.DatetimeIndex.asi8 or "asi8" in vars(runtime.Pddt):
+        raise ValueError("Pddt.asi8: expected inherited pandas property")
+    if runtime._UNSET is not import_module("rstimes._pddt.ops")._UNSET:
+        raise ValueError("rstimes.pddt._UNSET differs from ops._UNSET")
+    for name, declaration in runtime_members:
+        _check_pddt_runtime(getattr(runtime, name), declaration, runtime._UNSET)
+
+
 def check_native(package: Path, native: ModuleType) -> _NativeReport:
     """Check installed functions/classes in both directions and bind Python calls."""
     _require_debug()
@@ -682,6 +819,7 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
     native_file = native.__file__
     if not native_file:
         raise ValueError("Native extension has no installed file")
+    check_pddt_stub(Path(native_file).parent)
     return {"functions": len(functions), "classes": class_results,
             "opaque_type_only_classes": sorted(opaque), "opaque_class_members": opaque_results,
             "call_sites": _bind_native_calls(package, signatures),
