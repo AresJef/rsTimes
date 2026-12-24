@@ -598,102 +598,6 @@ impl<'py> IntoPyObject<'py> for EpochInteger {
 }
 
 /// Convert a scalar date/time value directly to integer ticks since 1970-01-01.
-///
-/// Returns a Python int directly without constructing a datetime, so results
-/// are not limited to years 1..9999 or 64-bit integer storage. Sub-unit
-/// remainders are floored toward negative infinity.
-///
-/// Parameters
-/// ----------
-/// dtobj : str | datetime | date | int | float | numpy.datetime64 | polars.Series
-///     Date/time text, Python date or datetime, numeric epoch ticks
-///     (integers or floats; bool rejected), NumPy datetime64 scalar, or a
-///     one-element Polars Datetime Series (when Polars is installed). NaN,
-///     NaT, null values, and multi-element Series are rejected.
-/// unit : str, default 'us'
-///     Output tick resolution: 's', 'ms', 'us', or 'ns'. Finer remainders
-///     are floored, including for dates before 1970.
-/// default : date-like | None, default None
-///     Complete fallback date used when dtobj is text missing year, month, or
-///     day. Read and validated on text inputs (even when the text already has
-///     a full date) and ignored on non-text inputs. A datetime default also
-///     supplies fold; otherwise fold=0.
-/// yearfirst : bool | None, default None
-///     Prefer a leading year in ambiguous numeric date text. None uses cfg
-///     (or True when cfg is None). Validated on both text and non-text inputs.
-/// dayfirst : bool | None, default None
-///     Prefer day before month in ambiguous numeric date text. None uses cfg
-///     (or False when cfg is None). Validated on both text and non-text
-///     inputs.
-/// ignoretz : bool, default False
-///     False applies timezone offsets to compute UTC epoch ticks. True reads
-///     local clock fields without subtracting the timezone offset (applies
-///     to text, aware datetime, pandas Timestamp, and Polars Datetime).
-///     Validated on both text and non-text inputs.
-/// isoformat : bool, default True
-///     For text, try ISO 8601 forms before the general grammar. Validated on
-///     both text and non-text inputs.
-/// strict : bool, default False
-///     For text, True rejects invalid or conflicting fields, inconsistent
-///     weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
-///     fields without carrying. Validated on both text and non-text inputs.
-/// cfg : Configs | None, default None
-///     Optional vocabulary, timezone-name, and date-order rules for text.
-///     Validated on text inputs and ignored on non-text inputs.
-/// input_unit : str, default 's'
-///     Resolution of numeric dtobj inputs only: 's', 'ms', 'us', or 'ns'.
-///     Temporal objects (datetime, datetime64, Series) keep their own unit.
-///
-/// Returns
-/// -------
-/// int
-///     Integer ticks since 1970-01-01T00:00:00 in the requested unit. Naive
-///     inputs use the same epoch without host-local timezone conversion.
-///
-/// Raises
-/// ------
-/// TypeError
-///     dtobj or a validated option has an unsupported type (including bool for
-///     dtobj).
-/// ParseError
-///     Text cannot be interpreted, a required date part is missing, or a
-///     strict rule fails.
-/// ValueError
-///     unit or input_unit is invalid, dtobj (or default on text inputs) is
-///     NaN/NaT/null, or a Polars Series does not have length 1.
-/// OverflowError
-///     An intermediate calculation or numeric epoch exceeds the supported
-///     range.
-///
-/// Notes
-/// -----
-/// Native NumPy, pandas, and Polars inputs keep their fine precision
-/// (including valid i64::MIN ticks on Polars Series); Python datetime keeps
-/// microsecond precision; numeric inputs are converted at nanosecond
-/// precision before flooring to unit. Numeric defaults keep microsecond date
-/// conversion.
-///
-/// Boolean options accept only bool values; other values raise TypeError.
-/// yearfirst and dayfirst also accept None to inherit the Configs or library
-/// default.
-///
-/// Examples
-/// --------
-/// >>> from datetime import datetime, timedelta, timezone
-/// >>> from rstimes import parse_to_epoch
-/// >>> parse_to_epoch(1, unit="ms")
-/// 1000
-/// >>> value = datetime(1970, 1, 1, 8, tzinfo=timezone(timedelta(hours=8)))
-/// >>> parse_to_epoch(value)
-/// 0
-/// >>> parse_to_epoch(value, ignoretz=True)
-/// 28800000000
-/// >>> parse_to_epoch(1, "ms", input_unit="ms")
-/// 1
-/// >>> parse_to_epoch(1e-9, unit="ns")
-/// 1
-/// >>> parse_to_epoch("10000-01-02", "ns") > 2**63
-/// True
 #[pyfunction]
 #[expect(
     clippy::too_many_arguments,
@@ -754,35 +658,6 @@ fn date_range_error() -> PyErr {
 }
 
 /// Convert integer Unix milliseconds to a UTC-aware datetime.
-///
-/// Negative values represent instants before 1970-01-01T00:00:00Z. Accepted
-/// values span -62135596800000 through 253402300799999 inclusive (UTC years
-/// 1 through 9999).
-///
-/// Parameters
-/// ----------
-/// value : int
-///     Integer milliseconds since 1970-01-01T00:00:00Z. Booleans are rejected.
-///
-/// Returns
-/// -------
-/// datetime
-///     A standard-library datetime with timezone.utc attached.
-///
-/// Raises
-/// ------
-/// TypeError
-///     value is a bool or not an integer.
-/// OverflowError
-///     value falls outside Python's supported datetime range (years 1..9999).
-///
-/// Examples
-/// --------
-/// >>> from rstimes import from_unix_ms, to_unix_ms
-/// >>> from_unix_ms(0).isoformat()
-/// '1970-01-01T00:00:00+00:00'
-/// >>> to_unix_ms(from_unix_ms(-1))
-/// -1
 #[pyfunction(text_signature = "(value)")]
 fn from_unix_ms<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let py = value.py();
@@ -811,40 +686,6 @@ fn from_unix_ms<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
 }
 
 /// Convert an aware datetime to integer Unix milliseconds, rounding down.
-///
-/// Uses exact integer arithmetic in UTC without consulting the host local
-/// timezone. Any sub-millisecond remainder is floored toward negative
-/// infinity (for example, one microsecond before 1970-01-01T00:00:00Z
-/// returns -1, not 0).
-///
-/// Parameters
-/// ----------
-/// value : datetime
-///     Timezone-aware datetime (including Pydt and other datetime subclasses).
-///
-/// Returns
-/// -------
-/// int
-///     Whole milliseconds since 1970-01-01T00:00:00Z, floored when value has
-///     a sub-millisecond remainder.
-///
-/// Raises
-/// ------
-/// TypeError
-///     value is not a datetime instance.
-/// ValueError
-///     value is timezone-naive.
-/// OverflowError
-///     Converting value to UTC exceeds Python's supported datetime range.
-///
-/// Examples
-/// --------
-/// >>> from datetime import datetime, timezone
-/// >>> from rstimes import to_unix_ms
-/// >>> to_unix_ms(datetime(1970, 1, 1, tzinfo=timezone.utc))
-/// 0
-/// >>> to_unix_ms(datetime(1969, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc))
-/// -1
 #[pyfunction(text_signature = "(value)")]
 fn to_unix_ms<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     unix_milliseconds(value)

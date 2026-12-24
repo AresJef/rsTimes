@@ -240,6 +240,8 @@ fn validate_layout<'a>(
             InvalidOperation:"unexpected ambiguous mask");
         polars_ensure!(dtype(cursor) == &DataType::Boolean,InvalidOperation:"ambiguous Expr requires Boolean dtype");
     }
+    polars_ensure!(options.kind != "replace" || options.policy.is_some(),
+        InvalidOperation: "replace transform requires timezone policy");
     Ok((roles, cursor))
 }
 
@@ -536,6 +538,61 @@ mod tests {
             let mut payload = options();
             payload["layout"]["slots"][2] = bad;
             assert!(serde_json::from_value::<Options>(payload).is_err());
+        }
+    }
+
+    #[test]
+    fn both_transform_readers_require_policy_only_for_replace() {
+        let check = |payload: &Value, inputs: &[Series], expected: Option<&str>| {
+            let fields: Vec<_> = inputs.iter().map(|s| s.field().into_owned()).collect();
+            let decode = || serde_json::from_value(payload.clone()).unwrap();
+            for result in [
+                output_field(&fields, decode()).map(|_| ()),
+                pldt_transform(inputs, decode()).map(|_| ()),
+            ] {
+                match expected {
+                    Some(message) => {
+                        let error = result.unwrap_err();
+                        assert!(matches!(error, PolarsError::InvalidOperation(_)));
+                        assert_eq!(error.to_string(), message);
+                    }
+                    None => result.unwrap(),
+                }
+            }
+        };
+        check(&options(), &[source()], None);
+        let values = [2024, 1, 1, 0, 0, 0, 0, 0];
+        for compact in [true, false] {
+            let mut inputs = vec![source()];
+            let mut payload = json!({
+                "version": 1, "entry": "Pldt.replace", "kind": "replace",
+                "scalars": vec![true; 8], "replace_zone": false, "mask_scalar": false
+            });
+            if compact {
+                let slots = values.map(|value| json!({"value": value}));
+                payload["layout"] = json!({"slots": slots, "mask": false});
+            } else {
+                inputs.extend(values.map(|value| Series::new("field".into(), [value])));
+            }
+            let missing = Some("replace transform requires timezone policy");
+            check(&payload, &inputs, missing);
+            payload["policy"] = Value::Null;
+            check(&payload, &inputs, missing);
+
+            let mut masked = payload.clone();
+            if compact {
+                masked["layout"]["mask"] = json!(true);
+            }
+            inputs.push(Series::new("choice".into(), [true, false]));
+            check(&masked, &inputs, Some("unexpected ambiguous mask"));
+            inputs.pop();
+
+            payload["policy"] = json!({
+                "ambiguous": "raise", "nonexistent": "raise", "mask": [], "shift_ns": [0, 0]
+            });
+            check(&payload, &inputs, None);
+            inputs[0] = source().slice(0, 0);
+            check(&payload, &inputs, None);
         }
     }
 

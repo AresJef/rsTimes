@@ -1,4 +1,11 @@
-"""Parse, shift, and inspect dates and timestamps across Python, pandas, and Polars."""
+"""Parse, shift, and inspect dates and timestamps across Python, pandas, and Polars.
+
+Pydt extends datetime.datetime with calendar, boundary, and timezone helpers.
+Delta applies calendar and clock adjustments to Python dates, datetimes, and
+rsTimes columns. Configs and the parse* functions read date text, objects, and
+standalone numbers. to_unix_ms and from_unix_ms convert between aware datetimes
+and integer Unix milliseconds without consulting the host local timezone.
+"""
 from .pydt import Pydt as Pydt
 from datetime import datetime
 from .delta import Delta as Delta

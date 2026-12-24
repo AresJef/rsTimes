@@ -1,4 +1,4 @@
-"""Native Polars date columns and expression namespaces."""
+"""Polars date columns and registered Series/Expr date namespaces."""
 # Column calculations share a Rust kernel. Loading this module explicitly enables
 # the Series.pldt and Expr.pldt namespaces; importing rstimes alone does not
 # require Polars.

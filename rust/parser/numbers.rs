@@ -61,45 +61,6 @@ fn text<'a, 'py>(
 }
 
 /// Parse an integer string or extract the first contiguous integer fragment.
-///
-/// Parameters
-/// ----------
-/// token : str
-///     Text containing ASCII digits with an optional adjacent + or - sign.
-/// strict : bool, default True
-///     True requires the entire string to match (whitespace is not stripped).
-///     False skips a non-numeric prefix and stops at the first non-integer
-///     character.
-/// allow_grouping : bool, default False
-///     Accept consistent dot or comma thousands groups (first group 1..3
-///     digits, every following group exactly 3). Malformed groups and
-///     decimal/exponent forms raise ValueError even when strict=False.
-///
-/// Returns
-/// -------
-/// int
-///     Parsed Python integer in [-2**127, 2**127 - 1], with no float
-///     conversion.
-///
-/// Raises
-/// ------
-/// TypeError
-///     token is not a str, or strict/allow_grouping is not a bool.
-/// ValueError
-///     No ASCII integer is found, grouping is malformed, or strict=True sees
-///     extra characters. Empty strings raise ValueError.
-/// OverflowError
-///     The parsed integer exceeds signed 128-bit range in either mode.
-///
-/// Examples
-/// --------
-/// >>> from rstimes import parse_to_integer
-/// >>> parse_to_integer("9223372036854775808")
-/// 9223372036854775808
-/// >>> parse_to_integer("quantity 1.234 items", strict=False, allow_grouping=True)
-/// 1234
-/// >>> parse_to_integer("12.5", strict=False)
-/// 12
 #[pyfunction]
 #[pyo3(signature=(token, *, strict=Flag::<false, false>(true), allow_grouping=Flag::<false, true>(false)),
 text_signature="(token, *, strict=True, allow_grouping=False)")]
@@ -125,51 +86,6 @@ fn parse_to_integer<'py>(
 }
 
 /// Parse a floating-point string or extract the first numeric fragment.
-///
-/// Parameters
-/// ----------
-/// token : str
-///     Text containing ASCII digits, an optional adjacent + or - sign, a dot
-///     or comma decimal separator, and an optional e/E exponent.
-/// strict : bool, default True
-///     True requires the entire string to match (whitespace is not stripped).
-///     False skips a non-numeric prefix and extracts the first complete
-///     numeric fragment.
-/// allow_grouping : bool, default False
-///     Validate three-digit thousands groups without guessing a locale. A
-///     single dot or comma is treated as a decimal separator (so "1,234"
-///     becomes 1.234); repeated identical marks are thousands groups; mixed
-///     marks treat the final mark as decimal and validate preceding groups.
-///     Malformed groups raise ValueError in both modes.
-///
-/// Returns
-/// -------
-/// float
-///     Correctly rounded 64-bit float preserving signed zero and normal
-///     underflow.
-///
-/// Raises
-/// ------
-/// TypeError
-///     token is not a str, or strict/allow_grouping is not a bool.
-/// ValueError
-///     No ASCII number is found, syntax or grouping is invalid, or
-///     strict=True sees extra characters. "nan" and "inf" are rejected.
-/// OverflowError
-///     The number exceeds the finite 64-bit float range (even when
-///     strict=False).
-///
-/// Examples
-/// --------
-/// >>> from rstimes import parse_to_float
-/// >>> parse_to_float("0.3")
-/// 0.3
-/// >>> parse_to_float("price 1.234,56 EUR", strict=False, allow_grouping=True)
-/// 1234.56
-/// >>> parse_to_float("1,234", allow_grouping=True)
-/// 1.234
-/// >>> parse_to_float("1,234,567", allow_grouping=True)
-/// 1234567.0
 #[pyfunction]
 #[pyo3(signature=(token, *, strict=Flag::<true, false>(true), allow_grouping=Flag::<true, true>(false)),
 text_signature="(token, *, strict=True, allow_grouping=False)")]

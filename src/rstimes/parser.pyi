@@ -1,4 +1,12 @@
-"""Parse date and time values, epoch ticks, and standalone numeric text."""
+"""Parse date and time values, epoch ticks, and standalone numeric text.
+
+Use parse_str for date or datetime text and parse for text or supported scalar
+date/time objects. Configs customizes vocabulary words, timezone names, and
+ambiguous numeric date order. parse_to_epoch converts supported inputs directly
+to integer epoch ticks without a datetime year limit. parse_to_integer and
+parse_to_float parse standalone numeric text with strict or first-fragment
+matching and optional digit grouping.
+"""
 import datetime
 import numpy as np
 from typing import Any, Callable, TypeVar, overload, final, SupportsIndex
@@ -1212,7 +1220,9 @@ class Configs:
 
 @overload
 def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: None=None) -> datetime.datetime:
-    """Parse date or datetime text into a datetime.datetime.
+    """Parse date or datetime text into a datetime.datetime (or dtclass) instance.
+
+    Parse date or datetime text into a datetime.datetime.
 
     Recognizes ISO and natural-language date/time fields and forwards any
     retained timezone and fold to datetime.datetime. Missing regional local
@@ -1287,7 +1297,9 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
 
 @overload
 def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: type[_DT]=...) -> _DT:
-    """Parse date or datetime text into an instance of dtclass.
+    """Parse date or datetime text into a datetime.datetime (or dtclass) instance.
+
+    Parse date or datetime text into an instance of dtclass.
 
     Recognizes fields and forwards timezone and fold to dtclass. Regional
     existence and repeated-time policy belong to dtclass (for example, Pydt
@@ -1359,7 +1371,9 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
 
 @overload
 def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: Callable[..., _DT | None]=...) -> _DT | None:
-    """Parse date or datetime text using a custom dtclass callable.
+    """Parse date or datetime text into a datetime.datetime (or dtclass) instance.
+
+    Parse date or datetime text using a custom dtclass callable.
 
     Recognizes fields and passes year, month, day, hour, minute, second,
     microsecond, tzinfo, and fold to dtclass, returning whatever dtclass
@@ -1434,7 +1448,9 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
 
 @overload
 def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.datetime64, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: None=None) -> datetime.datetime:
-    """Convert text or a scalar date/time value into a datetime.datetime.
+    """Convert text or a scalar date/time value (rejecting bool) into a datetime.datetime (or dtclass).
+
+    Convert text or a scalar date/time value into a datetime.datetime.
 
     Accepts date/datetime text, Python date or datetime, numeric epoch seconds
     (integers and floats, rejecting bool), or a NumPy datetime64 scalar.
@@ -1513,7 +1529,9 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
 
 @overload
 def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.datetime64, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: type[_DT]=...) -> _DT:
-    """Convert text or a scalar date/time value into an instance of dtclass.
+    """Convert text or a scalar date/time value (rejecting bool) into a datetime.datetime (or dtclass).
+
+    Convert text or a scalar date/time value into an instance of dtclass.
 
     Accepts date/datetime text, Python date or datetime, numeric epoch seconds
     (integers and floats, rejecting bool), or a NumPy datetime64 scalar, and
@@ -1591,7 +1609,9 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
 
 @overload
 def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.datetime64, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: Callable[..., _DT | None]=...) -> _DT | None:
-    """Convert text or a scalar date/time value using a custom dtclass callable.
+    """Convert text or a scalar date/time value (rejecting bool) into a datetime.datetime (or dtclass).
+
+    Convert text or a scalar date/time value using a custom dtclass callable.
 
     Accepts date/datetime text, Python date or datetime, numeric epoch seconds
     (integers and floats, rejecting bool), or a NumPy datetime64 scalar, and

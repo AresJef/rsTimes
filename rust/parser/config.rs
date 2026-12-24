@@ -163,59 +163,6 @@ impl RuleLookup for NativeView<'_> {
     }
 }
 /// Editable token vocabulary and date-order defaults for rsTimes parsers.
-///
-/// Starts with multilingual month, weekday, clock-unit, AM/PM, and timezone
-/// rules. Customize token tables with the add_*, del_*, and set_* methods,
-/// then pass the Configs instance to parse_str, parse, parse_to_epoch, or
-/// container parse methods.
-///
-/// Parameters
-/// ----------
-/// yearfirst : bool, default True
-///     Prefer a leading year in ambiguous numeric dates (for example,
-///     24/05/06). Booleans only.
-/// dayfirst : bool, default False
-///     Prefer day before month in ambiguous numeric dates (with
-///     yearfirst=True, selects Y/D/M). Booleans only.
-///
-/// Returns
-/// -------
-/// Configs
-///     A new independently editable parser configuration with default
-///     multilingual rules.
-///
-/// Raises
-/// ------
-/// TypeError
-///     yearfirst or dayfirst is not a bool.
-///
-/// Notes
-/// -----
-/// Configs is final and cannot be subclassed. Ordering flags (yearfirst and
-/// dayfirst) are fixed at creation and read-only; create a new Configs for
-/// different defaults or override them per parse call. Calling __init__
-/// again leaves an existing configuration unchanged.
-///
-/// Property accessors (such as cfg.month or cfg.tzone) return independent
-/// copies; mutating them does not edit cfg. Word tokens are stored in
-/// lowercase and matched in lowercase, uppercase, and titlecase. Jump words
-/// may overlap other tables; conflicts between non-jump tables raise
-/// ConfigError. Regional timezone names registered with add_tzone are exact,
-/// case-sensitive ZoneInfo keys.
-///
-/// copy.copy, copy.deepcopy, and pickle round trips produce independent
-/// configurations. Concurrent read-only parsing is supported across threads;
-/// finish edits before sharing an instance across threads, or overlapping
-/// edits and reads may raise RuntimeError.
-///
-/// Examples
-/// --------
-/// >>> from rstimes import Configs, parse_str
-/// >>> cfg = Configs()
-/// >>> cfg.add_month("harvest", 10)
-/// True
-/// >>> parse_str("7 harvest 2024", cfg=cfg).isoformat()
-/// '2024-10-07T00:00:00'
 #[pyclass(module = "rstimes.parser", immutable_type)]
 pub(crate) struct Configs {
     owners: RuleOwners,

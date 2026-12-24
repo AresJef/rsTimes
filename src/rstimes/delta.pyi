@@ -1,4 +1,20 @@
-"""Shift dates, datetimes, and rsTimes columns by calendar or clock adjustments."""
+"""Shift dates, datetimes, and rsTimes columns by calendar or clock adjustments.
+
+rstimes.Delta and rstimes.delta.Delta are the same class. Delta values are
+immutable, hashable, and compare by their normalized fields. Use apply_many
+to shift an iterable in order and to_timedelta to convert to a standard
+datetime.timedelta. Only unpickle Delta data from trusted sources.
+
+Examples
+--------
+>>> from datetime import date
+>>> from rstimes import Delta
+>>> date(2024, 1, 31) + Delta(months=1)
+datetime.date(2024, 2, 29)
+>>> delta = Delta(microseconds=-1)
+>>> (delta.days, delta.hours, delta.minutes, delta.seconds, delta.microseconds)
+(-1, 23, 59, 59, 999999)
+"""
 from datetime import date, datetime, timedelta
 from typing import ClassVar, Iterable, TypeVar, overload, SupportsIndex
 import numpy as np
@@ -76,6 +92,13 @@ class Delta:
     adds relative calendar and clock amounts second, and adjusts weekday last.
     Moving into a shorter month clamps the day to that month's last day, so
     adding a month and subtracting a month may not return to the start date.
+
+    Direct calls to __add__, __radd__, __sub__, and __rsub__ return
+    NotImplemented for unsupported operands, including NumPy arrays.
+    Direct calls to __radd__ and __rsub__ also return NotImplemented for
+    another Delta. Numeric conversion or internal 64-bit arithmetic can
+    raise OverflowError. Exceptions from third-party conversions, custom
+    constructors, and callbacks propagate unchanged.
 
     Target precision depends on the operand:
 
@@ -555,7 +578,9 @@ class Delta:
 
     @overload
     def __add__(self, o: _DateT, /) -> _DateT:
-        """Apply this Delta to a Python date or datetime, keeping its concrete type.
+        """Apply this Delta to a date/datetime/NumPy datetime64, or combine it with another duration.
+
+        Apply this Delta to a Python date or datetime, keeping its concrete type.
 
         Replaces absolute fields first, adds relative calendar and clock amounts
         second, and adjusts weekday last. Standard datetime results preserve
@@ -598,7 +623,9 @@ class Delta:
 
     @overload
     def __add__(self, o: timedelta | Delta | relativedelta | np.timedelta64, /) -> Delta:
-        """Combine this Delta with another duration into a new Delta.
+        """Apply this Delta to a date/datetime/NumPy datetime64, or combine it with another duration.
+
+        Combine this Delta with another duration into a new Delta.
 
         Relative calendar and fixed-duration amounts are added together. When
         both operands set the same absolute field, the right-hand operand wins;
@@ -634,7 +661,9 @@ class Delta:
 
     @overload
     def __add__(self, o: np.datetime64, /) -> datetime:
-        """Apply this Delta to a NumPy datetime64 scalar, returning a naive datetime.
+        """Apply this Delta to a date/datetime/NumPy datetime64, or combine it with another duration.
+
+        Apply this Delta to a NumPy datetime64 scalar, returning a naive datetime.
 
         Applies the same order as Python dates (absolute fields, relative
         amounts, then weekday) and rounds the final result once to microseconds
@@ -672,7 +701,9 @@ class Delta:
 
     @overload
     def __radd__(self, o: _DateT, /) -> _DateT:
-        """Apply this Delta to a left-hand Python date or datetime (o + self).
+        """Apply reflected addition (other + self) to a date, duration, or NumPy scalar.
+
+        Apply this Delta to a left-hand Python date or datetime (o + self).
 
         Follows the same application order, precision, and tzinfo/fold rules as
         __add__ (standard datetime preserves fold; Pydt resolves regional local
@@ -708,7 +739,9 @@ class Delta:
 
     @overload
     def __radd__(self, o: timedelta | relativedelta | np.timedelta64, /) -> Delta:
-        """Combine a left-hand duration with this Delta (o + self) into a new Delta.
+        """Apply reflected addition (other + self) to a date, duration, or NumPy scalar.
+
+        Combine a left-hand duration with this Delta (o + self) into a new Delta.
 
         Relative amounts are added together, and right-hand absolute fields on
         self take precedence over left-hand settings on the same field. In an
@@ -748,7 +781,9 @@ class Delta:
 
     @overload
     def __radd__(self, o: np.datetime64, /) -> datetime:
-        """Apply this Delta to a left-hand NumPy datetime64 scalar (o + self).
+        """Apply reflected addition (other + self) to a date, duration, or NumPy scalar.
+
+        Apply this Delta to a left-hand NumPy datetime64 scalar (o + self).
 
         In an expression o + self, NumPy converts coarse datetime64 units
         (Y, M, W, D) to datetime.date before reflected dispatch, returning a
@@ -824,7 +859,9 @@ class Delta:
 
     @overload
     def __rsub__(self, o: _DateT, /) -> _DateT:
-        """Subtract this Delta from a left-hand Python date or datetime (o - self).
+        """Subtract this Delta from a left-hand date, duration, or NumPy scalar (other - self).
+
+        Subtract this Delta from a left-hand Python date or datetime (o - self).
 
         Replaces absolute fields first, subtracts relative calendar and clock
         amounts second, and adjusts weekday last. Standard datetime results
@@ -861,7 +898,9 @@ class Delta:
 
     @overload
     def __rsub__(self, o: timedelta | relativedelta | np.timedelta64, /) -> Delta:
-        """Subtract this Delta from a left-hand duration (o - self), returning a Delta.
+        """Subtract this Delta from a left-hand date, duration, or NumPy scalar (other - self).
+
+        Subtract this Delta from a left-hand duration (o - self), returning a Delta.
 
         In an expression o - self, NumPy raises TypeError for left-hand
         timedelta64 with calendar units Y or M before reflected dispatch;
@@ -898,7 +937,9 @@ class Delta:
 
     @overload
     def __rsub__(self, o: np.datetime64, /) -> datetime:
-        """Subtract this Delta from a left-hand NumPy datetime64 scalar (o - self).
+        """Subtract this Delta from a left-hand date, duration, or NumPy scalar (other - self).
+
+        Subtract this Delta from a left-hand NumPy datetime64 scalar (o - self).
 
         In an expression o - self, NumPy converts coarse datetime64 units
         (Y, M, W, D) to datetime.date before reflected dispatch, returning a
