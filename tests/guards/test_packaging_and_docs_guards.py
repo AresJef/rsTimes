@@ -595,6 +595,16 @@ def test_private_archives_are_excluded_only_as_sources(docs_repo):
             check_links(docs_repo)
 
 
+def test_matrix_checks_hygiene_before_installing_dependencies():
+    workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+    matrix = workflow.split("\n  matrix:\n", 1)[1].split("\n  rust:\n", 1)[0]
+    steps = [line.strip() for line in matrix.splitlines() if not line.lstrip().startswith("#")]
+    setup = next(i for i, line in enumerate(steps) if line.startswith("- uses: actions/setup-python@"))
+    check = steps.index("run: python -I -B -S tools/check_test_hygiene.py")
+    install = next(i for i, line in enumerate(steps) if "pip install" in line)
+    assert setup < check < steps.index("- id: matrix") < install
+
+
 def test_rust_ci_checks_the_workspace_and_dependency_boundaries():
     workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
     rust = workflow.split("\n  rust:\n", 1)[1].split("\n  native:\n", 1)[0]

@@ -51,8 +51,12 @@ def test_scalar_eager_and_expression(target):
 
 @pytest.mark.parametrize("make_target", [
     lambda ticks: ticks,
-    pytest.param(lambda ticks: require_pandas().DatetimeIndex(ticks), id="DatetimeIndex"),
-    pytest.param(lambda ticks: require_pandas().Series(ticks), id="Series"),
+    pytest.param(
+        lambda ticks: require_pandas().DatetimeIndex(ticks), id="DatetimeIndex", marks=pytest.mark.pandas,
+    ),
+    pytest.param(
+        lambda ticks: require_pandas().Series(ticks), id="Series", marks=pytest.mark.pandas,
+    ),
     lambda ticks: list(ticks),
     lambda ticks: pl.Series("native", ticks),
 ])
@@ -84,6 +88,7 @@ def test_aware_targets_and_empty_domain():
         source.head(0).pldt.diff(np.array([], dtype="datetime64[ns]"), "ns")
 
 
+@pytest.mark.pandas
 def test_aware_pandas_target():
     pd = require_pandas()
     source = Pldt([1, None], unit="ns", tz="UTC", name="clock")

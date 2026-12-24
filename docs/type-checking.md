@@ -13,12 +13,11 @@ and [Polars namespaces API](https://aresjef.github.io/rsTimes/1.2.0/api/namespac
 Where docstrings and user guides write conceptual scalar types (`int`, `int | float`, `bool`, `str`), rsTimes-owned scalar parameters in the runtime and shipped `.pyi` stubs generally also accept compatible NumPy scalars (`numpy.integer`, `numpy.floating`, `numpy.bool_`), Python index-protocol integers (`SupportsIndex`), and real `str` subclasses (reading native stored string content directly). Numeric parameters always reject `bool` and `numpy.bool_`. Exact acceptance is governed per parameter by the shipped `.pyi` stubs and inline annotations (for example, the NumPy protocol method `Pldt.__array__(copy=...)` accepts only `bool | None`, not `numpy.bool_`).
 
 Install `requirements-typing.txt` in an isolated Python environment, install the
-actual rsTimes wheel to be checked, and prepare the pinned checker:
-
-```sh
-npm --prefix tools/typing ci --ignore-scripts --omit=optional
-python -I tools/check_typing.py
-```
+actual rsTimes wheel to be checked, and use the pinned checker. Orca worktrees
+share read-only `tools/typing/node_modules`. Only in a separate checkout without
+that shared directory, prepare it with
+`npm --prefix tools/typing ci --ignore-scripts --omit=optional`.
+See the [testing guide](testing.md) for the installed and full checks.
 
 The shipped stubs for `__init__`, `delta`, `parser`, `pydt`, `pddt` and `pldt`
 are the source of truth for public signatures and full documentation.
@@ -69,15 +68,8 @@ with the first line of the stub docstring and runs the full stub examples.
 
 Opaque types returned by native factories are marked type-only in the stub.
 
-To check all active implementation files, tools, and four demos, use the same
-checker with the existing frozen cyTimes 3.1.0 oracle package directory:
-
-```sh
-python -I tools/check_typing.py --full \
-  --oracle-package /absolute/path/to/oracle/site-packages/cytimes \
-  --evidence-dir /absolute/path/to/new/type-check-evidence
-```
-
+Full checks cover active implementation files, tools and four demos using
+the existing frozen cyTimes 3.1.0 oracle package directory.
 Full mode makes a read-only typing view of that oracle's own files. It does not
 install cyTimes into the pandas 3 environment, import its binary there, or
 replace the official stubs. The active source scope is explicit in

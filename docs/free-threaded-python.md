@@ -7,7 +7,8 @@ See the [1.2.0 release notes](releases/v1.2.0.md) and the online
 [Free-threaded Python guide](https://aresjef.github.io/rsTimes/1.2.0/compatibility/free-threaded.html)
 ([compatibility matrix](https://aresjef.github.io/rsTimes/1.2.0/compatibility/index.html))
 for the platform matrix. Use the matching interpreter ABI and compatible
-versions of the optional runtimes.
+versions of the optional runtimes. Follow the [testing guide](testing.md) for
+installed-wheel lanes and GIL evidence.
 
 ## Interpreter and dependencies
 

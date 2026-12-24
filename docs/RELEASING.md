@@ -347,21 +347,14 @@ from GitHub CLI authentication. The exact version must also be absent from
 PyPI and the proposed tag absent remotely before any new tag is created.
 Do not save output containing credential material.
 
-Set `project` to the absolute checkout root and run the gates from a
-separate evidence directory. Use the installed wheel's test interpreter
-(`test_python`) and the qualified Pyright interpreter (`typing_python`)
-with pinned Node. Set `ORACLE_PACKAGE` to the verified frozen `cytimes`
-package directory in the oracle environment, as in the [development guide](development.md).
-Use fresh absolute paths for `typing_evidence` and `docs_evidence`.
+From a separate evidence directory, run the [testing gates](testing.md)
+against the installed wheel, including full Pyright checks for 3.13, 3.14
+and 3.15 and the public documentation check. Keep fresh evidence for each.
+Set `project` to the absolute checkout root and use the installed wheel's
+test interpreter (`test_python`) for these additional release checks.
 
 ```bash
-oracle_package="${ORACLE_PACKAGE:?Set ORACLE_PACKAGE to the verified frozen cytimes package directory}"
-"$test_python" -I -B -m pytest "$project/tests/test_release_candidate.py" "$project/tests/test_release_b3_gate.py"
-for version in 3.13 3.14 3.15; do
-  "$typing_python" -I -B "$project/tools/check_typing.py" --full --python-version "$version" \
-    --oracle-package "$oracle_package" --evidence-dir "$typing_evidence/$version" || exit 1
-done
-"$test_python" -I -B "$project/tools/check_public_docs.py" --evidence-dir "$docs_evidence"
+"$test_python" -I -B -m pytest -p no:cacheprovider "$project/tests/test_release_candidate.py" "$project/tests/test_release_baseline_gate.py"
 ```
 
 The b3-specific test remains a historical regression. A future contract needs

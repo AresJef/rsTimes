@@ -37,46 +37,19 @@ export CARGO_BUILD_JOBS=4
 export PYO3_PYTHON="${PY:-$(command -v python3.13)}"
 test -x "$PYO3_PYTHON" || exit 1
 
-# 1. Rust 质量门禁（与 .github/workflows/build.yml 对齐）
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked --offline -- -D warnings
-cargo test --workspace --locked --offline --lib
-cargo test --workspace --release --locked --offline --lib
-
-# 2. 离线构建 release wheel（指定本机目标 Python 解释器）
+# 先按下方测试规范执行当前树卫生和 Rust 质量门禁，再离线构建
 PY="$PYO3_PYTHON"
 .local/toolchains/maturin build --release --locked --offline \
   -i "$PY" --out "$run_dir/dist"
 ```
 
-运行 `python -I -B tools/generate_pldt_stubs.py --check` 核对 Polars 存根，运行 `python -I -B tools/generate_unicode_tables.py --check` 核对 Unicode 表。Unicode 检查可重复传入 `--python /path/to/python`，指定本机五种 ABI（3.13、3.14、3.14t、3.15、3.15t）的解释器。
+按[测试规范](testing.md)执行构建前门禁，构建后将 wheel 安装到本次运行的隔离环境，从源码外核实实物，再执行分层回归、存根、公开文档与[类型检查](type-checking.md)。
 
-验证新构建的 wheel 时，将其安装到当前 worktree 的隔离环境（如 `.local/runs/dev/venv`），从源码目录外以 `-I -B`（勿设 `PYTHONPATH=src`）核对安装路径、版本与 native SHA-256，再运行回归与检查：
-
-```sh
-project="$PWD"
-cd "$run_dir"
-
-# 功能回归（对照档加 --with-oracle；核心子集加 --core）
-"$run_dir/venv/bin/python" -I -B "$project/tools/run_release_tests.py" --junitxml "$run_dir/tests.xml"
-
-# 公开存根与 doctest 检查
-"$run_dir/venv/bin/python" -I -B "$project/tools/check_public_docs.py" --evidence-dir "$run_dir/public-docs"
-
-# 锁版 Pyright 静态类型检查（依赖共享的 tools/typing/node_modules 与 Node 26.7.0，详见 docs/type-checking.md）
-"$run_dir/typing-venv/bin/python" -I -B "$project/tools/check_typing.py" --evidence-dir "$run_dir/typing"
-# 全量复验（含未使用导入与重复导入，两项均按错误处理）
-for version in 3.13 3.14 3.15; do
-  "$run_dir/typing-venv/bin/python" -I -B "$project/tools/check_typing.py" --full \
-    --python-version "$version" --oracle-package "${ORACLE_PACKAGE:?请指定已核实的 cytimes 包目录}" \
-    --evidence-dir "$run_dir/typing-$version" || exit 1
-done
-cd "$project"
-```
+运行 `python -I -B tools/generate_unicode_tables.py --check` 核对 Unicode 表。可重复传入 `--python /path/to/python`，指定本机五种 ABI（3.13、3.14、3.14t、3.15、3.15t）的解释器。
 
 按改动补测真实环境。涉及 C-API 时覆盖最低支持版本 `cp313`，涉及频率或兼容逻辑时覆盖受影响的 pandas 2.3.3、3.0.6、3.1.0，涉及并发路径时跑自由线程 `3.14t` / `3.15t`。上面的 Pyright 版本参数只指定目标语言版本。
 
-Wave 1 守卫默认从源码与锁文件验证 workspace，wheel 验证环境可以在无 Cargo 的情况下执行。需要同时执行实际 Cargo workspace 与传递依赖检查时，设置 `RSTIMES_VERIFY_CARGO_WORKSPACE=1` 再运行回归，并沿用上面配置的私有 `CARGO_HOME`。
+Rust 守卫默认从源码与锁文件验证 workspace，wheel 验证环境可以在无 Cargo 的情况下执行。需要同时执行实际 Cargo workspace 与传递依赖检查时，设置 `RSTIMES_VERIFY_CARGO_WORKSPACE=1` 再运行回归，并沿用上面配置的私有 `CARGO_HOME`。
 
 ## 自由线程（3.14t / 3.15t）与 OpenSSL 环境
 

@@ -7,9 +7,7 @@ rsTimes 是 Python（`src/rstimes/`）与 Rust（`crates/`、宿主入口 `rust/
 - **保护现场**：开工先查 `git status --short --branch`、`git rev-parse HEAD`。主工作区常含未提交改动，不得未经授权覆盖或还原。
 - **Orca Worktree 与实物核验**：日常任务默认在 Orca 托管 worktree 中开展（[orca.yaml](orca.yaml) 自动共享只读工具链、离线 Cargo 缓存与锁版 Pyright，各 worktree 独立使用各自的 `.local/cache/target` 与 `.local/runs/`，**严禁覆写主工作区 `.local/dev/`**）。验证任意安装或新构建产物时，一律从源码外用 `-I -B`（勿设 `PYTHONPATH=src`）核实包路径、版本与 native SHA-256；实物缺失直接报错，禁止静默换包。
 - **改源码后必走闭环**：默认环境只加载上次安装的包。改 Python 或 Rust 后，须用 `--locked` 重新构建（锁定工具链与离线命令见 [docs/development.md](docs/development.md)）并装入当前 worktree 的 `.local/runs/` 隔离环境（同任务优先复用，结项列出可清理路径待授权），源码外 `-I -B` 核新 native SHA 后再验证：
-  - Rust 质量：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo test --workspace --locked --lib`（及 `--release`）
-  - 功能回归：[tools/run_release_tests.py](tools/run_release_tests.py)（对照档加 `--with-oracle`）
-  - 静态类型：[tools/check_typing.py](tools/check_typing.py)（唯一检查器为锁版 Pyright，详见 [docs/type-checking.md](docs/type-checking.md)）
+  - 按[测试规范](docs/testing.md)必跑当前树卫生、Rust fmt/clippy 与三包双档实测、分层回归、公开文档和静态类型全检（唯一检查器为锁版 Pyright，详见[类型检查](docs/type-checking.md)）。
   - Polars Expr：同时核创建、`collect_schema()`、`select`、lazy `collect`（必要时 `streaming`），选回目标列核值、dtype、名称与有效位
   - 自由线程：`3.14t`/`3.15t` 正常启动，核启动时、导入后、真实计算后三次 GIL 状态（[docs/free-threaded-python.md](docs/free-threaded-python.md)）
   - 性能／发行：同结果同工作量完整公开调用配对测速；发行按 [docs/RELEASING.md](docs/RELEASING.md) 与 [.github/native-matrix.json](.github/native-matrix.json)
