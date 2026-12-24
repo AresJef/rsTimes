@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from .._native import _InputBytes
 
 
-_PddtT = TypeVar("_PddtT", bound="_public.Pddt")
+_PddtT = TypeVar("_PddtT", bound="pd.DatetimeIndex")
 
 class _DiffLayout(TypedDict, total=False):
     """Exact optional metadata passed to the native difference boundary."""
@@ -297,7 +297,7 @@ def _finish_period_values(self: _PddtT, packed) -> _PddtT:
 
 def _rounded(self: _PddtT, freq, mode, entry) -> _PddtT:
     step=_rounding_step(freq)
-    packed,changed=_pddt_round(_snapshot_ticks(self.asi8),self.unit,self.tz,step,mode,entry)
+    packed,changed=_pddt_round(_snapshot_ticks(cast("_PandasDateTicks", self).asi8),self.unit,self.tz,step,mode,entry)
     return _finish_period_values(self, packed) if changed else self
 
 @overload
