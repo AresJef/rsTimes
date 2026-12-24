@@ -413,7 +413,7 @@ def main() -> int:
     package = Path(str(rstimes.__file__)).resolve().parent
     result = audit_public_docs(package)
     result["native"] = import_module("rstimes._native").__file__
-    (args.evidence_dir / "public-docs-audit.json").write_text(json.dumps(result, indent=2) + "\n")
+    (args.evidence_dir / "public-docs-audit.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result))
     check_docs(result, PUBLIC_MODULES)
     return int(bool(result["missing"] or result["example_failures"] or result["version_link_mismatches"]))

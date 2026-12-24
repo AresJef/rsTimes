@@ -21,6 +21,7 @@ if spec is None or spec.loader is None:
 receipts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(receipts)
 
+LANES = ("fast", "core", "core-polars", "product", "oracle", "public", "arrow")
 CORE = [
     "test_optional_dateutil.py", "test_release_matrix.py",
     "test_product_ready_numpy_loader.py",
@@ -103,6 +104,26 @@ def required(lane: str, free_threaded: bool, pandas: str) -> tuple[set[str], set
     return modules, groups
 
 
+def selection_for(lane: str) -> list[str]:
+    """Only this plan may generate a named release receipt."""
+    options = ["-q"]
+    if lane in ("fast", "core", "core-polars", "public"):
+        paths = list(PUBLIC if lane == "public" else CORE)
+        if lane == "fast":
+            paths.remove("test_thread_case_watchdog.py")
+        if lane == "core-polars":
+            paths.extend(("pldt", "test_review_iso_factory_disambiguation.py"))
+        options.extend(str(ROOT / "tests" / path) for path in paths)
+    elif lane == "arrow":
+        options.extend(str(ROOT / path) for path in receipts.ARROW_TEST_TARGETS)
+    else:
+        options.append(str(ROOT / "tests"))
+        if lane == "product":
+            options.extend("--ignore=" + str(ROOT / "tests" / path) for path in ORACLE)
+            options.extend("--deselect=" + node for node in COMPARISONS)
+    return options
+
+
 def run_tests(options: list[str]) -> int:
     """Keep actual t execution GIL-free through the entire selected test lane."""
     if not __debug__:
@@ -114,6 +135,15 @@ def run_tests(options: list[str]) -> int:
     args, selection = parser.parse_known_args(options)
     report = args.junitxml.resolve()
     receipts.prepare(report)
+    probe = args.lane == "probe"
+    if not probe:
+        if args.lane not in LANES:
+            parser.error("Unknown release lane")
+        plan = selection_for(args.lane)
+        if selection and selection != plan:
+            parser.error("Partial selections cannot certify a release lane")
+        selection = plan
+        sys.path.insert(0, str(ROOT / "tests/parser"))
     if args.lane == "oracle" and importlib.metadata.version("cytimes") != "3.1.0":
         raise ValueError("Expected the frozen cytimes 3.1.0 oracle")
     free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
@@ -121,7 +151,7 @@ def run_tests(options: list[str]) -> int:
     if args.lane in ("product", "oracle", "public", "arrow"):
         pandas = importlib.metadata.version("pandas")
     modules, groups = required(args.lane, free_threaded, pandas)
-    plugin = receipts.Reports()
+    plugin = receipts.Reports(None if probe else selection)
     import pytest
     import rstimes._native as native
 
@@ -155,7 +185,7 @@ def main():
     receipts.require_debug()
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     lanes = parser.add_mutually_exclusive_group()
-    lanes.add_argument("--lane", choices=("fast", "core", "core-polars", "product", "oracle", "public", "arrow"),
+    lanes.add_argument("--lane", choices=LANES,
                        default="product")
     lanes.add_argument("--with-oracle", dest="lane", action="store_const", const="oracle")
     lanes.add_argument("--core", dest="lane", action="store_const", const="core")
@@ -163,22 +193,7 @@ def main():
     args = parser.parse_args()
     report = args.junitxml.resolve()
     os.environ.setdefault("RSTIMES_THREAD_CASE_EVIDENCE", str(report.parent / (report.stem + "-thread-cases")))
-    sys.path.insert(0, str(ROOT / "tests/parser"))
-    options = ["-q", "--lane", args.lane, "--junitxml", str(report)]
-    if args.lane in ("fast", "core", "core-polars", "public"):
-        paths = list(PUBLIC if args.lane == "public" else CORE)
-        if args.lane == "fast":
-            paths.remove("test_thread_case_watchdog.py")
-        if args.lane == "core-polars":
-            paths.extend(("pldt", "test_review_iso_factory_disambiguation.py"))
-        options.extend(str(ROOT / "tests" / path) for path in paths)
-    elif args.lane == "arrow":
-        options.extend(str(ROOT / path) for path in receipts.ARROW_TEST_TARGETS)
-    else:
-        options.append(str(ROOT / "tests"))
-        if args.lane == "product":
-            options.extend("--ignore=" + str(ROOT / "tests" / path) for path in ORACLE)
-            options.extend("--deselect=" + node for node in COMPARISONS)
+    options = ["--lane", args.lane, "--junitxml", str(report)]
     raise SystemExit(run_tests(options))
 
 

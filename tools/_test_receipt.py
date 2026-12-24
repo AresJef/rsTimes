@@ -37,12 +37,31 @@ def xml_counts(path: Path) -> dict[str, int]:
 class Reports:
     """Record parameters before deselection and only credit ordinary call passes."""
 
-    def __init__(self):
+    def __init__(self, plan: list[str] | None = None):
+        self.plan = plan
+        self.filtered = False
         self.collected: dict[str, set[str]] = {}
         self.passed: set[str] = set()
         self.skipped = 0
         self.passed_subtests = 0
         self.unexpected: set[str] = set()
+
+    def pytest_configure(self, config):
+        # Explicit node ids can narrow parameters before itemcollected ever runs.
+        # A local probe can select freely but cannot certify a required group.
+        options = config.option
+        targets = list(config.args)
+        ignored = list(options.ignore or ())
+        deselected = list(options.deselect or ())
+        self.filtered = bool(options.keyword or options.markexpr or options.collectonly
+                             or options.ignore_glob or options.pyargs
+                             or any("[" in t.partition("::")[2] for t in targets))
+        if self.plan is None:
+            self.filtered |= bool(ignored or deselected or any("::" in t for t in targets))
+        else:
+            self.filtered |= targets != [arg for arg in self.plan if not arg.startswith("-")]
+            self.filtered |= ignored != [arg.split("=", 1)[1] for arg in self.plan if arg.startswith("--ignore=")]
+            self.filtered |= deselected != [arg.split("=", 1)[1] for arg in self.plan if arg.startswith("--deselect=")]
 
     def pytest_itemcollected(self, item):
         self.collected[item.nodeid] = {mark.name for mark in item.iter_markers()}
@@ -65,6 +84,8 @@ class Reports:
 
     def verify(self, path: Path, modules: set[str], groups: set[str]) -> dict:
         require_debug()
+        if self.filtered and (self.plan is not None or modules or groups):
+            raise ValueError("Filtered pytest configuration cannot certify mandatory tests")
         counts = xml_counts(path)
         if (self.unexpected or counts["passed_cases"] != len(self.passed)
                 or counts["passed_subtests"] != self.passed_subtests

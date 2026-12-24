@@ -42,7 +42,7 @@ def test_arrow_lane_selection(mode):
 
 def test_arrow_requirements_are_isolated():
     arrow = ROOT / "requirements-arrow-test.txt"
-    assert "-r requirements-test.txt" in arrow.read_text().splitlines()
+    assert "-r requirements-test.txt" in arrow.read_text(encoding="utf-8").splitlines()
     assert verify._expected_arrow_version(arrow) == "26.0.1"
     for path in [ROOT / "pyproject.toml", *ROOT.glob("requirements-*.txt")]:
         if path != arrow:
@@ -56,7 +56,7 @@ def test_arrow_requirements_are_isolated():
 ])
 def test_invalid_arrow_pin(tmp_path, content):
     path = tmp_path / "requirements.txt"
-    path.write_text(content)
+    path.write_text(content, encoding="utf-8")
     with pytest.raises(AssertionError):
         verify._expected_arrow_version(path)
 

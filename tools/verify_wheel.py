@@ -135,7 +135,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     if (output / "verification.json").exists():
         parser.error("Choose a new --evidence directory; previous attempts must be retained")
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     package_version = project["version"]
     wheels = list(args.directory.resolve().glob("*.whl"))
     if len(wheels) != 1:
@@ -164,13 +164,13 @@ def main():
     }
 
     def save():
-        (output / "verification.json").write_text(json.dumps(receipt, indent=2) + "\n")
+        (output / "verification.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 
     def run(name, command):
         log = output / (name + ".log")
         before = time.monotonic()
         print("VERIFY", args.platform_id, args.python_minor, name, flush=True)
-        with log.open("w") as stream:
+        with log.open("w", encoding="utf-8") as stream:
             result = subprocess.run([str(value) for value in command], cwd=ROOT,
                                     stdout=stream, stderr=subprocess.STDOUT, check=False)
         receipt["commands"].append({
@@ -180,7 +180,7 @@ def main():
         })
         save()
         if result.returncode:
-            print(log.read_text(errors="replace")[-16000:], flush=True)
+            print(log.read_text(errors="replace", encoding="utf-8")[-16000:], flush=True)
             raise subprocess.CalledProcessError(result.returncode, command)
 
     def environment(label, requirements, *, with_polars=False):
@@ -206,7 +206,7 @@ def main():
     def smoke(py, label, *flags):
         run(label + "-smoke", [py, "-I", "-B", ROOT / "tools/wheel_smoke.py",
                               "--expect-version", package_version, *flags])
-        installed = json.loads((output / (label + "-smoke.log")).read_text())
+        installed = json.loads((output / (label + "-smoke.log")).read_text(encoding="utf-8"))
         if installed["native_sha256"] != native_sha256:
             raise AssertionError((label, installed))
 
@@ -266,7 +266,7 @@ def main():
                 requirements = ROOT / "requirements-arrow-test.txt"
                 arrow = environment("arrow", requirements, with_polars=True)
                 inspect(arrow, "arrow")
-                dependencies = json.loads((output / "arrow-dependencies.log").read_text())
+                dependencies = json.loads((output / "arrow-dependencies.log").read_text(encoding="utf-8"))
                 if dependencies.get("pyarrow") != _expected_arrow_version(requirements):
                     raise AssertionError(dependencies)
                 run("arrow-import-guard", [arrow, "-I", "-B", "-c", _ARROW_IMPORT_GUARD])
@@ -309,7 +309,7 @@ def main():
                     "version": package_version,
                     "release_manifest": str((output / "demo-distributions.json").relative_to(ROOT)),
                     "selection": "ci_installed_wheel",
-                }))
+                }), encoding="utf-8")
                 run("pddt-demo", [full, "-I", "-B", ROOT / "demo/pddt.py"])
         receipt["status"] = "PASS"
     except BaseException:

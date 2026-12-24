@@ -20,8 +20,10 @@ RUST_TOKEN = re.compile(
     r'//[^\n]*|/\*|\b[bc]?r(#*)".*?"\1|"(?:\\.|[^"\\])*"|'
     r"'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'", re.S)
 ATTRIBUTE = re.compile(r"#\s*\[\s*(test|ignore)\b[^\]]*\]")
-EMPTY = re.compile(r"(?:\s*#\s*\[[^\]]*\])*\s*(?:pub\s+)?fn\s+\w+\s*\([^)]*\)[^{;]*\{[;\s]*\}")
-BATCH = re.compile(r"(?:^|_)(?:wave[a-z0-9]*|s\d+[a-z]?|(?:issue|ticket|task|pr|rv|doc|b|p|w)[_-]?\d+[a-z]?)(?:_|$)", re.I)
+EMPTY = re.compile(
+    r"(?:\s*#\s*\[[^\]]*\])*\s*(?:pub(?:\s*\([^)]*\))?\s+)?"
+    r"fn\s+\w+\s*\([^)]*\)[^{;]*\{[;\s]*(?:return[;\s]*)?\}")
+BATCH = re.compile(r"(?:^|_)(?:wave[a-z0-9]*|s\d+[a-z]?|(?:item|issue|ticket|task|pr|rv|doc|b|p|w)[_-]?\d+[a-z]?)(?:_|$)", re.I)
 MARKERS = {"core", "polars", "pandas", "dateutil", "arrow", "oracle", "heavy", "free_threaded", "narrow_probe"}
 
 
@@ -117,21 +119,79 @@ def bounded(call, position=None):
     return timeout is not None and not (isinstance(timeout, ast.Constant) and not timeout.value)
 
 
-def supervised(scope, tree):
-    # The watchdog polls a deadline for each phase and always reaps in finally.
-    deadlines = {node.right.id for node in ast.walk(scope) if isinstance(node, ast.BinOp)
-                 and isinstance(node.op, ast.Add) and isinstance(node.right, ast.Name)}
-    cleanup = [call for block in ast.walk(scope) if isinstance(block, ast.Try)
-               for statement in block.finalbody for call in ast.walk(statement) if isinstance(call, ast.Call)]
-    helpers = [fn for fn in tree.body if isinstance(fn, ast.FunctionDef)
-               and any(ast.unparse(call.func) == fn.name for call in cleanup)]
-    calls = [call for fn in helpers for call in ast.walk(fn) if isinstance(call, ast.Call)]
-    return ({"startup", "execution", "cleanup"} <= deadlines
-            and any(isinstance(n, ast.Call) and ast.unparse(n.func).endswith(".poll") for n in ast.walk(scope))
-            and any(ast.unparse(call.func).endswith(".terminate") for call in calls)
-            and any(isinstance(n, ast.Compare) and "deadline" in ast.unparse(n) for n in ast.walk(scope))
-            and any(ast.unparse(call.func).endswith(".kill") for call in calls)
-            and sum(ast.unparse(call.func).endswith(".wait") and bounded(call, 0) for call in calls) >= 2)
+def local_nodes(scope):
+    """Walk executable statements without borrowing evidence from nested definitions."""
+    for child in ast.iter_child_nodes(scope):
+        if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            yield child
+            yield from local_nodes(child)
+
+
+def process_methods(scope, binding):
+    return [(node.func.attr, node) for node in local_nodes(scope) if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute) and ast.unparse(node.func.value) == binding]
+
+
+def waits_bounded(methods):
+    return all(bounded(call, 0 if name == "wait" else 1)
+               for name, call in methods if name in ("wait", "communicate"))
+
+
+def deadline_phases(scope, before=None):
+    phases = set()
+    for node in local_nodes(scope):
+        if not isinstance(node, ast.Assign) or before is not None and node.lineno >= before:
+            continue
+        target = node.targets[0]
+        pairs = [(target, node.value)]
+        if isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple):
+            pairs = zip(target.elts, node.value.elts)
+        for name, value in pairs:
+            if ast.unparse(name) != "deadline":
+                continue
+            if not (isinstance(value, ast.BinOp) and isinstance(value.op, ast.Add)
+                    and isinstance(value.right, ast.Name)):
+                return set()
+            phases.add(value.right.id)
+    return phases
+
+
+def supervised(call, scope, tree):
+    binding = next((n.targets[0] for n in local_nodes(scope)
+                    if isinstance(n, ast.Assign) and n.value is call), None)
+    if not isinstance(binding, ast.Name):
+        return False
+    methods = process_methods(scope, binding.id)
+    if not waits_bounded(methods):
+        return False
+    for block in local_nodes(scope):
+        if not isinstance(block, ast.Try) or block.lineno <= call.lineno:
+            continue
+        for loop in block.body:
+            if not isinstance(loop, ast.While):
+                continue
+            if deadline_phases(scope, loop.lineno) != {"startup"} or deadline_phases(loop) != {"execution", "cleanup"}:
+                continue
+            tests = [loop.test, *(n.test for n in local_nodes(loop) if isinstance(n, ast.If))]
+            if not any(name == "poll" and c in ast.walk(test) for name, c in methods for test in tests):
+                continue
+            if not any(isinstance(n, ast.Compare) and isinstance(n.ops[0], (ast.Gt, ast.GtE))
+                       and ast.unparse(n.comparators[0]) == "deadline" for test in tests for n in ast.walk(test)):
+                continue
+            for statement in block.finalbody:
+                for stop in ast.walk(statement):
+                    if not isinstance(stop, ast.Call) or not stop.args or ast.unparse(stop.args[0]) != binding.id:
+                        continue
+                    helper = next((fn for fn in tree.body if isinstance(fn, ast.FunctionDef)
+                                   and fn.name == ast.unparse(stop.func)), None)
+                    if helper is None or not helper.args.args:
+                        continue
+                    cleanup = process_methods(helper, helper.args.args[0].arg)
+                    actions = [name for name, _ in cleanup]
+                    if ({"terminate", "kill"} <= set(actions) and actions.count("wait") >= 2
+                            and waits_bounded(cleanup)):
+                        return True
+    return False
 
 
 def isolated(call, scope, tree, command_name):
@@ -161,7 +221,7 @@ def isolated(call, scope, tree, command_name):
         return [expr.value if isinstance(expr, ast.Constant) else ast.unparse(expr)]
 
     if command_name == "subprocess.Popen":
-        if not supervised(scope, tree):
+        if not supervised(call, scope, tree):
             return False
     elif not bounded(call):
         return False
@@ -193,7 +253,7 @@ def isolated(call, scope, tree, command_name):
                 break
             flags.add(arg)
         if isinstance(optimized, ast.Constant) and optimized.value == "1" and "-O" not in flags:
-            if ("-I" in flags or not {"-B", "-s", "-P"} <= flags
+            if (flags.intersection({"-I", "-E"}) or not {"-B", "-s", "-P"} <= flags
                     or not {"PYTHONPATH", "PYTHON_GIL"} <= removed):
                 return False
         elif not {"-I", "-B"} <= flags:
@@ -204,6 +264,19 @@ def isolated(call, scope, tree, command_name):
 def empty(statement):
     return isinstance(statement, ast.Pass) or (
         isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
+
+
+def empty_return(node):
+    return isinstance(node, ast.Return) and (node.value is None or
+        isinstance(node.value, ast.Constant) and node.value.value is None)
+
+
+def constant_pass(expr):
+    if isinstance(expr, ast.BoolOp) and isinstance(expr.op, ast.Or):
+        return any(constant_pass(value) for value in expr.values)
+    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
+        return isinstance(expr.operand, ast.Constant) and not expr.operand.value
+    return isinstance(expr, ast.Constant) and bool(expr.value)
 
 
 def check_test(path, tree, emit):
@@ -237,30 +310,49 @@ def check_test(path, tree, emit):
             for decorator in node.decorator_list:
                 if resolve(decorator) in ("pytest.mark.skip", "pytest.mark.xfail"):
                     issue(decorator, "PY03", "注明跳过条件和理由")
-            for item in body:
-                if isinstance(item, ast.If) and isinstance(item.body[0], ast.Return) and not item.body[0].value:
+            for item in local_nodes(node):
+                if not isinstance(item, ast.Return) or not empty_return(item):
+                    continue
+                parent = parents[item]
+                if isinstance(parent, ast.If):
+                    branch = parent.body if item in parent.body else parent.orelse
+                elif parent is node:
+                    branch = node.body
+                else:
+                    continue
+                prior = branch[:branch.index(item)]
+                # A checked branch may finish early after its assertion or delegation.
+                if not any(isinstance(stmt, (ast.Assert, ast.With, ast.If))
+                           or isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)
+                           for stmt in prior):
                     issue(item, "PY03", "用有理由的 skip 替代静默早退")
-                if isinstance(item, ast.Return) and item.value is None:
-                    issue(item, "PY03", "删除静默早退并核对结果")
+        elif isinstance(node, ast.Assign) and any(ast.unparse(t) == "pytestmark" for t in node.targets):
+            marks = node.value.elts if isinstance(node.value, (ast.List, ast.Tuple)) else [node.value]
+            for mark in marks:
+                if resolve(mark) in ("pytest.mark.skip", "pytest.mark.xfail"):
+                    issue(mark, "PY03", "注明跳过条件和理由")
         elif isinstance(node, ast.Assert):
             expr = node.test
-            if ((isinstance(expr, ast.Constant) and expr.value)
+            if (constant_pass(expr)
                     or (isinstance(expr, ast.Compare) and len(expr.ops) == 1
                         and isinstance(expr.ops[0], (ast.Eq, ast.Is))
                         and isinstance(expr.left, (ast.Name, ast.Constant))
                         and ast.unparse(expr.left) == ast.unparse(expr.comparators[0]))):
                 issue(node, "PY02", "与独立预期比较")
         elif isinstance(node, ast.ExceptHandler):
-            handler = ast.unparse(node.type) if node.type else "BaseException"
-            if handler in ("Exception", "BaseException", "ImportError", "ModuleNotFoundError"):
-                if all(empty(stmt) or isinstance(stmt, ast.Return) and stmt.value is None for stmt in node.body):
+            caught = {resolve(n).split(".")[-1] for n in ast.walk(node.type)
+                      if isinstance(n, (ast.Name, ast.Attribute))} if node.type else {"BaseException"}
+            if caught & {"AssertionError", "Exception", "BaseException", "ImportError", "ModuleNotFoundError"}:
+                if all(empty(stmt) or empty_return(stmt) for stmt in node.body):
                     issue(node, "PY04", "传播异常或验证具体错误")
-                elif (handler in ("ImportError", "ModuleNotFoundError")
+                elif (caught & {"ImportError", "ModuleNotFoundError"}
                       and any(isinstance(n, (ast.Import, ast.ImportFrom)) for n in getattr(parents[node], "body", ()))
                       and not any(isinstance(n, ast.Raise) for n in ast.walk(node))):
                     issue(node, "PY04", "区分缺包与损坏的可选依赖")
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            names = [alias.name for alias in node.names] if isinstance(node, ast.Import) else [node.module or ""]
+            names = [alias.name for alias in node.names]
+            if isinstance(node, ast.ImportFrom):
+                names.append(node.module or "")
             if any(part.startswith("test_") for name in names for part in name.split(".")):
                 issue(node, "PY06", "提取共享原语，禁止跨测试导入")
         elif isinstance(node, ast.Constant) and node.value == "RSTIMES_RECORD_FIXED_PANDAS3":
@@ -281,13 +373,19 @@ def check_test(path, tree, emit):
                     issue(node, "PY03", "注明跳过条件和理由")
             if name == "pytest.main" and isinstance(parents[node], ast.Expr):
                 issue(node, "PY08", "检查并传递 pytest 退出状态")
-            if name in ("subprocess.run", "subprocess.check_output", "subprocess.check_call", "subprocess.Popen"):
-                if not isolated(node, scope, tree, name):
+            if name in ("subprocess.call", "subprocess.run", "subprocess.check_output", "subprocess.check_call", "subprocess.Popen"):
+                if not isolated(node, scope, tree, name) or (name == "subprocess.call" and isinstance(parents[node], ast.Expr)):
                     issue(node, "PY05", "隔离解释器 -I -B 并限制执行和回收时间")
-            if name.endswith("run_path") and node.args and any(
-                    isinstance(literal, ast.Constant) and isinstance(literal.value, str)
-                    and Path(literal.value).name.startswith("test_") for literal in ast.walk(node.args[0])):
-                issue(node, "PY06", "禁止 runpy 读取其他测试")
+            if name == "runpy.run_path" and node.args:
+                target = node.args[0]
+                if isinstance(target, ast.Name):
+                    bindings = [stmt for stmt in local_nodes(scope) if isinstance(stmt, ast.Assign)
+                                and stmt.lineno < node.lineno and ast.unparse(stmt.targets[0]) == target.id]
+                    if bindings:
+                        target = bindings[-1].value
+                if any(isinstance(n, ast.Constant) and isinstance(n.value, str)
+                       and Path(n.value).match("test_*.py") for n in ast.walk(target)):
+                    issue(node, "PY06", "禁止 runpy 读取其他测试")
             if name == "linecache.getline":
                 issue(node, "PY07", "按行为观察，勿依赖源码行")
             if name.endswith(".setswitchinterval") and not any(
@@ -313,9 +411,12 @@ def check_test(path, tree, emit):
                         if not isinstance(check, ast.Assert) or not isinstance(check.test, ast.Compare):
                             continue
                         expr = check.test
-                        if (isinstance(expr.left, ast.Call) and ast.unparse(expr.left.func) == binding
-                                and isinstance(expr.ops[0], ast.Eq)
-                                and ast.unparse(expr.comparators[0]) == ast.unparse(answer)):
+                        if not isinstance(expr.ops[0], ast.Eq):
+                            continue
+                        left, right = expr.left, expr.comparators[0]
+                        if any(isinstance(call, ast.Call) and ast.unparse(call.func) == binding
+                               and ast.unparse(value) == ast.unparse(answer)
+                               for call, value in ((left, right), (right, left))):
                             issue(check, "PY04", "验证被测行为，勿直接断言 Mock 配置的返回值")
 
 
