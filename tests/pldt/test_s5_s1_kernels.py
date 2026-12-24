@@ -189,6 +189,50 @@ def test_legacy_compact_and_nonconsecutive_dynamic_roles():
     check_expr(frame, plugin(kwargs, pl.col("days"), pl.lit(3)), expected)
 
 
+@pytest.mark.parametrize("layout", ["compact", "legacy"])
+@pytest.mark.parametrize("policy", ["missing", "null", "masked", "strict"])
+def test_replace_plugin_policy(layout, policy):
+    frame = pl.DataFrame({"t": [datetime(2020, 1, 1), None], "choice": [True, False]})
+    values = [2024, 2, 29, 12, 34, 56, 123456, 0]
+    kwargs = compact("replace", values, mask=policy == "masked")
+    args = []
+    if layout == "legacy":
+        del kwargs["layout"]
+        args.extend(map(pl.lit, values))
+    if policy == "strict":
+        kwargs["policy"] = dict(ambiguous="raise", nonexistent="raise", mask=[], shift_ns=[0, 0])
+        expected = pl.Series("t", [datetime(2024, 2, 29, 12, 34, 56, 123456), None])
+        expr = plugin(kwargs, *args)
+        check_expr(frame, expr, expected)
+        check_expr(frame.head(0), expr, expected.head(0))
+        return
+
+    message = "replace transform requires timezone policy"
+    if policy == "missing":
+        del kwargs["policy"]
+    elif policy == "masked":
+        args.append(pl.col("choice"))
+        message = "unexpected ambiguous mask"
+    expr = plugin(kwargs, *args)
+    query = frame.lazy().select(expr)
+    with pytest.raises(pl.exceptions.PolarsError, match=message):
+        query.collect_schema()
+    with pytest.raises(pl.exceptions.PolarsError, match=message):
+        frame.select(expr)
+    with pytest.raises(pl.exceptions.PolarsError, match=message):
+        query.collect()
+    with pytest.raises(pl.exceptions.PolarsError, match=message):
+        query.collect(engine="streaming")
+
+
+def test_year_plugin_without_policy():
+    frame = pl.DataFrame({"t": [datetime(2023, 1, 1), None]})
+    kwargs = compact("year", [1, 2, 29])
+    del kwargs["policy"]
+    expected = pl.Series("t", [datetime(2024, 2, 29), None])
+    check_expr(frame, plugin(kwargs), expected)
+
+
 def test_compact_mask_is_explicit_and_checked():
     frame = pl.DataFrame({"t": [datetime(2024, 11, 3, 0, 30)] * 2, "choice": [True, False]})
     kwargs = compact("replace", [None, None, None, 1, None, None, None, None], True)

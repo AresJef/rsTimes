@@ -202,7 +202,14 @@ def test_root_signature_and_documentation(function):
     stub = Path(rstimes.__file__).with_suffix(".pyi")
     declaration = next(node for node in ast.parse(stub.read_text()).body
                        if isinstance(node, ast.FunctionDef) and node.name == function.__name__)
-    assert inspect.getdoc(function) == ast.get_docstring(declaration)
+    doc = ast.get_docstring(declaration)
+    assert doc is not None
+    summary, details = doc.split("\n\n", 1)
+    assert summary == summary.strip() and len(summary.splitlines()) == 1
+    assert function.__doc__ == summary
+    for section in ("Parameters", "Returns", "Raises", "Examples"):
+        assert f"\n{section}\n{'-' * len(section)}\n" in details
+    assert f">>> {function.__name__}(" in details
 
 
 def test_epoch_identity_reentry_and_timedelta_subclass():

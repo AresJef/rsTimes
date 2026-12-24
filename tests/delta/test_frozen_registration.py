@@ -3,6 +3,7 @@ import ctypes
 import operator
 import subprocess
 import sys
+import weakref
 from datetime import timedelta
 from types import MethodDescriptorType
 
@@ -183,6 +184,19 @@ def test_pep590_empty_names_and_offset():
     offset = 1 << (ctypes.sizeof(ctypes.c_size_t) * 8 - 1)
     assert call(Delta, args, offset | 1, ("days",)) == Delta(years=2, days=3)
     assert frame[0] is sentinel
+
+    class Child(Delta):
+        pass
+
+    for nargs in (2, offset | 2):
+        assert call(Delta, args, nargs, ()) == Delta(years=2, quarters=3)
+        assert frame[0] is sentinel
+        child = call(Child, args, nargs, ())
+        assert type(child) is Child and child == Delta(years=2, quarters=3)
+        assert frame[0] is sentinel
+        reference = weakref.ref(child)
+        del child
+        assert reference() is None
 
 
 def test_concurrent_constructor_frames():
