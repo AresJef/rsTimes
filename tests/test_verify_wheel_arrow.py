@@ -148,6 +148,17 @@ def test_invalid_lane_stops_before_evidence(tmp_path, mode, case, reason):
                "--evidence", str(evidence)]
     if free != (case == "abi"):
         command.append("--free-threaded")
-    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert result.returncode != 0 and reason in result.stderr, result.stderr
     assert not evidence.exists()
+
+
+def test_green_modules_cannot_replace_the_required_arrow_node(tmp_path, suite):
+    assert check_report(tmp_path, suite)["passed"] == 3
+    reports = verify.receipts.Reports()
+    for module in MODULES:
+        node = module.replace(".", "/") + ".py::test_example"
+        reports.collected[node] = set()
+        reports.passed.add(node)
+    with pytest.raises(ValueError):
+        reports.verify(tmp_path / "arrow-tests.xml", set(), set(verify.ARROW_TEST_TARGETS))

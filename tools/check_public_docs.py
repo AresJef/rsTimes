@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
+    from _test_receipt import check_docs
     from check_typing import check_pydt_signature
     import generate_pldt_stubs as pldt_stubs
 finally:
@@ -414,6 +415,7 @@ def main() -> int:
     result["native"] = import_module("rstimes._native").__file__
     (args.evidence_dir / "public-docs-audit.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
+    check_docs(result, PUBLIC_MODULES)
     return int(bool(result["missing"] or result["example_failures"] or result["version_link_mismatches"]))
 
 

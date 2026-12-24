@@ -37,6 +37,9 @@ def test_passing_pytest_subtests_do_not_inflate_the_testcase_count(tmp_path):
 @pytest.mark.parametrize(
     "attrs,body",
     [
+        ('tests="0" failures="0" errors="0" skipped="0"', ''),
+        ('tests="48" failures="0" errors="0" skipped="0"', ''),
+        ('tests="49" failures="0" errors="0" skipped="1"', '<testcase><skipped/></testcase>'),
         ('tests="1" failures="1" errors="0" skipped="0"', '<testcase><failure/></testcase>'),
         ('tests="1" failures="0" errors="0" skipped="0"', '<testcase><error/></testcase>'),
         ('tests="1" failures="0" errors="0" skipped="0"', '<testcase><skipped/></testcase>'),
@@ -174,7 +177,7 @@ def test_release_report(release, with_receipt):
     assert "原段 **0:00:00.001**，续发段 **0:00:00.002**，累计 **0:00:00.003**，续发余额 **0:00:00.004**。" in report
     assert "[发行结算](<R23/budget-settlement.json>)" in report
     assert "| R11 资格 | 0:00:00.002 |" in report
-    subprocess.run([sys.executable, "-I", "-B", TOOL, "report", *args], cwd=args[0], check=True)
+    subprocess.run([sys.executable, "-I", "-B", TOOL, "report", *args], cwd=args[0], check=True, timeout=60)
     assert args[2].read_text(encoding="utf-8") == report
 
 
@@ -252,7 +255,7 @@ def run_blocked_report(args, optimized):
     flags = ["-O"] if optimized else []
     result = subprocess.run(
         [sys.executable, *flags, "-I", "-B", "-c", REPORT_PROBE, TOOL, "report", *args],
-        cwd=args[0], text=True, capture_output=True,
+        cwd=args[0], text=True, capture_output=True, timeout=60,
     )
     assert json.loads(result.stdout) == {"packaging": 0, "rstimes": 0}
     return result

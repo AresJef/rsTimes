@@ -23,11 +23,14 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-ARROW_TEST_TARGETS = (
-    "tests/pldt/test_arrow_outputs.py",
-    "tests/pldt/test_arrow_timestamp_inputs.py",
-    "tests/pldt/test_input_units.py::test_owned_integer_ticks_keep_the_validity_used_during_conversion",
-)
+sys.path.insert(0, str(ROOT / "tools"))
+try:
+    import _test_receipt as receipts
+    from run_release_tests import required
+finally:
+    sys.path.pop(0)
+
+ARROW_TEST_TARGETS = receipts.ARROW_TEST_TARGETS
 _ARROW_IMPORT_GUARD = """
 from pathlib import Path
 import sys
@@ -207,16 +210,26 @@ def main():
         if installed["native_sha256"] != native_sha256:
             raise AssertionError((label, installed))
 
-    def regress(py, label, core=False, public=False):
-        if public:
-            run(label + "-tests", [py, "-I", "-B", "-m", "pytest", "-q",
-                "tests/test_optional_dateutil.py", "tests/test_release_pandas_tail.py",
-                "tests/test_astra_relative_live_rules.py", "tests/pddt/test_installation.py",
-                "tests/parser/test_from_parserinfo.py",
-                "--junitxml", output / (label + "-tests.xml")])
-        else:
-            run(label + "-tests", [py, "-I", "-B", ROOT / "tools/run_release_tests.py",
-                *(["--core"] if core else []), "--junitxml", output / (label + "-tests.xml")])
+    def regress(py, label):
+        lane = label if label in ("core", "core-polars", "arrow") else "product"
+        if label == "pd3" and args.mode == "public":
+            lane = "public"
+        report = output / (label + "-tests.xml")
+        receipts.prepare(report)
+        run(label + "-tests", [py, "-I", "-B", ROOT / "tools/run_release_tests.py",
+                              "--lane", lane, "--junitxml", report])
+        verified = receipts.read(report, lane)
+        if verified["free_threaded"] != free_threaded:
+            raise AssertionError("Test receipt ABI differs from wheel")
+        dependencies = json.loads((output / (label + "-dependencies.log")).read_bytes())
+        pandas = dependencies.get("pandas", "")
+        if verified.get("pandas", "") != pandas:
+            raise AssertionError("Test receipt pandas version differs from installed view")
+        modules, groups = required(lane, free_threaded, pandas)
+        if modules.difference(verified["modules"]) or groups != set(verified["required"]):
+            raise AssertionError("Incomplete test receipt for " + label)
+        receipt.setdefault("tests", {})[label] = verified
+        save()
 
     try:
         save()
@@ -224,20 +237,20 @@ def main():
             core = environment("core", ROOT / "requirements-core-test.txt")
             inspect(core, "core", absent=("python-dateutil", "pandas", "polars", "pyarrow"))
             smoke(core, "core", "--without-dateutil")
-            regress(core, "core", core=True)
+            regress(core, "core")
             run("core-polars-install", [core, "-m", "pip", "install", "--index-url",
                 "https://pypi.org/simple", "--no-cache-dir", "--only-binary=:all:",
                 "polars==2.1.0" if free_threaded else "polars==2.0.0",
                 *([runtime_wheel] if runtime_wheel is not None else [])])
             inspect(core, "core-polars", absent=("python-dateutil", "pandas", "pyarrow"))
             smoke(core, "core-polars", "--without-dateutil", "--with-polars")
-            regress(core, "core-polars", core=True)
+            regress(core, "core-polars")
 
         full = environment("pd3", ROOT / ("requirements-free-threaded-test.txt" if free_threaded
                                           else "requirements-test.txt"), with_polars=True)
         inspect(full, "pd3", absent=("pyarrow",))
         smoke(full, "pd3", "--with-dateutil", "--with-pandas", "--with-polars")
-        regress(full, "pd3", public=args.mode == "public")
+        regress(full, "pd3")
         if args.mode == "full":
             if not free_threaded and args.python_minor != "3.15" and args.platform_id != "windows-arm64":
                 compatible = environment("pd2", ROOT / "requirements-pandas2-test.txt", with_polars=True)
@@ -259,8 +272,7 @@ def main():
                 run("arrow-import-guard", [arrow, "-I", "-B", "-c", _ARROW_IMPORT_GUARD])
                 smoke(arrow, "arrow", "--with-dateutil", "--with-pandas", "--with-polars")
                 report = output / "arrow-tests.xml"
-                run("arrow-tests", [arrow, "-I", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                                    *ARROW_TEST_TARGETS, "--junitxml", report])
+                regress(arrow, "arrow")
                 receipt["arrow"] = _verify_arrow_junit(report)
                 save()
             if not free_threaded and args.platform_id == "macos-arm64" and args.python_minor == "3.13":

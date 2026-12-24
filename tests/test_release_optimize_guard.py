@@ -22,6 +22,9 @@ ENTRY_POINTS = {
     },
     "github_release": {"gh": 0, "api": 1, "verify_remote_files": 4, "verify_release_metadata": 5},
     "verify_wheel": {},
+    "check_test_hygiene": {},
+    "verify_rust_tests": {},
+    "_test_receipt": {"prepare": 1, "xml_counts": 1, "read": 2, "check_docs": 2},
     "run_release_tests": {"run_tests": 1},
     "wheel_smoke": {},
     "download_public": {"select_position": 3},
@@ -39,7 +42,7 @@ def test_no_removable_assertions(name):
 def test_optimized_cli_refuses_before_argument_parsing(name, tmp_path):
     result = subprocess.run(
         [sys.executable, "-O", "-I", "-B", TOOLS / f"{name}.py", "--help"],
-        cwd=tmp_path, capture_output=True, text=True,
+        cwd=tmp_path, capture_output=True, text=True, timeout=60,
     )
     assert result.returncode != 0
     assert "RuntimeError: Release checks" in result.stderr
@@ -48,9 +51,13 @@ def test_optimized_cli_refuses_before_argument_parsing(name, tmp_path):
 
 
 def test_imported_gates_and_invalid_inputs_under_optimization(tmp_path):
-    subprocess.run([sys.executable, "-O", "-I", "-B", __file__], cwd=tmp_path, check=True)
-    subprocess.run([sys.executable, "-B", "-s", __file__], cwd=tmp_path,
-                   env={**os.environ, "PYTHONOPTIMIZE": "1"}, check=True)
+    subprocess.run([sys.executable, "-O", "-I", "-B", __file__], cwd=tmp_path, check=True, timeout=60)
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    env.pop("PYTHON_GIL", None)
+    env["PYTHONOPTIMIZE"] = "1"
+    subprocess.run([sys.executable, "-B", "-s", "-P", __file__], cwd=tmp_path,
+                   env=env, check=True, timeout=60)
     assert not list(tmp_path.iterdir())
 
 
@@ -124,7 +131,7 @@ def test_workflow_gate_has_no_removable_assertions(workflow_gate):
     assert not [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
 
 
-@pytest.mark.parametrize("flags", [["-I", "-O"], ["-s"]], ids=["explicit", "environment"])
+@pytest.mark.parametrize("flags", [["-I", "-O"], ["-s", "-P"]], ids=["explicit", "environment"])
 def test_workflow_gate_refuses_optimization_before_io(tmp_path, workflow_gate, flags):
     probe = """
 import sys
@@ -137,9 +144,14 @@ def reject_io(event, args):
 
 sys.addaudithook(reject_io)
 """
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    env.pop("PYTHON_GIL", None)
+    if "-O" not in flags:
+        env["PYTHONOPTIMIZE"] = "1"
     result = subprocess.run([sys.executable, "-B", *flags, "-c", probe + workflow_gate],
-                            cwd=tmp_path, capture_output=True, text=True,
-                            env={**os.environ, "PYTHONOPTIMIZE": "1"})
+                            cwd=tmp_path, capture_output=True, text=True, timeout=60,
+                            env=env)
     assert result.returncode != 0
     error = "RuntimeError: Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE."
     assert result.stderr.rstrip().endswith(error)
