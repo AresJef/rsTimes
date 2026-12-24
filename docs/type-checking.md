@@ -20,8 +20,19 @@ npm --prefix tools/typing ci --ignore-scripts --omit=optional
 python -I tools/check_typing.py
 ```
 
-Pddt and errors ship inline PEP 561 annotations. Delta, Parser, Pydt and the
-dynamic Pldt namespace surfaces ship explicit stubs. Generate `pldt.pyi` from
+The shipped stubs for `__init__`, `delta`, `parser`, `pydt`, `pddt` and `pldt`
+are the source of truth for public signatures and full documentation.
+Runtime docstrings expose the one-line summaries. The pure Python module
+`errors.py` ships inline annotations and documentation without a stub.
+
+Maintain `pddt.pyi` by hand. Its pandas override exceptions `TY053–TY061`
+mirror the contracts reviewed under `TY005–TY013`. Only `TY005–TY012` remain
+on the implementation because the subtraction overloads live in the stub.
+`tests/typing/public_valid.py` checks that subtracting a `date`, `numpy.datetime64`
+or `pandas.DatetimeIndex` yields `pandas.TimedeltaIndex`. Adding or subtracting
+a `Delta` and adding a `timedelta` on the left preserve the `DateIndex` subclass.
+
+Generate `pldt.pyi` from
 the declarations in `tools/stubs/pldt.pyi.in`, full English documentation keyed
 by declaring class in `tools/stubs/pldt_sources.toml` and receiver-specific
 changes in `tools/stubs/pldt_docs.toml`. Keep runtime docstrings equal to the

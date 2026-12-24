@@ -94,19 +94,21 @@ def test_pydt_combine_preserves_class_binding_and_pickle():
     assert pickle.loads(pickle.dumps(Pydt.combine)) == Pydt.combine
 
 
-def test_inline_modules_keep_runtime_signatures_docs_and_inherited_descriptors():
+def test_installed_modules_keep_runtime_signatures_docs_and_inherited_descriptors():
     package = Path(errors.__file__).parent
-    assert all(not (package / name).exists() for name in ("pddt.pyi", "errors.pyi"))
+    assert (package / "pddt.pyi").is_file()
+    assert not (package / "errors.pyi").exists()
     assert Pddt.asi8 is pd.DatetimeIndex.asi8
     assert Pydt.weekday is datetime.weekday
     assert errors.ParseError("bad date").args == ("bad date",)
     assert "interpret text" in errors.ParseError.__doc__
-    assert "offset" in Pddt.to_month.__doc__
-    stub = ast.parse((package / "pydt.pyi").read_text(encoding="utf-8"))
-    owner = next(node for node in stub.body if isinstance(node, ast.ClassDef) and node.name == "Pydt")
-    combine = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "combine")
-    doc = ast.get_docstring(combine)
-    assert "Examples" in doc and Pydt.combine.__doc__ == doc.splitlines()[0]
+    for cls, method, expected in ((Pddt, "to_month", "offset"), (Pydt, "combine", "Examples")):
+        stub = ast.parse((package / f"{cls.__name__.lower()}.pyi").read_text(encoding="utf-8"))
+        owner = next(node for node in stub.body if isinstance(node, ast.ClassDef) and node.name == cls.__name__)
+        member = next(node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == method)
+        doc = ast.get_docstring(member)
+        assert doc and expected in doc
+        assert getattr(cls, method).__doc__ == doc.splitlines()[0]
     parameters = inspect.signature(Pddt.to_month).parameters
     assert list(parameters) == ["self", "offset", "day"]
     assert parameters["offset"].default is inspect.Parameter.empty

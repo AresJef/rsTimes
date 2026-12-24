@@ -78,12 +78,19 @@
 | Delta | [公开接口](../src/rstimes/delta.pyi) | [宿主状态](../rust/delta/) · [共享时长运算](../crates/rstimes-core/src/delta/) |
 | Parser 与 Configs | [公开解析函数、配置与存根](../src/rstimes/parser.pyi) | [宿主入口](../rust/parser.rs) · [词表、扫描、ISO 与解析结果](../crates/rstimes-core/src/parser/) |
 | Pydt | [公开存根](../src/rstimes/pydt.pyi) · [Python 薄壳](../src/rstimes/pydt.py) | [标量日期适配](../rust/pydt/mod.rs) |
-| Pddt | [pandas 日期索引与访问器](../src/rstimes/pddt.py) | [Python 容器适配](../src/rstimes/_pddt/) · [整列准备、运算和查询](../rust/pddt/) |
+| Pddt | [Public stub](../src/rstimes/pddt.pyi) · [pandas 日期索引与访问器](../src/rstimes/pddt.py) | [Python 容器适配](../src/rstimes/_pddt/) · [整列准备、运算和查询](../rust/pddt/) |
 | Pldt、Series.pldt、Expr.pldt | [Polars 类与命名空间](../src/rstimes/pldt.py) · [完整静态文档](../src/rstimes/pldt.pyi) | [Python 容器与命名空间适配](../src/rstimes/_pldt/) · [Polars 宿主层](../rust/pldt/) · [原生计算](../crates/rstimes-polars/src/) |
 
 改一个日历规则时，先确认它适用的接收者，再查[共享日历](../crates/rstimes-core/src/calendar.rs)、[字段查询](../crates/rstimes-core/src/calendar_query.rs)或[单位精度](../crates/rstimes-core/src/precision.rs)。eager 调用交付结果列，惰性表达式需要在 `select` 或 `collect` 中物化。公开返回类型、有效位、时区和错误阶段见[批准契约](decisions/README.md)。测试在 [tests](../tests/)，正式性能所用的公开调用在 [benchmarks/release](../benchmarks/release/)。
 
-根包（`__init__`）、Delta、Parser、Pydt 和 Pldt 通过存根描述扩展或动态接口；Pddt 和 errors 当前使用内联注解。入口迁入存根时同步更新声明来源、链接与运行期核验。
+The stubs for `__init__`, `delta`, `parser`, `pydt`, `pddt` and `pldt` define the
+public signatures and full documentation. Runtime help uses one-line summaries.
+The pure Python module `errors.py` keeps its annotations and docs inline.
+
+The handwritten `pddt.pyi` owns the arithmetic overloads. Its nine pandas
+override exceptions (`TY053–TY061`) cover the same contracts as the original
+implementation. [Caller checks](../tests/typing/public_valid.py) verify that
+date subtraction returns a `TimedeltaIndex` and shifts preserve the subclass.
 
 Pldt 的[生成器](../tools/generate_pldt_stubs.py)从 [tools/stubs](../tools/stubs/) 读取声明、按实现类组织的英文母版 `pldt_sources.toml` 和角色投影规则 `pldt_docs.toml`。运行期只保留实现摘要。生成器用运行期 AST 核对摘要、签名与注册，`--check` 逐字节核对存根。[安装包文档检查](../tools/check_public_docs.py)按实际归属核对摘要，验证完整投影和版本链接并运行 doctest。wheel 携带展开后的存根，母版留在开发树。
 

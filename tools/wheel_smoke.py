@@ -84,9 +84,11 @@ def main() -> None:
                 raise AssertionError(relative)
             payload_sha256[relative.as_posix()] = hashlib.sha256(contents).hexdigest()
     for filename in ("__init__.pyi", "delta.pyi", "parser.pyi", "pldt.pyi", "pydt.py", "pydt.pyi", "_native.pyi",
-                     "pddt.py", "errors.py", "py.typed", "_localization_sources.json"):
+                     "pddt.py", "pddt.pyi", "errors.py", "py.typed", "_localization_sources.json"):
         if not (package / filename).is_file():
             raise AssertionError(filename)
+    if (package / "errors.pyi").exists():
+        raise AssertionError("errors.pyi")
     check_native(package, native)
     distribution_files = distribution("rsTimes").files
     if distribution_files is None:
