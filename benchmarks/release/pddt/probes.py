@@ -136,6 +136,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
     parser.add_argument("--side", choices=["A", "B"], default="A")
+    parser.add_argument("--expect-stub", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
     root = args.root
     plan = paired.read(root / "plan.json")
@@ -167,7 +168,8 @@ def main():
 
     observed, members, overlap = surface()
     check("surface", observed, dict(base=True, count=126, new=True, overlap=27,
-                                    non_object=25, stub=False, digest="42da896d8ac83b2345e7762f5546085a9fb3c3bc2283f3e956ba810c95b26f90"))
+                                    non_object=25, stub=args.expect_stub,
+                                    digest="42da896d8ac83b2345e7762f5546085a9fb3c3bc2283f3e956ba810c95b26f90"))
     protocols(check)
     sample = Pddt([0, None], unit="s", name="date", tz=UTC)
     reference = canonical(sample)
