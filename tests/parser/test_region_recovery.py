@@ -299,14 +299,27 @@ assert not _native._is_tzdata_directory_error(probe, key)
 assert "tzdata.zoneinfo" not in sys.modules
 assert zoneinfo.ZoneInfo.no_cache("UTC").utcoffset(None).total_seconds() == 0
 assert Path(sys.modules["tzdata.zoneinfo"].__file__).parent.samefile(root)
-assert not _native._is_tzdata_directory_error(probe, "America")
-file_error = IsADirectoryError(21, "file", str(root / "UTC"))
-assert not _native._is_tzdata_directory_error(file_error, "UTC")
-assert not _native._is_tzdata_directory_error(IsADirectoryError(21, "missing filename"), key)
-
+dir_error = probe
+if os.name == "nt":
+    dir_error = PermissionError(13, "denied", str(path))
 expected = zoneinfo.ZoneInfoNotFoundError
 if sys.version_info < (3, 14):
-    expected = PermissionError if os.name == "nt" else IsADirectoryError
+    # gh-85702 was backported to some 3.13 builds. Exercise the native
+    # fallback even when zoneinfo already translates directory errors.
+    expected = (zoneinfo.ZoneInfoNotFoundError, type(dir_error))
+    assert _native._is_tzdata_directory_error(dir_error, key) is True
+    if os.name != "nt":
+        denied = PermissionError(13, "denied", str(path))
+        assert _native._is_tzdata_directory_error(denied, key) is False
+else:
+    assert _native._is_tzdata_directory_error(dir_error, key) is False
+for error in (probe, dir_error) if os.name == "nt" else (probe,):
+    assert not _native._is_tzdata_directory_error(error, "America")
+    file_error = type(error)(error.errno, "file", str(root / "UTC"))
+    assert not _native._is_tzdata_directory_error(file_error, "UTC")
+    missing = type(error)(error.errno, "missing filename")
+    assert not _native._is_tzdata_directory_error(missing, key)
+
 with pytest.raises(expected) as direct:
     zoneinfo.ZoneInfo.no_cache(key)
 cfg = Configs()
