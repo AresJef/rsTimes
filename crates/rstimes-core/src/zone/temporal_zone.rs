@@ -3,6 +3,7 @@
 //! Named data comes from the pinned native IANA snapshot; host adapters may
 //! also provide an owned rule snapshot. No Python object, system lookup,
 //! current-time query or implicit interpreter attachment occurs here.
+use super::key;
 use jiff::{
     Timestamp,
     civil::DateTime,
@@ -139,6 +140,16 @@ fn civil(wall: i128) -> Result<DateTime, ZoneError> {
 impl Zone {
     /// Resolve an actual encoded schema name wholly in native code.
     pub fn named(key: &str) -> Result<Self, String> {
+        let missing = || {
+            format!(
+                "timezone {} is not present in native TZDB {}",
+                crate::error::native_text_preview(key, '"'),
+                tzdb_data::VERSION
+            )
+        };
+        if key.len() > key::MAX_KEY_BYTES {
+            return Err(missing());
+        }
         let cache = NAMED.get_or_init(|| RwLock::new(HashMap::new()));
         if let Some(value) = cache
             .read()
@@ -155,10 +166,7 @@ impl Zone {
             if key != "UTC" && fixed_name_seconds(key) == Some(0) {
                 return Self::named("UTC");
             }
-            return Err(format!(
-                "timezone {key:?} is not present in native TZDB {}",
-                tzdb_data::VERSION
-            ));
+            return Err(missing());
         };
         let raw = tzdb_data::find_raw(canonical.as_bytes())
             .ok_or("native timezone data is unavailable")?;
@@ -186,11 +194,7 @@ impl Zone {
     }
     /// Parse an immutable TZif snapshot or validate an explicitly encoded offset.
     pub fn from_data(value: ZoneData) -> Result<Self, String> {
-        if value.key.is_empty()
-            || value.key.starts_with('/')
-            || value.key.split('/').any(|part| part == ".." || part == ".")
-            || value.key.contains('\0')
-        {
+        if !key::is_normalized_relative_key(&value.key) {
             return Err("invalid native timezone key".into());
         }
         if (value.key.starts_with("Etc/GMT+") || value.key.starts_with("Etc/GMT-"))
@@ -419,6 +423,31 @@ impl Zone {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unknown_timezone_preview_bounds_both_lookup_paths() {
+        for size in [128, 10_000] {
+            let key = "x".repeat(size);
+            let error = Zone::named(&key).err().unwrap();
+            assert!(error.chars().count() < 300);
+            assert!(error.contains(&format!("length {size}")));
+            assert!(error.contains(tzdb_data::VERSION));
+            assert!(!error.contains(&key));
+        }
+    }
+
+    #[test]
+    fn owned_tzif_checks_path_structure_without_filesystem_restrictions() {
+        let mut snapshot = Zone::named("Asia/Manila").unwrap().snapshot();
+        for key in ["a//b", "a/"] {
+            snapshot.key = key.into();
+            assert!(Zone::from_data(snapshot.clone()).is_err());
+        }
+        snapshot.key = format!("CON/{}", "x".repeat(129));
+        let restored = Zone::from_data(snapshot.clone()).unwrap();
+        assert_eq!(restored.key(), snapshot.key);
+        assert_eq!(restored.snapshot().data, snapshot.data);
+    }
 
     #[test]
     fn negative_epoch_gap_edges_retain_the_last_fractional_second() {

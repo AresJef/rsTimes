@@ -730,3 +730,36 @@ def test_excess_positional_message_and_order():
         Pydt(2024).to_year(Index(), 2, 3, 4)
     assert len(caught.value.args) == 1
     assert all(term in str(caught.value) for term in ("Pydt.to_year()", "at most 3", "positional", "4"))
+
+
+@pytest.mark.parametrize("kind, code", [
+    (PermissionError, 13), (OSError, 5), (OSError, 22), (MemoryError, 1), (CancelledError, 1),
+])
+@pytest.mark.parametrize("entry", ["named", "local", "tz_localize"])
+def test_zone_lookup_preserves_external_failure(monkeypatch, kind, code, entry):
+    value = Pydt(2024, 1, 1)
+    key = "Uncached/Scalar"
+    calls = []
+    error = kind(code, "lookup")
+    args = error.args
+    cause = LookupError("source")
+    error.__cause__ = cause
+    error.add_note("original")
+
+    def fail(name):
+        calls.append(name)
+        raise error
+
+    monkeypatch.setattr(localization, "ZoneInfo", fail)
+    call = {"named": localization.named_timezone, "local": localization._local_from_name,
+            "tz_localize": value.tz_localize}[entry]
+    with pytest.raises(kind) as caught:
+        call(key)
+    assert caught.value is error and calls == [key]
+    assert error.args == args and error.__cause__ is cause
+    assert error.__notes__[0] == "original"
+    if entry == "tz_localize" and isinstance(error, OSError):
+        assert len(error.__notes__) == 2 and "tz_localize" in error.__notes__[1]
+    else:
+        assert error.__notes__ == ["original"]
+    assert value.tzinfo is None and value == datetime(2024, 1, 1)

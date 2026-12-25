@@ -2,6 +2,7 @@
 import hashlib
 import numpy as np
 import pytest
+from rstimes_test_support.subproc import run_isolated_python
 import json
 import subprocess
 import sys
@@ -46,14 +47,35 @@ def test_rule_snapshot_is_native_bytes_and_versioned_by_real_data():
     assert data["fixed_seconds"] is None
 
 
-def test_native_database_does_not_require_python_resource_lookup(monkeypatch):
-    from rstimes._pldt import tz as _pldt_timezone
-    fresh = ZoneInfo.no_cache("America/New_York")
-    monkeypatch.setattr(_pldt_timezone.zoneinfo, "TZPATH", ())
-    context = _pldt_timezone.prepare_timezone(fresh)
-    assert context.key == "America/New_York"
-    assert context.fixed_seconds is None
-    assert context.plugin_kwargs()["data"].startswith(b"TZif")
+def test_native_database_does_not_require_python_resource_lookup():
+    result = run_isolated_python("-c", """
+import sys
+import zoneinfo
+from rstimes._pldt.tz import prepare_timezone
+
+fresh = zoneinfo.ZoneInfo.no_cache("America/New_York")
+import importlib
+for name in tuple(sys.modules):
+    if name == "tzdata" or name.startswith("tzdata."):
+        del sys.modules[name]
+sys.modules["tzdata"] = None
+zoneinfo.reset_tzpath(())
+importlib.invalidate_caches()
+zoneinfo.ZoneInfo.clear_cache()
+assert not any(name.startswith("tzdata.") for name in sys.modules)
+for name in ("UTC", "America/New_York"):
+    try:
+        zoneinfo.ZoneInfo.no_cache(name)
+    except zoneinfo.ZoneInfoNotFoundError:
+        pass
+    else:
+        raise AssertionError(name)
+context = prepare_timezone(fresh)
+assert context.key == "America/New_York"
+assert context.fixed_seconds is None
+assert context.plugin_kwargs()["data"].startswith(b"TZif")
+""")
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("first", ("Asia/Shanghai","UTC","Etc/UTC"))
@@ -67,3 +89,36 @@ def test_local_identity_first_success_and_backend_responsibilities(mode,first):
     assert result.returncode == 0, result.stdout+result.stderr
     record = json.loads(result.stdout)
     assert record["checks"] and record["gil_before"] == record["gil_after"]
+
+
+def test_rejected_lengths_bypass_caches_and_hot_keys_skip_validation(monkeypatch):
+    from rstimes._core import localization
+    from rstimes._pldt import tz
+
+    named = localization._named_timezone
+    target = tz._target_key
+    before = named.cache_info(), target.cache_info()
+    for key in ("", "x" * 10000):
+        with pytest.raises(ValueError):
+            localization.named_timezone(key)
+        with pytest.raises(ValueError):
+            tz.prepare_timezone(key)
+    assert (named.cache_info(), target.cache_info()) == before
+
+    checks = []
+    validate = localization._valid_timezone_key
+
+    def record(key):
+        checks.append(key)
+        return validate(key)
+
+    monkeypatch.setattr(localization, "_valid_timezone_key", record)
+    named.cache_clear()
+    target.cache_clear()
+    key = "Asia/Shanghai"
+    first = tz.prepare_timezone(key)
+    assert first.key == key and checks == [key]
+    for _ in range(3):
+        assert tz.prepare_timezone(key) is first
+        assert localization.named_timezone(key).key == key
+    assert checks == [key]

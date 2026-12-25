@@ -319,3 +319,37 @@ def test_pydt_fixed_calendar_queries_use_their_public_names():
         assert method.__name__ == name
         result = method(value, 2) if name == "is_month" else method(value)
         assert type(result) is type(expected) and result == expected
+
+
+@pytest.mark.parametrize("kind, code", [
+    (PermissionError, 13), (OSError, 5), (OSError, 22), (MemoryError, 1), (CancelledError, 1),
+])
+@pytest.mark.parametrize("entry", ["add_tzone", "set_tzone", "__setstate__"])
+def test_external_zone_lookup_failure_rolls_back_config(monkeypatch, kind, code, entry):
+    cfg = Configs()
+    cfg.add_tzone("Asia/Shanghai")
+    before = cfg.__reduce__()[2]
+    key = "Uncached/Config"
+    calls = []
+    error = kind(code, "lookup")
+    args = error.args
+    cause = LookupError("source")
+    error.__cause__ = cause
+    error.add_note("original")
+
+    def fail(name):
+        calls.append(name)
+        raise error
+
+    monkeypatch.setattr(zoneinfo, "ZoneInfo", fail)
+    argument = {"add_tzone": key, "set_tzone": {key}, "__setstate__": (*before[:5], {key})}
+    with pytest.raises(kind) as caught:
+        getattr(cfg, entry)(argument[entry])
+    assert caught.value is error and calls == [key]
+    assert error.args == args and error.__cause__ is cause
+    assert error.__notes__[0] == "original"
+    if isinstance(error, OSError):
+        assert len(error.__notes__) == 2 and entry in error.__notes__[1]
+    else:
+        assert error.__notes__ == ["original"]
+    assert cfg.__reduce__()[2] == before

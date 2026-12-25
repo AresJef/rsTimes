@@ -1,6 +1,7 @@
 //! Independent Gregorian names and native system timezone discovery.
 //! CLDR is compiled data; neither service imports date classes from this library.
 
+use crate::parser::text::TextView;
 use cldr::ENGLISH as ENGLISH_GROUP;
 pub(crate) use cldr::native_name;
 use pyo3::ffi;
@@ -8,11 +9,95 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDateAccess, PyDateTime, PyInt, PyString, PyTuple, PyType, PyTzInfo};
 use rstimes_core::format::localization as cldr;
+use rstimes_core::zone::key::{MAX_KEY_BYTES, is_valid_lookup_key};
 use rstimes_core::zone::{etc_gmt, local};
 static PYTZ_TYPES: PyOnceLock<Vec<Py<PyType>>> = PyOnceLock::new();
 // Only compiled CLDR groups can occupy a slot; arbitrary locale text is never retained.
 static GROUP_NAMES: [PyOnceLock<[Py<PyString>; 19]>; cldr::GROUP_COUNT] =
     [const { PyOnceLock::new() }; cldr::GROUP_COUNT];
+
+#[pyfunction]
+fn _valid_timezone_key(key: &Bound<'_, PyString>) -> bool {
+    let view = TextView::new(key);
+    if view.len() == 0 || view.len() > MAX_KEY_BYTES {
+        return false;
+    }
+    match view.as_ascii_str() {
+        Some(text) => is_valid_lookup_key(text),
+        None => key.to_str().is_ok_and(is_valid_lookup_key),
+    }
+}
+
+#[pyfunction]
+fn _is_tzdata_directory_error(
+    py: Python<'_>,
+    error: &Bound<'_, PyAny>,
+    key: &Bound<'_, PyString>,
+) -> bool {
+    key.to_str()
+        .is_ok_and(|key| is_tzdata_directory_error(py, error, key))
+}
+
+// CPython gh-85702 added is_dir() to zoneinfo._common.load_tzdata in 3.14.
+// Remove this compatibility probe when support for CPython 3.13 ends.
+#[cfg(Py_3_14)]
+pub(crate) fn is_tzdata_directory_error(_: Python<'_>, _: &Bound<'_, PyAny>, _: &str) -> bool {
+    false
+}
+
+#[cfg(not(Py_3_14))]
+pub(crate) fn is_tzdata_directory_error(
+    py: Python<'_>,
+    error: &Bound<'_, PyAny>,
+    key: &str,
+) -> bool {
+    use pyo3::exceptions::{PyIsADirectoryError, PyPermissionError};
+    use std::path::Path;
+
+    if !is_valid_lookup_key(key)
+        || !(error.is_instance_of::<PyIsADirectoryError>()
+            || cfg!(windows) && error.is_instance_of::<PyPermissionError>())
+    {
+        return false;
+    }
+    let Ok(filename) = error
+        .getattr("filename")
+        .and_then(|v| v.extract::<String>())
+    else {
+        return false;
+    };
+    let path = Path::new(&filename);
+    if filename.is_empty() || !path.is_dir() {
+        return false;
+    }
+    let Ok(actual) = path.canonicalize() else {
+        return false;
+    };
+    let Some(module) = crate::interop::loaded_module(py, pyo3::intern!(py, "tzdata.zoneinfo"))
+    else {
+        return false;
+    };
+    let Ok(Some(roots)) = module.dict().get_item("__path__") else {
+        return false;
+    };
+    let Ok(paths) = roots.try_iter() else {
+        return false;
+    };
+    for root in paths {
+        let Ok(root) = root.and_then(|v| v.extract::<String>()) else {
+            return false;
+        };
+        if root.is_empty() {
+            return false;
+        }
+        let mut expected = std::path::PathBuf::from(root);
+        expected.extend(key.split('/'));
+        if expected.is_dir() && expected.canonicalize().is_ok_and(|path| path == actual) {
+            return true;
+        }
+    }
+    false
+}
 
 /// Adapt only genuine, already loaded pytz types; absence is not cached.
 #[pyfunction]
@@ -28,7 +113,7 @@ fn _resolve_optional_timezone<'py>(
         .map_err(crate::error_context::external)?;
     let name = name.cast::<pyo3::types::PyString>().map_err(|_| crate::error_context::value_error(
         "pytz input must have a valid ZoneInfo name; pass a standard timezone for a fixed offset"))?;
-    if name.len()? == 0 {
+    if TextView::new(name).len() == 0 {
         return Err(crate::error_context::value_error(
             "pytz input must have a nonempty ZoneInfo name",
         ));
@@ -171,6 +256,9 @@ fn _fixed_offset_to_iana(offset_us: &Bound<'_, PyInt>) -> Option<String> {
 
 /// Register the small independent services; registration does not probe local time.
 pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add("_TIMEZONE_KEY_MAX_BYTES", MAX_KEY_BYTES)?;
+    module.add_function(wrap_pyfunction!(_valid_timezone_key, module)?)?;
+    module.add_function(wrap_pyfunction!(_is_tzdata_directory_error, module)?)?;
     module.add_function(wrap_pyfunction!(_utc_aliases, module)?)?;
     module.add_function(wrap_pyfunction!(_fixed_offset_to_iana, module)?)?;
     module.add_function(wrap_pyfunction!(_local_timezone_name, module)?)?;
