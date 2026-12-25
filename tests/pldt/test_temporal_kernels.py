@@ -15,6 +15,7 @@ pytestmark = pytest.mark.polars
 NY = "America/New_York"
 MAX = 2**63 - 1
 MIN = -(2**63)
+NY_GAP = 1710037800000000000  # 2024-03-10 02:30 local wall time
 
 
 def check_expr(frame, expr, expected):
@@ -74,28 +75,41 @@ def test_dense_wide_parse_expr(dtype, first):
     assert source.to_list() == values
 
 
-@pytest.mark.parametrize("values, error, row", [
-    ([MAX, 1710037800000000000], ValueError, 1),
-    ([MAX], OverflowError, 0),
-])
-@pytest.mark.parametrize("chunked", [False, True])
-def test_localization_failure_phase(values, error, row, chunked):
-    source = pl.Series("t", values, dtype=pl.Datetime("ns"))
-    if chunked and len(values) > 1:
-        source = pl.concat([source[:1], source[1:]], rechunk=False)
-        assert source.n_chunks() == 2
-    with pytest.raises(error, match=rf"data\[{row}\]"):
-        source.pldt.tz_localize(NY)
-    expr = pl.col("t").pldt.tz_localize(NY)
+def check_localization_failure(source, expr, row, reason):
     frame = source.to_frame()
-    # Lazy elementwise plans can split rows into independent plugin batches.
-    # A positional mask forces a single logical batch for the priority check.
-    grouped = pl.col("t").pldt.tz_localize(NY, ambiguous=[False] * len(values))
-    query = frame.lazy().select(grouped)
-    assert query.collect_schema()["t"] == pl.Datetime("ns", NY)
-    for run in (lambda: frame.select(expr), query.collect):
-        with pytest.raises(pl.exceptions.ComputeError, match=f"batch item {row}:"):
+    query = frame.lazy().select(expr)
+    assert query.collect_schema() == pl.Schema({"t": pl.Datetime("ns", NY)})
+    for run in (lambda: frame.select(expr), query.collect, lambda: query.collect(engine="streaming")):
+        with pytest.raises(pl.exceptions.ComputeError) as info:
             run()
+        message = str(info.value)
+        assert "Pldt.tz_localize" in message and f"batch item {row}:" in message
+        assert reason in message
+        if row > 0:
+            assert "capacity" not in message and "exceeds the current unit" not in message
+
+
+@pytest.mark.parametrize("values,chunked,error,row,reason", [
+    ([MAX, NY_GAP], False, ValueError, 1, "local time does not exist"),
+    ([MAX, None, NY_GAP], True, ValueError, 2, "local time does not exist"),
+    ([MAX], False, OverflowError, 0, "exceeds the current unit"),
+    ([NY_GAP, None, 0], True, ValueError, 0, "local time does not exist"),
+])
+def test_localization_failure_phase(values, chunked, error, row, reason):
+    source = pl.Series("t", values, dtype=pl.Datetime("ns"))
+    if chunked:
+        source = pl.concat([source[:1], source[1:]], rechunk=False)
+        assert source.chunk_lengths() == [1, 2]
+    with pytest.raises(error, match=rf"data\[{row}\]") as info:
+        source.pldt.tz_localize(NY)
+    assert type(info.value) is error
+    assert reason in str(info.value)
+
+    # Only the positional mask guarantees a shared batch for competing failures.
+    grouped = pl.col("t").pldt.tz_localize(NY, ambiguous=[False] * len(values))
+    check_localization_failure(source, grouped, row, reason)
+    if row == 0:
+        check_localization_failure(source, pl.col("t").pldt.tz_localize(NY), row, reason)
     assert source.to_physical().to_list() == values
 
 
