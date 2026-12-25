@@ -10,6 +10,7 @@ from threading import Barrier
 from zoneinfo import ZoneInfo
 
 import pytest
+from rstimes_test_support.subproc import run_isolated_python
 
 from rstimes import Pydt, _native
 
@@ -21,22 +22,56 @@ def test_host_zone_has_no_scalar_dependency():
     assert "pydt" not in source.read_text(encoding="utf-8").lower()
 
 
-def test_first_import_without_tzdata():
-    subprocess.run(
-        [sys.executable, "-I", "-B", "-c", dedent("""
-            import sys
-            import zoneinfo
-            zoneinfo.reset_tzpath(())
-            zoneinfo.ZoneInfo.clear_cache()
-            sys.modules["tzdata"] = None
-            from datetime import UTC
-            from rstimes import Pydt
-            assert Pydt(2024, 2, 28).to_day(1).day == 29
-            assert Pydt(2024, 1, 1, tzinfo=UTC).tz_convert(None).tzinfo is None
-        """)],
-        check=True,
-        timeout=30,
-    )
+@pytest.mark.parametrize("alias", ["UTC", "Etc/UTC"])
+def test_first_import_without_tzdata(alias):
+    result = run_isolated_python("-c", dedent("""
+        import sys
+        import zoneinfo
+        import importlib
+        for name in tuple(sys.modules):
+            if name == "tzdata" or name.startswith("tzdata."):
+                del sys.modules[name]
+        sys.modules["tzdata"] = None
+        zoneinfo.reset_tzpath(())
+        importlib.invalidate_caches()
+        zoneinfo.ZoneInfo.clear_cache()
+        assert not any(name.startswith("tzdata.") for name in sys.modules)
+        for name in ("UTC", "America/New_York"):
+            try:
+                zoneinfo.ZoneInfo.no_cache(name)
+            except zoneinfo.ZoneInfoNotFoundError:
+                pass
+            else:
+                raise AssertionError(name)
+        assert "rstimes" not in sys.modules
+        from datetime import UTC
+        from rstimes import Pydt
+        assert Pydt(2024, 2, 28).to_day(1).day == 29
+        assert Pydt(2024, 1, 1, tzinfo=UTC).tz_convert(None).tzinfo is None
+        assert "rstimes.pldt" not in sys.modules
+        import os
+        from rstimes import _native
+        from rstimes._core.localization import local_timezone
+
+        os.environ["TZ"] = ":" + "x" * 10000
+        try:
+            local_timezone()
+        except ValueError as error:
+            assert len(str(error)) < 1000 and error.__cause__ is None
+        else:
+            raise AssertionError("oversized local timezone accepted")
+        assert _native._local_timezone_identity() is None
+        os.environ["TZ"] = ":" + sys.argv[1]
+        try:
+            zoneinfo.ZoneInfo.no_cache(sys.argv[1])
+        except zoneinfo.ZoneInfoNotFoundError:
+            pass
+        else:
+            raise AssertionError(sys.argv[1])
+        assert local_timezone() is UTC
+        assert _native._local_timezone_identity() == sys.argv[1]
+    """), alias, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_fromutc_descriptor_cache_allows_finite_reentry():

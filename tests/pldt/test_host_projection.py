@@ -159,15 +159,30 @@ def test_constructor_has_no_external_writable_alias():
 
 
 def test_cold_missing_zoneinfo_and_pure_series():
-    subprocess.run([sys.executable, "-I", "-B", "-c", """
+    from rstimes_test_support.subproc import run_isolated_python
+
+    result = run_isolated_python( "-c", """
 import sys, zoneinfo
 import polars as pl
 from rstimes import _native
 _native._pldt_native(pl.Series([1]), pl.Series, "us")
 assert "rstimes.pldt" not in sys.modules
-zoneinfo.reset_tzpath(())
+import importlib
+for name in tuple(sys.modules):
+    if name == "tzdata" or name.startswith("tzdata."):
+        del sys.modules[name]
 sys.modules["tzdata"] = None
+zoneinfo.reset_tzpath(())
+importlib.invalidate_caches()
 zoneinfo.ZoneInfo.clear_cache()
+assert not any(name.startswith("tzdata.") for name in sys.modules)
+for name in ("UTC", "America/New_York"):
+    try:
+        zoneinfo.ZoneInfo.no_cache(name)
+    except zoneinfo.ZoneInfoNotFoundError:
+        pass
+    else:
+        raise AssertionError(name)
 from rstimes import Pldt
 try:
     Pldt([], tz="x" * 10000)
@@ -186,7 +201,8 @@ for call in (lambda: Pldt([], unit="us", tz=key), lambda: pl.col("t").pldt.tz_lo
         assert error is not None
     else:
         raise AssertionError("native rules cannot authorize a target")
-"""], check=True, timeout=30)
+""", timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_target_origin_and_policy_isolation():

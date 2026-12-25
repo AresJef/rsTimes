@@ -185,3 +185,148 @@ def test_pddt_parse_unavailable_registered_region_utf8_error(monkeypatch):
         Pddt.parse(values, cfg=cfg)
     assert type(objects.value) is ValueError
     assert "data[1]" in str(objects.value)
+
+
+def test_zone_key_boundaries_across_consumers(monkeypatch):
+    import polars as pl
+    import zoneinfo
+    from rstimes import Pldt, _native
+    from rstimes._core import localization
+    from rstimes.errors import ConfigError
+
+    class EvilStr(str):
+        def forbidden(self, *args):
+            raise AssertionError("virtual string operation")
+
+        __len__ = __str__ = __repr__ = __hash__ = __getitem__ = lower = forbidden
+
+    class ZoneSet(set):
+        # Yield the subclass without hashing it in the test itself.
+        def __iter__(self):
+            yield key
+
+    cfg = Configs()
+    cfg.add_tzone("Asia/Shanghai")
+    series = pl.Series("clock", [datetime(2024, 1, 1)], dtype=pl.Datetime("us"))
+    targets = (Pydt(2024, 1, 1).tz_localize, Pddt(["2024-01-01"]).tz_localize,
+               Pldt(series).tz_localize, series.pldt.tz_localize, pl.col("clock").pldt.tz_localize)
+
+    def missing_zone(name):
+        raise ZoneInfoNotFoundError(name)
+
+    monkeypatch.setattr(localization, "ZoneInfo", missing_zone)
+    for text in ("a" * 64, "a" * 64 + "/" + "b" * 63, "語" * 21 + "x", "語" * 21 + "x/" + "é" * 31 + "z"):
+        for key in (text, EvilStr(text)):
+            assert _native._valid_timezone_key(key)
+            for call in targets:
+                with pytest.raises(ValueError) as missing:
+                    call(key)
+                assert isinstance(missing.value.__cause__, ZoneInfoNotFoundError)
+
+    def unexpected_lookup(name):
+        pytest.fail("invalid key reached ZoneInfo")
+
+    monkeypatch.setattr(localization, "ZoneInfo", unexpected_lookup)
+    monkeypatch.setattr(zoneinfo, "ZoneInfo", unexpected_lookup)
+    devices = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+    devices.extend(prefix + number for prefix in ("COM", "LPT") for number in "123456789¹²³")
+    invalid = ["x" * 10000, "a" * 65, "a" * 64 + "/" + "b" * 64, "語" * 21 + "xx",
+               "語" * 21 + "x/" + "é" * 32, "X/Y./Z", "X/Y /Z", "../X", "X//Y"]
+    invalid.extend("X" + chr(code) + "Y" for code in (*range(32), 127))
+    invalid.extend("X" + char + "Y" for char in '\\:*?"<>|')
+    invalid.extend(devices)
+    invalid.extend("X/" + name.lower() + ".txt" for name in devices)
+    for text in invalid:
+        for key in (text, EvilStr(text)):
+            assert not _native._valid_timezone_key(key)
+            for call in (*targets, _native._pldt_named_zone_context):
+                with pytest.raises(ValueError) as caught:
+                    call(key)
+                assert caught.value.__cause__ is None and len(str(caught.value)) < 1000
+            with pytest.raises(ConfigError) as added:
+                cfg.add_tzone(key)
+            with pytest.raises(ConfigError) as replaced:
+                cfg.set_tzone(ZoneSet({"unused"}))
+            for error in (added.value, replaced.value):
+                assert error.__cause__ is None and len(str(error)) < 1000
+            assert cfg.tzone == {"Asia/Shanghai"}
+
+
+def test_zoneinfo_package_directory_and_custom_tzpath(tmp_path):
+    from struct import pack
+    from rstimes_test_support.subproc import run_isolated_python
+
+    root = tmp_path / "tzdata" / "zoneinfo"
+    directory = root / "America" / "Argentina"
+    directory.mkdir(parents=True)
+    for package in (root.parent, root, directory.parent, directory):
+        (package / "__init__.py").touch()
+    # TZif v1, one UTC type, no transitions, standard and UT indicators.
+    data = b"TZif" + bytes(16) + pack(">6I", 1, 1, 0, 0, 1, 4) + bytes(6) + b"UTC\0\1\1"
+    assert len(data) == 56
+    (root / "UTC").write_bytes(data)
+    result = run_isolated_python("-c", """
+import os
+from pathlib import Path
+import sys
+import zoneinfo
+import pytest
+from rstimes import Configs, Pydt, _native
+from rstimes._core import localization
+from rstimes.errors import ConfigError, ParseError
+from rstimes import parse_str
+
+root = Path.cwd() / "tzdata" / "zoneinfo"
+sys.path.insert(0, str(Path.cwd()))
+zoneinfo.reset_tzpath(())
+zoneinfo.ZoneInfo.clear_cache()
+key = "America/Argentina"
+path = root / key
+probe = IsADirectoryError(21, "directory", str(path))
+assert "tzdata.zoneinfo" not in sys.modules
+assert not _native._is_tzdata_directory_error(probe, key)
+assert "tzdata.zoneinfo" not in sys.modules
+assert zoneinfo.ZoneInfo.no_cache("UTC").utcoffset(None).total_seconds() == 0
+assert Path(sys.modules["tzdata.zoneinfo"].__file__).parent.samefile(root)
+assert not _native._is_tzdata_directory_error(probe, "America")
+file_error = IsADirectoryError(21, "file", str(root / "UTC"))
+assert not _native._is_tzdata_directory_error(file_error, "UTC")
+assert not _native._is_tzdata_directory_error(IsADirectoryError(21, "missing filename"), key)
+
+expected = zoneinfo.ZoneInfoNotFoundError
+if sys.version_info < (3, 14):
+    expected = PermissionError if os.name == "nt" else IsADirectoryError
+with pytest.raises(expected) as direct:
+    zoneinfo.ZoneInfo.no_cache(key)
+cfg = Configs()
+cfg.add_tzone("UTC")
+before = cfg.__reduce__()[2]
+for kind, call in ((ValueError, Pydt(2024, 1, 1).tz_localize),
+                   (ValueError, localization._local_from_name),
+                   (ConfigError, cfg.add_tzone), (ConfigError, lambda k: cfg.set_tzone({k}))):
+    with pytest.raises(kind) as caught:
+        call(key)
+    cause = caught.value.__cause__
+    assert type(cause) is type(direct.value)
+    if isinstance(cause, OSError):
+        assert Path(cause.filename).samefile(path)
+    assert cfg.__reduce__()[2] == before
+with pytest.warns(RuntimeWarning) as notes:
+    cfg.__setstate__((*before[:5], {key}))
+assert len(notes) == 1 and cfg.tzone == {key}
+with pytest.raises(ParseError):
+    parse_str("2024-01-02 " + key, cfg=cfg, ignoretz=False)
+
+zoneinfo.reset_tzpath((str(root),))
+zoneinfo.ZoneInfo.clear_cache()
+for custom in ("Custom/Office", "a" * 64 + "/" + "b" * 63, "語" * 21 + "x/" + "é" * 31 + "z"):
+    target = root / custom
+    target.parent.mkdir(exist_ok=True)
+    target.write_bytes((root / "UTC").read_bytes())
+    assert _native._valid_timezone_key(custom)
+    value = Pydt(2024, 1, 1).tz_localize(custom)
+    assert value.tzinfo.key == custom and value.utcoffset().total_seconds() == 0
+    cfg.set_tzone({custom})
+    assert cfg.tzone == {custom}
+""", cwd=tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
