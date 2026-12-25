@@ -215,18 +215,20 @@ def required(lane: str, free_threaded: bool, pandas: str) -> tuple[set[str], set
         if lane == "product":
             modules.difference_update("tests/" + path for path in ORACLE)
         if lane == "core-polars":
+            modules.add("tests/test_threaded_host_exports.py")
             # This module exercises pandas sources exclusively.
             modules.discard("tests/pldt/test_special_timezone_source_units.py")
         # Real Arrow modules are mandatory in their dedicated environment.
         modules.difference_update(path for path in receipts.ARROW_TEST_TARGETS if "::" not in path)
+    frozen = "tests/delta/test_frozen_registration.py::"
+    if sys.version_info >= (3, 14):
+        groups.add(frozen + "test_pep590_empty_names_and_offset")
     if free_threaded:
         groups.add("tests/test_free_threaded_contract.py::test_core_import_and_work_keep_unforced_gil_disabled")
-    if lane in ("product", "oracle"):
-        frozen = "tests/delta/test_frozen_registration.py::"
-        if sys.version_info >= (3, 14):
-            groups.add(frozen + "test_pep590_empty_names_and_offset")
-        if free_threaded:
+        if lane != "fast":
             groups.add(frozen + "test_concurrent_constructor_frames")
+    if lane in ("product", "oracle"):
+        if free_threaded:
             groups.add("tests/test_free_threaded_contract.py::test_complete_import_and_work_keep_unforced_gil_disabled")
         if pandas.startswith("3."):
             groups.add("tests/pddt/test_construction.py::test_default_follows_pandas3")
@@ -246,7 +248,7 @@ def selection_for(lane: str) -> list[str]:
     if lane in ("fast", "core", "core-polars", "public"):
         paths: list[str] = list(PUBLIC) if lane == "public" else core_paths(lane)
         if lane == "core-polars":
-            paths.append("pldt")
+            paths.extend(("pldt", "test_threaded_host_exports.py"))
         options.extend(str(ROOT / "tests" / path) for path in paths)
     elif lane == "arrow":
         options.extend(str(ROOT / path) for path in receipts.ARROW_TEST_TARGETS)

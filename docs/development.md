@@ -47,7 +47,7 @@ PY="$PYO3_PYTHON"
 
 运行 `python -I -B tools/generate_unicode_tables.py --check` 核对 Unicode 表。可重复传入 `--python /path/to/python`，指定本机五种 ABI（3.13、3.14、3.14t、3.15、3.15t）的解释器。
 
-按改动补测真实环境。涉及 C-API 时覆盖最低支持版本 `cp313`，涉及频率或兼容逻辑时覆盖受影响的 pandas 2.3.3、3.0.6、3.1.0，涉及并发路径时跑自由线程 `3.14t` / `3.15t`。上面的 Pyright 版本参数只指定目标语言版本。
+按改动补测真实环境。涉及 C-API 时覆盖最低支持版本 `cp313`，涉及频率或兼容逻辑时覆盖受影响的 pandas 2.3.3、3.0.6、3.1.0，涉及并发路径时跑自由线程 `3.14t` / `3.15t`。[测试规范](testing.md)中的 Pyright `--python-version` 参数只指定目标语言版本，不能替代上述真实 ABI 实测。
 
 Rust 守卫默认从源码与锁文件验证 workspace，wheel 验证环境可以在无 Cargo 的情况下执行。需要同时执行实际 Cargo workspace 与传递依赖检查时，设置 `RSTIMES_VERIFY_CARGO_WORKSPACE=1` 再运行回归，并沿用上面配置的私有 `CARGO_HOME`。
 

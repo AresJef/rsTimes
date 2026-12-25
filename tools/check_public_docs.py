@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
-    from _test_receipt import check_docs
+    from _test_receipt import check_docs, require_debug
     from check_typing import check_pydt_signature
     import generate_pldt_stubs as pldt_stubs
 finally:
@@ -404,6 +404,7 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
 
 
 def main() -> int:
+    require_debug()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence-dir", type=Path, default=ROOT / "evidence")
     args = parser.parse_args()

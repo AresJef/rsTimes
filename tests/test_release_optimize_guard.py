@@ -24,6 +24,7 @@ ENTRY_POINTS = {
     "github_release": {"gh": 0, "api": 1, "verify_remote_files": 4, "verify_release_metadata": 5},
     "verify_wheel": {},
     "check_test_hygiene": {},
+    "check_public_docs": {},
     "verify_rust_tests": {},
     "record_fixed_pandas3": {},
     "_test_receipt": {"prepare": 1, "xml_counts": 1, "read": 2, "check_docs": 2},
@@ -158,3 +159,18 @@ sys.addaudithook(reject_io)
     error = "RuntimeError: Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE."
     assert result.stderr.rstrip().endswith(error)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("mode", ["explicit", "environment"])
+def test_optimized_public_docs_creates_no_evidence(tmp_path, mode):
+    from rstimes_test_support.subproc import run_env_optimized_python, run_isolated_python
+
+    evidence = tmp_path / "docs"
+    command = (TOOLS / "check_public_docs.py", "--evidence-dir", evidence)
+    if mode == "explicit":
+        result = run_isolated_python("-O", *command, cwd=tmp_path)
+    else:
+        result = run_env_optimized_python(*command, cwd=tmp_path)
+    assert result.returncode != 0
+    assert "RuntimeError" in result.stderr and "PYTHONOPTIMIZE" in result.stderr
+    assert not evidence.exists()

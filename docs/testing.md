@@ -66,7 +66,7 @@ done
 "$typing_python" -I -B "$project/tools/generate_pldt_stubs.py" --check
 ```
 
-公开文档七个模块各自定义和示例都须非零。常规夹具只读，设置 `RSTIMES_RECORD_FIXED_PANDAS3` 即失败。仅显式复录时用 NumPy 与 pandas 3.0.6 环境执行 `python -I -B "$project/tools/record_fixed_pandas3.py" --output <新路径>`，不加 `-S`，单独审阅差异，禁止覆盖冻结文件。
+公开文档七个模块各自定义均须非零，且全部模块合计至少执行一个示例。常规夹具只读，设置 `RSTIMES_RECORD_FIXED_PANDAS3` 即失败。仅显式复录时用 NumPy 与 pandas 3.0.6 环境执行 `python -I -B "$project/tools/record_fixed_pandas3.py" --output <新路径>`，不加 `-S`，单独审阅差异，禁止覆盖冻结文件。
 
 ## 维护边界与失败处置
 
