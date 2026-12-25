@@ -36,11 +36,18 @@ pub fn local_zone_rules() -> Result<Zone, String> {
             Ok(name) => name.strip_prefix(':').unwrap_or(&name).to_owned(),
             Err(std::env::VarError::NotPresent) => system_timezone_name()
                 .map_err(|error| format!("local timezone is unavailable: {error}"))?,
-            Err(error) => return Err(format!("local timezone is invalid: {error}")),
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err("local timezone TZ environment variable is not valid UTF-8".into());
+            }
         })
     };
     let load = |key: &str| {
-        Zone::named(key).map_err(|error| format!("local timezone {key:?} is unavailable: {error}"))
+        Zone::named(key).map_err(|error| {
+            format!(
+                "local timezone {} is unavailable: {error}",
+                crate::error::native_text_preview(key, '"')
+            )
+        })
     };
     let zone = load(&key)?;
     let winner = publish_local_timezone_identity(&key);
