@@ -22,6 +22,9 @@ import venv
 import xml.etree.ElementTree as ET
 import zipfile
 
+if __name__ == "__main__" and (not __debug__ or os.environ.get("PYTHONOPTIMIZE")):
+    raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 try:
@@ -81,7 +84,7 @@ def _verify_arrow_junit(path: Path) -> dict[str, object]:
 
 def main():
     """Run explicit installed-package lanes and retain every command and timing."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=Path("dist"))
@@ -91,6 +94,7 @@ def main():
     parser.add_argument("--internal-polars", type=Path,
                         help="Internal official-runtime build directory, required only for t validation")
     parser.add_argument("--mode", choices=("pilot", "full", "sdist", "public"), default="full")
+    parser.add_argument("--proof-output", type=Path)
     parser.add_argument("--evidence", type=Path, default=Path("evidence"))
     args = parser.parse_args()
     if not (struct.calcsize("P") == 8 and sys.implementation.name == "cpython"):
@@ -184,7 +188,7 @@ def main():
             raise subprocess.CalledProcessError(result.returncode, command)
 
     def environment(label, requirements, *, with_polars=False):
-        folder = ROOT / ".local/wheel-verification" / args.mode / label
+        folder = ROOT / ".local/wheel-verification" / args.mode / args.python_minor / label
         # Only these tool-owned scratch environments are replaced on a new attempt.
         venv.EnvBuilder(with_pip=True, clear=True).create(folder)
         py = folder / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -304,14 +308,39 @@ def main():
                     "--sdists", str(len(list(args.directory.glob("*.tar.gz")))),
                     "--output", output / "demo-distributions.json"])
                 # Explicit CI-only runtime selection; never modify caller processes.
-                (ROOT / "demo/runtime.json").write_text(json.dumps({
-                    "environment": str(full.parent.parent.relative_to(ROOT)),
-                    "version": package_version,
-                    "release_manifest": str((output / "demo-distributions.json").relative_to(ROOT)),
-                    "selection": "ci_installed_wheel",
-                }), encoding="utf-8")
-                run("pddt-demo", [full, "-I", "-B", ROOT / "demo/pddt.py"])
+                runtime = ROOT / "demo/runtime.json"
+                original_bytes = runtime.read_bytes() if runtime.exists() else None
+                try:
+                    runtime.write_text(json.dumps({
+                        "environment": str(full.parent.parent.relative_to(ROOT)),
+                        "version": package_version,
+                        "release_manifest": str((output / "demo-distributions.json").relative_to(ROOT)),
+                        "selection": "ci_installed_wheel",
+                    }), encoding="utf-8")
+                    run("pddt-demo", [full, "-I", "-B", ROOT / "demo/pddt.py"])
+                finally:
+                    if original_bytes is None:
+                        runtime.unlink(missing_ok=True)
+                    else:
+                        runtime.write_bytes(original_bytes)
+        tests = receipt["tests"]
+        gil = tests["pd3"]["gil"]
+        expected_gil = not free_threaded
+        if any(lane["gil"] != gil or len(lane["gil"]) != 3
+               or any(value is not expected_gil for value in lane["gil"])
+               for lane in tests.values()):
+            raise AssertionError("Inconsistent test lane GIL observations")
         receipt["status"] = "PASS"
+        if args.proof_output is not None:
+            label = args.python_minor + ("t" if free_threaded else "")
+            proof = {key: receipt[key] for key in (
+                "platform_id", "mode", "status", "wheel", "wheel_sha256", "native_sha256", "version")}
+            proof.update(schema="rstimes-wheel-proof-v1", python_minor=args.python_minor,
+                         abi_tag="cp" + label.replace(".", ""), label=label,
+                         free_threaded=free_threaded, gil=gil, lanes=sorted(tests))
+            args.proof_output.parent.mkdir(parents=True, exist_ok=True)
+            with args.proof_output.open("x", encoding="utf-8") as stream:
+                stream.write(json.dumps(proof, indent=2) + "\n")
     except BaseException:
         receipt["status"] = "FAIL"
         raise

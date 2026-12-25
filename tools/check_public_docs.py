@@ -10,6 +10,7 @@ import doctest
 from importlib import import_module
 import inspect
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -17,6 +18,9 @@ import tomllib
 from types import BuiltinFunctionType, ModuleType, WrapperDescriptorType
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
+
+if __name__ == "__main__" and (not __debug__ or os.environ.get("PYTHONOPTIMIZE")):
+    raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:

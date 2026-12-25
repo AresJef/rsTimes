@@ -267,11 +267,11 @@ def test_explicit_sdist_jobs_match_native_matrix():
     workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
     section = workflow.split("\n  sdist:\n")[1].split("\n    env:")[0]
     jobs = section.split("          - python: ")[1:]
-    expected = {("3.13", "macos-arm64"), ("3.14t", "macos-arm64"), ("3.15", "linux-musl-arm64")}
+    expected = {("3.13", "macos-arm64"), ("3.15", "linux-musl-arm64")}
     assert len(jobs) == len(expected)
     for job in jobs:
         python, platform = job.split("            platform:\n")
-        # These three inline mappings contain only quoted strings and booleans.
+        # These inline mappings contain only quoted strings and booleans.
         fields = json.loads(re.sub(r"(\w+): ", r'"\1": ', python))
         host = dict(line.strip().split(": ", 1) for line in platform.splitlines())
         expected.remove((fields["label"], host["id"]))
@@ -282,6 +282,16 @@ def test_explicit_sdist_jobs_match_native_matrix():
         assert {key: value.strip('"') for key, value in host.items()} == {
             key: row["platform"][key] for key in ("id", "runner", "arch", "target", "container", "manylinux")
         }
+
+    dedicated = workflow.split("\n  sdist-macos-arm64-314t:\n")[1]
+    row, = [row for row in manifest.release_matrix()["include"]
+            if row["python"]["label"] == "3.14t" and row["platform"]["id"] == "macos-arm64"]
+    for key, value in (("runs-on", row["platform"]["runner"]), ("python-version", row["python"]["version"]),
+                       ("architecture", row["platform"]["arch"]), ("freethreaded", "true"),
+                       ("MACOSX_DEPLOYMENT_TARGET", row["macos_deployment_target"]),
+                       *[(field, row["platform"][field]) for field in ("target", "manylinux", "container")]):
+        assert re.search(rf'^ +{key}: "?{re.escape(value)}"?$', dedicated, re.M)
+    assert '--platform-id "macos-arm64" --python-minor "3.14" --mode sdist --free-threaded' in dedicated
 
 
 def test_internal_runtime_fingerprint(tmp_path, monkeypatch):
@@ -338,18 +348,36 @@ def test_internal_runtime_fingerprint(tmp_path, monkeypatch):
     bindings = {field: "inputs." + field.lower().replace("_", "-") for field in mac}
     bindings.update(DEPLOYMENT_TARGET="env.MACOSX_DEPLOYMENT_TARGET", HOST_OS="runner.os", HOST_ARCH="runner.arch")
     assert dict(re.findall(r"^        (\w+): \$\{\{ (.*?) \}\}$", step, re.M)) == bindings
-    for name in ("build.yml", "publish.yml", "verify-published.yml"):
+    action_call = "uses: ./.github/actions/internal-polars-runtime\n"
+    for name, jobs in (("build.yml", ["native-macos-arm64-314t", "native-t"]),
+                       ("verify-published.yml", ["public-install-t"]), ("publish.yml", [])):
         workflow = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
-        before, after = workflow.split("uses: ./.github/actions/internal-polars-runtime\n")
-        assert "MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_deployment_target }}" in before
-        assert before.rstrip().endswith("if: matrix.python.free_threaded")
-        call = after.split("\n      - ", 1)[0]
-        assert dict(re.findall(r"^          ([\w-]+): \$\{\{ (.*?) \}\}$", call, re.M)) == {
-            "platform-id": "matrix.platform.id", "python-version": "matrix.python.version",
-            "abi-tag": "matrix.python.abi_tag", "target": "matrix.platform.target",
-            "manylinux": "matrix.platform.manylinux", "container": "matrix.platform.container",
-            "interpreter": "runner.os == 'Linux' && matrix.python.linux_interpreter || steps.python.outputs.python-path",
-        }
+        assert workflow.count(action_call) == len(jobs)
+        for job in jobs:
+            section = workflow.split(f"\n  {job}:\n")[1]
+            section = re.split(r"^  [\w-]+:", section, maxsplit=1, flags=re.M)[0]
+            before, after = section.split(action_call)
+            call = after.split("\n      - ", 1)[0]
+            if job == "native-macos-arm64-314t":
+                row, = [row for row in manifest.release_matrix()["include"]
+                        if row["python"]["label"] == "3.14t" and row["platform"]["id"] == "macos-arm64"]
+                platform = row["platform"]
+                assert f'MACOSX_DEPLOYMENT_TARGET: "{row["macos_deployment_target"]}"' in before
+                assert dict(re.findall(r'^          ([\w-]+): "?([^"\n]+)"?$', call, re.M)) == {
+                    "platform-id": platform["id"], "python-version": row["python"]["version"],
+                    "abi-tag": row["python"]["abi_tag"], "target": platform["target"],
+                    "manylinux": platform["manylinux"], "container": platform["container"],
+                    "interpreter": "${{ steps.python.outputs.python-path }}",
+                }
+                continue
+            assert "MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_deployment_target }}" in before
+            assert re.search(r"matrix: .*outputs\.t(?:-matrix)?\)", before)
+            assert dict(re.findall(r"^          ([\w-]+): \$\{\{ (.*?) \}\}$", call, re.M)) == {
+                "platform-id": "matrix.platform.id", "python-version": "matrix.python.version",
+                "abi-tag": "matrix.python.abi_tag", "target": "matrix.platform.target",
+                "manylinux": "matrix.platform.manylinux", "container": "matrix.platform.container",
+                "interpreter": "runner.os == 'Linux' && matrix.python.linux_interpreter || steps.python.outputs.python-path",
+            }
 
 
 pytestmark = pytest.mark.core

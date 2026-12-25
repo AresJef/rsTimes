@@ -15,6 +15,9 @@ import sys
 import sysconfig
 
 
+if __name__ == "__main__" and (not __debug__ or os.environ.get("PYTHONOPTIMIZE")):
+    raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("_test_receipt", ROOT / "tools/_test_receipt.py")
 if spec is None or spec.loader is None:
@@ -36,6 +39,7 @@ CORE = [
     "delta/test_product_ready_completion_comparison.py",
     "delta/test_product_ready_copy.py",
     "delta/test_single_pass_duration_merge.py",
+    "guards/test_ci_workflow_guards.py",
     "guards/test_hygiene_guard.py",
     "guards/test_packaging_and_docs_guards.py",
     "guards/test_typing_and_docs_tooling.py",
@@ -89,10 +93,12 @@ CORE = [
     "test_optional_dateutil.py",
     "test_product_ready_descriptor_binding.py",
     "test_product_ready_numpy_loader.py",
+    "test_public_distribution_gate.py",
     "test_public_error_context.py",
     "test_regional_timezones.py",
     "test_release_baseline_gate.py",
     "test_release_candidate.py",
+    "test_release_history_gate.py",
     "test_release_matrix.py",
     "test_release_optimize_guard.py",
     "test_release_records.py",
@@ -262,7 +268,7 @@ def selection_for(lane: str) -> list[str]:
 
 def run_tests(options: list[str]) -> int:
     """Keep actual t execution GIL-free through the entire selected test lane."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     gil_at_start = sys._is_gil_enabled()
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)

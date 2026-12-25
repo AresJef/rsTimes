@@ -5,7 +5,7 @@ on:
     branches: [main]
     # Only records outside the distribution inputs are excluded here.
     # The root README is package metadata and must run the full CI profile.
-    paths-ignore: ["docs/**", "AGENTS.md", "orca.yaml", ".worktreeinclude", "demo/README.md", "demo/runtime.json", "tasks/**"]
+    paths-ignore: ["docs/**", "AGENTS.md", "CLAUDE.md", "orca.yaml", ".worktreeinclude", "demo/README.md", "demo/runtime.json", "tasks/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -20,11 +20,146 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}-${{ inputs.profile || 'full' }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}-{1}', github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
     uses: ./.github/workflows/build.yml
     with:
       profile: ${{ inputs.profile || (github.event_name == 'pull_request' && 'pilot' || 'full') }}
+
+  bundle:
+    name: Verify complete native wheel and sdist bundle
+    if: (inputs.profile || (github.event_name == 'pull_request' && 'pilot' || 'full')) == 'full'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: { contents: read, actions: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.13.17"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: stage-source-${{ github.run_id }}-${{ github.run_attempt }}
+          path: staged-source/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: stage-dist-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: staged-dist/
+          merge-multiple: false
+      - name: Match every native position to its tested wheel before merging
+        run: |
+          python -m pip install --index-url https://pypi.org/simple packaging==26.3 twine==7.0.0
+          python -I -B - <<'PYCODE'
+          import os
+          if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+              raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+          import json
+          import shutil
+          import sys
+          import tomllib
+          from pathlib import Path
+          from packaging.version import Version
+
+          sys.path.insert(0, str(Path("tools").resolve()))
+          from distribution_manifest import check_wheel, matrix_key, release_matrix
+
+          version = Version(tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"])
+          matrix = release_matrix()
+          groups = {}
+          prefix = f"stage-dist-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-"
+          for row in matrix["include"]:
+              platform = row["platform"]["id"]
+              py = row["python"]
+              suffix = py["label"] if py["free_threaded"] else "gil"
+              group = Path("staged-dist") / (prefix + platform + "-" + suffix)
+              groups.setdefault(group, []).append((platform, py))
+          if len(groups) != 24 or set(Path("staged-dist").iterdir()) != set(groups):
+              raise SystemExit("Unexpected native artifact groups")
+
+          source, = Path("staged-source/dist").iterdir()
+          if not source.is_file() or not source.name.endswith(".tar.gz"):
+              raise SystemExit("Expected a single canonical sdist")
+          wheels = {}
+          proofs = []
+          for group, positions in groups.items():
+              expected = set()
+              for platform, py in positions:
+                  label = py["label"]
+                  wheel, = (group / "dist" / label).iterdir()
+                  proof_path = group / "proofs" / f"{platform}-{label}.json"
+                  expected.update((wheel, proof_path))
+                  if not wheel.name.endswith(".whl") or wheel.name in wheels:
+                      raise SystemExit(f"Unexpected or duplicate wheel: {wheel}")
+                  checked = check_wheel(wheel, version, matrix=matrix)
+                  if {matrix_key(tag) for tag in checked["tags"]} != {(py["abi_tag"], platform)}:
+                      raise SystemExit(f"Wrong wheel position: {wheel}")
+                  proof = json.loads(proof_path.read_bytes())
+                  fields = {
+                      "schema": "rstimes-wheel-proof-v1", "platform_id": platform,
+                      "python_minor": py["minor"], "abi_tag": py["abi_tag"], "label": label,
+                      "mode": "full", "status": "PASS", "version": str(version),
+                      "wheel": wheel.name, "wheel_sha256": checked["sha256"],
+                      "native_sha256": checked["native_sha256"],
+                  }
+                  if any(proof[key] != value for key, value in fields.items()):
+                      raise SystemExit(f"Proof mismatch: {proof_path}")
+                  gil = proof["gil"]
+                  expected_gil = not py["free_threaded"]
+                  if (proof["free_threaded"] is not py["free_threaded"] or not isinstance(gil, list)
+                          or len(gil) != 3 or any(state is not expected_gil for state in gil)):
+                      raise SystemExit(f"Wrong GIL state: {proof_path}")
+                  lanes = proof["lanes"]
+                  if lanes != sorted(set(lanes)) or not {"core", "core-polars", "pd3"}.issubset(lanes):
+                      raise SystemExit(f"Incomplete test lanes: {proof_path}")
+                  wheels[wheel.name] = wheel
+                  proofs.append(proof)
+              if {p for p in group.rglob("*") if p.is_file()} != expected:
+                  raise SystemExit(f"Unexpected artifact contents: {group}")
+
+          if len(wheels) != 40 or len(proofs) != 40:
+              raise SystemExit("Incomplete wheel or proof set")
+          dist = Path("bundle/dist")
+          dist.mkdir(parents=True)
+          for path in [source, *wheels.values()]:
+              shutil.copyfile(path, dist / path.name)
+          report = {
+              "schema": "rstimes-verification-proofs-v1",
+              "source_commit": os.environ["GITHUB_SHA"], "version": str(version),
+              "proofs": sorted(proofs, key=lambda row: (row["platform_id"], row["label"])),
+          }
+          Path("bundle/verification-proofs.json").write_text(json.dumps(report, indent=2) + "\n")
+          PYCODE
+          python -m twine check --strict bundle/dist/*
+          python -I -B tools/distribution_manifest.py --directory bundle/dist --sdists 1 --complete --output bundle/release-manifest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-distributions-${{ github.run_id }}-${{ github.run_attempt }}
+          path: bundle/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-metadata-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            bundle/release-manifest.json
+            bundle/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
+        continue-on-error: true
+        with:
+          script: |
+            const actions = github.rest.actions
+            const {data} = await actions.listWorkflowRunArtifacts({...context.repo, run_id: context.runId})
+            for (const a of data.artifacts) {
+              if (!a.name.startsWith('stage-')) continue
+              try {
+                await actions.deleteArtifact({...context.repo, artifact_id: a.id})
+              } catch (error) { core.warning(error.message) }
+            }

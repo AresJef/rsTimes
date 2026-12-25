@@ -1,6 +1,7 @@
 """Recompute frozen range inputs with pandas 3.0.6 into a new review file."""
 import argparse
 import json
+import os
 from pathlib import Path
 import runpy
 
@@ -8,7 +9,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "pddt" / "_fixed_panda
 
 
 def main() -> None:
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--output", required=True, type=Path)

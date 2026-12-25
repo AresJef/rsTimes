@@ -607,7 +607,8 @@ def test_matrix_checks_hygiene_before_installing_dependencies():
 
 def test_rust_ci_checks_the_workspace_and_dependency_boundaries():
     workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-    rust = workflow.split("\n  rust:\n", 1)[1].split("\n  native:\n", 1)[0]
+    rust = workflow.split("\n  rust:\n", 1)[1].split("\n  source:\n", 1)[0]
+    assert "    needs: matrix" in rust.splitlines()
     for command in (
         "cargo fmt --all -- --check",
         "cargo clippy --workspace --all-targets --locked -- -D warnings",

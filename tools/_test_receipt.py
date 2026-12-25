@@ -15,7 +15,7 @@ ARROW_TEST_TARGETS = (
 
 
 def require_debug() -> None:
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
 
 

@@ -15,7 +15,7 @@ python -I -B -S tools/verify_rust_tests.py --workspace --locked --offline --lib 
 python -I -B -S tools/verify_rust_tests.py --workspace --release --locked --offline --lib --receipt "$run_dir/release.json"
 ```
 
-[构建工作流](../.github/workflows/build.yml) 在 matrix 安装依赖前运行同一卫生命令，rust 作业执行 fmt、clippy 和两档验证（CI 可联网，省略离线与本机收据参数）。每档分别核 rstimes-core、rstimes-polars、rstimes 三个库各一次真实运行，通过数大于零，失败、忽略、过滤均为零。禁止仅编译或列举。新增 Cargo 集成目标须先补运行与验数，含 `tests/*.rs`、`tests/*/main.rs` 和显式 `[[test]]`。
+[构建工作流](../.github/workflows/build.yml)的 `matrix` 在安装依赖和展开矩阵前运行同一卫生命令。`rust` 显式设 `needs: matrix`，卫生失败或选矩阵取消时不启动。通过后执行 fmt、clippy 和两档验证（CI 可联网，省略离线与本机收据参数）。每档分别核 rstimes-core、rstimes-polars、rstimes 三个库各一次真实运行，通过数大于零，失败、忽略、过滤均为零。禁止仅编译或列举。新增 Cargo 集成目标须先补运行与验数，含 `tests/*.rs`、`tests/*/main.rs` 和显式 `[[test]]`。
 
 ## 安装与分层回归
 
@@ -44,6 +44,12 @@ cd "$run_dir"
 - `core` 仅需最小包和 pytest，`polars` 对应 Series 与 Expr，`pandas` 对应 pandas 适配与 DatetimeIndex，`dateutil` 对应解析与相对日历。
 - `arrow` 要求真实缓冲与有效位，`oracle` 要求冻结上游实比。私有层与活源若启用，独立入口、环境、凭据与收据，同标准验数，禁止混入快检。
 - `heavy` 隔离调度、子进程或重计算，`free_threaded` 验并发与 GIL，`narrow_probe` 仅观测黑盒不可见的中间状态。四处 `@pytest.mark.narrow_probe` 分别在 [对象分派](../tests/pldt/test_missing_object_dispatch.py) 观察回调与列表降级时默认日期冻结、规则刷新，在[调用边界](../tests/test_review_call_boundaries.py) 观察 strptime 绕过通用初始化、最终包装只导出一次。保留行为断言和隔离理由。
+
+## 发行门禁离线回归
+
+- 本地 `fast` 和 `core` 均运行[工作流守卫](../tests/guards/test_ci_workflow_guards.py)。按调度表展开 `full` 32 作业、40 个 wheel 验证步骤与 `pilot` 10 作业、8 个 wheel 验证步骤，核托管机映射、写权限隔离、短留存与末步清理。用内存变异验证拒收，`pilot` 不上传 `stage-*`。
+- [逐轮验签](../tests/test_release_history_gate.py)覆盖全分页、跨轮继承、托管机取消实证与失败上限。[公网发行](../tests/test_public_distribution_gate.py)离线回放触发来源、历史矩阵、写前漂移、公开附件和 PyPI 读回。 The three synthetic layouts always run, and all eight historical tags are replayed automatically only when every required Git object is available locally for offline use.
+- [优化模式守卫](../tests/test_release_optimize_guard.py)核 15 个发行工具与 18 段内联 `PYCODE`，在 I/O 前拒绝 `-O` 和 `PYTHONOPTIMIZE=1`（含 `-I`）。工具入口另加 `-S` 复验两种拒收。该重型模块走 `core`，不混入 `fast`。
 
 ## 实跑证据与跳过责任
 

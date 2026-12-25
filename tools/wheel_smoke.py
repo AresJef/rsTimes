@@ -5,6 +5,7 @@ from datetime import date, datetime
 import hashlib
 from importlib.metadata import distribution, version
 import json
+import os
 from pathlib import Path
 import pickle
 import platform
@@ -14,6 +15,9 @@ from typing import TYPE_CHECKING
 
 if sys.version_info < (3, 13):
     raise SystemExit("wheel_smoke requires Python >= 3.13")
+
+if __name__ == "__main__" and (not __debug__ or os.environ.get("PYTHONOPTIMIZE")):
+    raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
@@ -30,7 +34,7 @@ def _check_licenses(installed_files: list[str]) -> None:
 
 
 def main() -> None:
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser()
     parser.add_argument("--require-macos-arm64-313", action="store_true")

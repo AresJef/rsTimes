@@ -11,6 +11,7 @@ import hashlib
 import io
 import itertools
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -18,6 +19,9 @@ import tarfile
 import tomllib
 from typing import cast
 import zipfile
+
+if __name__ == "__main__" and (not __debug__ or os.environ.get("PYTHONOPTIMIZE")):
+    raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
 
 from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.requirements import Requirement
@@ -36,7 +40,7 @@ PLATFORM_IDS = {
 
 def release_matrix(profile="full"):
     """Select the approved native ABI positions, or eight pilots."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     return _release_matrix(profile, (ROOT / MATRIX_FILE).read_bytes())
 
@@ -75,6 +79,28 @@ def _release_matrix(profile, source):
         if profile == "full" or (not py["free_threaded"] and py["minor"] == "3.13" and platform["new"])
         or (py["label"], platform["id"]) in t_pilots
     ]}
+
+
+def schedule_matrix(profile="full"):
+    """Group ordinary interpreters by platform and omit the two dedicated jobs."""
+    grouped = {}
+    threaded = []
+    for row in release_matrix(profile)["include"]:
+        platform_id = row["platform"]["id"]
+        python = row["python"]
+        if python["free_threaded"]:
+            if (platform_id, python["label"]) != ("macos-arm64", "3.14t"):
+                threaded.append(dict(row, platform_id=platform_id))
+        elif platform_id != "linux-x86_64":
+            group = grouped.setdefault(platform_id, {
+                "platform_id": platform_id, "platform": row["platform"],
+                "label": "3.13-3.15" if profile == "full" else "3.13",
+                "pythons": [], "python_minors": [],
+                "macos_deployment_target": row["macos_deployment_target"],
+            })
+            group["pythons"].append(python)
+            group["python_minors"].append(python["minor"])
+    return {"gil": {"include": list(grouped.values())}, "t": {"include": threaded}}
 
 
 def declared_requirements(project):
@@ -121,7 +147,7 @@ def validate_requirements(project, metadata, *, matrix=None):
     Dependency identities and every approved platform/Python/extra truth table
     must agree; an omitted or unexpectedly unconditional dependency fails.
     """
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     _check_requirements(project, metadata, matrix)
 
@@ -156,7 +182,7 @@ def python_payload(package):
 
 def production_files():
     """Return all source, resource, metadata and license inputs required to rebuild."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     files = {ROOT / name for name in (*LICENSES, "Cargo.toml", "Cargo.lock", "build.rs",
                                       "rust-toolchain.toml", "pyproject.toml", "README.md")}
@@ -169,7 +195,7 @@ def production_files():
 
 def archive_paths(names):
     """Reject unsafe paths and directories forbidden in a public distribution."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     forbidden = {".git", ".local", ".venv", "target", "__pycache__", "experimental", "experiental",
                  ".claude", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md",
@@ -226,7 +252,7 @@ def _check_record(archive, record, members):
 
 def check_wheel(path, expected_version, *, matrix=None):
     """Check native tags, installed Python payload, metadata and license bytes."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     name, version, _, tags = parse_wheel_filename(path.name)
     if not (name == "rstimes" and version == expected_version):
@@ -275,7 +301,7 @@ def check_wheel(path, expected_version, *, matrix=None):
 
 def check_sdist(path, sources):
     """Require every production input to match the fixed source tree exactly."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     with tarfile.open(path, "r:gz") as archive:
         names = archive.getnames()
@@ -312,7 +338,7 @@ def check_sdist(path, sources):
 
 def matrix_key(tag):
     """Reduce a supported native wheel tag to its single approved matrix position."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     return _matrix_key(tag, *_matrix_indexes(release_matrix()))
 
@@ -343,7 +369,7 @@ def _matrix_key(tag, allowed, platforms):
 
 def validate_matrix(wheel_rows, complete=False, *, matrix=None):
     """Reject unsupported/duplicate wheels and any incomplete release collection."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     if matrix is None:
         matrix = release_matrix()
@@ -365,7 +391,7 @@ def validate_matrix(wheel_rows, complete=False, *, matrix=None):
 
 def validate_cargo_versions(root, version):
     """Check the root and member crate versions against the Python release."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     if version.local is not None:
         raise AssertionError(f"pyproject.toml: local release version {version}")
@@ -383,16 +409,21 @@ def validate_cargo_versions(root, version):
 
 def main():
     """Validate a job's files, the complete bundle, or emit its CI matrix."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--print-matrix", choices=("full", "pilot"))
+    printing = parser.add_mutually_exclusive_group()
+    printing.add_argument("--print-schedule", choices=("full", "pilot"))
+    printing.add_argument("--print-matrix", choices=("full", "pilot"))
     parser.add_argument("--directory", type=Path)
     parser.add_argument("--wheels", type=int)
     parser.add_argument("--sdists", type=int)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--complete", action="store_true")
     args = parser.parse_args()
+    if args.print_schedule:
+        print(json.dumps(schedule_matrix(args.print_schedule), separators=(",", ":")))
+        return
     if args.print_matrix:
         print(json.dumps(release_matrix(args.print_matrix), separators=(",", ":")))
         return
@@ -423,7 +454,8 @@ def main():
         raise AssertionError("Unexpected file in upload directory")
     sources = production_files()
     wheel_rows = [check_wheel(path, version, matrix=matrix) for path in wheels]
-    validate_matrix(wheel_rows, args.complete, matrix=matrix)
+    if not (args.wheels == 0 and args.sdists == 1 and not args.complete):
+        validate_matrix(wheel_rows, args.complete, matrix=matrix)
     result = {"version": str(version), "cargo_version": cargo_version,
               "workspace_crate_versions": cargo_versions,
               "is_prerelease": version.is_prerelease,

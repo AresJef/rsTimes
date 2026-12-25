@@ -1,6 +1,7 @@
 """Run each workspace library separately so a green crate cannot hide an empty one."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -50,7 +51,7 @@ def counts(output: str) -> dict[str, int]:
 
 
 def main() -> None:
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for flag in ("workspace", "locked", "offline", "release", "lib"):

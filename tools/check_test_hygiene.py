@@ -2,11 +2,15 @@
 import argparse
 import ast
 import json
+import os
 from pathlib import Path
 import re
 import shlex
 import sys
 import tomllib
+
+if __name__ == "__main__" and (not __debug__ or os.environ.get("PYTHONOPTIMIZE")):
+    raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
@@ -514,7 +518,7 @@ def scan(root: Path) -> list[tuple[str, int, str, str]]:
 
 
 def main() -> int:
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.parse_args()
