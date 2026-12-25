@@ -28,7 +28,7 @@ from .._core.polars_interop import plain_series as _plain_series
 from .state import _arrow_input, _arrow_result, _date_input, _series_getter
 from .._core.types import is_text
 from .._native import (
-    _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
+    _TIMEZONE_KEY_MAX_BYTES, _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
     _pldt_policies, _pldt_timezone, _pldt_timezone_eager, _pldt_zone_context,
 )
 from ..errors import _own_error, _raise_argument_context
@@ -94,7 +94,7 @@ def prepare_timezone(value, parameter: str | None="tz"):
         return None
     try:
         kind = type(value)
-        if kind is str:
+        if kind is str and 0 < len(value) <= _TIMEZONE_KEY_MAX_BYTES:
             return _target_key(value, parameter or "tz")
         if issubclass(kind, str):
             value = resolve_timezone(value, parameter or "tz")

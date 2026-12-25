@@ -4,6 +4,7 @@ use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{PySet, PyString};
 use rstimes_core::parser::rules::{PrefixIndex, RegionSummary};
+use rstimes_core::zone::key::{MAX_KEY_BYTES, is_normalized_relative_key, is_valid_lookup_key};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
@@ -130,27 +131,32 @@ impl ZoneRegistry {
 }
 
 /// Validate serialized keys even when the receiving machine lacks zoneinfo.
-fn key_text(value: &Bound<'_, PyAny>) -> PyResult<String> {
-    let key = value
-        .cast::<PyString>()?
-        .extract::<String>()
-        .map_err(|error| {
-            if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(value.py()) {
-                let error = crate::error_context::caused_domain(
-                    value.py(),
-                    "ConfigError",
-                    "time zone key must contain valid Unicode characters".to_owned(),
-                    error,
-                );
-                crate::error_context::argument(value.py(), error, "", "key", value)
-            } else {
-                error
-            }
-        })?;
-    if key.starts_with('/')
-        || key.contains('\0')
-        || key.split('/').any(|part| matches!(part, "" | "." | ".."))
-    {
+fn key_text(value: &Bound<'_, PyAny>, restoring: bool) -> PyResult<String> {
+    let text = value.cast::<PyString>()?;
+    if !restoring && TextView::new(text).len() > MAX_KEY_BYTES {
+        return Err(crate::error_context::domain(
+            value.py(),
+            "ConfigError",
+            format!(
+                "time zone key {} exceeds {MAX_KEY_BYTES} bytes",
+                crate::error_context::unicode_preview(text)?
+            ),
+        ));
+    }
+    let key = text.extract::<String>().map_err(|error| {
+        if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(value.py()) {
+            let error = crate::error_context::caused_domain(
+                value.py(),
+                "ConfigError",
+                "time zone key must contain valid Unicode characters".to_owned(),
+                error,
+            );
+            crate::error_context::argument(value.py(), error, "", "key", value)
+        } else {
+            error
+        }
+    })?;
+    if !is_normalized_relative_key(&key) {
         return Err(crate::error_context::domain(
             value.py(),
             "ConfigError",
@@ -158,10 +164,20 @@ fn key_text(value: &Bound<'_, PyAny>) -> PyResult<String> {
                 .to_owned(),
         ));
     }
+    if !restoring && !is_valid_lookup_key(&key) {
+        return Err(crate::error_context::domain(
+            value.py(),
+            "ConfigError",
+            format!(
+                "invalid time zone key {}; provide an IANA name",
+                crate::error_context::text_preview(value.py(), &key)?
+            ),
+        ));
+    }
     Ok(key)
 }
 
-fn unavailable(py: Python<'_>, error: &PyErr) -> PyResult<bool> {
+fn unavailable(py: Python<'_>, error: &PyErr, key: &str) -> PyResult<bool> {
     if crate::error_context::critical(py, error)? {
         return Ok(false);
     }
@@ -169,16 +185,24 @@ fn unavailable(py: Python<'_>, error: &PyErr) -> PyResult<bool> {
         .import("zoneinfo")?
         .getattr("ZoneInfoNotFoundError")
         .map_err(crate::error_context::external)?;
-    Ok(error.is_instance(py, &class))
+    Ok(error.is_instance(py, &class)
+        || crate::localization::is_tzdata_directory_error(py, error.value(py), key))
 }
 
 /// Keep missing keys only during restore, so configuration intent survives.
 pub(super) fn load(value: &Bound<'_, PyAny>, restoring: bool) -> PyResult<Arc<RegisteredZone>> {
-    load_key(value.py(), key_text(value)?, restoring)
+    load_key(value.py(), key_text(value, restoring)?, restoring)
 }
 
 /// Load a previously validated owned key, outside any caller-owned iterator.
 fn load_key(py: Python<'_>, key: String, restoring: bool) -> PyResult<Arc<RegisteredZone>> {
+    if restoring && !is_valid_lookup_key(&key) {
+        return Ok(Arc::new(RegisteredZone {
+            key,
+            object: None,
+            fixed_offset_us: None,
+        }));
+    }
     let object = py
         .import("zoneinfo")
         .and_then(|m| {
@@ -188,7 +212,7 @@ fn load_key(py: Python<'_>, key: String, restoring: bool) -> PyResult<Arc<Regist
         .and_then(|cls| cls.call1((&key,)).map_err(crate::error_context::external));
     let object = match object {
         Ok(object) => Some(object.unbind()),
-        Err(error) if unavailable(py, &error)? => {
+        Err(error) if unavailable(py, &error, &key)? => {
             if restoring {
                 None
             } else {
@@ -225,10 +249,11 @@ pub(super) fn from_set(
         let values = value.cast::<PySet>()?;
         // Validate all names before ZoneInfo can re-enter Python and mutate
         // the original set. The completed map is committed by the caller once.
-        let keys = values
-            .iter()
-            .map(|key| key_text(&key))
-            .collect::<PyResult<Vec<_>>>()?;
+        let mut keys = Vec::new();
+        for item in values.try_iter().map_err(crate::error_context::external)? {
+            let item = item.map_err(crate::error_context::external)?;
+            keys.push(key_text(&item, restoring)?);
+        }
         for key in keys {
             let zone = load_key(value.py(), key, restoring)?;
             result.insert(zone.key.chars().map(u32::from).collect(), zone);
