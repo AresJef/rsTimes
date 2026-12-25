@@ -211,7 +211,10 @@ def test_zone_key_boundaries_across_consumers(monkeypatch):
     targets = (Pydt(2024, 1, 1).tz_localize, Pddt(["2024-01-01"]).tz_localize,
                Pldt(series).tz_localize, series.pldt.tz_localize, pl.col("clock").pldt.tz_localize)
 
+    lookups = []
+
     def missing_zone(name):
+        lookups.append(name)
         raise ZoneInfoNotFoundError(name)
 
     monkeypatch.setattr(localization, "ZoneInfo", missing_zone)
@@ -219,9 +222,11 @@ def test_zone_key_boundaries_across_consumers(monkeypatch):
         for key in (text, EvilStr(text)):
             assert _native._valid_timezone_key(key)
             for call in targets:
+                lookups.clear()
                 with pytest.raises(ValueError) as missing:
                     call(key)
                 assert isinstance(missing.value.__cause__, ZoneInfoNotFoundError)
+                assert lookups and all(name == text for name in lookups)
 
     def unexpected_lookup(name):
         pytest.fail("invalid key reached ZoneInfo")
@@ -266,6 +271,7 @@ def test_zoneinfo_package_directory_and_custom_tzpath(tmp_path):
     assert len(data) == 56
     (root / "UTC").write_bytes(data)
     result = run_isolated_python("-c", """
+import importlib
 import os
 from pathlib import Path
 import sys
@@ -278,6 +284,11 @@ from rstimes import parse_str
 
 root = Path.cwd() / "tzdata" / "zoneinfo"
 sys.path.insert(0, str(Path.cwd()))
+# Importing rstimes can preload the installed package when TZPATH is empty.
+for name in tuple(sys.modules):
+    if name == "tzdata" or name.startswith("tzdata."):
+        del sys.modules[name]
+importlib.invalidate_caches()
 zoneinfo.reset_tzpath(())
 zoneinfo.ZoneInfo.clear_cache()
 key = "America/Argentina"
@@ -317,10 +328,12 @@ assert len(notes) == 1 and cfg.tzone == {key}
 with pytest.raises(ParseError):
     parse_str("2024-01-02 " + key, cfg=cfg, ignoretz=False)
 
-zoneinfo.reset_tzpath((str(root),))
+custom_root = Path.cwd() / "z"
+custom_root.mkdir()
+zoneinfo.reset_tzpath((str(custom_root),))
 zoneinfo.ZoneInfo.clear_cache()
 for custom in ("Custom/Office", "a" * 64 + "/" + "b" * 63, "語" * 21 + "x/" + "é" * 31 + "z"):
-    target = root / custom
+    target = custom_root / custom
     target.parent.mkdir(exist_ok=True)
     target.write_bytes((root / "UTC").read_bytes())
     assert _native._valid_timezone_key(custom)
