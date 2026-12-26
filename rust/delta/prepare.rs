@@ -312,7 +312,7 @@ impl Components {
         Ok(())
     }
 
-    #[inline]
+    #[inline(always)]
     fn finish(mut self, fraction: FixedFractions) -> Result<DeltaValue, ValueError> {
         let microsecond = self.millisecond.map_or(self.microsecond, |ms| {
             Some(ms * 1000 + self.microsecond.map_or(0, |us| us % 1000))
