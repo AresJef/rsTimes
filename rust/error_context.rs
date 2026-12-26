@@ -485,7 +485,6 @@ pub(crate) fn from_param_reject(
 }
 
 #[cold]
-#[cfg_attr(not(test), expect(dead_code, reason = "wired in W1-INT/W2"))]
 pub(crate) fn preview_codepoints(py: Python<'_>, points: &[u32]) -> PyResult<String> {
     let fragment = crate::parser::text::unicode(py, &points[..points.len().min(96)])?;
     helper(py, 5)?.call1((fragment, points.len()))?.extract()

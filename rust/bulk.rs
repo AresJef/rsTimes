@@ -315,6 +315,15 @@ pub(crate) fn apply<'py>(
     values: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyList>> {
     let py = slf.py();
+    if values.is_instance_of::<pyo3::types::PyString>() || crate::numeric::is_binary_buffer(values)
+    {
+        return Err(crate::error_context::expected_type(
+            values,
+            "Delta.apply_many",
+            "values",
+            "an iterable of date or duration objects",
+        ));
+    }
     let list = values.cast_exact::<PyList>().ok();
     let tuple = values.cast_exact::<PyTuple>().ok();
     let first = match list {

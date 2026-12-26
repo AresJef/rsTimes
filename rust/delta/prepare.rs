@@ -4,7 +4,7 @@ use super::fixed;
 use super::value::{AbsoluteField, AbsoluteFields, DeltaValue, ValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyFloat, PyInt, PyString, PyTuple};
+use pyo3::types::{PyDict, PyString, PyTuple};
 
 pub(crate) const NAMES: [&str; 21] = [
     "years",
@@ -90,7 +90,17 @@ fn keyword_index(key: &Bound<'_, PyAny>) -> PyResult<usize> {
     {
         return Ok(index);
     }
-    let text = key.cast::<PyString>()?.to_str()?;
+    let key = key.cast::<PyString>()?;
+    let text = match key.to_str() {
+        Ok(text) => text,
+        Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(key.py()) => {
+            return Err(crate::error_context::type_error(format!(
+                "Delta() got an unexpected keyword argument {}",
+                crate::error_context::unicode_preview(key)?,
+            )));
+        }
+        Err(error) => return Err(error),
+    };
     NAMES.iter().position(|name| *name == text).ok_or_else(|| {
         crate::error_context::type_error(format!(
             "Delta() got an unexpected keyword argument {}",
@@ -136,8 +146,7 @@ pub(crate) fn python_error(error: ValueError) -> PyErr {
     }
 }
 
-/// Read relative input once. Source adapters retain their meaningful bool role;
-/// the public constructor rejects bool before calling this helper.
+/// Accumulate a fractional fixed duration without rounding individual fields.
 #[inline]
 fn floating_input(number: f64, coefficient: u64, fraction: &mut FixedFractions) -> PyResult<i64> {
     fraction
@@ -154,31 +163,25 @@ pub(crate) fn relative_input(
     index: usize,
     fraction: &mut FixedFractions,
 ) -> PyResult<i64> {
-    if value.is_instance_of::<PyInt>() {
-        return crate::numeric::converted_integer(value);
+    use crate::numeric::MixedNumber;
+    let ParamRole::Fixed(coefficient) = ROLES[index] else {
+        return crate::numeric::scalar_int_i64(value).map_err(crate::error_context::param_error);
+    };
+    match crate::numeric::scalar_number(value).map_err(crate::error_context::param_error)? {
+        MixedNumber::Int(number) => {
+            i64::try_from(number).map_err(|_| python_error(ValueError::Overflow))
+        }
+        MixedNumber::Float(number) => floating_input(number, coefficient, fraction),
     }
-    if let ParamRole::Fixed(coefficient) = ROLES[index]
-        && let Some(number) = crate::numeric::try_float_value(value)?
-    {
-        return floating_input(number, coefficient, fraction);
-    }
-    crate::numeric::index_integer(value)
 }
 
 fn absolute_input(value: &Bound<'_, PyAny>, index: usize) -> PyResult<i64> {
     if value.is_none() {
         return Ok(-1);
     }
-    // Qualify the public role before conversion. A genuine index callback still
-    // runs once and keeps its original exception; unsupported inputs get the
-    // established field-specific explanation rather than a generic cast error.
-    if !crate::py_ffi::has_index(value) {
-        return Err(crate::error_context::type_error(format!(
-            "{} must be an integer or None",
-            NAMES[index]
-        )));
-    }
-    absolute_number(crate::numeric::index_integer(value)?, index)
+    let number =
+        crate::numeric::scalar_int_i64(value).map_err(crate::error_context::param_error)?;
+    absolute_number(number, index)
 }
 
 /// Validate the same absolute role after an already qualified integer read.
@@ -214,7 +217,8 @@ fn single_integer(index: usize, number: i64) -> PyResult<DeltaValue> {
     match ROLES[index] {
         ParamRole::Calendar(scale) => {
             let months = i128::from(number) * scale;
-            value.years = months.div_euclid(12) as i64;
+            value.years = i64::try_from(months.div_euclid(12))
+                .map_err(|_| python_error(ValueError::Overflow))?;
             value.set_months(months.rem_euclid(12) as u8);
         }
         ParamRole::Fixed(scale) => {
@@ -226,7 +230,9 @@ fn single_integer(index: usize, number: i64) -> PyResult<DeltaValue> {
             .map_err(python_error);
         }
         role => {
-            let number = absolute_number(number, index)?;
+            if number == -1 {
+                return Ok(value);
+            }
             let (field, number) = match role {
                 ParamRole::Millisecond => (AbsoluteField::Microsecond, number * 1000),
                 ParamRole::Absolute(field, _) => (field, number),
@@ -240,51 +246,14 @@ fn single_integer(index: usize, number: i64) -> PyResult<DeltaValue> {
     Ok(value)
 }
 
-/// Complete a single proven primitive value without executing any user hook.
-fn single_primitive(value: &Bound<'_, PyAny>, index: usize) -> Option<PyResult<DeltaValue>> {
-    if value.is_exact_instance_of::<PyInt>() {
-        return Some(
-            crate::numeric::converted_integer(value)
-                .and_then(|number| single_integer(index, number)),
-        );
-    }
-    if let Ok(float) = value.cast::<PyFloat>()
-        && let ParamRole::Fixed(scale) = ROLES[index]
-    {
-        return Some((|| {
-            let mut fraction = FixedFractions::default();
-            floating_input(float.value(), scale, &mut fraction)?;
-            let ns = fraction.finish(0).map_err(python_error)?;
-            DeltaValue::from_totals(0, ns, AbsoluteFields::EMPTY).map_err(python_error)
-        })());
-    }
-    if !ROLES[index].relative() && value.is_none() {
-        return Some(Ok(DeltaValue::ZERO));
-    }
-    None
-}
-
-/// Finish a single captured argument without rebinding a full parameter table.
-/// The primitive path remains first; actual protocols still run exactly once
-/// while the caller owns this value, with the same field-specific completion.
+/// Finish a single captured argument using the same readers as a full frame.
 fn single_input(value: &Bound<'_, PyAny>, index: usize) -> PyResult<DeltaValue> {
-    if let Some(result) = single_primitive(value, index) {
-        return result;
-    }
-    if crate::numeric::is_bool(value) {
-        return Err(crate::error_context::type_error(
-            "boolean values are not accepted as numeric fields",
-        ));
-    }
     let mut fraction = FixedFractions::default();
     let number = if ROLES[index].relative() {
         relative_input(value, index, &mut fraction)?
     } else {
         absolute_input(value, index)?
     };
-    if !ROLES[index].relative() && number == -1 {
-        return Ok(DeltaValue::ZERO);
-    }
     if fraction.is_empty() {
         return single_integer(index, number);
     }
@@ -450,19 +419,12 @@ fn bind<'py>(
         let Some(value) = value else {
             continue;
         };
-        let mut read = || {
-            if crate::numeric::is_bool(value) {
-                return Err(crate::error_context::type_error(
-                    "boolean values are not accepted as numeric fields",
-                ));
-            }
-            if ROLES[index].relative() {
-                relative_input(value, index, &mut fraction)
-            } else {
-                absolute_input(value, index)
-            }
-        };
-        let number = read().map_err(|error| {
+        let number = if ROLES[index].relative() {
+            relative_input(value, index, &mut fraction)
+        } else {
+            absolute_input(value, index)
+        }
+        .map_err(|error| {
             crate::error_context::argument(value.py(), error, "Delta", NAMES[index], value)
         })?;
         components.add(index, number).map_err(python_error)?;

@@ -1,5 +1,6 @@
 """Parse, shift, and inspect dates and timestamps across Python, pandas, and Polars."""
 
+from . import errors
 from .pydt import Pydt
 from ._native import from_unix_ms, to_unix_ms
 from .delta import Delta
@@ -16,4 +17,4 @@ def __getattr__(name):
         from .pddt import Pddt
         globals()[name] = Pddt
         return Pddt
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    raise AttributeError(f"module {__name__!r} has no attribute {errors._preview(name)}")

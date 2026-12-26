@@ -62,12 +62,18 @@ pub(crate) fn native_error(error: ParseError) -> PyErr {
         ParseError::Overflow(message) => crate::error_context::overflow(message),
         ParseError::Assertion(message) => crate::error_context::runtime(message),
         ParseError::UnknownRegion { prefix, length } => Python::attach(|py| {
-            let preview = text::unicode(py, &prefix).and_then(|word| {
-                py.import("rstimes.errors")?
-                    .getattr("_preview")?
-                    .call1((word, length))?
-                    .extract::<String>()
-            });
+            // The core retains only a prefix for long names. In that case the
+            // preview needs the original code point count, not prefix.len().
+            let preview = if length == prefix.len() {
+                crate::error_context::preview_codepoints(py, &prefix)
+            } else {
+                text::unicode(py, &prefix[..prefix.len().min(96)]).and_then(|word| {
+                    py.import("rstimes.errors")?
+                        .getattr("_preview")?
+                        .call1((word, length))?
+                        .extract::<String>()
+                })
+            };
             match preview {
                 Ok(key) => crate::error_context::domain(
                     py,
@@ -109,7 +115,7 @@ pub(crate) fn entry_error(
 
 #[inline]
 fn is_date_default(value: &Bound<'_, PyAny>) -> bool {
-    // SAFETY: the imported datetime API checks live objects under the GIL.
+    // SAFETY: the imported datetime API checks live objects while attached.
     // Exact date/datetime values avoid a subtype walk; subclasses retain the
     // existing native-layout check and never read overridden Python properties.
     unsafe {
@@ -148,7 +154,7 @@ fn build<'py, P: Policy>(
         }
         if offset_us == 0 {
             // SAFETY: datetime API owns the UTC singleton for this interpreter;
-            // take an owned reference while the GIL and imported API are live.
+            // take an owned reference while attached with the imported API live.
             Some(unsafe { Bound::from_borrowed_ptr(py, ffi::PyDateTime_TimeZone_UTC()) })
         } else {
             // SAFETY: datetime API has been imported. Constructors consume the
@@ -235,6 +241,11 @@ fn construct<'py>(
             cls,
         );
     }
+    if !(1..=9999).contains(&yy) {
+        return Err(crate::error_context::overflow(
+            "date is outside years 1 through 9999",
+        ));
+    }
     crate::interop::new_datetime_with_fold(py, [yy, mm, dd, h, m, s, us], tz.as_ref(), output_fold)
         .map(Bound::unbind)
 }
@@ -262,6 +273,7 @@ fn parse_str<'py>(
 ) -> PyResult<Py<PyAny>> {
     let yearfirst = yearfirst.map(|flag| flag.0);
     let dayfirst = dayfirst.map(|flag| flag.0);
+    let cfg = ConfigArg::Checked(ConfigArg::Pending(cfg).resolve("parse_str")?);
     let input = dtstr
         .cast::<PyString>()
         .map_err(|_| crate::error_context::expected_type(dtstr, "parse_str", "dtstr", "a str"))?;
@@ -273,7 +285,7 @@ fn parse_str<'py>(
             dayfirst,
             ignoretz: ignoretz.0,
             isoformat: isoformat.0,
-            cfg: ConfigArg::Pending(cfg),
+            cfg,
         },
         strict.0,
         dtclass,
@@ -295,7 +307,7 @@ impl<'a, 'py> From<Option<&'a Bound<'py, PyAny>>> for ConfigArg<'a, 'py> {
 
 impl<'a, 'py> ConfigArg<'a, 'py> {
     #[inline]
-    fn resolve(self, entry: &str) -> PyResult<Option<&'a Bound<'py, Configs>>> {
+    pub(crate) fn resolve(self, entry: &str) -> PyResult<Option<&'a Bound<'py, Configs>>> {
         match self {
             Self::Checked(cfg) => Ok(cfg),
             Self::Pending(None) => Ok(None),
@@ -371,7 +383,6 @@ fn parse<'py>(
 ) -> PyResult<Py<PyAny>> {
     let yearfirst = yearfirst.map(|flag| flag.0);
     let dayfirst = dayfirst.map(|flag| flag.0);
-    // Unlike parse_str, the object entrance checks cfg before dispatching.
     let cfg = ConfigArg::Checked(ConfigArg::Pending(cfg).resolve("parse")?);
     if let Ok(input) = dtobj.cast::<PyString>() {
         return parse_string(
@@ -726,22 +737,6 @@ fn prepare_other_default(
             ]
         }));
     }
-    if crate::numeric::is_bool(value) {
-        return Err(crate::error_context::type_error(
-            "default must be a complete date, not a boolean value",
-        ));
-    }
-    if value.is_instance_of::<pyo3::types::PyFloat>() {
-        // Numeric defaults keep the established microsecond date role; data
-        // epochs may now preserve finer precision without changing this role.
-        let fields = objects::wide_microsecond_fields(objects::seconds_to_wide_us(
-            value.extract::<f64>()?,
-        )?)?;
-        let year = i32::try_from(fields[0]).map_err(|_| {
-            crate::error_context::overflow("default year exceeds the parser integer range")
-        })?;
-        return Ok(Some([year, fields[1] as i32, fields[2] as i32]));
-    }
     if let Ok(input) = value.cast::<PyString>() {
         let options = ParseOptions {
             yearfirst,
@@ -768,42 +763,35 @@ fn prepare_other_default(
         }
         return Ok(Some([year, month, day]));
     }
-    if unsafe { ffi::PyLong_Check(value.as_ptr()) != 0 } {
-        let nanos = value
-            .extract::<i128>()?
-            .checked_mul(crate::epoch::Unit::Second.nanos())
-            .ok_or_else(|| crate::error_context::overflow("numeric epoch is too large"))?;
-        let ordinal = nanos.div_euclid(86_400_000_000_000) + 719_163;
-        return crate::calendar::from_ordinal(i64::try_from(ordinal).map_err(|_| {
-            crate::error_context::overflow("default day exceeds the calendar range")
-        })?)
-        .and_then(|date| {
-            let [year, month, day] = date;
-            let year =
-                i32::try_from(year).map_err(|_| "default year exceeds the parser integer range")?;
-            Ok(Some([year, month as i32, day as i32]))
-        })
-        .map_err(crate::error_context::overflow);
-    }
-    if let Some(parsed) = crate::epoch::read_numpy(value)? {
-        let fields = objects::wide_microsecond_fields(parsed.nanos.div_euclid(1000))?;
-        let year = i32::try_from(fields[0]).map_err(|_| {
-            crate::error_context::overflow("default year exceeds the parser integer range")
-        })?;
-        return Ok(Some([year, fields[1] as i32, fields[2] as i32]));
-    }
-    Err(crate::error_context::type_error(
-        "default must independently provide a complete date: use date, datetime, a complete date string, epoch seconds or numpy.datetime64",
-    ))
+    let micros = if !objects::builtin_number(value)
+        && let Some(parsed) = crate::epoch::read_numpy(value)?
+    {
+        parsed.nanos.div_euclid(1000)
+    } else {
+        objects::epoch_microseconds(value)?
+    };
+    let fields = objects::wide_microsecond_fields(micros)?;
+    let year = i32::try_from(fields[0]).map_err(|_| {
+        crate::error_context::overflow("default year exceeds the parser integer range")
+    })?;
+    Ok(Some([year, fields[1] as i32, fields[2] as i32]))
 }
 
 /// Register the public parser functions and initialize immutable defaults.
 pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
-    // SAFETY: import initializes the per-interpreter datetime C API while the
-    // GIL is held. All subsequent date reads and constructors require it.
+    // SAFETY: module registration is attached to this interpreter. Check
+    // both the error indicator and the capsule before any datetime access.
     unsafe {
         ffi::PyDateTime_IMPORT();
+        if !ffi::PyErr_Occurred().is_null() {
+            return Err(crate::error_context::fetch(py));
+        }
+        if ffi::PyDateTimeAPI().is_null() {
+            return Err(crate::error_context::runtime(
+                "datetime C API is unavailable",
+            ));
+        }
     }
     let keywords = PyTuple::new(
         py,

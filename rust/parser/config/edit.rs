@@ -107,7 +107,7 @@ fn validate_recognized_form(
         "ConfigError",
         format!(
             "Token {} for {} cannot be read as one {} alias; use a single word{}",
-            crate::error_context::preview(decode(py, variant)?.as_any())?,
+            crate::error_context::preview_codepoints(py, variant)?,
             NAMES[namespace],
             NAMES[namespace],
             if namespace == 3 {
@@ -274,7 +274,7 @@ fn conflict_error(py: Python<'_>, i: usize, key: Token, j: usize) -> PyResult<()
         "ConfigError",
         format!(
             "recognized token {} for {} conflicts with {}",
-            crate::error_context::preview(decode(py, &key)?.as_any())?,
+            crate::error_context::preview_codepoints(py, &key)?,
             NAMES[i],
             NAMES[j]
         ),
@@ -318,7 +318,7 @@ fn rebuild_namespace(
                     "ConfigError",
                     format!(
                         "recognized token {} has conflicting values in {}",
-                        crate::error_context::preview(decode(py, &variant)?.as_any())?,
+                        crate::error_context::preview_codepoints(py, &variant)?,
                         NAMES[i]
                     ),
                 ));

@@ -140,7 +140,6 @@ config_methods! {
                 let error = pyo3::exceptions::PyImportError::new_err(
                     "dateutil integration requires python-dateutil; install rstimes[dateutil]",
                 );
-                error.value(py).setattr("msg", py.None())?;
                 return Err(error_context::argument(py, error_context::own(error), "", "info", info));
             };
             if !info.get_type().is_subclass(parserinfo.as_any())? {
@@ -366,16 +365,12 @@ fn ordering_flag(value: &Bound<'_, PyAny>, entry: &str, name: &str) -> PyResult<
 
 fn parserinfo_field<'py>(info: &Bound<'py, PyAny>, name: &str) -> PyResult<Bound<'py, PyAny>> {
     info.getattr(name)
+        .map_err(error_context::external)
         .map_err(|error| source_error(info.py(), name, error))
 }
 
 fn source_error(py: Python<'_>, name: &str, error: PyErr) -> PyErr {
-    error_context::location(
-        py,
-        error_context::external(error),
-        "",
-        &format!("reading info.{name}"),
-    )
+    error_context::location(py, error, "", &format!("reading info.{name}"))
 }
 
 fn import_table(
@@ -407,7 +402,7 @@ fn import_table(
     }
 
     let entries =
-        prepare_table(&value, index).map_err(|error| source_error(info.py(), name, error))?;
+        prepare_table(&value, index, name).map_err(|error| source_error(info.py(), name, error))?;
     edit::import_namespace(info.py(), owners, index, entries).map_err(|error| {
         error_context::argument(info.py(), error, "", &format!("info.{name}"), &value)
     })
@@ -415,8 +410,23 @@ fn import_table(
 
 /// Collect an entire source table before normalization or numeric callbacks.
 /// Replacing an exact spelling preserves its original position among aliases.
-fn prepare_table(value: &Bound<'_, PyAny>, index: usize) -> PyResult<edit::NamespaceEntries> {
+fn prepare_table(
+    value: &Bound<'_, PyAny>,
+    index: usize,
+    name: &str,
+) -> PyResult<edit::NamespaceEntries> {
     let py = value.py();
+    let reading = |error, row| {
+        error_context::item(
+            py,
+            error_context::external(error),
+            "",
+            &format!("info.{name}"),
+            row,
+            None,
+            true,
+        )
+    };
     let mut positions = std::collections::HashMap::new();
     let mut entries = edit::NamespaceEntries::new();
     let mut collect = |token: Py<PyAny>, number: Option<Py<PyAny>>| -> PyResult<()> {
@@ -435,14 +445,18 @@ fn prepare_table(value: &Bound<'_, PyAny>, index: usize) -> PyResult<edit::Names
         } else {
             // Unhashable elements abort iteration here. Hashable non-strings
             // remain in order for ensure_token after the iterator finishes.
-            word.hash()?;
+            word.hash().map_err(error_context::external)?;
         }
         entries.push((token, number));
         Ok(())
     };
     if index < 3 {
-        for token in value.try_iter()? {
-            collect(token?.unbind(), None)?;
+        for (row, token) in value
+            .try_iter()
+            .map_err(error_context::external)?
+            .enumerate()
+        {
+            collect(token.map_err(|error| reading(error, row))?.unbind(), None)?;
         }
     } else if index == 3 {
         let copy;
@@ -451,7 +465,8 @@ fn prepare_table(value: &Bound<'_, PyAny>, index: usize) -> PyResult<edit::Names
         } else {
             copy = py
                 .get_type::<PyDict>()
-                .call1((value,))?
+                .call1((value,))
+                .map_err(error_context::external)?
                 .cast_into::<PyDict>()?;
             &copy
         };
@@ -460,14 +475,37 @@ fn prepare_table(value: &Bound<'_, PyAny>, index: usize) -> PyResult<edit::Names
         }
     } else {
         let offset = usize::from(index == 4);
-        for (row_index, row) in value.try_iter()?.enumerate() {
-            let row = row?;
+        for (row_index, row) in value
+            .try_iter()
+            .map_err(error_context::external)?
+            .enumerate()
+        {
+            let row = row.map_err(|error| reading(error, row_index))?;
             let number = (row_index + offset).into_pyobject(py)?.into_any();
             if row.is_instance_of::<PyString>() {
                 collect(row.unbind(), Some(number.unbind()))?;
             } else {
-                for token in row.try_iter()? {
-                    collect(token?.unbind(), Some(number.clone().unbind()))?;
+                for (column, token) in row
+                    .try_iter()
+                    .map_err(|error| reading(error, row_index))?
+                    .enumerate()
+                {
+                    collect(
+                        token
+                            .map_err(|error| {
+                                error_context::item(
+                                    py,
+                                    error_context::external(error),
+                                    "",
+                                    &format!("info.{name}[{row_index}]"),
+                                    column,
+                                    None,
+                                    true,
+                                )
+                            })?
+                            .unbind(),
+                        Some(number.clone().unbind()),
+                    )?;
                 }
             }
         }

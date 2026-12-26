@@ -69,15 +69,13 @@ pub(crate) struct Context<'a> {
 impl<'a> Context<'a> {
     /// Prepare shared ownership once, without caching user word meanings by identity.
     pub(crate) fn prepare(format: &'a Format, cfg: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+        let rules = FormatRules::prepare(cfg)?;
         if format.native.needs_locale() {
             return Err(crate::error_context::value_error(
                 "this format requires prepared LC_TIME templates",
             ));
         }
-        Ok(Self {
-            format,
-            rules: FormatRules::prepare(cfg)?,
-        })
+        Ok(Self { format, rules })
     }
 }
 

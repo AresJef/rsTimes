@@ -664,15 +664,10 @@ unsafe fn direct(
         }
         .map(Bound::into_ptr)
     }));
-    let result = match outcome {
-        Ok(result) => result,
-        Err(_) => Err(crate::error_context::runtime(
-            "Rust panic while calling Delta arithmetic",
-        )),
-    };
-    match result {
-        Ok(value) => value,
-        Err(error) => {
+    match outcome {
+        Ok(Ok(value)) => value,
+        Err(_) => slot_panic(py),
+        Ok(Err(error)) => restore_slot_error(py, || {
             // METH_O keeps both arguments alive even when a callback mutates a container.
             let other = unsafe { Borrowed::from_ptr(py, other) };
             crate::error_context::argument(
@@ -689,8 +684,30 @@ unsafe fn direct(
             )
             .restore(py);
             ptr::null_mut()
-        }
+        }),
     }
+}
+
+/// Context helpers can re-enter Python and propagate a PyO3 panic during restore.
+#[cold]
+fn restore_slot_error(
+    py: Python<'_>,
+    restore: impl FnOnce() -> *mut ffi::PyObject,
+) -> *mut ffi::PyObject {
+    catch_unwind(AssertUnwindSafe(restore)).unwrap_or_else(|_| slot_panic(py))
+}
+
+#[cold]
+fn slot_panic(_py: Python<'_>) -> *mut ffi::PyObject {
+    // SAFETY: the slot caller is attached. Use a static C string and the
+    // builtin exception directly, without re-entering Python context helpers.
+    unsafe {
+        ffi::PyErr_SetString(
+            ffi::PyExc_RuntimeError,
+            c"Rust panic while applying Delta".as_ptr(),
+        )
+    };
+    ptr::null_mut()
 }
 
 macro_rules! callback {
@@ -907,11 +924,11 @@ unsafe fn binary<const SUBTRACT: bool>(
     }));
     match outcome {
         Ok(Ok(value)) => value,
-        Ok(Err(error)) => unsafe { restore_binary_error::<SUBTRACT>(py, error, left, right) },
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while applying Delta").restore(py);
-            ptr::null_mut()
-        }
+        Ok(Err(error)) => restore_slot_error(py, || {
+            // SAFETY: CPython retains both operands through this synchronous restore.
+            unsafe { restore_binary_error::<SUBTRACT>(py, error, left, right) }
+        }),
+        Err(_) => slot_panic(py),
     }
 }
 /// Combine a genuine timedelta, retaining any pandas nanosecond remainder.
@@ -1206,6 +1223,17 @@ pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
 mod tests {
     use super::*;
     use pyo3::impl_::pyclass::PyClassImpl;
+
+    #[test]
+    fn panic_during_slot_error_restoration_returns_a_python_failure() {
+        Python::initialize();
+        Python::attach(|py| {
+            let result = restore_slot_error(py, || panic!("restore failed"));
+            assert!(result.is_null());
+            let error = PyErr::take(py).expect("slot must set an exception");
+            assert!(error.is_instance_of::<pyo3::exceptions::PyRuntimeError>(py));
+        });
+    }
 
     #[test]
     fn delta_has_direct_methods_and_numeric_slots_before_type_creation() {

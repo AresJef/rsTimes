@@ -4,10 +4,9 @@ use crate::parser::fields::{Fields, Lenient, Nano, Policy, Strict};
 
 use crate::error_context::{argument, external, type_error, value_error};
 use polars::prelude::TimeUnit;
-use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyTzInfo};
-use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyFloat, PyInt, PyString, PyTzInfoAccess};
+use pyo3::types::PyTzInfo;
+use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyInt, PyString, PyTzInfoAccess};
 use pyo3::{Borrowed, ffi, intern};
 use pyo3_polars::PySeries;
 use pyo3_polars::export::polars_arrow::temporal_conversions::{
@@ -57,9 +56,6 @@ impl<'a, 'py> FromPyObject<'a, 'py> for EpochUnit<'a, 'py> {
                 return Ok(Self::Known(unit));
             }
         }
-        // Match the former &str binding, including subclass/native-text
-        // semantics, type errors and Unicode encoding errors with their notes.
-        text.to_str()?;
         Ok(Self::Deferred(text))
     }
 }
@@ -77,23 +73,11 @@ impl EpochUnit<'_, '_> {
 #[cold]
 #[inline(never)]
 fn resolve_deferred(parameter: &str, text: Borrowed<'_, '_, PyString>) -> PyResult<Unit> {
-    parse_unit(text.to_str()?).map_err(|error| {
-        crate::error_context::unicode_argument(&text, error, "parse_to_epoch", parameter)
-    })
-}
-
-/// A live PyInt includes subclasses whose conversion hooks must not run.
-fn narrow_integer(value: &Bound<'_, PyInt>) -> PyResult<Option<i64>> {
-    let mut overflow = 0;
-    // SAFETY: the typed reference proves native integer storage and the out
-    // parameter is writable. A valid -1 has neither an exception nor overflow.
-    let number = unsafe { ffi::PyLong_AsLongLongAndOverflow(value.as_ptr(), &mut overflow) };
-    if number == -1
-        && let Some(error) = PyErr::take(value.py())
-    {
-        return Err(error);
-    }
-    Ok((overflow == 0).then_some(number))
+    crate::error_context::argument_text(&text, parameter)
+        .and_then(parse_unit)
+        .map_err(|error| {
+            crate::error_context::unicode_argument(&text, error, "parse_to_epoch", parameter)
+        })
 }
 
 /// Convert numeric ticks directly at nanosecond precision, keeping whole ticks exact.
@@ -137,12 +121,12 @@ fn from_fields<P: Policy>(
     }
     let completed = crate::parser::complete(f, parsed.default_date)?;
     if completed[2] < 1 {
-        return Err(crate::error_context::value_error(
+        return Err(crate::error_context::overflow(
             "parsed date is outside the supported calendar range",
         ));
     }
     let (mut ns, unit) =
-        crate::civil::text_coordinates(completed, f).map_err(crate::error_context::value_error)?;
+        crate::civil::text_coordinates(completed, f).map_err(crate::error_context::overflow)?;
     let zone = if let Some(region) = region {
         // Only a configuration-time proof reaches this branch. Retain the
         // actual zone identity for array consumers, without a date carrier.
@@ -191,7 +175,7 @@ fn from_region_fields<P: Policy>(
             .map_err(crate::error_context::external)?,
     )?;
     let (mut nanos, unit) =
-        crate::civil::text_coordinates(values, f).map_err(crate::error_context::value_error)?;
+        crate::civil::text_coordinates(values, f).map_err(crate::error_context::overflow)?;
     let zone = if let Some(offset) = offset {
         nanos -= i128::from(offset) * 1000;
         Zone::Object(crate::parser::zones::object(py, region)?.clone().unbind())
@@ -333,52 +317,37 @@ fn read_nontext(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult<Pa
             });
         }
     }
-    if value.is_instance_of::<PyInt>() {
-        // A proved Python int cannot be a NumPy bool. Reject its only boolean
-        // subtype directly instead of repeating the general numeric dispatch.
-        // SAFETY: value is a live owned reference while the GIL is held.
-        if unsafe { ffi::PyBool_Check(value.as_ptr()) != 0 } {
-            return Err(crate::error_context::type_error(
-                "boolean values are not date or epoch inputs",
-            ));
+    if !crate::parser::objects::builtin_number(value) {
+        if let Some(result) = read_numpy(value)? {
+            return Ok(result);
         }
-        let n = if let Ok(integer) = value.cast_exact::<PyInt>()
-            && let Some(number) = narrow_integer(integer)?
-        {
-            i128::from(number)
-        } else {
-            value.extract::<i128>()?
+        if is_polars_series(value) {
+            return read_polars(value, opts.ignoretz);
+        }
+    }
+    use crate::numeric::MixedNumber;
+    let (nanos, unit) =
+        match crate::numeric::scalar_number(value).map_err(crate::error_context::param_error)? {
+            MixedNumber::Int(number) => (
+                number
+                    .checked_mul(opts.input_unit.nanos())
+                    .ok_or_else(|| crate::error_context::overflow("numeric epoch is too large"))?,
+                opts.input_unit,
+            ),
+            MixedNumber::Float(number) => (
+                float_nanos(number, opts.input_unit)?,
+                if number.fract() == 0.0 {
+                    opts.input_unit
+                } else {
+                    Unit::Nanosecond
+                },
+            ),
         };
-        let ns = n
-            .checked_mul(opts.input_unit.nanos())
-            .ok_or_else(|| crate::error_context::overflow("numeric epoch is too large"))?;
-        return Ok(Parsed {
-            nanos: ns,
-            unit: opts.input_unit,
-            zone: Zone::Naive,
-        });
-    }
-    if value.is_instance_of::<PyFloat>() {
-        let number = value.extract::<f64>()?;
-        return Ok(Parsed {
-            nanos: float_nanos(number, opts.input_unit)?,
-            unit: if number.fract() == 0.0 {
-                opts.input_unit
-            } else {
-                Unit::Nanosecond
-            },
-            zone: Zone::Naive,
-        });
-    }
-    if let Some(result) = read_numpy(value)? {
-        return Ok(result);
-    }
-    if is_polars_series(value) {
-        return read_polars(value, opts.ignoretz);
-    }
-    Err(crate::error_context::type_error(
-        "expected date/time text, datetime, date, numeric seconds, numpy.datetime64 or a one-element Polars Datetime Series",
-    ))
+    Ok(Parsed {
+        nanos,
+        unit,
+        zone: Zone::Naive,
+    })
 }
 
 /// Read native column storage with independent validity, never a NumPy sentinel.
@@ -386,11 +355,27 @@ fn read_nontext(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult<Pa
 /// aware ticks already denote UTC. Discarding the source timezone adds its
 /// offset in the wide core before projecting to the requested output unit.
 fn read_polars(value: &Bound<'_, PyAny>, ignoretz: bool) -> PyResult<Parsed> {
-    let source = value
-        .extract::<PySeries>()
-        .map_err(crate::error_context::external)?;
-    // The SDK's checked datetime view supplies the dtype proof and its
-    // metadata together, without checking the same Series dtype twice.
+    let py = value.py();
+    let base = crate::interop::polars_series(py)
+        .ok_or_else(|| crate::error_context::runtime("native Series type is unavailable"))?;
+    // Capture the native owner once. Only its private clone may be renamed,
+    // and neither an overridden exporter nor a nested dtype reaches the SDK.
+    let handle = value.getattr("_s").map_err(external)?;
+    let native = py.import("polars._plr")?.getattr("PySeries")?;
+    if !handle.get_type().is(&native) {
+        return Err(type_error("expected native Polars Series storage"));
+    }
+    let snapshot = handle.call_method0("clone").map_err(external)?;
+    let dtype = snapshot.call_method0("dtype").map_err(external)?;
+    let datetime = py.import("polars.datatypes.classes")?.getattr("Datetime")?;
+    if !dtype.get_type().is(&datetime) {
+        return Err(type_error("must be a Polars Datetime Series"));
+    }
+    snapshot.call_method1("rename", ("",)).map_err(external)?;
+    let host = base
+        .call_method1("_from_pyseries", (snapshot,))
+        .map_err(external)?;
+    let source = host.extract::<PySeries>().map_err(external)?;
     let dates = source
         .0
         .datetime()
@@ -440,13 +425,6 @@ fn read_polars(value: &Bound<'_, PyAny>, ignoretz: bool) -> PyResult<Parsed> {
             // a plain shell over this same captured native owner instead.
             // This neither calls a source subclass exporter nor fits the
             // shifted date into a narrow intermediate date column.
-            let py = value.py();
-            let Some(series_type) = crate::interop::polars_series(py) else {
-                return Err(crate::error_context::runtime(
-                    "native Series type is unavailable",
-                ));
-            };
-            let host = crate::pldt::export(py, &source.0, series_type.as_any())?;
             let clock = host
                 .getattr(intern!(py, "dt"))
                 .map_err(crate::error_context::external)?;
@@ -616,6 +594,7 @@ fn parse_to_epoch(
     cfg: Option<&Bound<'_, PyAny>>,
     input_unit: EpochUnit<'_, '_>,
 ) -> PyResult<EpochInteger> {
+    crate::parser::ConfigArg::Pending(cfg).resolve("parse_to_epoch")?;
     let unit = unit.resolve("unit")?;
     let opts = Options {
         default,
@@ -653,23 +632,20 @@ const MIN_MS: i64 = -62_135_596_800_000;
 const MAX_MS: i64 = 253_402_300_799_999;
 
 fn date_range_error() -> PyErr {
-    // Match datetime arithmetic's external exception and argument note.
-    PyOverflowError::new_err("date value out of range")
+    crate::error_context::overflow("date value out of range")
 }
 
 /// Convert integer Unix milliseconds to a UTC-aware datetime.
 #[pyfunction(text_signature = "(value)")]
 fn from_unix_ms<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let py = value.py();
+    let ms = crate::numeric::scalar_int_i64(value).map_err(|reject| {
+        crate::error_context::from_param_reject(py, reject, "from_unix_ms", "value", value, None)
+    })?;
     let convert = || {
-        let integer = value
-            .cast::<PyInt>()
-            .ok()
-            .filter(|_| !value.is_instance_of::<PyBool>())
-            .ok_or_else(|| type_error("value must be an int; bool is not accepted"))?;
-        let ms = narrow_integer(integer)?
-            .filter(|ms| (MIN_MS..=MAX_MS).contains(ms))
-            .ok_or_else(date_range_error)?;
+        if !(MIN_MS..=MAX_MS).contains(&ms) {
+            return Err(date_range_error());
+        }
         let fields = crate::civil::microsecond_fields(
             ms.div_euclid(86_400_000) + 719_163,
             ms.rem_euclid(86_400_000) * 1000,
