@@ -210,18 +210,21 @@ pub(crate) fn name_group(py: Python<'_>, locale: Option<&Bound<'_, PyAny>>) -> P
         return Ok(ENGLISH_GROUP);
     };
     let locale = locale.cast::<PyString>().map_err(|_| {
-        crate::error_context::type_error(
+        let error = crate::error_context::type_error(
             "locale must be a string identifier or None, for example 'en_US'",
-        )
+        );
+        crate::error_context::argument(py, error, "", "locale", locale)
     })?;
     let text = crate::error_context::argument_text(locale, "locale")?;
     if let Some(group) = cldr::group(text) {
         return Ok(group);
     }
-    Err(crate::error_context::value_error(format!(
-        "unknown locale {}; use a supported CLDR identifier such as 'en_US' or 'zh_CN'",
-        crate::error_context::text_preview(py, text)?,
-    )))
+    let error = crate::error_context::value_error(
+        "unknown locale; use a supported CLDR identifier such as 'en_US' or 'zh_CN'",
+    );
+    Err(crate::error_context::unicode_argument(
+        locale, error, "", "locale",
+    ))
 }
 
 /// Return one compiled wide month or weekday name without parsing locale again.
