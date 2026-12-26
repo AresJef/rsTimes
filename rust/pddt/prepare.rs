@@ -85,7 +85,7 @@ pub(super) fn read_dtstr(
         .map_err(|error| crate::error_context::type_error(error.to_string()))?;
     let mut read = |value: Option<&str>| -> PyResult<()> {
         let Some(value) = value.filter(|text| !crate::date_input::missing_utf8(text)) else {
-            rows.missing();
+            rows.missing()?;
             return Ok(());
         };
         let parsed = parse(value).map_err(|error| {
@@ -125,7 +125,7 @@ fn native_strings<'py, P: Policy>(
     let mut scratch = crate::parser::native::Scratch::new(crate::parser::text::UNICODE);
     for (index, value) in values.iter().enumerate() {
         let Some(value) = value.filter(|value| !crate::date_input::missing_utf8(value)) else {
-            rows.missing();
+            rows.missing()?;
             continue;
         };
         if prepared.is_none() {
@@ -194,12 +194,14 @@ fn native_strings<'py, P: Policy>(
 
 /// A naive wall time has no source-zone lookup or instant conversion.
 #[inline]
-fn push_wall(rows: &mut Rows, nanos: i128) {
+fn push_wall(rows: &mut Rows, nanos: i128) -> PyResult<()> {
+    rows.reserve_next()?;
     rows.values.push(Some(nanos));
     rows.sources.push(super::common::Source {
         zone: 0,
         instant: false,
     });
+    Ok(())
 }
 
 /// Monomorphize the loop for each native iterator. Tuple elements remain
@@ -221,7 +223,7 @@ fn plain_strings<'py, P: Policy>(
             .map_err(|e| crate::error_context::item(py, e, entry, "data", index, None, true))?;
         let item = item.as_ref();
         if plain && item.is_none() {
-            rows.missing();
+            rows.missing()?;
             continue;
         }
         let text = if !plain {
@@ -275,10 +277,10 @@ fn plain_strings<'py, P: Policy>(
         match parsed {
             Some(parsed) if matches!(parsed.zone, Zone::Naive) => {
                 rows.unit = rows.unit.max(parsed.unit);
-                push_wall(rows, parsed.nanos);
+                push_wall(rows, parsed.nanos)?;
             }
             Some(parsed) => rows.push(py, parsed, false)?,
-            None => rows.missing(),
+            None => rows.missing()?,
         }
     }
     Ok(())
@@ -298,7 +300,14 @@ fn builtin_strings<P: Policy>(
     }
     if cfg!(Py_GIL_DISABLED) {
         // Fetch a strong reference without a per-item list critical section.
-        return plain_strings::<P>(py, data.try_iter()?, rows, &mut reader, entry, true);
+        return plain_strings::<P>(
+            py,
+            data.try_iter().map_err(crate::error_context::external)?,
+            rows,
+            &mut reader,
+            entry,
+            true,
+        );
     }
     let list = data.cast::<PyList>()?;
     plain_strings::<P>(py, list.iter().map(Ok), rows, &mut reader, entry, true)?;
@@ -327,10 +336,10 @@ fn live_row(
     rows.unit = rows.unit.max(reader.unit);
     match row {
         Some((parsed, false)) if matches!(parsed.zone, Zone::Naive) => {
-            push_wall(rows, parsed.nanos)
+            push_wall(rows, parsed.nanos)?
         }
         Some((parsed, instant)) => rows.push(py, parsed, instant)?,
-        None => rows.missing(),
+        None => rows.missing()?,
     }
     Ok(())
 }
@@ -432,6 +441,7 @@ fn _pddt_prepare<'py>(
     rows.has_target = target.is_some_and(|zone| !zone.is_none());
     let mut reader = Reader::new(opts, rows.unit);
     reader.has_target = rows.has_target;
+    crate::date_input::reject_binary_buffer(data)?;
     let list = data.is_exact_instance_of::<PyList>();
     if list || data.is_exact_instance_of::<PyTuple>() {
         rows.reserve(data.len()?)?;
@@ -504,6 +514,7 @@ pub(super) fn _pddt_dates<'py>(
     let validity = super::validity::TemporalValidity::new(mask, data.len() / 8)?;
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let mut rows = Rows::new(source.resolution());
+    rows.reserve(data.len() / 8)?;
     let source_zone = source_zone.filter(|z| !z.is_none());
     // A homogeneous native-unit snapshot has one known source role. Decode
     // its ticks directly; mixed zones and calendar units keep full preparation.
@@ -520,11 +531,11 @@ pub(super) fn _pddt_dates<'py>(
     for (index, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
         let ticks = i64::from_ne_bytes(*bytes);
         if validity.missing(index, ticks) {
-            rows.missing();
+            rows.missing()?;
             continue;
         }
         if let Some(scale) = native_scale {
-            push_wall(&mut rows, i128::from(ticks) * scale);
+            push_wall(&mut rows, i128::from(ticks) * scale)?;
             continue;
         }
         let mut parsed =
@@ -556,7 +567,8 @@ fn _pddt_result_type(
     base: &Bound<'_, pyo3::types::PyType>,
 ) -> bool {
     // SAFETY: the live value and both validated Python type objects are held
-    // under the GIL. The C predicate reads actual inheritance without callbacks.
+    // by strong references on this attached thread. The subtype predicate
+    // reads actual inheritance without invoking Python callbacks.
     unsafe {
         let actual = pyo3::ffi::Py_TYPE(value.as_ptr());
         pyo3::ffi::PyType_IsSubtype(actual, class.as_type_ptr()) != 0

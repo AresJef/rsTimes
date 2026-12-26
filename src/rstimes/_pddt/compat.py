@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 else:
     pd = loaded_pandas()
     if pd is None:
-        raise RuntimeError("pandas adapter used before pandas was loaded")
+        raise _own_error(RuntimeError("pandas adapter used before pandas was loaded"))
 
 _Unit = Literal["s", "ms", "us", "ns"]
 _PDDT_BASE: type[pd.DatetimeIndex]

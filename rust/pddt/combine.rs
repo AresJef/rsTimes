@@ -45,6 +45,7 @@ fn _pddt_parts<'py>(
     let parameter = if clock { "time" } else { "date" };
     let mut reader = Reader::new(clock, resolver);
     if let Some(bytes) = buffer {
+        crate::date_input::reject_binary_buffer(data)?;
         let bytes = bytes.as_slice()?;
         if bytes.len() % 8 != 0 || multiplier < 1 {
             return Err(crate::error_context::runtime(
@@ -64,7 +65,7 @@ fn _pddt_parts<'py>(
             0
         };
         let fixed = super::common::fixed_offset(py, &reader.zones[id])?;
-        let mut values = Vec::with_capacity(bytes.len() / 8);
+        let mut values = super::common::vector(bytes.len() / 8)?;
         for (i, bytes) in bytes.as_chunks::<8>().0.iter().enumerate() {
             let raw: [u8; 8] = *bytes;
             let ticks = i64::from_ne_bytes(raw);
@@ -110,7 +111,9 @@ fn _pddt_parts<'py>(
             },
         });
     }
-    let scalar = crate::date_input::InputRole::Combine.scalar(data, column)?;
+    let scalar = crate::date_input::InputRole::Combine
+        .scalar(data, column)
+        .map_err(|error| crate::error_context::argument(py, error, entry, parameter, data))?;
     let today = scalar && data.is_none() && !clock;
     let values = if scalar {
         if data.is_none() {
@@ -123,7 +126,7 @@ fn _pddt_parts<'py>(
             )
         }
     } else {
-        let mut values = Vec::new();
+        let mut values = super::common::input_vector(data, usize::MAX)?;
         for (i, item) in data
             .try_iter()
             .map_err(crate::error_context::external)?
@@ -132,6 +135,7 @@ fn _pddt_parts<'py>(
             let item = item
                 .map_err(crate::error_context::external)
                 .map_err(|e| crate::error_context::item(py, e, entry, parameter, i, None, true))?;
+            super::common::reserve_next(&mut values)?;
             values.push(reader.read(&item).map_err(|e| {
                 crate::error_context::item(py, e, entry, parameter, i, Some(&item), false)
             })?);
@@ -175,10 +179,12 @@ fn _pddt_combine<'py>(
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let replace = target.is_some_and(|t| !t.is_none());
     let repeat = length > 1
-        && !date.today
         && date.values.len().is_none()
-        && matches!(time.values.scalar(), Some(Some(clock)) if clock.zone == 0)
-        && !replace
+        && time.values.len().is_none()
+        && time
+            .declared_zone
+            .is_none_or(|id| super::common::standard_source(py, &time.zones[id]))
+        && target.is_none_or(super::common::standard_zone)
         && policy.is_scalar();
     let count = if repeat { 1 } else { length };
     let mut today = None;
@@ -191,6 +197,7 @@ fn _pddt_combine<'py>(
         && let Column::Scalar(Some(clock)) = &time.values
     {
         if !replace {
+            super::common::reserve_next(&mut rows.zones)?;
             rows.zones.push(clone_zone(py, &time.zones[clock.zone]));
             rows.empty_zone = rows.zones.len() - 1;
         }
@@ -200,14 +207,16 @@ fn _pddt_combine<'py>(
     }
     for i in 0..count {
         let (Some(day), Some(clock)) = (date.values.get(i), time.values.get(i)) else {
-            rows.missing();
+            rows.missing()?;
             continue;
         };
         let day = if date.today {
             if let Some(day) = today {
                 day
             } else {
-                let zone = local.call0().map_err(crate::error_context::external)?;
+                let zone = local.call0().map_err(|error| {
+                    crate::error_context::item(py, error, entry, "result", i, None, false)
+                })?;
                 let fixed = super::common::fixed_offset(py, &Zone::Object(zone.clone().unbind()))?;
                 let day = super::zones::utc_wall(
                     crate::clock::system_nanos(std::time::SystemTime::now()),
@@ -251,6 +260,7 @@ fn _pddt_combine<'py>(
         && rows.zones.len() == 1
         && let Some(id) = time.declared_zone.filter(|&id| id != 0)
     {
+        super::common::reserve_next(&mut rows.zones)?;
         rows.zones.push(clone_zone(py, &time.zones[id]));
         rows.empty_zone = rows.zones.len() - 1;
     }

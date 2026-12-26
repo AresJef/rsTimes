@@ -13,6 +13,8 @@ from .._core.optional import loaded_polars
 from .._core.polars_interop import plain_series as _plain_series
 from .._core.types import boolean as _boolean, is_text, is_known_collection, known_length as _size
 from .._native import (
+    _DIFF_INCLUSIVE,
+    _DIFF_UNITS,
     _pddt_binary,
     _pddt_date_buffer,
     _pddt_date_objects,
@@ -47,6 +49,7 @@ from .input import (
     _numeric_source,
     _numeric_values,
     _outer,
+    _option,
     _policies,
     _unit,
 )
@@ -75,8 +78,8 @@ def _new_factory_index(cls: type[_PddtT], packed, unit, zone, name) -> _PddtT:
 
 
 def _now(cls: type[_PddtT], size, tz, unit, name, kind) -> _PddtT:
-    count = _size(size, "Pddt." + kind)
     unit = _unit(unit, optional=True) or "us"
+    count = _size(size, "Pddt." + kind)
     if kind == "utcnow":
         zone, naive = timezone.utc, False
     elif tz is not None:
@@ -88,12 +91,12 @@ def _now(cls: type[_PddtT], size, tz, unit, name, kind) -> _PddtT:
 
 def _from_numeric(cls: type[_PddtT], value, size, tz, unit, name, ambiguous, nonexistent, kind, entry, parameter) -> _PddtT:
     unit = _unit(unit, optional=True)
-    count = None if size is None else _size(size, entry)
     policy = _policies(ambiguous, nonexistent)
+    count = None if size is None else _size(size, entry)
     if type(value) is int or type(value) is float:
         source, column, source_name, native = value, False, None, None
     else:
-        source, column, source_name, native = _numeric_source(value, parameter, kind == "us")
+        source, column, source_name, native = _numeric_source(value, parameter)
     if column and count is not None:
         raise _own_error(ValueError("omit size for a collection; it is used only with a scalar"), "size", size)
     local = None
@@ -114,8 +117,8 @@ def _from_numeric(cls: type[_PddtT], value, size, tz, unit, name, ambiguous, non
 def _from_dates(cls: type[_PddtT], data, size, tz, unit, name, ambiguous, nonexistent, kind, entry) -> _PddtT:
     pl = loaded_polars()
     unit = _unit(unit, optional=True)
-    count = None if size is None else _size(size, entry)
     policy = _policies(ambiguous, nonexistent)
+    count = None if size is None else _size(size, entry)
     target = None if tz is None else _timezone(tz, "tz")
     known = is_known_collection(data)
     parameter = "dtstr" if kind == "iso" else "dt64" if kind == "numpy" else "dt"
@@ -351,9 +354,8 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, *, error_p
 def _difference(self,dtobj,unit,absolute,inclusive):
     entry="Pddt.diff"
     absolute=_boolean(absolute,entry,"absolute")
-    for name,value in (("unit",unit),("inclusive",inclusive)):
-        if not issubclass(type(value), str):
-            raise _own_error(TypeError("must be a string"),name,value)
+    unit = _option(unit, "unit", _DIFF_UNITS)
+    inclusive = _option(inclusive, "inclusive", _DIFF_INCLUSIVE)
     source=_snapshot_ticks(self.asi8)
     known = is_known_collection(dtobj)
     values,zone=(dtobj,None)
@@ -378,7 +380,7 @@ def _difference(self,dtobj,unit,absolute,inclusive):
                 values=values.astype(values.dtype.newbyteorder("="))
             metadata={"buffer":_snapshot_ticks(values),"storage":"M","date_unit":date_unit,"multiplier":multiplier,"target_zone":zone,"target_mask":validity}
         else:
-            values,_,_,native=_numeric_values(prepared,dtobj,"dtobj",True)
+            values,_,_,native=_numeric_values(prepared,dtobj,"dtobj")
             if native is not None:
                 buffer,storage,mask=native
                 metadata={"buffer":buffer,"storage":storage,"target_mask":mask}
@@ -454,10 +456,11 @@ def _object_export(self,kind,entry,option=None,timespec=None):
             return np.asarray(values,dtype=object)
         return pd.Index(values,dtype=object if kind==_OBJECT_TZNAME else None,name="tzname" if kind==_OBJECT_TZNAME else self.name)
     except Exception as error:
-        _raise_argument_context(
-            error, entry, "locale" if kind in (_OBJECT_MONTH_NAME, _OBJECT_WEEKDAY_NAME) else "data",
-            option if kind in (_OBJECT_MONTH_NAME, _OBJECT_WEEKDAY_NAME) else self,
-        )
+        if kind == _OBJECT_ISOFORMAT:
+            _raise_argument_context(error, entry, "arguments", None)
+        if kind in (_OBJECT_MONTH_NAME, _OBJECT_WEEKDAY_NAME):
+            _raise_argument_context(error, entry, "locale", option)
+        _raise_argument_context(error, entry, "data", self)
 
 
 def _strftime(self, format: str) -> pd.Index:

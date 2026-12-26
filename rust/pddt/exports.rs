@@ -549,8 +549,25 @@ fn objects<'py, const K: u8>(
                 let fields = [f[0], f[1], f[2], f[3], f[4], f[5], f[6]];
                 let none = py.None().into_bound(py);
                 let zone = view.zone.unwrap_or(&none);
+                let wide = !(1..=9999).contains(&f[0]);
+                if wide && class.is(py.get_type::<PyDateTime>()) {
+                    return Err(crate::error_context::overflow(
+                        "year must be in 1 through 9999 for a Python datetime",
+                    ));
+                }
+                // Only the registered exact Pydt is constructed by this helper.
+                // A real subclass receives the original wide fields below.
                 if let Some(value) =
-                    crate::pydt::try_from_fields(class, fields, zone, i32::from(local.fold))?
+                    crate::pydt::try_from_fields(class, fields, zone, i32::from(local.fold))
+                        .map_err(|error| {
+                            if wide && error.is_instance_of::<pyo3::exceptions::PyValueError>(py) {
+                                crate::error_context::overflow(
+                                    "year must be in 1 through 9999 for a Python datetime",
+                                )
+                            } else {
+                                error
+                            }
+                        })?
                 {
                     return Ok(value);
                 }
@@ -562,8 +579,18 @@ fn objects<'py, const K: u8>(
                     .map_err(crate::error_context::external);
             }
             if K == OBJECT_DATE {
+                if let Some(class) = options.class
+                    && !class.is(py.get_type::<PyDate>())
+                    && class
+                        .cast::<pyo3::types::PyType>()?
+                        .is_subclass_of::<PyDate>()?
+                {
+                    return class
+                        .call1((f[0], f[1], f[2]))
+                        .map_err(crate::error_context::external);
+                }
                 if !(1..=9999).contains(&f[0]) {
-                    return Err(crate::error_context::value_error(
+                    return Err(crate::error_context::overflow(
                         "year must be in 1 through 9999 for a Python date",
                     ));
                 }

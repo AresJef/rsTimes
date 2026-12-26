@@ -133,7 +133,7 @@ fn wall<'py>(
         });
     }
     let mut prepared = None;
-    let mut values = Vec::with_capacity(data.len() / 8);
+    let mut values = super::common::vector(data.len() / 8)?;
     for (index, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
         let tick = i64::from_ne_bytes(*bytes);
         if tick == i64::MIN {

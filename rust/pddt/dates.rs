@@ -133,7 +133,11 @@ fn _pddt_date_objects<'py>(
     let scalar = !column
         && (missing
             || numpy.is_some()
-            || crate::date_input::InputRole::DateFactory.scalar(data, column)?);
+            || crate::date_input::InputRole::DateFactory
+                .scalar(data, column)
+                .map_err(|error| {
+                    crate::error_context::argument(py, error, entry, parameter, data)
+                })?);
     if scalar {
         let count = size.ok_or_else(|| {
             crate::error_context::value_error("a scalar factory input requires size")
@@ -144,17 +148,13 @@ fn _pddt_date_objects<'py>(
         if let Some((parsed, instant)) = parsed {
             rows.push(py, parsed, instant)?;
         } else {
-            rows.missing();
+            rows.missing()?;
         }
         rows.empty_zone = rows.sources[0].zone;
-        let fixed_source = match &rows.zones[rows.empty_zone] {
-            Zone::Naive | Zone::Offset(_) => true,
-            Zone::Object(zone) => crate::date_input::standard_fixed(zone.bind(py)),
-        };
         if count > 1
             && policy.is_scalar()
-            && fixed_source
-            && target.is_none_or(|zone| zone.is_none() || crate::date_input::standard_fixed(zone))
+            && super::common::standard_source(py, &rows.zones[rows.empty_zone])
+            && target.is_none_or(super::common::standard_zone)
         {
             let (packed, unit, zone) = finish(py, rows, requested, target, entry, &policy)?;
             return Ok((broadcast_tick(py, &packed, count)?, unit, zone));
@@ -200,7 +200,7 @@ fn _pddt_date_objects<'py>(
             {
                 rows.push(py, parsed, instant)?;
             } else {
-                rows.missing();
+                rows.missing()?;
             }
         }
     }
@@ -253,7 +253,7 @@ fn _pddt_date_buffer<'py>(
         let raw: [u8; 8] = *bytes;
         let ticks = i64::from_ne_bytes(raw);
         if validity.missing(i, ticks) {
-            rows.missing();
+            rows.missing()?;
             continue;
         }
         let row = (|| -> PyResult<(Parsed, bool)> {
@@ -303,10 +303,14 @@ fn calendar_field<'py>(
         ));
     }
     if data.is_exact_instance_of::<PyList>() || data.is_exact_instance_of::<PyTuple>() {
-        let mut values = Vec::with_capacity(data.len()?);
+        let mut values = super::common::vector(data.len()?)?;
         // Use the live iterator. An item's index protocol can mutate the list.
-        for (row, item) in data.try_iter()?.enumerate() {
-            let item = item?;
+        for (row, item) in data
+            .try_iter()
+            .map_err(crate::error_context::external)?
+            .enumerate()
+        {
+            let item = item.map_err(crate::error_context::external)?;
             let read = || {
                 if super::arguments::date_missing(&item)? {
                     Ok(None)
@@ -314,6 +318,7 @@ fn calendar_field<'py>(
                     crate::numeric::index_i64(&item).map(Some)
                 }
             };
+            super::common::reserve_next(&mut values)?;
             values.push(read().map_err(|error| {
                 crate::error_context::item(py, error, entry, parameter, row, Some(&item), false)
             })?);
@@ -332,12 +337,14 @@ fn calendar_field<'py>(
             "invalid calendar tick buffer",
         ));
     }
-    let values = bytes
-        .as_chunks::<8>()
-        .0
-        .iter()
-        .map(|tick| Some(i64::from_ne_bytes(*tick)))
-        .collect();
+    let mut values = super::common::vector(bytes.len() / 8)?;
+    values.extend(
+        bytes
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|tick| Some(i64::from_ne_bytes(*tick))),
+    );
     Ok((Bound::new(py, Integers(Column::Values(values)))?, name))
 }
 
@@ -375,7 +382,7 @@ fn _pddt_calendar_inputs<'py>(
             "invalid calendar component count",
         ));
     }
-    let mut columns = Vec::with_capacity(roles.len());
+    let mut columns = super::common::vector(roles.len())?;
     let mut name = py.None();
     for (data, role) in components.iter().zip(roles) {
         let (column, candidate) = calendar_field(&data, adapter, entry, role)?;
@@ -427,7 +434,7 @@ fn _pddt_calendar<'py>(
         && first.0.len().is_none()
         && second.is_none_or(|c| c.0.len().is_none())
         && third.is_none_or(|c| c.0.len().is_none())
-        && target.is_none()
+        && target.is_none_or(super::common::standard_zone)
         && policy.is_scalar();
     let count = if repeat { 1 } else { length };
     let mut rows = Rows::new(Unit::Microsecond);
@@ -457,13 +464,13 @@ fn _pddt_calendar<'py>(
     }
     for i in 0..count {
         let Some(a) = first.0.get(i) else {
-            rows.missing();
+            rows.missing()?;
             continue;
         };
         let b = second.map_or(Some(1), |c| c.0.get(i));
         let c = third.map_or(Some(1), |c| c.0.get(i));
         let (Some(b), Some(c)) = (b, c) else {
-            rows.missing();
+            rows.missing()?;
             continue;
         };
         let ordinal = match kind {

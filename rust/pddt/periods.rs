@@ -290,9 +290,9 @@ fn apply<'py>(
     let mut values = Vec::new();
     let mut flags = Vec::new();
     if query {
-        flags.reserve(data.len() / 8);
+        flags = super::common::vector(data.len() / 8)?;
     } else {
-        values.reserve(data.len() / 8);
+        values = super::common::vector(data.len() / 8)?;
     }
     let mut changed = false;
     for (i, bytes) in data.as_chunks::<8>().0.iter().enumerate() {

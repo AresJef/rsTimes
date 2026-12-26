@@ -18,6 +18,37 @@ pub(super) fn vector<T>(count: usize) -> PyResult<Vec<T>> {
     Ok(values)
 }
 
+/// Only built-in lists and tuples have a trustworthy, callback-free length.
+/// The live iterator may still grow after a row callback.
+pub(super) fn input_vector<T>(data: &Bound<'_, PyAny>, limit: usize) -> PyResult<Vec<T>> {
+    if data.is_exact_instance_of::<pyo3::types::PyList>()
+        || data.is_exact_instance_of::<pyo3::types::PyTuple>()
+    {
+        vector(data.len()?.min(limit))
+    } else {
+        vector(limit.min(16))
+    }
+}
+
+pub(super) fn reserve_next<T>(values: &mut Vec<T>) -> PyResult<()> {
+    values
+        .try_reserve(1)
+        .map_err(|_| pyo3::exceptions::PyMemoryError::new_err("cannot grow date column"))
+}
+
+pub(super) fn standard_zone(zone: &Bound<'_, PyAny>) -> bool {
+    zone.is_none()
+        || crate::date_input::standard_fixed(zone)
+        || crate::host_zone::is_exact_zoneinfo(zone)
+}
+
+pub(super) fn standard_source(py: Python<'_>, zone: &Zone) -> bool {
+    match zone {
+        Zone::Naive | Zone::Offset(_) => true,
+        Zone::Object(value) => standard_zone(value.bind(py)),
+    }
+}
+
 pub(super) fn missing_mask(mask: &mut Option<Vec<u8>>, count: usize, index: usize) -> PyResult<()> {
     try_missing_mask(mask, count, index)
         .map_err(|_| pyo3::exceptions::PyMemoryError::new_err("cannot allocate date-query output"))
@@ -44,13 +75,18 @@ pub(super) fn register_zone_resolver(py: Python<'_>, resolver: Py<PyAny>) {
     let _ = RESOLVE_ZONE.set(py, resolver);
 }
 
-pub(super) fn local_zone(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+// The registered rstimes resolver owns its callback boundaries. Preserve
+// its error provenance for both local discovery and pytz normalization.
+fn resolve_zone<'py>(py: Python<'py>, zone: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     RESOLVE_ZONE
         .get(py)
         .ok_or_else(|| crate::error_context::runtime("Pddt timezone resolver is not registered"))?
         .bind(py)
-        .call1(("local",))
-        .map_err(crate::error_context::external)
+        .call1((zone,))
+}
+
+pub(super) fn local_zone(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    resolve_zone(py, &pyo3::types::PyString::new(py, "local"))
 }
 
 /// Each row holds only native metadata; live Python zones are shared by identity.
@@ -138,16 +174,23 @@ impl Rows {
         })?;
         Ok(())
     }
-    pub fn missing(&mut self) {
+    pub fn reserve_next(&mut self) -> PyResult<()> {
+        reserve_next(&mut self.values)?;
+        reserve_next(&mut self.sources)
+    }
+    pub fn missing(&mut self) -> PyResult<()> {
+        self.reserve_next()?;
         self.values.push(None);
         self.sources.push(Source {
             zone: 0,
             instant: false,
         });
+        Ok(())
     }
     pub fn push(&mut self, py: Python<'_>, parsed: Parsed, instant: bool) -> PyResult<()> {
         self.unit = self.unit.max(parsed.unit);
         let zone = self.source_zone(py, parsed.zone, self.has_target && instant)?;
+        self.reserve_next()?;
         self.values.push(Some(parsed.nanos));
         self.sources.push(Source { zone, instant });
         Ok(())
@@ -170,13 +213,7 @@ impl Rows {
                 && !crate::host_zone::is_zoneinfo_instance(object)
                 && crate::localization::loaded_pytz(object)?
             {
-                let resolver = RESOLVE_ZONE.get(py).ok_or_else(|| {
-                    crate::error_context::runtime("Pddt timezone resolver is not registered")
-                })?;
-                let resolved = resolver
-                    .bind(py)
-                    .call1((object,))
-                    .map_err(crate::error_context::external)?;
+                let resolved = resolve_zone(py, object)?;
                 // An instant may discard its slot now and need the resolved zone later.
                 self.validated_pytz.insert(
                     pointer,
@@ -212,6 +249,7 @@ impl Rows {
         if let Zone::Object(value) = &zone {
             self.identities.insert(value.as_ptr() as usize, id);
         }
+        reserve_next(&mut self.zones)?;
         self.zones.push(zone);
         Ok(id)
     }
@@ -365,6 +403,7 @@ pub(super) fn finalize<'py, const LOSSLESS: bool>(
     policy: Option<&super::zones::Policies>,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
     let selected = if let Some(target) = target.filter(|t| !t.is_none()) {
+        reserve_next(&mut rows.zones)?;
         rows.zones.push(Zone::Object(target.clone().unbind()));
         rows.zones.len() - 1
     } else {
@@ -397,17 +436,14 @@ pub(super) fn finalize<'py, const LOSSLESS: bool>(
         ));
     }
     let length = rows.values.len();
-    let mut prepared: Vec<_> = rows
-        .zones
-        .iter()
-        .map(|zone| {
-            let region = match zone {
-                Zone::Object(object) => Some(HostRegion::column(object.bind(py))),
-                _ => None,
-            };
-            (None, region)
-        })
-        .collect();
+    let mut prepared = vector(rows.zones.len())?;
+    prepared.extend(rows.zones.iter().map(|zone| {
+        let region = match zone {
+            Zone::Object(object) => Some(HostRegion::column(object.bind(py))),
+            _ => None,
+        };
+        (None, region)
+    }));
     let mut pending = Vec::new();
     // Only non-instant rows reach localization. They must all share one target.
     // Rows with parsed source zones may already have been grouped by named rules.
@@ -445,6 +481,7 @@ pub(super) fn finalize<'py, const LOSSLESS: bool>(
                 .ok_or_else(|| crate::error_context::overflow("date offset overflow"))?;
         } else {
             if policy.is_some_and(super::zones::Policies::infers) && pending.is_empty() {
+                pending = vector(length)?;
                 pending.resize(length, None);
             }
             let wall = *ns;

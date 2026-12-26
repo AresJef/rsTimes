@@ -26,6 +26,7 @@ warn_pandas_version(pd)
 configure_pandas(pd)
 
 from ._native import (
+    _DATE_RANGE_INCLUSIVE,
     _pddt_result_type,
     _pddt_rescale,
     _pddt_register,
@@ -67,7 +68,7 @@ from ._pddt.buffer import _wall_values
 from ._pddt.compat import _convert_aware_index, _date_array, _finish, _finish_ticks, _wrap
 from ._pddt.input import (
     _NAIVE_DATETIME_UNITS, _UNITS, _calendar_factory, _check_policies,
-    _combine_part, _outer, _policies, _prepare, _unit,
+    _combine_part, _option, _outer, _policies, _prepare, _unit,
     _timezone_snapshot, _timezone_values as _utc_values,
 )
 from ._pddt.ops import (
@@ -337,7 +338,7 @@ class Pddt(pd.DatetimeIndex):
             values = _date_ticks(packed, unit)
             return _finish_ticks(type(self), values, zone=array.tz, name=self.name)
         except Exception as error:
-            _raise_argument_context(error, "Pddt.as_unit", "unit", unit)
+            _raise_argument_context(error, "Pddt.as_unit", "arguments", None)
 
 
     @property
@@ -359,13 +360,14 @@ class Pddt(pd.DatetimeIndex):
 
     def is_local(self) -> bool:
         """Return whether the column uses the cached process-local timezone."""
-        zone = _index_array(self).tz
-        if zone is None:
-            return False
         try:
-            return zone is _local_timezone()
+            zone = _index_array(self).tz
         except Exception as error:
             _raise_argument_context(_external_error(error), "Pddt.is_local", "arguments", None)
+        try:
+            return zone is not None and zone is _local_timezone()
+        except Exception as error:
+            _raise_argument_context(error, "Pddt.is_local", "arguments", None)
 
     def tz_convert(self, tz: _dt.tzinfo | str | None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY011; see tests/typing/pyright_exceptions.json.
         """Convert aware dates to another timezone, preserving actual instants."""
@@ -373,7 +375,7 @@ class Pddt(pd.DatetimeIndex):
             array = _index_array(self)
             source = array.tz
             if source is None:
-                raise _own_error(TypeError("source is naive; attach its timezone with tz_localize first"))
+                raise _own_error(ValueError("source is naive; attach its timezone with tz_localize first"))
             target = None if tz is None else _timezone(tz, "tz")
             if target is source:
                 return self
@@ -399,7 +401,7 @@ class Pddt(pd.DatetimeIndex):
             target = None if tz is None else _timezone(tz, "tz")
             source = array.tz
             if source is not None and target is not None:
-                raise _own_error(TypeError("source already has a timezone; use tz_convert to preserve its instants"))
+                raise _own_error(ValueError("source already has a timezone; use tz_convert to preserve its instants"))
             if source is None and target is None:
                 return self
             snapshot = _timezone_snapshot(array)
@@ -753,8 +755,8 @@ class Pddt(pd.DatetimeIndex):
         """Combine date fields with clocks, preserving real clock precision."""
         try:
             selected = _unit(unit, optional=True)
-            count = None if size is None else _size(size, "Pddt.combine")
             policy = _policies(ambiguous, nonexistent)
+            count = None if size is None else _size(size, "Pddt.combine")
             target = None if tz is None else _timezone(tz, "tz")
             dates, date_name = _combine_part(date, False)
             clocks, time_name = _combine_part(time, True)
@@ -783,8 +785,10 @@ class Pddt(pd.DatetimeIndex):
         """Read dates from a format using current Configs words and native fields."""
         try:
             selected = _unit(unit, optional=True)
-            count = None if size is None else _size(size, "Pddt.strptime")
+            if cfg is not None and not issubclass(type(cfg), Configs):
+                raise _own_error(TypeError("must be Configs or None"), "cfg", cfg)
             policy = _policies(ambiguous, nonexistent)
+            count = None if size is None else _size(size, "Pddt.strptime")
             target = None if tz is None else _timezone(tz, "tz")
             compiled = _prepare_format(fmt)
             known = issubclass(type(dtstr), (list, tuple, dict, set, frozenset, np.ndarray,
@@ -833,10 +837,7 @@ class Pddt(pd.DatetimeIndex):
         try:
             entry = "Pddt.date_range"
             unit = _unit(unit, optional=True)
-            if periods is not None:
-                periods = _integer_arg(periods, entry, "periods")
-                if periods < 0:
-                    raise _own_error(ValueError("must be nonnegative"), "periods", periods)
+            checked_inclusive = _option(inclusive, "inclusive", _DATE_RANGE_INCLUSIVE)
             normalize = _boolean(normalize, entry, "normalize")
             isoformat = _boolean(isoformat, entry, "isoformat")
             strict = _boolean(strict, entry, "strict")
@@ -845,6 +846,10 @@ class Pddt(pd.DatetimeIndex):
             if cfg is not None and not issubclass(type(cfg), Configs):
                 raise _own_error(TypeError("must be Configs or None"), "cfg", cfg)
             policy = _policies(ambiguous, nonexistent)
+            if periods is not None:
+                periods = _integer_arg(periods, entry, "periods")
+                if periods < 0:
+                    raise _own_error(ValueError("must be nonnegative"), "periods", periods)
             target = None if tz is None else _timezone(tz, "tz")
             if freq is None and (start is None or end is None or periods is None):
                 freq = "D"
@@ -867,11 +872,11 @@ class Pddt(pd.DatetimeIndex):
                 except Exception as error:
                     raise _external_error(error)
                 packed, selected, zone, left, right = _pddt_range_external(inputs,
-                    _snapshot_ticks(external.asi8), external.unit, policy, inclusive,
+                    _snapshot_ticks(external.asi8), external.unit, policy, checked_inclusive,
                     unit or minimum_unit, unit is None and minimum_unit is not None)
             else:
                 packed, selected, zone, left, right, month_end_proved = _pddt_range(start, end, periods,
-                    plan, policy, unit, target, inclusive, normalize, default,
+                    plan, policy, unit, target, checked_inclusive, normalize, default,
                     yearfirst, dayfirst, isoformat, strict, cfg)
             values = _date_ticks(packed, selected)
             if left or right:
@@ -1353,7 +1358,7 @@ class Pddt(pd.DatetimeIndex):
                     raise _own_error(TypeError("must be a string"),name,value)
             return _object_export(self,_OBJECT_ISOFORMAT,"Pddt.isoformat",sep,timespec)
         except Exception as error:
-            _raise_argument_context(error,"Pddt.isoformat","options",(sep,timespec))
+            _raise_argument_context(error, "Pddt.isoformat", "arguments", None)
 
     def strftime(self, format: str) -> pd.Index:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY010; see tests/typing/pyright_exceptions.json.
         """Format with shared native directives, exact fractional seconds, and platform locale rules."""
@@ -1403,7 +1408,7 @@ class Pddt(pd.DatetimeIndex):
             deep=_boolean(deep,"Pddt.copy","deep")
             return _copy_value(self,_restore_pddt_copy,deep,{} if deep else None,name,True)
         except Exception as error:
-            _raise_argument_context(error,"Pddt.copy","deep",deep)
+            _raise_argument_context(error, "Pddt.copy", "arguments", None)
 
     def __copy__(self) -> Self:
         """Make a shallow copy using Python's state and reduction hooks."""
@@ -1419,7 +1424,10 @@ class Pddt(pd.DatetimeIndex):
 
     def __setstate__(self, state: object) -> None:
         """Restore ordinary subclass attributes without replacing date internals."""
-        _apply_state(self,state)
+        try:
+            _apply_state(self, state)
+        except Exception as error:
+            _raise_argument_context(error, "Pddt.__setstate__", "state", state)
 
     def __reduce__(self) -> tuple[object, ...]:
         """Return the versioned Pddt pickle recipe and subclass state."""
