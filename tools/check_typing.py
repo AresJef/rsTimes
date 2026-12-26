@@ -32,26 +32,35 @@ from typing import NotRequired, TypedDict, cast
 ROOT = Path(__file__).resolve().parents[1]
 PYRIGHT_VERSION = "1.1.414"
 NODE_VERSION = "v26.7.0"
-FIXTURES = (
-    ("configs_lifecycle_valid.py", set()),
-    ("configs_lifecycle_invalid.py", {3, 4, 5}),
-    ("numeric_text_valid.py", set()),
-    ("numeric_text_invalid.py", set(range(3, 9))),
-    ("public_valid.py", set()),
-    ("astra_configs_valid.py", set()),
-    ("pldt_valid.py", set()),
-    ("public_invalid.py", set(range(2, 14)) | {15, 16}),
-    ("astra_configs_invalid.py", set(range(9, 29))),
-    ("pldt_invalid.py", set(range(3, 17))),
-    ("native_boundary_valid.py", set()),
-    ("native_boundary_invalid.py", set(range(5, 9))),
-    ("calendar_units_valid.py", set()),
-    ("calendar_units_invalid.py", set(range(7, 16))),
-    ("range_carrier_valid.py", set()),
-    ("range_carrier_invalid.py", {14}),
-    ("review_contracts_valid.py", set()),
-    ("review_contracts_invalid.py", set(range(10, 18))),
-)
+
+
+def _fixture_expectations(source: Path) -> dict[int, tuple[list[str], str]]:
+    """Bind each trailing marker to a real statement in this fixture."""
+    text = source.read_text(encoding="utf-8")
+    statements = {node.lineno for node in ast.walk(ast.parse(text)) if isinstance(node, ast.stmt)}
+    expected = {}
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type != tokenize.COMMENT or not token.string.startswith("# expect-error"):
+            continue
+        line = token.start[0]
+        marker = re.fullmatch(r"# expect-error (report\w+(?:,report\w+)*)(?: (.+))?", token.string)
+        if not marker or line not in statements:
+            raise ValueError(f"{source}:{line}: invalid diagnostic marker")
+        expected[line] = (marker[1].split(","), marker[2] or "")
+    if bool(expected) != source.name.endswith("_invalid.py"):
+        raise ValueError(f"{source}: negative fixtures require markers and positives forbid them")
+    return expected
+
+
+def _fixtures() -> list[Path]:
+    directory = ROOT / "tests/typing"
+    positives = sorted(directory.glob("*_valid.py"))
+    negatives = sorted(directory.glob("*_invalid.py"))
+    if not positives or [p.name.replace("_valid.", "_invalid.") for p in positives] != [
+        p.name for p in negatives
+    ]:
+        raise ValueError("expected paired positive and negative typing fixtures")
+    return positives + negatives
 
 
 # PyO3 publishes these wrapped Rust defaults as Ellipsis in its signature.
@@ -65,7 +74,6 @@ _RUST_DEFAULTS = {
 # These overloads use an ellipsis because None is not in their narrowed
 # annotation. The actual omitted dtclass value is None.
 _DTCLASS_OVERLOADS = {
-    ("type[_DT]", "_DT"),
     ("Callable[..., _DT | None]", "_DT | None"),
 }
 
@@ -272,6 +280,47 @@ def _compare_signature(location: str, value: object, declaration: ast.FunctionDe
                          f"(stub {stub_arg.default!r}, runtime {runtime_arg.default!r})")
     if _signature_shape(actual, receiver=runtime_receiver) != _signature_shape(expected, receiver=stub_receiver):
         raise ValueError(f"{location}: stub signature {expected} differs from runtime {actual}")
+
+
+def _compare_overloads(name: str, value: object, variants: list[ast.FunctionDef]) -> None:
+    """A required final dtclass can be supplied positionally or by keyword."""
+    if name not in {"parse", "parse_str"}:
+        for node in variants:
+            _compare_signature(name, value, node)
+        return
+
+    runtime = list(_runtime_signature(name, value).parameters.values())
+    parameter = inspect.Parameter
+    if (len(runtime) != 9 or runtime[-1].name != "dtclass" or runtime[-1].default is not None
+            or any(arg.kind != parameter.POSITIONAL_OR_KEYWORD for arg in runtime)):
+        raise ValueError(f"{name}: unexpected runtime dtclass signature")
+    positional = [arg.replace(kind=parameter.POSITIONAL_ONLY, default=parameter.empty) for arg in runtime]
+    keyword = [*runtime[:-1], runtime[-1].replace(kind=parameter.KEYWORD_ONLY, default=parameter.empty)]
+    remaining = {"positional": positional, "keyword": keyword}
+    complete = {"None": "datetime.datetime", "Callable[..., _DT | None]": "_DT | None"}
+    annotations = set()
+    for node in variants:
+        if not any(ast.unparse(decorator) == "overload" for decorator in node.decorator_list):
+            raise ValueError(f"{name}: missing overload decorator")
+        args = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
+        if not args or args[-1].arg != "dtclass" or node.returns is None:
+            raise ValueError(f"{name}: missing dtclass or return annotation")
+        kind = ast.unparse(args[-1].annotation) if args[-1].annotation else ""
+        result = ast.unparse(node.returns)
+        annotations.add(tuple(ast.unparse(arg) for arg in args[:-1]))
+        if kind != "type[_DT]":
+            if complete.pop(kind, None) != result:
+                raise ValueError(f"{name}: unexpected dtclass overload")
+            _compare_signature(name, value, node)
+            continue
+        declared = _declared_signature(node.args)
+        mode = "keyword" if node.args.kwonlyargs else "positional"
+        expected = remaining.pop(mode, None)
+        if (expected is None or result != "_DT" or list(declared.parameters) != [arg.name for arg in runtime]
+                or _signature_shape(declared) != _signature_shape(inspect.Signature(expected))):
+            raise ValueError(f"{name}: inconsistent {mode} dtclass overload {declared}")
+    if remaining or complete or len(annotations) != 1:
+        raise ValueError(f"{name}: incomplete or inconsistent dtclass overload coverage")
 
 
 def _definition_groups(tree: ast.Module | ast.ClassDef) -> dict[str, list[ast.FunctionDef]]:
@@ -715,6 +764,147 @@ def check_pddt_stub(package: Path) -> None:
         _check_pddt_runtime(getattr(runtime, name), declaration, runtime._UNSET)
 
 
+def _aliases(tree: ast.Module) -> dict[str, ast.expr]:
+    aliases = {}
+    for node in tree.body:
+        if isinstance(node, ast.TypeAlias):
+            aliases[node.name.id] = node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value:
+            if ast.unparse(node.annotation) in {"TypeAlias", "typing.TypeAlias"}:
+                aliases[node.target.id] = node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            aliases[node.targets[0].id] = node.value
+    return aliases
+
+
+def _branches(node: ast.expr, aliases: dict[str, ast.expr],
+              seen: frozenset[str] = frozenset()) -> set[str]:
+    """Flatten union members while keeping literal values distinct from open types."""
+    if isinstance(node, ast.Name) and node.id in aliases:
+        if node.id in seen:
+            raise ValueError(f"recursive argument alias {node.id}")
+        return _branches(aliases[node.id], aliases, seen | {node.id})
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return _branches(node.left, aliases, seen) | _branches(node.right, aliases, seen)
+    if isinstance(node, ast.Subscript):
+        kind = ast.unparse(node.value).removeprefix("typing.")
+        items = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+        if kind == "Literal":
+            return {ast.unparse(item) for item in items}
+        if kind == "Iterable":
+            elements = _branches(node.slice, aliases, seen)
+            return {"Iterable[" + " | ".join(sorted(elements)) + "]"}
+        if kind in {"Optional", "Union"}:
+            result = {"None"} if kind == "Optional" else set()
+            for item in items:
+                result.update(_branches(item, aliases, seen))
+            return result
+    return {ast.unparse(node)}
+
+
+def _slot_domain(owner: str, method: str, field: str, polars: bool,
+                 optional: bool) -> tuple[str, set[str]] | None:
+    """Classify by call site, independently of the alias chosen by the stub."""
+    if method == "date_range" and field in {"start", "end"}:
+        return "", {"str", "_dt.date", "np.datetime64", "SupportsIndex", "None"}
+    if polars and field in {"tz", "tzinfo", "base_tz", "targ_tz"}:
+        return "", {"str", "_dt.timezone", "ZoneInfo", "None"}
+    if field == "unit" and method == "diff":
+        return ("_PYDT_DIFF_UNITS" if owner == "Pydt" else "_DIFF_UNITS"), set()
+    if field == "unit" and (method == "snap" or re.fullmatch("(to|is)_(first|last|start|end)_of", method)):
+        return "", {"str"}
+    if field in {"unit", "input_unit"}:
+        return ("_POLARS_STORAGE_UNITS" if polars else "_STORAGE_UNITS"), ({"None"} if optional else set())
+    if field == "inclusive":
+        return ("_DATE_RANGE_INCLUSIVE" if method == "date_range" else "_DIFF_INCLUSIVE"), set()
+    if field == "timespec":
+        return "_ISO_TIMESPECS", set()
+    if field == "freq" and owner == "Pydt" and method in {"round", "ceil", "floor"}:
+        return "_PYDT_ROUND_FREQS", set()
+    if field == "nonexistent":
+        return "_NONEXISTENT_STRATEGIES", {"_dt.timedelta"}
+    if field == "ambiguous":
+        masks = {"bool", "np.bool_", "Iterable[bool | np.bool_]", "np.ndarray", "pd.Series",
+                 "pd.Index", "pd.api.extensions.ExtensionArray", "pl.Series" if polars else "_PolarsSeries"}
+        if owner == "_ExprNamespace":
+            masks.add("pl.Expr")
+        return "_AMBIGUOUS_STRATEGIES", masks
+    return None
+
+
+def check_public_slots(package: Path, native: ModuleType) -> dict[str, int]:
+    """Audit stubs and their Python implementations, including Polars projections."""
+    counts: Counter[str] = Counter()
+    shared = _aliases(_read_ast(package / "_pldt/__init__.py"))
+    paths = [*package.glob("*.pyi"), *package.glob("*.py"), *(package / "_pldt").glob("*.py")]
+    for path in sorted(paths):
+        if path.parent == package and path.stem.startswith("_") and path.stem != "__init__":
+            continue
+        tree = _read_ast(path)
+        polars = path.stem == "pldt" or path.parent.name == "_pldt"
+        aliases = _aliases(tree)
+        if polars and path.suffix == ".py":
+            aliases = shared | aliases
+        for item in ast.walk(tree):
+            if (isinstance(item, ast.Name) and item.id == "SupportsFloat"
+                    or isinstance(item, ast.Attribute) and item.attr == "SupportsFloat"
+                    or isinstance(item, ast.alias) and item.name == "SupportsFloat"):
+                raise ValueError(f"{path.name}:{item.lineno}: SupportsFloat is not a public numeric input")
+            # Forward references can conceal a type inside a quoted annotation.
+            annotation = None
+            if isinstance(item, (ast.arg, ast.AnnAssign)):
+                annotation = item.annotation
+            elif isinstance(item, ast.FunctionDef):
+                annotation = item.returns
+            if annotation is not None and re.search(r"\bSupportsFloat\b", ast.unparse(annotation)):
+                raise ValueError(f"{path.name}:{annotation.lineno}: SupportsFloat is not a public numeric input")
+        scopes: list[ast.Module | ast.ClassDef] = [tree]
+        scopes.extend(node for node in tree.body if isinstance(node, ast.ClassDef))
+        for scope in scopes:
+            owner = scope.name if isinstance(scope, ast.ClassDef) else ""
+            if owner.startswith("_") and not owner.endswith(("Namespace", "Methods", "Metadata")):
+                continue
+            for node in scope.body:
+                if not isinstance(node, ast.FunctionDef) or node.name.startswith("_") and not node.name.startswith("__"):
+                    continue
+                args = node.args
+                positional = [*args.posonlyargs, *args.args]
+                defaults = [None] * (len(positional) - len(args.defaults)) + args.defaults
+                if path.suffix == ".pyi":
+                    required = {
+                        "diff": {"unit", "inclusive"},
+                        "parse_to_epoch": {"input_unit", "unit"},
+                        "date_range": {"start", "end", "unit", "inclusive"},
+                        "as_unit": {"unit"},
+                        "isoformat": {"timespec"},
+                    }.get(node.name, set())
+                    if owner == "Pydt" and node.name in {"round", "ceil", "floor"}:
+                        required = {"freq"}
+                    absent = required - {arg.arg for arg in positional + args.kwonlyargs}
+                    if absent:
+                        raise ValueError(f"{path.name} {owner}.{node.name}: missing slots {sorted(absent)}")
+                for arg, default in zip(positional + args.kwonlyargs, defaults + args.kw_defaults, strict=True):
+                    optional = isinstance(default, ast.Constant) and default.value is None
+                    domain = _slot_domain(owner, node.name, arg.arg, polars, optional)
+                    if domain is None:
+                        continue
+                    key, expected = domain
+                    if key:
+                        values = getattr(native, key)
+                        if not isinstance(values, tuple) or not values or len(set(values)) != len(values):
+                            raise ValueError(f"invalid native vocabulary {key}")
+                        expected.update(repr(value) for value in values)
+                        counts[key] += 1
+                    actual = _branches(arg.annotation, aliases) if arg.annotation else set()
+                    if actual != expected:
+                        location = f"{path.name}:{arg.lineno} {owner}.{node.name}.{arg.arg}"
+                        raise ValueError(f"{location}: {key} missing {sorted(expected - actual)}, "
+                                         f"unexpected {sorted(actual - expected)}")
+    if len(counts) != 10:
+        raise ValueError(f"incomplete native vocabulary coverage: {sorted(counts)}")
+    return dict(counts)
+
+
 def check_native(package: Path, native: ModuleType) -> _NativeReport:
     """Check installed functions/classes in both directions and bind Python calls."""
     _require_debug()
@@ -765,8 +955,7 @@ def check_native(package: Path, native: ModuleType) -> _NativeReport:
             if parameter not in parameters or parameters[parameter].default is not Ellipsis:
                 raise ValueError(f"{name}.{parameter}: stale Rust default entry")
     for name, variants in sorted(functions.items()):
-        for node in variants:
-            _compare_signature(name, objects[name], node)
+        _compare_overloads(name, objects[name], variants)
     # Validate the entire private stub before projecting public descriptors onto it.
     base = classes["_PydtBase"]
     if (len(base.bases) != 1 or not isinstance(base.bases[0], ast.Name)
@@ -853,30 +1042,30 @@ def _installed(command: list[str], output: Path, env: dict[str, str], language: 
         "reportUnnecessaryTypeIgnoreComment": "error",
     }, indent=2) + "\n")
     rows = []
-    for filename, expected in FIXTURES:
-        source = ROOT / "tests/typing" / filename
+    for source in _fixtures():
+        filename = source.name
+        markers = _fixture_expectations(source)
+        expected = Counter((line, rule) for line, (rules, _) in markers.items() for rule in rules)
         status, report = _run(command + ["--project", str(config), "--outputjson", str(source)],
                               output / (filename + ".pyright.json"), env)
         errors = _errors(report)
-        actual = set()
+        warnings = [item for item in report["generalDiagnostics"] if item["severity"] == "warning"]
+        if warnings:
+            raise AssertionError((filename, warnings))
+        actual: Counter[tuple[int, str]] = Counter()
         for item in errors:
-            if "range" not in item:
+            if "range" not in item or Path(item["file"]).resolve() != source.resolve():
                 raise AssertionError((filename, item))
-            actual.add(item["range"]["start"]["line"] + 1)
-        if filename == "native_boundary_invalid.py":
-            reasons = {7: ("reportArgumentType", "SupportsIndex"),
-                       8: ("reportCallIssue", "Expected 1 more positional argument")}
-            for line, (rule, detail) in reasons.items():
-                matches = [item for item in errors if "range" in item
-                           and item["range"]["start"]["line"] + 1 == line]
-                if len(matches) != 1 or matches[0].get("rule") != rule or detail not in matches[0]["message"]:
-                    raise AssertionError((filename, line, matches))
+            line = item["range"]["start"]["line"] + 1
+            actual[line, item.get("rule", "")] += 1
+            if line in markers and markers[line][1] not in item["message"]:
+                raise AssertionError((filename, line, item))
         if status != (1 if expected else 0):
             raise AssertionError((filename, status, errors))
         if actual != expected:
-            raise AssertionError((filename, sorted(actual), sorted(expected), errors))
+            raise AssertionError((filename, actual - expected, expected - actual, errors))
         rows.append({"file": filename, "source_sha256": _digest(source),
-                     "error_lines": sorted(actual), "engine_exit": status})
+                     "error_lines": sorted(markers), "diagnostics": len(errors), "engine_exit": status})
     status, report = _run(command + ["--project", str(config), "--verifytypes", "rstimes",
                                      "--ignoreexternal", "--outputjson"],
                           output / "verifytypes.json", env)
@@ -903,6 +1092,7 @@ def _installed(command: list[str], output: Path, env: dict[str, str], language: 
     counts = {row["file"]: len(row["error_lines"]) for row in rows}
     return {"fixtures": rows, "package": str(package),
             "negative_locations_total": sum(counts.values()),
+            "negative_diagnostics_total": sum(row["diagnostics"] for row in rows),
             "negative_locations_by_fixture": counts,
             "public_types": completeness["exportedSymbolCounts"],
             "installed_payload": dict(sorted(payload.items()))}
@@ -1019,6 +1209,7 @@ def main() -> None:
     native = import_module("rstimes._native")
     if not native.__file__ or not Path(native.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
         raise ValueError(f"Native extension is outside the checked environment: {native.__file__}")
+    slots = check_public_slots(ROOT / "src/rstimes", native)
     ffi = check_native(ROOT / "src/rstimes", native)
     (output / "native-signatures.json").write_text(json.dumps(ffi, indent=2) + "\n")
     print(f"Native signatures: {ffi['functions']} functions, {len(ffi['classes'])} exported classes, "
@@ -1036,7 +1227,7 @@ def main() -> None:
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
     command = [node, str(executable), "--pythonpath", sys.executable]
     result = {"checker": PYRIGHT_VERSION, "node": version, "python_version": args.python_version,
-              "native_ffi": ffi, "installed": _installed(command, output, env, args.python_version)}
+              "native_ffi": ffi, "public_slots": slots, "installed": _installed(command, output, env, args.python_version)}
     if args.full:
         if args.oracle_package is None:
             raise AssertionError("Full mode needs the existing frozen cyTimes oracle package directory")

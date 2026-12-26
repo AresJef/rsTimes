@@ -335,6 +335,97 @@ def check_pldt_docs(package: Path, stub: ast.Module, expected: dict[str, type | 
             missing.append(("pldt.pyi", name, "runtime summary"))
 
 
+def _raises_types(doc: str) -> set[str]:
+    """Parse NumPy-style exception headings and their indented descriptions."""
+    lines = doc.splitlines()
+    headers = [i for i, line in enumerate(lines) if line.strip().rstrip(":").lower() == "raises"]
+    if not headers:
+        return set()
+    start = headers[0]
+    if len(headers) != 1 or lines[start:start + 2] != ["Raises", "------"]:
+        raise ValueError("malformed Raises heading")
+    names = set()
+    index = start + 2
+    while index < len(lines):
+        if not lines[index].strip():
+            index += 1
+            continue
+        if index + 1 < len(lines) and re.fullmatch("-+", lines[index + 1]):
+            break
+        name = lines[index]
+        if not re.fullmatch(r"(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*", name) or name in names:
+            raise ValueError(f"invalid Raises entry {name!r}")
+        module, _, symbol = name.rpartition(".")
+        if not module:
+            module = "builtins" if hasattr(import_module("builtins"), symbol) else "rstimes.errors"
+        if module not in {"builtins", "rstimes", "rstimes.errors", "polars", "polars.exceptions"}:
+            raise ValueError(f"unknown Raises namespace {module}")
+        error = getattr(import_module(module), symbol, None)
+        if not isinstance(error, type) or not issubclass(error, BaseException):
+            raise ValueError(f"unknown Raises exception {name}")
+        names.add(name)
+        index += 1
+        if index == len(lines) or not lines[index].startswith("    ") or not lines[index].strip():
+            raise ValueError(f"missing Raises description for {name}")
+        while index < len(lines) and lines[index].startswith("    "):
+            index += 1
+    if not names:
+        raise ValueError("empty Raises section")
+    return names
+
+
+def _check_raises(path: Path, module: str, tree: ast.Module,
+                  missing: list[tuple[str, str, str]]) -> None:
+    """Check explicit Python failures and input contracts, including native methods."""
+    implementation = path.with_suffix(".py")
+    active = set()
+    date_exports = set()
+    if implementation.is_file():
+        source = ast.parse(implementation.read_text(encoding="utf-8"))
+        for name, node in public_definitions(source, module):
+            if isinstance(node, ast.ClassDef):
+                continue
+            for item in ast.walk(node):
+                if (isinstance(item, ast.Raise) and isinstance(item.exc, ast.Call)
+                        and ast.unparse(item.exc.func) != "_external_error"):
+                    active.add(name)
+                if isinstance(item, ast.Call) and isinstance(item.func, ast.Name) and item.func.id == "_object_export":
+                    active.add(name)
+                    if any(isinstance(arg, ast.Name) and arg.id in {"_OBJECT_DATE", "_OBJECT_DATETIME"}
+                           for arg in item.args):
+                        date_exports.add(name)
+    declared = set()
+    definitions = list(public_definitions(tree, module))
+    names = {name for name, _ in definitions}
+    for name, node in definitions:
+        try:
+            exceptions = _raises_types(ast.get_docstring(node) or "")
+        except ValueError as error:
+            missing.append((path.name, name, str(error)))
+            continue
+        if exceptions:
+            declared.add(name)
+        if name in date_exports and exceptions and "OverflowError" not in exceptions:
+            missing.append((path.name, name, "Raises must cover OverflowError at Python date export"))
+        if isinstance(node, ast.ClassDef) or path.suffix != ".pyi":
+            continue
+        owner, _, method = name.rpartition(".")
+        parameters = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
+        inputs = any(arg.arg not in {"self", "cls"} for arg in parameters)
+        # Namespace wrappers and post-__new__ initializers only bind their receiver.
+        constructor = method == "__init__" and not owner.startswith("_") and f"{owner}.__new__" not in names
+        validates_inputs = method in {
+            "__new__", "__setstate__", "__format__", "__add__", "__radd__", "__sub__", "__rsub__",
+            "__replace__", "__array__",
+        }
+        if inputs and (not method.startswith("_") or validates_inputs or constructor):
+            active.add(name)
+    # Overloads describe one entry. A positional projection can share its
+    # exception contract with the corresponding keyword declaration.
+    for name in sorted(active.intersection(names) - declared):
+        missing.append((path.name, name, "missing Raises"))
+
+
 def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) -> dict[str, object]:
     """Check declared public definitions and run examples using the installed package."""
     runner = doctest.DocTestRunner()
@@ -350,6 +441,7 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) 
         elif not path.is_file():
             raise ValueError(f"{path.name}: missing public stub")
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        _check_raises(path, module, tree, missing)
         definitions = [(name, path, node) for name, node in public_definitions(tree, module)]
         imported = import_module("rstimes" if module == "__init__" else f"rstimes.{module}")
         expected = runtime_definitions(module, imported)

@@ -11,4 +11,4 @@ def missing_second(value: _PldtRangeEndpoints) -> int:
         return 1000000
     if unit == "ns":
         return 1000000000
-    return assert_never(unit)
+    return assert_never(unit)  # expect-error reportArgumentType
