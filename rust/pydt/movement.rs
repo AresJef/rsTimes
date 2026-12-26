@@ -3,7 +3,7 @@
 use super::create::build_selected;
 use super::epoch::from_us;
 use super::fields::parts;
-use super::inputs::{FieldIndex, Integer};
+use super::inputs::Integer;
 use super::state::CLASS;
 use crate::date_transform::{self, FIELDS, QUARTER_MONTH, Role, WEEKDAY};
 use crate::epoch::offset_us;
@@ -59,6 +59,11 @@ pub(crate) fn delta_calendar_fields(
         return Ok(None);
     }
     if !(1..=9999).contains(&fields[0]) {
+        if super::is_exact(value) {
+            return Err(crate::error_context::overflow(
+                "result is outside years 1 through 9999",
+            ));
+        }
         return Ok(None);
     }
     let zone = borrowed_timezone(value);
@@ -132,8 +137,8 @@ pub(super) fn _pydt_shift<'py>(
     value: &Bound<'py, PyDateTime>,
     month_delta: Integer,
     day_delta: Integer,
-    month: Option<FieldIndex>,
-    day: Option<FieldIndex>,
+    month: Option<Integer>,
+    day: Option<Integer>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let month = optional_field(month, FIELDS[1])?;
     let day = optional_field(day, FIELDS[2])?;
@@ -178,7 +183,7 @@ fn shift_date<'py>(
 }
 
 /// Resolve an optional field once, before native calendar arithmetic.
-fn optional_field(value: Option<FieldIndex>, role: Role) -> PyResult<Option<i64>> {
+fn optional_field(value: Option<Integer>, role: Role) -> PyResult<Option<i64>> {
     let Some(value) = value else {
         return Ok(None);
     };
@@ -211,7 +216,8 @@ fn selector(value: Option<&Bound<'_, PyAny>>, weekday: bool) -> PyResult<Option<
                 .map_err(|error| crate::error_context::location(value.py(), error, "", name))?,
         )
     } else if crate::py_ffi::has_index(value) {
-        crate::numeric::index_i64(value)?
+        crate::numeric::index_i64(value)
+            .map_err(|error| crate::error_context::argument(value.py(), error, "", name, value))?
     } else {
         return Err(crate::error_context::argument(
             value.py(),
@@ -254,7 +260,7 @@ pub(super) fn _pydt_move<'py>(
     kind: MoveKind,
     offset: Integer,
     selection: Option<&Bound<'py, PyAny>>,
-    day: Option<FieldIndex>,
+    day: Option<Integer>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let offset = offset.0;
     let mut month = None;
@@ -271,7 +277,7 @@ pub(super) fn _pydt_move<'py>(
             let part = optional_field(
                 selection
                     .filter(|v| !v.is_none())
-                    .map(|v| v.extract::<FieldIndex>())
+                    .map(|v| super::slots::integer(v, "month"))
                     .transpose()?,
                 Role {
                     parameter: "month within quarter",
@@ -301,13 +307,13 @@ pub(super) fn _pydt_move<'py>(
 )]
 pub(super) fn _pydt_adjust<'py>(
     value: &Bound<'py, PyDateTime>,
-    year: Option<FieldIndex>,
-    month: Option<FieldIndex>,
-    day: Option<FieldIndex>,
-    hour: Option<FieldIndex>,
-    minute: Option<FieldIndex>,
-    second: Option<FieldIndex>,
-    microsecond: Option<FieldIndex>,
+    year: Option<Integer>,
+    month: Option<Integer>,
+    day: Option<Integer>,
+    hour: Option<Integer>,
+    minute: Option<Integer>,
+    second: Option<Integer>,
+    microsecond: Option<Integer>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let requested = [year, month, day, hour, minute, second, microsecond];
     if requested.iter().all(Option::is_none) {

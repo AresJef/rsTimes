@@ -16,15 +16,34 @@ use pyo3::types::PyDeltaAccess;
 use pyo3::types::{PyDate, PyDateTime, PyDelta};
 
 /// Add a checked duration to wall-clock fields before one local-time repair.
-fn duration_result<'py>(value: &Bound<'py, PyDateTime>, us: i128) -> PyResult<Bound<'py, PyAny>> {
-    if us == 0 {
+fn duration_result<'py>(
+    value: &Bound<'py, PyDateTime>,
+    months: i128,
+    us: i128,
+) -> PyResult<Bound<'py, PyAny>> {
+    if months == 0 && us == 0 {
         return Ok(value.clone().into_any());
     }
     let mut fields = parts(value);
     let clock =
         fields[3] * 3_600_000_000 + fields[4] * 60_000_000 + fields[5] * 1_000_000 + fields[6];
-    let total = i128::from(clock) + us;
-    let clock = if (0..86_400_000_000).contains(&total) {
+    let total = i128::from(clock)
+        .checked_add(us)
+        .ok_or_else(|| crate::error_context::overflow("calendar duration overflow"))?;
+    let clock = if months != 0 {
+        // Preserve wide day counts until they can cancel the calendar move.
+        // Delta's stored i64 days cannot represent every i64 week count.
+        let date = crate::calendar::move_date(
+            [fields[0], fields[1], fields[2]],
+            months,
+            total.div_euclid(86_400_000_000),
+            None,
+            None,
+        )
+        .map_err(crate::error_context::overflow)?;
+        fields[..3].copy_from_slice(&date);
+        total.rem_euclid(86_400_000_000) as i64
+    } else if (0..86_400_000_000).contains(&total) {
         total as i64
     } else {
         // Any valid date displacement is under 3652059 days, far inside i64
@@ -65,7 +84,7 @@ pub(crate) fn _pydt_timedelta<'py>(
     {
         us = nanos.div_euclid(1000);
     }
-    duration_result(value, if subtract { -us } else { us })
+    duration_result(value, 0, if subtract { -us } else { us })
 }
 
 /// Dispatch public Pydt arithmetic by real types in the existing native call.
@@ -131,7 +150,7 @@ pub(super) fn binary<'py>(
     _pydt_numpy(value, operand, subtract)
 }
 
-/// Normalize relative integers before sharing Delta's checked calendar algorithm.
+/// Normalize relative integers before applying the shared calendar move.
 #[expect(
     clippy::too_many_arguments,
     reason = "Mirrors the existing calendar-duration interface"
@@ -150,30 +169,19 @@ pub(super) fn _pydt_add<'py>(
     milliseconds: Integer,
     microseconds: Integer,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let sign = if subtract { -1_i64 } else { 1 };
-    // Each original input fits signed32. These scaled sums therefore fit i64,
-    // including the negation of i32::MIN. Normalize before calendar::apply,
-    // whose compact clock/month fields are not an arbitrary-duration interface.
-    let months = (years.0 * 12 + quarters.0 * 3 + months.0) * sign;
-    let clock = ((hours.0 * 60 + minutes.0) * 60 + seconds.0) * 1_000_000
-        + milliseconds.0 * 1000
-        + microseconds.0;
-    if months == 0 {
-        let total = i128::from(weeks.0 * 7 + days.0) * 86_400_000_000 + i128::from(clock);
-        return duration_result(value, total * i128::from(sign));
-    }
-    let clock = clock * sign;
-    let days = (weeks.0 * 7 + days.0) * sign + clock.div_euclid(86_400_000_000);
-    let clock = clock.rem_euclid(86_400_000_000);
-    let fields = crate::delta::value::DeltaValue::from_totals(
-        i128::from(months),
-        i128::from(days) * crate::delta::value::NS_PER_DAY + i128::from(clock) * 1000,
-        crate::delta::value::AbsoluteFields::EMPTY,
-    )
-    .map_err(|_| crate::error_context::overflow("calendar duration overflow"))?;
-    let (out, _) = crate::calendar::apply_datetime(&fields, parts(value), 1)
-        .map_err(crate::error_context::overflow)?;
-    result(value, out, true)
+    let sign = if subtract { -1_i128 } else { 1 };
+    // The largest term is i64 weeks scaled to microseconds (< 2^103).
+    // Widen before every scale and combine all terms before narrowing.
+    let months =
+        (i128::from(years.0) * 12 + i128::from(quarters.0) * 3 + i128::from(months.0)) * sign;
+    let days = i128::from(weeks.0) * 7 + i128::from(days.0);
+    let hours = days * 24 + i128::from(hours.0);
+    let minutes = hours * 60 + i128::from(minutes.0);
+    let seconds = minutes * 60 + i128::from(seconds.0);
+    let micros =
+        (seconds * 1_000_000 + i128::from(milliseconds.0) * 1000 + i128::from(microseconds.0))
+            * sign;
+    duration_result(value, months, micros)
 }
 
 /// Adapt NumPy operands through the same checked native decoder as Delta/Parser.
@@ -192,6 +200,7 @@ pub(crate) fn _pydt_numpy<'py>(
     if !date {
         return duration_result(
             value,
+            0,
             if subtract {
                 -i128::from(us)
             } else {
@@ -244,6 +253,40 @@ pub(super) fn _pydt_diff(
     inclusive: &Bound<'_, PyAny>,
 ) -> PyResult<i64> {
     let py = dtobj.py();
+    let unit_text =
+        crate::error_context::argument_text(super::slots::string(unit, "unit")?, "unit")?;
+    let bucket = Bucket::parse(unit_text)
+        .ok()
+        .filter(|_| Bucket::PYDT_SPELLINGS.contains(&unit_text))
+        .ok_or_else(|| {
+            crate::error_context::argument(
+                py,
+                crate::error_context::value_error(format!(
+                    "unit must be one of {}",
+                    Bucket::PYDT_SPELLINGS.join(", ")
+                )),
+                "",
+                "unit",
+                unit,
+            )
+        })?;
+    let absolute = crate::numeric::boolean(absolute)
+        .map_err(|error| crate::error_context::argument(py, error, "", "absolute", absolute))?;
+    let inclusive_text = crate::error_context::argument_text(
+        super::slots::string(inclusive, "inclusive")?,
+        "inclusive",
+    )?;
+    let adjustment = boundary_count::Inclusive::parse(inclusive_text)
+        .map_err(|error| {
+            crate::error_context::argument(
+                py,
+                crate::error_context::boundary_count_error(error),
+                "",
+                "inclusive",
+                inclusive,
+            )
+        })?
+        .adjustment();
     let parsed;
     let other = if super::is_exact(dtobj) || dtobj.is_exact_instance_of::<PyDateTime>() {
         dtobj
@@ -252,13 +295,7 @@ pub(super) fn _pydt_diff(
             .map_err(|err| crate::error_context::argument(py, err, "Pydt.diff", "dtobj", dtobj))?;
         parsed.bind(py)
     };
-    let absolute = crate::numeric::boolean(absolute).map_err(|err| {
-        crate::error_context::argument(py, err, "Pydt.diff", "absolute", absolute)
-    })?;
-    // Delay PyO3 argument extraction until both earlier public checks have run.
     let other = other.cast::<PyDateTime>()?;
-    let unit = super::slots::named(py, "unit", unit.extract::<&str>())?;
-    let inclusive = super::slots::named(py, "inclusive", inclusive.extract::<&str>())?;
     // A custom tzinfo can observe the type of its callback argument. Keep
     // the parser's builtin carrier for that case only.
     let carrier;
@@ -278,12 +315,6 @@ pub(super) fn _pydt_diff(
             "cannot mix naive and aware datetimes",
         ));
     }
-    let bucket = Bucket::parse(unit)
-        .ok()
-        .filter(|_| unit != "ns")
-        .ok_or_else(|| {
-            crate::error_context::value_error("unit must be Y, Q, M, W, D, h, m, min, s, ms or us")
-        })?;
     let plan = TickBucket::new(bucket, Unit::Microsecond);
     let count = |date: &Bound<'_, PyDateTime>, offset: Option<i64>| {
         if let (Bucket::Calendar(kind), None) = (bucket, offset) {
@@ -299,9 +330,6 @@ pub(super) fn _pydt_diff(
     };
     let left = count(value, off1)?;
     let right = count(other, off2)?;
-    let adjustment = boundary_count::Inclusive::parse(inclusive)
-        .map_err(crate::error_context::boundary_count_error)?
-        .adjustment();
     boundary_count::finish(left, right, absolute, adjustment)
         .map_err(crate::error_context::boundary_count_error)
 }

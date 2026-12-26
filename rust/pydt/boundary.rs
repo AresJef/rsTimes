@@ -316,7 +316,7 @@ fn regional_is_boundary(value: &Bound<'_, PyDateTime>, end: bool, kind: Period) 
 }
 
 pub(super) fn snap_unit<'a>(value: &'a Bound<'_, PyAny>) -> PyResult<&'a str> {
-    argument_text(value.cast::<PyString>()?, "unit")
+    argument_text(super::slots::string(value, "unit")?, "unit")
 }
 
 /// Choose a shared Snap boundary and allocate a single scalar datetime.
@@ -381,6 +381,12 @@ pub(super) fn _pydt_round<'py>(
     mode: RoundingMode,
 ) -> PyResult<Bound<'py, PyAny>> {
     let freq = argument_text(unit, "freq")?;
+    if !Period::PYDT_ROUND_SPELLINGS.contains(&freq) {
+        return Err(crate::error_context::value_error(format!(
+            "freq must be one of {}",
+            Period::PYDT_ROUND_SPELLINGS.join(", ")
+        )));
+    }
     // Read only the suffix that can change. Every parent clock field
     // contains an even number of child units, so ties need one field only.
     let us = || i64::from(value.get_microsecond());
@@ -397,8 +403,8 @@ pub(super) fn _pydt_round<'py>(
         Ok(Period::Tick(1_000_000)) => (1000, us() % 1000),
         Ok(Period::Tick(1 | 1000)) => return Ok(value.clone().into_any()),
         _ => {
-            return Err(crate::error_context::value_error(
-                "freq must be D, h, m, min, s, ms, us or ns",
+            return Err(crate::error_context::runtime(
+                "unsupported scalar rounding period",
             ));
         }
     };
