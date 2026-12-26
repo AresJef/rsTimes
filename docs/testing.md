@@ -81,7 +81,7 @@ done
 1. 双自由线程 ABI 三点无 GIL 与并发安全。
 2. 40 路原生矩阵、打包排除与优化启动拒收。
 3. 按[异常标准 Q6–Q7](decisions/exception-standard-20261226.md)核错误归属、阶段、位置与安全预览。
-4. Pyright 1.1.414 的 18 夹具、79 拒收点，`_native.pyi`、`pddt.pyi`、`pldt.pyi` 与公开 doctest。
+4. Pyright 1.1.414 的 18 夹具、85 拒收点，`_native.pyi`、`pddt.pyi`、`pldt.pyi` 与公开 doctest。
 5. cyTimes 3.1.0 冻结对照、4,588 条解析记录与 218 条 pandas 范围记录。
 6. 共享 Rust crate 禁 unsafe、Expr worker 禁接触 Python、C 字符串防内嵌 NUL。
 7. 固定单位、真纳秒、有效位、Arrow 跨语言、时区与 DST、复制和状态协议。
