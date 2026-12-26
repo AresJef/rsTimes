@@ -96,6 +96,17 @@ pub(super) fn call_datetime_fields<'py>(
     .map_err(crate::error_context::external)
 }
 
+#[cold]
+#[inline(never)]
+fn invalid_field(index: usize, field: i64) -> PyErr {
+    let role = FIELDS[index];
+    let (low, high) = role.bounds.unwrap_or((1, 9999));
+    crate::error_context::value_error(format!(
+        "{}={field} must be in {low}..{high}",
+        role.parameter
+    ))
+}
+
 /// Allocate calendar fields for the registered ordinary datetime subclass.
 /// Callers must verify the exact registered class before entering: arbitrary
 /// native subclasses require their own constructors to initialize their payload.
@@ -106,16 +117,13 @@ pub(super) fn allocate<'py>(
     fold: i32,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = class.py();
-    for (field, role) in fields.iter().zip(FIELDS) {
+    for (index, (&field, role)) in fields.iter().zip(FIELDS).enumerate() {
         let (low, high) = role.bounds.unwrap_or((1, 9999));
-        if !(low..=high).contains(field) {
-            return Err(crate::error_context::value_error(format!(
-                "{}={field} must be in {low}..{high}",
-                role.parameter
-            )));
+        if !(low..=high).contains(&field) {
+            return Err(invalid_field(index, field));
         }
     }
-    if fields[2] > crate::calendar::days_in_month(fields[0], fields[1]) {
+    if fields[2] > 28 && fields[2] > crate::calendar::days_in_month(fields[0], fields[1]) {
         return Err(crate::error_context::value_error(
             "day is out of range for month",
         ));

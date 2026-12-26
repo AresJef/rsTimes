@@ -163,15 +163,14 @@ pub(crate) fn relative_input(
     index: usize,
     fraction: &mut FixedFractions,
 ) -> PyResult<i64> {
-    use crate::numeric::MixedNumber;
+    use crate::numeric::FixedNumber;
     let ParamRole::Fixed(coefficient) = ROLES[index] else {
         return crate::numeric::scalar_int_i64(value).map_err(crate::error_context::param_error);
     };
-    match crate::numeric::scalar_number(value).map_err(crate::error_context::param_error)? {
-        MixedNumber::Int(number) => {
-            i64::try_from(number).map_err(|_| python_error(ValueError::Overflow))
-        }
-        MixedNumber::Float(number) => floating_input(number, coefficient, fraction),
+    match crate::numeric::fixed_number(value).map_err(crate::error_context::param_error)? {
+        FixedNumber::Int(number) => Ok(number),
+        FixedNumber::Overflow => Err(python_error(ValueError::Overflow)),
+        FixedNumber::Float(number) => floating_input(number, coefficient, fraction),
     }
 }
 

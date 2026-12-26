@@ -182,6 +182,44 @@ pub(crate) fn scalar_number(value: &Bound<'_, PyAny>) -> Result<MixedNumber, Par
     if let Ok(number) = value.cast_exact::<PyFloat>() {
         return Ok(MixedNumber::Float(number.value()));
     }
+    non_exact_number(value)
+}
+
+pub(crate) enum FixedNumber {
+    Int(i64),
+    Float(f64),
+    Overflow,
+}
+
+#[inline]
+pub(crate) fn fixed_number(value: &Bound<'_, PyAny>) -> Result<FixedNumber, ParamReject> {
+    if crate::py_ffi::exact_long(value) {
+        return match read_i64(value) {
+            Ok(number) => Ok(FixedNumber::Int(number)),
+            Err(ParamReject::Overflow) => wide_fixed_integer(value),
+            Err(error) => Err(error),
+        };
+    }
+    if let Ok(number) = value.cast_exact::<PyFloat>() {
+        return Ok(FixedNumber::Float(number.value()));
+    }
+    Ok(match non_exact_number(value)? {
+        MixedNumber::Int(number) => match i64::try_from(number) {
+            Ok(number) => FixedNumber::Int(number),
+            Err(_) => FixedNumber::Overflow,
+        },
+        MixedNumber::Float(number) => FixedNumber::Float(number),
+    })
+}
+
+// Only exact integers can reach this retry. Values outside i128 fail at
+// parameter conversion, while values outside i64 alone fail in normalization.
+#[cold]
+fn wide_fixed_integer(value: &Bound<'_, PyAny>) -> Result<FixedNumber, ParamReject> {
+    read_i128(value).map(|_| FixedNumber::Overflow)
+}
+
+fn non_exact_number(value: &Bound<'_, PyAny>) -> Result<MixedNumber, ParamReject> {
     check_numeric(value)?;
     if value.is_instance_of::<PyInt>() {
         return read_i128(value).map(MixedNumber::Int);

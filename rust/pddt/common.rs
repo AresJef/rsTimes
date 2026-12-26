@@ -174,7 +174,19 @@ impl Rows {
         })?;
         Ok(())
     }
+    #[inline]
     pub fn reserve_next(&mut self) -> PyResult<()> {
+        if self.values.len() < self.values.capacity()
+            && self.sources.len() < self.sources.capacity()
+        {
+            return Ok(());
+        }
+        self.grow_columns()
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn grow_columns(&mut self) -> PyResult<()> {
         reserve_next(&mut self.values)?;
         reserve_next(&mut self.sources)
     }

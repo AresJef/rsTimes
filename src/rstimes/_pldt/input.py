@@ -279,6 +279,10 @@ def _check_config(cfg):
         raise _own_error(TypeError("must be Configs or None"), "cfg", cfg)
 
 
+def _boolean_error(parameter, value):
+    return _own_error(TypeError("must be a boolean"), parameter, value)
+
+
 def _text_expression(source, *, unit=None, tz=None, default=None, yearfirst: _Boolean | None=None,
                      dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg=None,
                      ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise", fmt=_NO_FORMAT):
@@ -288,12 +292,14 @@ def _text_expression(source, *, unit=None, tz=None, default=None, yearfirst: _Bo
         _check_policy(ambiguous, nonexistent)
         _check_config(cfg)
         if fmt is _NO_FORMAT:
-            for parameter, value in (("isoformat", isoformat), ("strict", strict),
-                                     ("yearfirst", yearfirst), ("dayfirst", dayfirst)):
-                if value is None and parameter in ("yearfirst", "dayfirst"):
-                    continue
-                if type(value) is not bool and type(value) is not np.bool_:
-                    raise _own_error(TypeError("must be a boolean"), parameter, value)
+            if type(isoformat) is not bool and type(isoformat) is not np.bool_:
+                raise _boolean_error("isoformat", isoformat)
+            if type(strict) is not bool and type(strict) is not np.bool_:
+                raise _boolean_error("strict", strict)
+            if yearfirst is not None and type(yearfirst) is not bool and type(yearfirst) is not np.bool_:
+                raise _boolean_error("yearfirst", yearfirst)
+            if dayfirst is not None and type(dayfirst) is not bool and type(dayfirst) is not np.bool_:
+                raise _boolean_error("dayfirst", dayfirst)
         elif not is_text(fmt):
             raise _own_error(TypeError("must be a strptime format string"), "fmt", fmt)
         target = _prepare_zone(tz)

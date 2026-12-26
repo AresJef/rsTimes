@@ -23,11 +23,14 @@ def _compile(fmt):
 
 def prepare_format(fmt):
     """Cache structure only; actual Configs and locale data are not frozen here."""
-    if not is_text(fmt):
-        raise _own_error(TypeError("must be a strptime format string"), "fmt", fmt)
-    cacheable = str.__len__(fmt) <= _MAX_CACHED_FORMAT_LEN
-    if cacheable and type(fmt) is not str:
-        fmt = str.__str__(fmt)
+    if type(fmt) is str:
+        cacheable = len(fmt) <= _MAX_CACHED_FORMAT_LEN
+    else:
+        if not is_text(fmt):
+            raise _own_error(TypeError("must be a strptime format string"), "fmt", fmt)
+        cacheable = str.__len__(fmt) <= _MAX_CACHED_FORMAT_LEN
+        if cacheable:
+            fmt = str.__str__(fmt)
     compiled = _compile(fmt) if cacheable else _compile.__wrapped__(fmt)
     if not compiled.needs_locale:
         return compiled
