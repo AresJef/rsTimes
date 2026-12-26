@@ -61,9 +61,14 @@ pub(crate) fn native_error(error: ParseError) -> PyErr {
         }
         ParseError::Overflow(message) => crate::error_context::overflow(message),
         ParseError::Assertion(message) => crate::error_context::runtime(message),
-        ParseError::UnknownRegion(key) => Python::attach(|py| {
-            let word = text::unicode(py, &key);
-            match word.and_then(|word| crate::error_context::preview(&word)) {
+        ParseError::UnknownRegion { prefix, length } => Python::attach(|py| {
+            let preview = text::unicode(py, &prefix).and_then(|word| {
+                py.import("rstimes.errors")?
+                    .getattr("_preview")?
+                    .call1((word, length))?
+                    .extract::<String>()
+            });
+            match preview {
                 Ok(key) => crate::error_context::domain(
                     py,
                     "ParseError",

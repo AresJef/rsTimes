@@ -13,19 +13,30 @@ pub fn missing_text(value: &str) -> bool {
 }
 use std::fmt::Write as _;
 
-/// Decode the accepted ISO output precision names.
-pub fn iso_precision(timespec: &str) -> Option<u8> {
-    Some(match timespec {
-        "auto" => 0,
-        "hours" | "h" => 1,
-        "minutes" | "m" | "min" => 2,
-        "seconds" | "s" => 3,
-        "milliseconds" | "ms" => 4,
-        "microseconds" | "us" => 5,
-        "nanoseconds" | "ns" => 6,
-        _ => return None,
-    })
+macro_rules! iso_precisions {
+    ($($precision:literal => $($name:literal)|+),+ $(,)?) => {
+        /// Accepted timespec spellings for ISO output.
+        pub const TIMESPEC_SPELLINGS: &[&str] = &[$($($name,)+)+];
+
+        /// Decode the accepted ISO output precision names.
+        pub fn iso_precision(timespec: &str) -> Option<u8> {
+            match timespec {
+                $($($name)|+ => Some($precision),)+
+                _ => None,
+            }
+        }
+    }
 }
+
+iso_precisions!(
+    0 => "auto",
+    1 => "hours" | "h",
+    2 => "minutes" | "m" | "min",
+    3 => "seconds" | "s",
+    4 => "milliseconds" | "ms",
+    5 => "microseconds" | "us",
+    6 => "nanoseconds" | "ns",
+);
 
 /// Exact integer ratio, rounded once to binary64, retaining the reference algorithm.
 /// Source ticks plus a legal offset fit 95 bits; the scaled significand fits u128.

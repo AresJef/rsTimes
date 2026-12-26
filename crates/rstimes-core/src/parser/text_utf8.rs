@@ -360,6 +360,10 @@ pub struct Tokens {
 }
 
 impl Tokens {
+    pub(super) fn fits_inline(&self, len: usize) -> bool {
+        len <= self.small.points.len()
+    }
+
     /// Report whether tokenization produced no tokens.
     pub fn is_empty(&self) -> bool {
         self.count == 0
@@ -468,7 +472,7 @@ pub fn tokenize_into(input: &impl CharacterRead, mut pos: usize, tokens: &mut To
         tokens.wide = false;
         return;
     }
-    let wide = len > tokens.small.points.len();
+    let wide = !tokens.fits_inline(len);
     let points = if wide {
         tokens
             .arena

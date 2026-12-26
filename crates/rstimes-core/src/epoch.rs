@@ -13,17 +13,19 @@ pub enum Unit {
     /// Whole nanoseconds.
     Nanosecond,
 }
+options!(
+    Unit,
+    CoreError, CoreError::value("unit must be 's', 'ms', 'us' or 'ns'"),
+    "s" => Self::Second,
+    "ms" => Self::Millisecond,
+    "us" => Self::Microsecond,
+    "ns" => Self::Nanosecond,
+);
+
 impl Unit {
-    /// Validate a public unit name before processing any input.
-    pub fn parse(value: &str) -> Result<Self, CoreError> {
-        match value {
-            "s" => Ok(Self::Second),
-            "ms" => Ok(Self::Millisecond),
-            "us" => Ok(Self::Microsecond),
-            "ns" => Ok(Self::Nanosecond),
-            _ => Err(CoreError::value("unit must be 's', 'ms', 'us' or 'ns'")),
-        }
-    }
+    /// Polars has no whole-second storage resolution.
+    pub const POLARS_SPELLINGS: &'static [&'static str] = Self::SPELLINGS.split_at(1).1;
+
     /// Exact denominator for seconds measured in this resolution.
     pub fn ticks_per_second(self) -> u64 {
         (1_000_000_000 / self.nanos()) as u64
@@ -72,10 +74,10 @@ impl Unit {
     #[inline]
     pub fn name(self) -> &'static str {
         match self {
-            Self::Second => "s",
-            Self::Millisecond => "ms",
-            Self::Microsecond => "us",
-            Self::Nanosecond => "ns",
+            Self::Second => Self::SPELLINGS[0],
+            Self::Millisecond => Self::SPELLINGS[1],
+            Self::Microsecond => Self::SPELLINGS[2],
+            Self::Nanosecond => Self::SPELLINGS[3],
         }
     }
 }

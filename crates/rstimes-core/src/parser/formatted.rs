@@ -440,6 +440,33 @@ fn compile(
     Ok(())
 }
 
+fn validate_directives(steps: &[Step]) -> Result<(), CoreError> {
+    let (mut iso_year, mut iso_week, mut day_of_year, mut weekday) = (false, false, false, false);
+    for step in steps {
+        if let Step::Field { code, .. } = step {
+            match code {
+                'G' => iso_year = true,
+                'V' => iso_week = true,
+                'j' => day_of_year = true,
+                'a' | 'A' | 'u' | 'w' => weekday = true,
+                _ => {}
+            }
+        }
+    }
+    if iso_year && day_of_year {
+        return Err(CoreError::value(
+            "%G is incompatible with %j; use an ISO week and weekday",
+        ));
+    }
+    if iso_year && (!iso_week || !weekday) {
+        return Err(CoreError::value("%G requires %V and a weekday directive"));
+    }
+    if iso_week && !iso_year {
+        return Err(CoreError::value("%V requires %G and a weekday directive"));
+    }
+    Ok(())
+}
+
 impl Format {
     /// Compile the directive program and cache numeric widths for the selected Unicode version.
     pub fn compile(
@@ -475,6 +502,9 @@ impl Format {
             .steps
             .iter()
             .any(|step| matches!(step, Step::Composite(_)));
+        if !plan.locale {
+            validate_directives(&plan.steps)?;
+        }
         Ok(plan.finish())
     }
 
@@ -570,6 +600,9 @@ impl Format {
         }
         if locale != self.plan.locale || self.plan.label.iter().any(|&point| point > 0x10ffff) {
             return Err(CoreError::value("invalid strptime format metadata"));
+        }
+        if !locale {
+            validate_directives(&self.plan.steps)?;
         }
         Ok(())
     }
@@ -667,7 +700,7 @@ impl<'a> FormatReader<'a> {
 }
 
 fn no_word<R>(_: &Step, _: &mut usize, _: &mut State<R>) -> Result<(), FormatError> {
-    Err(FormatError::Mismatch)
+    Err(mismatch())
 }
 
 fn system_word(format: &Format, code: char, input: &[u32]) -> Option<(i32, usize)> {
@@ -702,17 +735,21 @@ fn system_word(format: &Format, code: char, input: &[u32]) -> Option<(i32, usize
 /// Parsing errors carry only native data until their Python or Polars exit.
 #[derive(Debug)]
 pub enum FormatError {
-    /// Input does not match the compiled directive program.
-    Mismatch,
-    /// A matched field has an invalid value.
-    Value(String),
+    /// Incompatible directives in a format.
+    Format(String),
+    /// Input does not match the program or contains invalid fields.
+    Parse(String),
     /// A calendar field exceeds the signed integer range.
     Overflow(String),
     /// The compiled program cannot be executed.
     Runtime(String),
 }
-fn value_error(value: impl Into<String>) -> FormatError {
-    FormatError::Value(value.into())
+#[cold]
+fn mismatch() -> FormatError {
+    FormatError::Parse("expected a matching strptime field or literal".into())
+}
+fn parse_error(value: impl Into<String>) -> FormatError {
+    FormatError::Parse(value.into())
 }
 fn overflow(value: impl Into<String>) -> FormatError {
     FormatError::Overflow(value.into())
@@ -852,7 +889,7 @@ fn read_number(
     }
     let min = minimum(code);
     if length < min {
-        return Err(FormatError::Mismatch);
+        return Err(mismatch());
     }
     if code == 'f' {
         *pos += length;
@@ -881,7 +918,7 @@ fn read_number(
         value /= 10;
         length -= 1;
     }
-    Err(FormatError::Mismatch)
+    Err(mismatch())
 }
 
 struct State<R> {
@@ -930,27 +967,23 @@ fn finished<R>(mut state: State<R>) -> Result<NativeOutput<R>, FormatError> {
     let year = state.year.unwrap_or(1900);
     let mut ymd = [year, state.month.unwrap_or(1), state.day.unwrap_or(1)];
     let ordinal = if let Some(iso) = state.iso_year {
-        if state.doy.is_some() {
-            return Err(value_error(
-                "%G is incompatible with %j; use an ISO week and weekday",
+        let (Some(week), Some(weekday)) = (state.iso_week, state.weekday) else {
+            return Err(FormatError::Format(
+                "%G requires %V and a weekday directive".into(),
             ));
-        }
-        let week = state
-            .iso_week
-            .ok_or_else(|| value_error("%G requires %V and a weekday directive"))?;
-        let weekday = state
-            .weekday
-            .ok_or_else(|| value_error("%G requires %V and a weekday directive"))?;
+        };
         let (jan1, last) = crate::calendar::iso_year_start(iso).map_err(overflow)?;
         if week > last {
-            return Err(value_error("invalid ISO week for this year"));
+            return Err(parse_error("invalid ISO week for this year"));
         }
         Some(
             crate::calendar::iso_ordinal_from_year_start(jan1, week, weekday + 1)
                 .map_err(overflow)?,
         )
     } else if state.iso_week.is_some() {
-        return Err(value_error("%V requires %G and a weekday directive"));
+        return Err(FormatError::Format(
+            "%V requires %G and a weekday directive".into(),
+        ));
     } else if let Some(day) = state.doy {
         Some(
             crate::calendar::checked_ordinal(year, 1, 1)
@@ -986,13 +1019,13 @@ fn finished<R>(mut state: State<R>) -> Result<NativeOutput<R>, FormatError> {
     if !(1..=12).contains(&ymd[1])
         || !(1..=crate::calendar::days_in_month(ymd[0], ymd[1])).contains(&ymd[2])
     {
-        return Err(value_error("day is out of range for month"));
+        return Err(parse_error("day is out of range for month"));
     }
     if state.hour12 {
         state.hour = state.hour % 12 + if state.ampm == Some(1) { 12 } else { 0 };
     }
     if state.second > 59 {
-        return Err(value_error("second must be in 0..59"));
+        return Err(parse_error("second must be in 0..59"));
     }
     Ok(NativeOutput {
         fields: [
@@ -1049,7 +1082,7 @@ fn read<T: Copy + Into<u32>, R>(
             Step::Literal(range) => {
                 for &expected in &format.plan.literals[range.clone()] {
                     if get(pos) != Some(expected) {
-                        return Err(FormatError::Mismatch);
+                        return Err(mismatch());
                     }
                     pos += 1;
                 }
@@ -1060,12 +1093,11 @@ fn read<T: Copy + Into<u32>, R>(
                     pos += 1;
                 }
                 if begin == pos {
-                    return Err(FormatError::Mismatch);
+                    return Err(mismatch());
                 }
             }
             Step::Field { code: 'z', .. } => {
-                state.numeric_offset =
-                    Some(offset(get, &mut pos, unicode).map_err(|_| FormatError::Mismatch)?);
+                state.numeric_offset = Some(offset(get, &mut pos, unicode)?);
             }
             Step::Field { code, tail, .. } if numeric(*code) => {
                 if matches!(code, 'e' | 'k' | 'l') && get(pos) == Some(32) {
@@ -1125,7 +1157,7 @@ fn read<T: Copy + Into<u32>, R>(
                 break;
             }
         }
-        return Err(value_error(format!("unconverted data remains: {rest}")));
+        return Err(parse_error(format!("unconverted data remains: {rest}")));
     }
     finished(state)
 }
@@ -1148,7 +1180,7 @@ fn read_special<R: FormattedRules>(
                 directive(*code)
             )));
         }
-        _ => return Err(FormatError::Mismatch),
+        _ => return Err(mismatch()),
     };
     let rule = match code {
         'b' | 'B' => Some(Rule::Month),
@@ -1163,7 +1195,7 @@ fn read_special<R: FormattedRules>(
         } else {
             rules.word(rule, text)
         }
-        .ok_or(FormatError::Mismatch)?;
+        .ok_or_else(mismatch)?;
         *pos += count;
         match rule {
             Rule::Month => state.month = Some(i64::from(value)),
@@ -1175,7 +1207,7 @@ fn read_special<R: FormattedRules>(
         let text = &input[*pos..];
         if let Some((registered, count)) = rules.region(text) {
             if !R::available(&registered) {
-                return Err(value_error(
+                return Err(parse_error(
                     "registered %Z region is unavailable; restore its timezone data",
                 ));
             }
@@ -1188,7 +1220,7 @@ fn read_special<R: FormattedRules>(
             state.zone = Some(FormattedZone::Offset(i64::from(seconds) * 1_000_000));
             *pos += count;
         } else {
-            return Err(value_error(
+            return Err(parse_error(
                 "%Z name is unknown; register it with Configs.add_tzone/add_tzoffset, or use %z for a numeric offset",
             ));
         }
@@ -1208,13 +1240,13 @@ fn offset(
     let negative = match get(*pos) {
         Some(45) => true,
         Some(43) => false,
-        _ => return Err(FormatError::Mismatch),
+        _ => return Err(mismatch()),
     };
     *pos += 1;
     let digit = |i| unicode.decimal(get(i)?);
     let pair = |position: &mut usize| -> Result<i64, FormatError> {
-        let a = digit(*position).ok_or(FormatError::Mismatch)?;
-        let b = digit(*position + 1).ok_or(FormatError::Mismatch)?;
+        let a = digit(*position).ok_or_else(mismatch)?;
+        let b = digit(*position + 1).ok_or_else(mismatch)?;
         *position += 2;
         Ok(a * 10 + b)
     };
@@ -1241,12 +1273,12 @@ fn offset(
             *pos += 1;
         }
         if *pos == start {
-            return Err(value_error("empty %z fraction"));
+            return Err(parse_error("empty %z fraction"));
         }
         us *= 10_i64.pow((6 - (*pos - start)) as u32);
     }
     if h > 23 || m > 59 || s > 59 {
-        return Err(value_error("%z offset outside one day"));
+        return Err(parse_error("%z offset outside one day"));
     }
     let value = ((h * 60 + m) * 60 + s) * 1_000_000 + us;
     Ok(if negative { -value } else { value })
@@ -1261,6 +1293,61 @@ mod native_tests {
 
     fn format(text: &str) -> Format {
         Format::compile(text.chars().map(u32::from).collect(), None, UNICODE).unwrap()
+    }
+
+    #[test]
+    fn iso_directives_are_checked_after_expansion_and_on_decode() {
+        for label in ["%G", "%V %u", "%G %V", "%G %V %j %a"] {
+            assert!(matches!(
+                Format::compile(label.chars().map(u32::from).collect(), None, UNICODE),
+                Err(CoreError::Value(_))
+            ));
+        }
+        let label = "%G %V %c";
+        assert!(format(label).needs_locale());
+        let templates = HashMap::from([("c".to_owned(), "%a %b %e %H:%M:%S %Y".to_owned())]);
+        let expanded = Format::compile(
+            label.chars().map(u32::from).collect(),
+            Some(&templates),
+            UNICODE,
+        )
+        .unwrap();
+        assert!(!expanded.needs_locale());
+        expanded.validate().unwrap();
+
+        // Independent RSTF v1 program with a single %G and no locale words.
+        let bytes = b"RSTF\x01\x00\x02\0\0\0%\0\0\0G\0\0\0\x01\0\0\0\x02G\0\0\0\0\0\0\0\0\0";
+        assert!(
+            matches!(Format::decode(bytes, UNICODE), Err(CoreError::Value(message)) if message.contains("%G requires %V"))
+        );
+    }
+
+    #[test]
+    fn formatted_failures_preserve_their_stage() {
+        let rules = NativeRules::library();
+        let read = |label, text: &str| {
+            read_native(
+                &format(label),
+                &rules,
+                &text.chars().map(u32::from).collect::<Vec<_>>(),
+                UNICODE,
+            )
+        };
+        assert!(matches!(
+            read("%G-W%V-%u", "2021-W53-1"),
+            Err(FormatError::Parse(_))
+        ));
+        assert!(matches!(read("%Y", "wrong"), Err(FormatError::Parse(_))));
+        assert!(matches!(
+            read("%Y", "999999999999999999999"),
+            Err(FormatError::Overflow(_))
+        ));
+        assert!(matches!(read("%c", ""), Err(FormatError::Runtime(_))));
+        let state = State::<()> {
+            iso_year: Some(2024),
+            ..Default::default()
+        };
+        assert!(matches!(finished(state), Err(FormatError::Format(_))));
     }
 
     #[test]
@@ -1607,7 +1694,7 @@ mod native_tests {
         ] {
             let result = reader.read(&rules, &format!("2024{tail}"), &mut Vec::new());
             assert!(
-                matches!(result, Err(FormatError::Value(message)) if message == format!("unconverted data remains: {expected}"))
+                matches!(result, Err(FormatError::Parse(message)) if message == format!("unconverted data remains: {expected}"))
             );
         }
     }

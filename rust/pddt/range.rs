@@ -477,11 +477,11 @@ fn prepare_endpoints<'py>(
             }
         };
         let (coordinate, known_instant) = crate::range_generate::endpoint(
-            wall,
-            utc,
+            (wall, utc),
             normalize,
             calendar,
             requested,
+            crate::error_context::range_generate_error,
             |wall| {
                 if let Some(offset) = selected_fixed {
                     wall.checked_sub(i128::from(offset) * 1000)

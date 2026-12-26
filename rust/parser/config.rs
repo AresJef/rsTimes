@@ -43,6 +43,10 @@ impl super::core::Recognition for NativeView<'_> {
     fn has_regions(&self) -> bool {
         self.zones.is_some()
     }
+    fn may_match_region_shape(&self, length: usize, first: u32) -> bool {
+        self.zones
+            .is_some_and(|zones| zones.may_match_region_shape(length, first))
+    }
     fn may_match_region(&self, token: &[u32]) -> bool {
         NativeView::may_match_region(self, token)
     }

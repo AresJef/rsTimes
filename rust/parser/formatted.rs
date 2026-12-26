@@ -154,7 +154,7 @@ fn format_error(
     preview: impl FnOnce() -> PyResult<String>,
 ) -> PyErr {
     match error {
-        FormatError::Mismatch => {
+        FormatError::Parse(message) => {
             let description = || -> PyResult<String> {
                 let value = preview()?;
                 let label = format.native.label();
@@ -167,11 +167,16 @@ fn format_error(
                         crate::parser::text::unicode(py, points)?.as_any(),
                     )?,
                 };
-                Ok(format!("time data {value} does not match format {label}"))
+                Ok(format!(
+                    "time data {value} does not match format {label}: {message}"
+                ))
             };
-            description().map_or_else(|error| error, crate::error_context::value_error)
+            description().map_or_else(
+                |error| error,
+                |message| crate::error_context::domain(py, "ParseError", message),
+            )
         }
-        FormatError::Value(message) => crate::error_context::value_error(message),
+        FormatError::Format(message) => crate::error_context::value_error(message),
         FormatError::Overflow(message) => crate::error_context::overflow(message),
         FormatError::Runtime(message) => crate::error_context::runtime(message),
     }

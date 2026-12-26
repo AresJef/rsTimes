@@ -14,33 +14,17 @@ pub fn group(text: &str) -> Option<usize> {
     } else {
         let code = text.split(['.', '@']).next().unwrap_or("");
         let mut inline = [0u8; 32];
-        let owned;
-        let key = if code
-            .bytes()
-            .any(|byte| byte == b'_' || byte.is_ascii_uppercase())
-        {
-            // ASCII normalization cannot change the length or any UTF8
-            // multibyte codepoint. Compare bytes directly: str ordering is
-            // the same byte ordering. Long identifiers remain complete.
-            let normalize = |byte: u8| {
-                if byte == b'_' {
-                    b'-'
-                } else {
-                    byte.to_ascii_lowercase()
-                }
-            };
-            if code.len() <= inline.len() {
-                for (slot, byte) in inline.iter_mut().zip(code.bytes().map(normalize)) {
-                    *slot = byte;
-                }
-                &inline[..code.len()]
+        if code.len() > inline.len() {
+            return None;
+        }
+        for (slot, byte) in inline.iter_mut().zip(code.bytes()) {
+            *slot = if byte == b'_' {
+                b'-'
             } else {
-                owned = code.bytes().map(normalize).collect::<Vec<_>>();
-                owned.as_slice()
-            }
-        } else {
-            code.as_bytes()
-        };
+                byte.to_ascii_lowercase()
+            };
+        }
+        let key = &inline[..code.len()];
         data::LOCALES
             .binary_search_by(|entry| entry.0.as_bytes().cmp(key))
             .ok()
@@ -59,4 +43,11 @@ pub fn native_name(group: usize, position: usize) -> Option<&'static str> {
         .get(group)
         .and_then(|names| names.get(position))
         .copied()
+}
+
+#[test]
+fn locale_length_limit_covers_every_compiled_identifier() {
+    assert!(data::LOCALES.iter().all(|(name, _)| name.len() <= 32));
+    assert_eq!(group(&"A".repeat(33)), None);
+    assert_eq!(group("en_US.UTF-8"), Some(ENGLISH));
 }

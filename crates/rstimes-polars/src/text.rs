@@ -205,11 +205,8 @@ fn parse_error(error: crate::parser::fields::ParseError) -> Failure {
 /// Map a native formatted-parse error to a batch failure.
 pub fn format_error(error: FormatError) -> Failure {
     match error {
-        FormatError::Mismatch => Failure::new(
-            Kind::Parse,
-            "text does not match the supplied strptime format",
-        ),
-        FormatError::Value(message) => Failure::new(Kind::Value, message),
+        FormatError::Parse(message) => Failure::new(Kind::Parse, message),
+        FormatError::Format(message) => Failure::new(Kind::Value, message),
         FormatError::Overflow(message) => Failure::new(Kind::Capacity, message),
         FormatError::Runtime(message) => Failure::new(Kind::Runtime, message),
     }

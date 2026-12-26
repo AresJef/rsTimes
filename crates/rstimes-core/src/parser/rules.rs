@@ -418,20 +418,25 @@ impl RegionSummary {
 
     /// Reject only impossible exact matches.
     pub fn may_match_region(&self, token: &[u32]) -> bool {
-        token.len() >= self.min_len
-            && token.len() <= self.max_len
-            && token.first().is_some_and(|&first| {
-                if first < 128 {
-                    self.first_ascii_mask & (1u128 << first) != 0
-                } else {
-                    self.has_non_ascii_first
-                }
-            })
+        token
+            .first()
+            .is_some_and(|&first| self.may_match_region_shape(token.len(), first))
+    }
+
+    /// Check a borrowed candidate before expanding it into a full key.
+    pub fn may_match_region_shape(&self, length: usize, first: u32) -> bool {
+        (self.min_len..=self.max_len).contains(&length)
+            && if first < 128 {
+                self.first_ascii_mask & (1u128 << first) != 0
+            } else {
+                self.has_non_ascii_first
+            }
     }
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 /// Region availability and offset captured without retaining a Python object.
+#[serde(deny_unknown_fields)]
 pub struct NativeRegion {
     /// Canonical timezone key.
     pub key: String,
@@ -461,6 +466,7 @@ struct Snapshot {
 /// Official plugin kwargs contain values, never interpreter addresses or Python
 /// objects. This representation is rebuilt once per invocation, never per row.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NativeRulesData {
     /// Version of the snapshot protocol.
     pub version: u8,
@@ -654,6 +660,11 @@ impl super::core::Recognition for NativeRules {
             .as_ref()
             .is_some_and(|snapshot| !snapshot.regions.is_empty())
     }
+    fn may_match_region_shape(&self, length: usize, first: u32) -> bool {
+        self.snapshot
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.summary.may_match_region_shape(length, first))
+    }
     fn may_match_region(&self, token: &[u32]) -> bool {
         NativeRules::may_match_region(self, token)
     }
@@ -763,6 +774,9 @@ impl super::core::Recognition for &NativeRules {
     }
     fn has_regions(&self) -> bool {
         NativeRules::has_regions(self)
+    }
+    fn may_match_region_shape(&self, length: usize, first: u32) -> bool {
+        NativeRules::may_match_region_shape(self, length, first)
     }
     fn may_match_region(&self, token: &[u32]) -> bool {
         NativeRules::may_match_region(self, token)

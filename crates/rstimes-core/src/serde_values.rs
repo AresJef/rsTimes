@@ -3,11 +3,11 @@
 /// Transport signed128 through two signed64 limbs, without decimal conversion.
 pub mod signed_128 {
     use serde::{Deserialize, Serialize};
-    /// Serialize a signed-wide coordinate using the existing decimal string representation.
+    /// Serialize a signed-wide coordinate as signed (high, low) 64-bit words.
     pub fn serialize<S: serde::Serializer>(value: &i128, serializer: S) -> Result<S::Ok, S::Error> {
         ((*value >> 64) as i64, *value as i64).serialize(serializer)
     }
-    /// Read a decimal string as an exact signed-wide coordinate.
+    /// Read signed (high, low) 64-bit words as an exact signed-wide coordinate.
     pub fn deserialize<'de, D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<i128, D::Error> {

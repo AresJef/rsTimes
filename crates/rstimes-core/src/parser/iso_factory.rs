@@ -164,10 +164,28 @@ pub fn read_native_with(
     let mut run = 0;
     let year = digits(input, &mut run, 4)?;
     if !wide_year {
-        if year == 0 {
-            return Err(invalid());
+        // A valid compact date (including a digit separator) takes precedence.
+        match read_date(input, run, year) {
+            Ok(parsed) => {
+                let ordinal = parsed.nanos.div_euclid(86_400_000_000_000) + 719_163;
+                if year == 0 || !(1..=3_652_059).contains(&ordinal) {
+                    return Err(Error::Overflow("ISO date outside years 1 through 9999"));
+                }
+                return Ok(parsed);
+            }
+            Err(Error::Invalid) if digit(input.get(run)) => {
+                while digit(input.get(run)) {
+                    run += 1;
+                }
+                if input.get(run) != 45 {
+                    return Err(invalid());
+                }
+                // Validate even unbounded year strings before reporting capacity.
+                read_date(input, run, cycle_year(input, run))?;
+                return Err(Error::Overflow("ISO year outside years 1 through 9999"));
+            }
+            Err(error) => return Err(error),
         }
-        return read_date(input, run, year);
     }
     if !digit(input.get(run)) {
         return read_date(input, run, year);
@@ -196,18 +214,17 @@ fn wide_overflow(
     width: usize,
     error: Error,
 ) -> Result<NativeParsed, Error> {
-    let Ok(short) = read_width(input, 4) else {
-        return Err(error);
-    };
-    // A Gregorian 400-year cycle preserves valid calendar fields and week
-    // dates. Validate the wide suffix without narrowing the oversized year.
-    let equivalent_year = (0..width).fold(0_i64, |year, i| {
-        (year * 10 + i64::from(input.get(i) - 48)) % 400
-    });
-    match read_date(input, width, equivalent_year).and_then(column_date) {
-        Err(Error::Invalid) => Ok(short),
+    match read_date(input, width, cycle_year(input, width)).and_then(column_date) {
+        Err(Error::Invalid) => read_width(input, 4),
         _ => Err(error),
     }
+}
+
+// The Gregorian 400-year cycle preserves leap dates and ISO week counts.
+fn cycle_year(input: &impl CharacterRead, width: usize) -> i64 {
+    (0..width).fold(0_i64, |year, i| {
+        (year * 10 + i64::from(input.get(i) - 48)) % 400
+    })
 }
 
 fn read_width(input: &impl CharacterRead, width: usize) -> Result<NativeParsed, Error> {
@@ -397,6 +414,41 @@ mod native_tests {
             Default::default(),
         ))
     }
+    #[test]
+    fn narrow_capacity_follows_complete_iso_validation() {
+        use crate::parser::text::{ByteView, CodepointSlice};
+        let narrow =
+            |text: &str| read_native_with(&ByteView(text.as_bytes(), Default::default()), false);
+        for text in [
+            "0000-02-30",
+            "0000-01-01T25:00",
+            "10000-02-30",
+            "10000-01-01T00:00+24:00",
+            "99999999999999999999999-01-01T25",
+        ] {
+            assert!(matches!(narrow(text), Err(Error::Invalid)), "{text}");
+        }
+        for text in [
+            "0000-01-01",
+            "10000-01-01",
+            "9999-12-31T24:00",
+            "10000-02-29",
+            "99999999999999999999999-01-01",
+        ] {
+            assert!(matches!(narrow(text), Err(Error::Overflow(_))), "{text}");
+        }
+        assert_eq!(
+            narrow("20000229-023024").unwrap().nanos,
+            951_791_424_000_000_000
+        );
+        assert!(narrow("0001-01-01").is_ok());
+        assert!(narrow("9999-12-31T23:59:59").is_ok());
+        let mut points: Vec<_> = "2024-02-29T12:00".chars().map(u32::from).collect();
+        points[10] = 0xd800;
+        let parsed = read_native_with(&CodepointSlice(&points, Default::default()), false).unwrap();
+        assert_eq!(parsed.nanos, 1_709_208_000_000_000_000);
+    }
+
     #[test]
     fn invalid_wide_clock_does_not_mask_compact_time_or_offset() {
         let clock = read_native("20000229-023024").unwrap();

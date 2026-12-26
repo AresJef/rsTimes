@@ -12,6 +12,10 @@ pub trait Recognition: RuleLookup {
     fn flags(&self) -> (bool, bool);
     /// Report whether a regional token lookup can succeed.
     fn has_regions(&self) -> bool;
+    /// Check the shape of a long candidate before materializing its code points.
+    fn may_match_region_shape(&self, _length: usize, _first: u32) -> bool {
+        self.has_regions()
+    }
     /// Reject only complete keys that cannot be registered.
     fn may_match_region(&self, _token: &[u32]) -> bool {
         true
@@ -65,23 +69,22 @@ fn suffix<T: CharacterRead, R: Recognition>(
             || (text::ascii_letter(input.get(first))
                 && (first..key_end.saturating_sub(1))
                     .any(|i| input.get(i) == 47 && text::ascii_letter(input.get(i + 1))));
-        if !region_form && !rules.has_regions() {
-            break;
-        }
-        let owned;
-        let name = if key_end - first <= buffer.len() {
-            let name = &mut buffer[..key_end - first];
+        let length = key_end - first;
+        let registered = if !rules.has_regions() {
+            None
+        } else if length <= buffer.len() {
+            let name = &mut buffer[..length];
             for (offset, slot) in name.iter_mut().enumerate() {
                 *slot = input.get(first + offset);
             }
-            &*name
-        } else {
-            owned = input.range(first, key_end);
-            &owned
-        };
-        // The entire key, including slashes and underscores, is one candidate.
-        let registered = if rules.may_match_region(name) {
-            rules.region(name)
+            if rules.may_match_region(name) {
+                rules.region(name)
+            } else {
+                None
+            }
+        } else if rules.may_match_region_shape(length, input.get(first)) {
+            // Restored keys can exceed the limit for new registrations.
+            rules.region(&input.range(first, key_end))
         } else {
             None
         };
@@ -89,7 +92,10 @@ fn suffix<T: CharacterRead, R: Recognition>(
             break;
         }
         if !ignore {
-            let zone = registered.ok_or_else(|| ParseError::UnknownRegion(name.to_vec()))?;
+            let zone = registered.ok_or_else(|| ParseError::UnknownRegion {
+                prefix: input.range(first, first + length.min(120)),
+                length,
+            })?;
             if let Some(previous) = &selected {
                 if strict && R::region_key(previous) != R::region_key(&zone) {
                     return Err(ParseError::ConflictingRegions(
@@ -196,14 +202,15 @@ fn scan_tail<P: Policy, T: CharacterRead, R: Recognition>(
             &mut owned
         }
     };
-    let configured = rules.has_regions();
-    if !configured {
+    // Peel long suffixes before tokenization would copy the entire key into the arena.
+    let suffix_first = rules.has_regions() || !tokens.fits_inline(input.len() - start);
+    if !suffix_first {
         text::tokenize_into(input, start, tokens);
     }
-    if configured || tokens.region_candidate {
+    if suffix_first || tokens.region_candidate {
         let original_end = input.len();
         region = suffix(input, rules, ignoretz, fields.strict())?;
-        if configured || input.len() != original_end {
+        if suffix_first || input.len() != original_end {
             text::tokenize_into(input, start, tokens);
         }
     }

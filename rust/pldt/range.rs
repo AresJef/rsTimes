@@ -262,11 +262,11 @@ fn _pldt_range_endpoints<'py>(
             (wall, Some(instant))
         };
         let (coordinate, known_instant) = range_generate::endpoint(
-            wall,
-            instant,
+            (wall, instant),
             normalize,
             calendar,
             requested,
+            |error| Failure::from(error).python(py, "Pldt.date_range"),
             |wall| {
                 if let Some(zone) = &zone {
                     localize(wall, zone, &endpoint_policy, unit)

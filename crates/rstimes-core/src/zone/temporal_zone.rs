@@ -104,14 +104,21 @@ static NAMED: OnceLock<RwLock<HashMap<&'static str, Zone>>> = OnceLock::new();
 /// Classify an already validated IANA key without creating regional rules.
 pub use super::etc_gmt::iana_to_fixed_offset as fixed_name_seconds;
 
+const TIMESTAMP_RANGE: &str = "regional timestamp exceeds the native timezone backend range; naive, UTC and fixed offsets retain the full selected unit range";
+
+fn timestamp_floor_second(instant: i128) -> Result<Timestamp, ZoneError> {
+    let seconds = i64::try_from(instant.div_euclid(NS_SECOND))
+        .map_err(|_| ZoneError::Capacity("regional timestamp exceeds signed64 seconds"))?;
+    Timestamp::new(seconds, 0).map_err(|_| ZoneError::Capacity(TIMESTAMP_RANGE))
+}
+
 fn timestamp(value: i128) -> Result<Timestamp, ZoneError> {
     let seconds = i64::try_from(value.div_euclid(NS_SECOND))
         .map_err(|_| ZoneError::Capacity("regional timestamp exceeds signed64 seconds"))?;
     let nanos = value.rem_euclid(NS_SECOND) as i32;
     // The pinned core's from_nanosecond omits its documented civil range.
     // Use the primary checked constructor rather than catching a later panic.
-    Timestamp::new(seconds,nanos).map_err(|_|ZoneError::Capacity(
-        "regional timestamp exceeds the native timezone backend range; naive, UTC and fixed offsets retain the full selected unit range"))
+    Timestamp::new(seconds, nanos).map_err(|_| ZoneError::Capacity(TIMESTAMP_RANGE))
 }
 
 fn civil(wall: i128) -> Result<DateTime, ZoneError> {
@@ -294,8 +301,7 @@ impl Zone {
                 )
             }
             Rules::Region(zone) => {
-                let info =
-                    zone.to_offset_info(timestamp(instant.div_euclid(NS_SECOND) * NS_SECOND)?);
+                let info = zone.to_offset_info(timestamp_floor_second(instant)?);
                 consume(info.offset().seconds(), info.abbreviation())
             }
         })
@@ -316,8 +322,7 @@ impl Zone {
         let (offset, daylight) = match &self.rules {
             Rules::Fixed(offset) => (*offset, if *offset == 0 { -1 } else { 0 }),
             Rules::Region(zone) => {
-                let info =
-                    zone.to_offset_info(timestamp(instant.div_euclid(NS_SECOND) * NS_SECOND)?);
+                let info = zone.to_offset_info(timestamp_floor_second(instant)?);
                 (info.offset().seconds(), i64::from(info.dst().is_dst()))
             }
         };
@@ -330,9 +335,7 @@ impl Zone {
             // TZif transitions have integral-second coordinates. Give the
             // pinned backend the containing real second: its TZif lookup
             // truncates negative fractional timestamps toward zero.
-            Rules::Region(zone) => zone
-                .to_offset(timestamp(instant.div_euclid(NS_SECOND) * NS_SECOND)?)
-                .seconds(),
+            Rules::Region(zone) => zone.to_offset(timestamp_floor_second(instant)?).seconds(),
         })
     }
     /// Report whether this instant lies in daylight saving time.
@@ -340,7 +343,7 @@ impl Zone {
         Ok(match &self.rules {
             Rules::Fixed(_) => false,
             Rules::Region(zone) => zone
-                .to_offset_info(timestamp(instant.div_euclid(NS_SECOND) * NS_SECOND)?)
+                .to_offset_info(timestamp_floor_second(instant)?)
                 .dst()
                 .is_dst(),
         })
@@ -423,6 +426,26 @@ impl Zone {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regional_second_floor_rejects_extreme_instants() {
+        let zone = Zone::named("America/New_York").unwrap();
+        for instant in i128::MIN..=i128::MIN + 727 {
+            assert!(matches!(
+                zone.with_offset_name(instant, |_, _| ()),
+                Err(ZoneError::Capacity(_))
+            ));
+            assert!(matches!(
+                zone.wall_daylight(instant),
+                Err(ZoneError::Capacity(_))
+            ));
+            assert!(matches!(
+                zone.offset_seconds(instant),
+                Err(ZoneError::Capacity(_))
+            ));
+            assert!(matches!(zone.is_dst(instant), Err(ZoneError::Capacity(_))));
+        }
+    }
 
     #[test]
     fn unknown_timezone_preview_bounds_both_lookup_paths() {

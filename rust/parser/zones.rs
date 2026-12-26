@@ -86,6 +86,9 @@ impl ZoneRegistry {
     pub(super) fn iter(&self) -> impl Iterator<Item = (&Vec<u32>, &Arc<RegisteredZone>)> {
         self.entries.iter()
     }
+    pub(super) fn may_match_region_shape(&self, length: usize, first: u32) -> bool {
+        self.summary.may_match_region_shape(length, first)
+    }
     pub(super) fn may_match_region(&self, token: &[u32]) -> bool {
         self.summary.may_match_region(token)
     }

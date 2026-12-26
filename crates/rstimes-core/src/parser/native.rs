@@ -36,6 +36,7 @@ impl Scratch {
 /// Prepared scalar options. Default has already been independently resolved;
 /// no Python source or callable is retained in this native context.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Options {
     /// Independently resolved fallback date.
     #[serde(serialize_with = "serialize_default")]
@@ -120,6 +121,58 @@ mod tests {
     };
 
     #[test]
+    fn plugin_structures_reject_unknown_fields() {
+        use crate::parser::rules::{NativeRegion, NativeRulesData};
+        use serde::de::{
+            DeserializeOwned,
+            value::{Error, MapDeserializer},
+        };
+        fn reject<T: DeserializeOwned>() {
+            let input = MapDeserializer::<_, Error>::new([("unexpected", 0_u8)].into_iter());
+            let error = T::deserialize(input).err().expect("unknown field accepted");
+            assert!(error.to_string().contains("unknown field `unexpected`"));
+        }
+        reject::<Options>();
+        reject::<NativeRegion>();
+        reject::<NativeRulesData>();
+    }
+
+    #[test]
+    fn unknown_region_retains_only_a_bounded_prefix() {
+        let input = format!("2024-01-01 Asia/{}", "x".repeat(1 << 20));
+        let mut rules = NativeRules::library();
+        let mut scratch = Scratch::default();
+        let Err(ParseError::UnknownRegion { prefix, length }) =
+            parse::<Lenient>(&input, &mut scratch, &mut rules, OPTIONS)
+        else {
+            panic!("expected an unknown region");
+        };
+        assert_eq!(length, (1 << 20) + 5);
+        assert_eq!(prefix.len(), 120);
+        assert_eq!(prefix[0], u32::from('A'));
+        assert!(scratch.tokens.is_empty());
+
+        let mut data = rules.data();
+        let key = format!("Asia/{}", "y".repeat(256));
+        data.regions.push((
+            key.chars().map(u32::from).collect(),
+            NativeRegion {
+                key: key.clone(),
+                available: false,
+                fixed_offset_us: None,
+            },
+        ));
+        let mut configured = NativeRules::from_data(data).unwrap();
+        assert!(
+            matches!(parse::<Lenient>(&input, &mut scratch, &mut configured, OPTIONS),
+            Err(ParseError::UnknownRegion { length, .. }) if length == (1 << 20) + 5)
+        );
+        let registered = format!("2024-01-01 {key}");
+        let parsed = parse::<Lenient>(&registered, &mut scratch, &mut configured, OPTIONS).unwrap();
+        assert_eq!(parsed.region.unwrap().key, key);
+    }
+
+    #[test]
     fn utf8_shared_grammar_preserves_full_ns_and_library_vocabulary_without_python() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<NativeRules>();
@@ -168,7 +221,7 @@ mod tests {
                 &mut rules,
                 OPTIONS
             ),
-            Err(ParseError::UnknownRegion(_))
+            Err(ParseError::UnknownRegion { .. })
         ));
         let generic = Options {
             isoformat: false,

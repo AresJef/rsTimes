@@ -28,10 +28,9 @@ pub fn read(
 ) -> Result<(), Failure> {
     let parsed = iso_factory::read_native(text).map_err(|error| {
         Failure::new(
-            if matches!(error, iso_factory::Error::Overflow(_)) {
-                Kind::Capacity
-            } else {
-                Kind::Value
+            match error {
+                iso_factory::Error::Overflow(_) => Kind::Capacity,
+                iso_factory::Error::Invalid => Kind::Parse,
             },
             error.to_string(),
         )

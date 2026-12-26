@@ -39,6 +39,17 @@ pub enum Nonexistent {
     Shift,
 }
 
+impl Ambiguous {
+    /// Public string policies, excluding boolean choices and masks.
+    pub const SPELLINGS: &'static [&'static str] = &["raise", "NaT", "infer"];
+}
+
+impl Nonexistent {
+    /// Public string policies, excluding explicit durations.
+    pub const SPELLINGS: &'static [&'static str] =
+        &["raise", "NaT", "shift_forward", "shift_backward"];
+}
+
 /// Owned rule data may be sent to a worker without its Python wrapper.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

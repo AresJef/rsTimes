@@ -38,7 +38,12 @@ pub enum ParseError {
     /// A parser invariant failed.
     Assertion(String),
     /// Registered region token was not available.
-    UnknownRegion(Vec<u32>),
+    UnknownRegion {
+        /// Leading code points for escaped diagnostics.
+        prefix: Vec<u32>,
+        /// Full length in code points before truncation.
+        length: usize,
+    },
     /// More than one incompatible region appeared.
     ConflictingRegions(String, String),
 }
@@ -49,9 +54,9 @@ impl std::fmt::Display for ParseError {
             Self::Value(message) | Self::Overflow(message) | Self::Assertion(message) => {
                 f.write_str(message)
             }
-            Self::UnknownRegion(key) => {
+            Self::UnknownRegion { prefix, .. } => {
                 f.write_str("time zone '")?;
-                for &code in key.iter().take(120) {
+                for &code in prefix {
                     if let Some(value) = char::from_u32(code) {
                         write!(f, "{}", value.escape_debug())?;
                     } else {

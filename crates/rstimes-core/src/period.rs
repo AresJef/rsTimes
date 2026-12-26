@@ -41,6 +41,12 @@ pub fn valid_tick_step(step: i128) -> bool {
     )
 }
 
+fn floor_grid(wall: i128, step: i128) -> Result<i128, Error> {
+    wall.div_euclid(step)
+        .checked_mul(step)
+        .ok_or(Error::Capacity("period boundary overflow"))
+}
+
 /// Boundaries of a local calendar period or fixed wall-clock grid.
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub enum Period {
@@ -62,6 +68,10 @@ pub enum Period {
     NamedWeekday(i64),
 }
 impl Period {
+    /// Closed scalar rounding frequencies, from days through nanoseconds.
+    pub const PYDT_ROUND_SPELLINGS: &'static [&'static str] =
+        crate::boundary_count::Bucket::SPELLINGS.split_at(4).1;
+
     /// Decode a period, checking whether clock-level boundaries are accepted.
     #[inline(always)]
     pub fn parse(text: &str, clock: bool) -> Result<Self, Error> {
@@ -103,29 +113,31 @@ impl Period {
     }
     /// Return inclusive lower and exclusive upper local bounds.
     pub fn bounds(self, wall: i128) -> Result<(i128, i128), Error> {
-        if let Self::Tick(step) = self {
-            let lower = wall.div_euclid(step) * step;
-            return Ok((
-                lower,
-                lower
-                    .checked_add(step)
-                    .ok_or(Error::Capacity("period boundary overflow"))?,
-            ));
+        let grid_bounds = |step| {
+            let lower = floor_grid(wall, step)?;
+            let upper = lower
+                .checked_add(step)
+                .ok_or(Error::Capacity("period boundary overflow"))?;
+            Ok((lower, upper))
+        };
+        match self {
+            Self::Tick(step) => return grid_bounds(step),
+            Self::Day => return grid_bounds(NS_DAY),
+            _ => {}
         }
         let day = wall.div_euclid(NS_DAY);
-        if matches!(self, Self::Day) {
-            return Ok((day * NS_DAY, (day + 1) * NS_DAY));
-        }
         if matches!(self, Self::Week | Self::NamedWeekday(_)) {
             let weekday = (day + 3).rem_euclid(7);
-            let lower = day - weekday;
-            return Ok(match self {
-                Self::NamedWeekday(value) => (
-                    (lower + i128::from(value)) * NS_DAY,
-                    (lower + i128::from(value) + 1) * NS_DAY,
-                ),
-                _ => (lower * NS_DAY, (lower + 7) * NS_DAY),
-            });
+            let monday = day - weekday;
+            let (first, width) = match self {
+                Self::NamedWeekday(value) => (monday + i128::from(value), 1),
+                _ => (monday, 7),
+            };
+            let midnight = |day: i128| {
+                day.checked_mul(NS_DAY)
+                    .ok_or(Error::Capacity("period boundary overflow"))
+            };
+            return Ok((midnight(first)?, midnight(first + width)?));
         }
         // Calendar bounds depend only on the ordinal. No clock components
         // or inherited day need to be split, clamped or shifted.
@@ -733,7 +745,7 @@ impl<Z: RegionalZone> Driver<Z> {
             }
             Operation::Fsp(precision) => {
                 let step = 10_i128.pow((9 - precision) as u32);
-                wall.div_euclid(step) * step
+                floor_grid(wall, step).map_err(Z::period_error)?
             }
             Operation::Snap(_) => {
                 let (spec, cache) = self
@@ -783,6 +795,21 @@ impl<Z: RegionalZone> Driver<Z> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floor_grid_checks_both_period_edges() {
+        use crate::zone::temporal_zone::Zone;
+        let mut driver = Driver::<Zone>::new(Operation::Fsp(6), 1, Some(0), None, false).unwrap();
+        assert!(matches!(
+            driver.point(i128::MIN),
+            Err(regional::NativeError::Period(Error::Capacity(_)))
+        ));
+        for period in [Period::Tick(1000), Period::Day, Period::Week] {
+            for wall in [i128::MIN, i128::MAX] {
+                assert!(matches!(period.bounds(wall), Err(Error::Capacity(_))));
+            }
+        }
+    }
 
     #[test]
     fn fixed_calendar_edges_match_the_utc_lattice_and_driver() {

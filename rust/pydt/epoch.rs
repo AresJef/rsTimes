@@ -277,12 +277,12 @@ pub(super) fn _pydt_from_isoformat<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = class.py();
     let view = crate::parser::text::TextView::new(text);
-    let invalid = || {
-        crate::error_context::value_error("invalid ISO date or time outside years 1 through 9999")
-    };
-    let parsed =
-        rstimes_core::parser::iso_factory::read_native_with(&view, false).map_err(|_| invalid())?;
-    let fields = checked_fields(parsed.nanos.div_euclid(1000)).map_err(|_| invalid())?;
+    use rstimes_core::parser::iso_factory::{Error, read_native_with};
+    let parsed = read_native_with(&view, false).map_err(|error| match error {
+        Error::Invalid => crate::error_context::domain(py, "ParseError", error.to_string()),
+        Error::Overflow(message) => crate::error_context::overflow(message),
+    })?;
+    let fields = checked_fields(parsed.nanos.div_euclid(1000))?;
     let zone = match parsed.offset {
         None => py.None(),
         Some(0) => PyTzInfo::utc(py)?.to_owned().into_any().unbind(),

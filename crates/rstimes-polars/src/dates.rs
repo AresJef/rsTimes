@@ -140,7 +140,7 @@ pub fn column(
                     .map_err(|error| Failure::from(error).at(row))?
             }
             if matches!(operation, Operation::Date) {
-                wall = wall.div_euclid(NS_DAY) * NS_DAY
+                wall = date_floor(wall).map_err(|error| error.at(row))?
             }
             rows.push(wall, 0, false, original);
         } else {
@@ -197,4 +197,21 @@ pub fn pldt_dates(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
         &policy,
     )
     .map_err(|error| error.polars(entry))
+}
+
+fn date_floor(wall: i128) -> Result<i128, Failure> {
+    wall.div_euclid(NS_DAY)
+        .checked_mul(NS_DAY)
+        .ok_or_else(|| Failure::new(Kind::Capacity, "date floor exceeds native capacity"))
+}
+
+#[test]
+fn date_floor_reports_capacity_at_signed_minimum() {
+    assert!(matches!(
+        date_floor(i128::MIN),
+        Err(Failure {
+            kind: Kind::Capacity,
+            ..
+        })
+    ));
 }
