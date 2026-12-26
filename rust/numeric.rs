@@ -43,7 +43,6 @@ pub(crate) enum ParamReject {
     #[expect(dead_code, reason = "wired in W1-INT/W2")]
     NotANumber,
     Overflow,
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired in W1-INT/W2"))]
     InvalidClosedOption,
     Callback(PyErr),
 }
@@ -73,7 +72,6 @@ pub(crate) fn scalar_bool(value: &Bound<'_, PyAny>) -> Result<bool, ParamReject>
     Err(ParamReject::UnsupportedType)
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "wired in W1-INT/W2"))]
 pub(crate) fn fold_value(value: &Bound<'_, PyAny>) -> Result<bool, ParamReject> {
     if is_bool(value) {
         return scalar_bool(value);

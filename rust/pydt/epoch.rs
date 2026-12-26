@@ -2,16 +2,17 @@
 
 use super::create::{allocate, build, call_datetime_fields, normalize_construct};
 use super::fields::{_pydt_carrier, _pydt_stored_timezone};
-use super::inputs::WideInteger;
+use super::inputs::Integer;
 use super::state::{CLASS, REPLACE_TIMEZONE};
 use crate::epoch::offset_us;
 use crate::host_zone::ZONEINFO;
 use crate::host_zone::{utc_offset, wall_us};
 use crate::interop::datetime_parts as parts;
+use crate::numeric::{MixedNumber, scalar_number};
 use crate::parser::Truth;
 use pyo3::prelude::*;
 use pyo3::types::PyTimeAccess;
-use pyo3::types::{PyByteArray, PyBytes, PyDateTime, PyInt, PyString, PyType, PyTzInfo};
+use pyo3::types::{PyDateTime, PyInt, PyString, PyType, PyTzInfo};
 use pyo3::{Borrowed, ffi};
 
 /// Check the datetime year range before decoding or subtracting epoch ticks.
@@ -101,8 +102,25 @@ pub(super) fn _pydt_from_seconds<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = class.py();
     let fields = (|| -> PyResult<_> {
-        let micros = crate::parser::objects::numeric_microseconds(value)?;
-        crate::parser::objects::microsecond_fields(micros)
+        let micros = match scalar_number(value).map_err(crate::error_context::param_error)? {
+            MixedNumber::Int(seconds) => {
+                let seconds = i64::try_from(seconds).map_err(|_| {
+                    crate::error_context::overflow("seconds exceed the supported microsecond range")
+                })?;
+                // The parser's integer projection requires an exact PyLong.
+                // Never give it the original subclass or call its protocol again.
+                let normalized;
+                let integer = if value.is_exact_instance_of::<PyInt>() {
+                    value
+                } else {
+                    normalized = PyInt::new(py, seconds);
+                    normalized.as_any()
+                };
+                crate::parser::objects::numeric_microseconds(integer)?
+            }
+            MixedNumber::Float(seconds) => crate::parser::objects::seconds_to_us(seconds)?,
+        };
+        from_us(micros)
     })()
     .map_err(|error| crate::parser::entry_error(py, "Pydt.fromseconds", "seconds", value, error))?;
     factory_result(class, fields, tz)
@@ -111,7 +129,7 @@ pub(super) fn _pydt_from_seconds<'py>(
 /// Create an epoch-wall-clock value without floating point or a Python timedelta.
 pub(super) fn _pydt_from_us<'py>(
     class: &Bound<'py, PyType>,
-    us: WideInteger,
+    us: Integer,
     tz: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     build(class, from_us(us.0)?, tz, 0)
@@ -291,69 +309,14 @@ pub(super) fn _pydt_from_isoformat<'py>(
     instant_result(class, fields, zone.bind(py), false)
 }
 
-/// Preserve exact integer seconds and separate them from binary rounding.
-enum ScalarSeconds {
-    Integer(i128),
-    Float(f64),
-}
-
-fn read_scalar_seconds(value: &Bound<'_, PyAny>) -> PyResult<ScalarSeconds> {
-    let invalid =
-        || crate::error_context::type_error("ts requires numeric seconds, excluding booleans");
-    if crate::numeric::is_bool(value)
-        || value.is_none()
-        || value.is_instance_of::<PyString>()
-        || value.is_instance_of::<PyBytes>()
-        || value.is_instance_of::<PyByteArray>()
-    {
-        return Err(invalid());
-    }
-    let integer_seconds = |integer: &Bound<'_, PyAny>| {
-        let py = integer.py();
-        // PyO3's i128 extraction calls PyNumber_Index even for exact ints.
-        // All supported timestamps fit i64 seconds (even their microseconds
-        // must fit i64). Widen before scaling to preserve checked arithmetic.
-        integer
-            .extract::<i64>()
-            .map(|seconds| ScalarSeconds::Integer(i128::from(seconds)))
-            .map_err(|err| {
-                if err.is_instance_of::<pyo3::exceptions::PyOverflowError>(py) {
-                    crate::error_context::overflow("timestamp outside years 1 through 9999")
-                } else {
-                    err
-                }
-            })
-    };
-    if value.is_exact_instance_of::<PyInt>() {
-        return integer_seconds(value);
-    }
-    if crate::py_ffi::has_index(value) {
-        let py = value.py();
-        // SAFETY: value is live while attached. PyNumber_Index returns an owned
-        // integer or the original callback error, before any range conversion.
-        let integer =
-            unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyNumber_Index(value.as_ptr())) }
-                .map_err(crate::error_context::external)?;
-        return integer_seconds(&integer);
-    }
-    if let Ok(number) = value.cast::<pyo3::types::PyFloat>() {
-        return Ok(ScalarSeconds::Float(number.value()));
-    }
-    if !crate::py_ffi::has_float(value) {
-        return Err(invalid());
-    }
-    value
-        .extract::<f64>()
-        .map(ScalarSeconds::Float)
-        .map_err(crate::error_context::external)
-}
-
 fn timestamp_us(value: &Bound<'_, PyAny>) -> PyResult<i128> {
     use rstimes_core::precision::{FloatEpochError, float_seconds_rounded_us};
     let overflow = || crate::error_context::overflow("timestamp outside years 1 through 9999");
-    match read_scalar_seconds(value)? {
-        ScalarSeconds::Integer(seconds) => seconds.checked_mul(1_000_000).ok_or_else(overflow),
-        ScalarSeconds::Float(seconds) => {
+    match scalar_number(value).map_err(|reject| {
+        crate::error_context::from_param_reject(value.py(), reject, "", "ts", value, None)
+    })? {
+        MixedNumber::Int(seconds) => seconds.checked_mul(1_000_000).ok_or_else(overflow),
+        MixedNumber::Float(seconds) => {
             float_seconds_rounded_us(seconds).map_err(|error| match error {
                 FloatEpochError::NaN => {
                     crate::error_context::value_error("timestamp cannot be NaN")

@@ -1,7 +1,7 @@
 //! Storage-free descriptors for the public Python subclass.
 //! Bind the frame first. Each operation then chooses when to read its operands.
 use super::boundary::RoundingMode;
-use super::inputs::{FieldIndex, Integer};
+use super::inputs::Integer;
 use super::movement::MoveKind;
 use super::state::{CLASS, DEFAULT_FROMDATETIME, DEFAULT_TIMETUPLE};
 use super::{
@@ -12,9 +12,7 @@ use crate::parser::Truth;
 use pyo3::exceptions::{PyTypeError, PyUnicodeEncodeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDateAccess;
-use pyo3::types::{
-    PyByteArray, PyBytes, PyDate, PyDateTime, PyDict, PyFloat, PyInt, PyString, PyType, PyTzInfo,
-};
+use pyo3::types::{PyDate, PyDateTime, PyDict, PyInt, PyString, PyType, PyTzInfo};
 use pyo3::{Borrowed, IntoPyObjectExt, ffi, intern};
 use rstimes_core::opcodes;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -146,27 +144,37 @@ unsafe fn bind<'a, 'py, const N: usize>(
     Ok(slots)
 }
 
-// Preserve the extraction notes previously added by the PyO3 wrappers.
-// Apply this only at the point of conversion, never while binding the frame.
-pub(super) fn named<T>(py: Python<'_>, name: &str, result: PyResult<T>) -> PyResult<T> {
-    match result {
-        Ok(value) => Ok(value),
-        Err(error) if crate::error_context::critical(py, &error)? => Err(error),
-        Err(error) => Err(pyo3::impl_::extract_argument::argument_extraction_error(
-            py, name, error,
-        )),
-    }
+pub(super) fn integer(value: &Bound<'_, PyAny>, name: &str) -> PyResult<Integer> {
+    value
+        .extract()
+        .map_err(|error| argument(value.py(), error, "", name, value))
 }
 
-fn field(value: Option<&Bound<'_, PyAny>>) -> PyResult<Option<FieldIndex>> {
+fn field(value: Option<&Bound<'_, PyAny>>, name: &str) -> PyResult<Option<Integer>> {
     value
         .filter(|v| !v.is_none())
-        .map(|v| v.extract())
+        .map(|v| integer(v, name))
         .transpose()
 }
 
-fn integer(value: Option<&Bound<'_, PyAny>>) -> PyResult<Integer> {
-    value.map_or(Ok(Integer(0)), |v| v.extract())
+fn increment(value: Option<&Bound<'_, PyAny>>, name: &str) -> PyResult<Integer> {
+    value.map_or(Ok(Integer(0)), |v| integer(v, name))
+}
+
+fn utc_flag(value: Option<&Bound<'_, PyAny>>) -> PyResult<Truth> {
+    value.map_or(Ok(Truth(false)), |v| {
+        v.extract()
+            .map_err(|error| argument(v.py(), error, "", "utc", v))
+    })
+}
+
+pub(super) fn string<'a, 'py>(
+    value: &'a Bound<'py, PyAny>,
+    name: &str,
+) -> PyResult<&'a Bound<'py, PyString>> {
+    value
+        .cast()
+        .map_err(|_| crate::error_context::expected_type(value, "", name, "a string"))
 }
 
 pub(super) fn public(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
@@ -392,31 +400,16 @@ fn from_seconds<'py>(
     tz: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = class.py();
-    let converted;
-    let numeric =
-        if value.is_exact_instance_of::<PyInt>() || value.is_exact_instance_of::<PyFloat>() {
-            value
-        } else if crate::numeric::is_bool(value)
-            || value.is_instance_of::<PyString>()
-            || value.is_instance_of::<PyBytes>()
-            || value.is_instance_of::<PyByteArray>()
-        {
-            return Err(argument(
-                py,
-                type_error("must be numeric"),
-                "Pydt.fromseconds",
-                "seconds",
-                value,
-            ));
-        } else if value.is_instance_of::<PyInt>() || value.is_instance_of::<PyFloat>() {
-            value
-        } else {
-            converted = py.get_type::<PyFloat>().call1((value,)).map_err(external)?;
-            &converted
-        };
     if class.is(public(py)?) {
-        return epoch::_pydt_from_seconds(class, numeric, tz.unwrap_or(py.None().bind(py)));
+        return epoch::_pydt_from_seconds(class, value, tz.unwrap_or(py.None().bind(py)));
     }
+    // Pass a plain scalar to the subclass parser so it cannot repeat a protocol call.
+    let numeric = match crate::numeric::scalar_number(value).map_err(|reject| {
+        crate::error_context::from_param_reject(py, reject, "", "seconds", value, None)
+    })? {
+        crate::numeric::MixedNumber::Int(n) => n.into_py_any(py)?,
+        crate::numeric::MixedNumber::Float(n) => n.into_py_any(py)?,
+    };
     let kwargs = PyDict::new(py);
     kwargs.set_item("dtclass", class)?;
     let result = parser(py)?.call((numeric,), Some(&kwargs))?;
@@ -582,7 +575,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, year| calendar::_pydt_is_year(
             value,
-            named(py, "expected", required(year)?.extract())?
+            integer(required(year)?, "year")?
         ),
         "arguments",
         None
@@ -594,7 +587,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, year| calendar::_pydt_leaps(
             value,
-            named(py, "year", required(year)?.extract())?
+            integer(required(year)?, "year")?
         )?,
         "arguments",
         None
@@ -606,7 +599,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, quarter| calendar::_pydt_is_quarter(
             value,
-            named(py, "expected", required(quarter)?.extract())?
+            integer(required(quarter)?, "quarter")?
         )?,
         "arguments",
         None
@@ -642,10 +635,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         "is_day($self, /, day)\n--\n\nReturn True if this datetime's day of the month equals day.",
         1,
-        |py, value: PyDateTime, day| calendar::_pydt_is_day(
-            value,
-            named(py, "expected", required(day)?.extract())?
-        ),
+        |py, value: PyDateTime, day| calendar::_pydt_is_day(value, integer(required(day)?, "day")?),
         "arguments",
         None
     ),
@@ -733,10 +723,10 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, offset, day| movement::_pydt_shift(
             value,
-            named(py, "month_delta", required(offset)?.extract())?,
+            integer(required(offset)?, "offset")?,
             Integer(0),
             None,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -791,11 +781,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, class: PyType, ordinal, tz| {
             let target = zone(py, tz)?;
-            create::_pydt_from_ordinal(
-                class,
-                named(py, "ordinal", required(ordinal)?.extract())?,
-                &target,
-            )?
+            create::_pydt_from_ordinal(class, integer(required(ordinal)?, "ordinal")?, &target)?
         },
         "arguments",
         None
@@ -816,7 +802,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, class: PyType, us, tz| {
             let target = zone(py, tz)?;
-            epoch::_pydt_from_us(class, named(py, "us", required(us)?.extract())?, &target)?
+            epoch::_pydt_from_us(class, integer(required(us)?, "us")?, &target)?
         },
         "arguments",
         None
@@ -849,7 +835,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, class: PyType, dtstr| epoch::_pydt_from_isoformat(
             class,
-            named(py, "text", required(dtstr)?.cast().map_err(PyErr::from))?
+            string(required(dtstr)?, "dtstr")?
         )?,
         "arguments",
         None
@@ -863,9 +849,9 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             let target = zone(py, tz)?;
             create::_pydt_from_iso(
                 class,
-                named(py, "year", required(year)?.extract())?,
-                named(py, "week", required(week)?.extract())?,
-                named(py, "weekday", required(weekday)?.extract())?,
+                integer(required(year)?, "year")?,
+                integer(required(week)?, "week")?,
+                integer(required(weekday)?, "weekday")?,
                 &target,
             )?
         },
@@ -881,8 +867,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             let target = zone(py, tz)?;
             create::_pydt_from_doy(
                 class,
-                named(py, "year", required(year)?.extract())?,
-                named(py, "doy", required(doy)?.extract())?,
+                integer(required(year)?, "year")?,
+                integer(required(doy)?, "doy")?,
                 &target,
             )?
         },
@@ -966,10 +952,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         "tomicroseconds($self, /, utc=False)\n--\n\nReturn exact integer microseconds since 1970-01-01T00:00:00.",
         0,
-        |py, value: PyDateTime, utc| epoch::_pydt_to_us(
-            value,
-            named(py, "utc", utc.map_or(Ok(Truth(false)), |v| v.extract()))?
-        )?,
+        |py, value: PyDateTime, utc| epoch::_pydt_to_us(value, utc_flag(utc)?)?,
         "arguments",
         None
     ),
@@ -978,10 +961,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         "toseconds($self, /, utc=False)\n--\n\nReturn floating-point seconds since 1970-01-01T00:00:00, including microseconds.",
         0,
-        |py, value: PyDateTime, utc| epoch::_pydt_to_seconds(
-            value,
-            named(py, "utc", utc.map_or(Ok(Truth(false)), |v| v.extract()))?
-        )?,
+        |py, value: PyDateTime, utc| epoch::_pydt_to_seconds(value, utc_flag(utc)?)?,
         "arguments",
         None
     ),
@@ -993,9 +973,9 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         |py, value: PyDateTime, offset, month, day| movement::_pydt_move(
             value,
             MoveKind::Year,
-            named(py, "offset", required(offset)?.extract())?,
+            integer(required(offset)?, "offset")?,
             month,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -1010,7 +990,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             MoveKind::Year,
             Integer(0),
             month,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -1025,7 +1005,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             MoveKind::Year,
             Integer(-1),
             month,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -1040,7 +1020,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             MoveKind::Year,
             Integer(1),
             month,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -1053,9 +1033,9 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         |py, value: PyDateTime, offset, month, day| movement::_pydt_move(
             value,
             MoveKind::Quarter,
-            named(py, "offset", required(offset)?.extract())?,
+            integer(required(offset)?, "offset")?,
             month,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -1070,7 +1050,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             MoveKind::Quarter,
             Integer(0),
             month,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -1085,7 +1065,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             MoveKind::Quarter,
             Integer(-1),
             month,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -1100,7 +1080,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             MoveKind::Quarter,
             Integer(1),
             month,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -1113,7 +1093,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         |py, value: PyDateTime, offset, weekday| movement::_pydt_move(
             value,
             MoveKind::Week,
-            named(py, "offset", required(offset)?.extract())?,
+            integer(required(offset)?, "offset")?,
             weekday,
             None
         )?,
@@ -1175,7 +1155,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             Integer(0),
             Integer(0),
             None,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -1190,7 +1170,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             Integer(-1),
             Integer(0),
             None,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -1205,7 +1185,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             Integer(1),
             Integer(0),
             None,
-            named(py, "day", field(day))?
+            field(day, "day")?
         )?,
         "arguments",
         None
@@ -1302,7 +1282,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         |py, value: PyDateTime, offset| movement::_pydt_shift(
             value,
             Integer(0),
-            named(py, "day_delta", required(offset)?.extract())?,
+            integer(required(offset)?, "offset")?,
             None,
             None
         )?,
@@ -1335,13 +1315,13 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         |py, value: PyDateTime, year, month, day, hour, minute, second, microsecond| {
             movement::_pydt_adjust(
                 value,
-                named(py, "year", field(year))?,
-                named(py, "month", field(month))?,
-                named(py, "day", field(day))?,
-                named(py, "hour", field(hour))?,
-                named(py, "minute", field(minute))?,
-                named(py, "second", field(second))?,
-                named(py, "microsecond", field(microsecond))?,
+                field(year, "year")?,
+                field(month, "month")?,
+                field(day, "day")?,
+                field(hour, "hour")?,
+                field(minute, "minute")?,
+                field(second, "second")?,
+                field(microsecond, "microsecond")?,
             )?
         },
         "arguments",
@@ -1354,9 +1334,9 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         |py, value: PyDateTime, year, month, day| movement::_pydt_adjust(
             value,
-            named(py, "year", field(year))?,
-            named(py, "month", field(month))?,
-            named(py, "day", field(day))?,
+            field(year, "year")?,
+            field(month, "month")?,
+            field(day, "day")?,
             None,
             None,
             None,
@@ -1375,10 +1355,10 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             None,
             None,
             None,
-            named(py, "hour", field(hour))?,
-            named(py, "minute", field(minute))?,
-            named(py, "second", field(second))?,
-            named(py, "microsecond", field(microsecond))?
+            field(hour, "hour")?,
+            field(minute, "minute")?,
+            field(second, "second")?,
+            field(microsecond, "microsecond")?
         )?,
         "arguments",
         None
@@ -1390,7 +1370,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, unit| boundary::_pydt_boundary(
             value,
-            named(py, "unit", required(unit)?.cast().map_err(PyErr::from))?,
+            string(required(unit)?, "unit")?,
             false,
             false
         )?,
@@ -1404,7 +1384,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, unit| boundary::_pydt_is_boundary(
             value,
-            named(py, "unit", required(unit)?.cast().map_err(PyErr::from))?,
+            string(required(unit)?, "unit")?,
             false,
             false
         )?,
@@ -1418,7 +1398,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, unit| boundary::_pydt_boundary(
             value,
-            named(py, "unit", required(unit)?.cast().map_err(PyErr::from))?,
+            string(required(unit)?, "unit")?,
             true,
             false
         )?,
@@ -1432,7 +1412,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, unit| boundary::_pydt_is_boundary(
             value,
-            named(py, "unit", required(unit)?.cast().map_err(PyErr::from))?,
+            string(required(unit)?, "unit")?,
             true,
             false
         )?,
@@ -1446,7 +1426,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, unit| boundary::_pydt_boundary(
             value,
-            named(py, "unit", required(unit)?.cast().map_err(PyErr::from))?,
+            string(required(unit)?, "unit")?,
             false,
             true
         )?,
@@ -1460,7 +1440,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, unit| boundary::_pydt_is_boundary(
             value,
-            named(py, "unit", required(unit)?.cast().map_err(PyErr::from))?,
+            string(required(unit)?, "unit")?,
             false,
             true
         )?,
@@ -1474,7 +1454,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, unit| boundary::_pydt_boundary(
             value,
-            named(py, "unit", required(unit)?.cast().map_err(PyErr::from))?,
+            string(required(unit)?, "unit")?,
             true,
             true
         )?,
@@ -1488,7 +1468,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, unit| boundary::_pydt_is_boundary(
             value,
-            named(py, "unit", required(unit)?.cast().map_err(PyErr::from))?,
+            string(required(unit)?, "unit")?,
             true,
             true
         )?,
@@ -1502,7 +1482,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, freq| boundary::_pydt_round(
             value,
-            named(py, "unit", required(freq)?.cast().map_err(PyErr::from))?,
+            string(required(freq)?, "freq")?,
             RoundingMode::Nearest
         )?,
         "arguments",
@@ -1515,7 +1495,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, freq| boundary::_pydt_round(
             value,
-            named(py, "unit", required(freq)?.cast().map_err(PyErr::from))?,
+            string(required(freq)?, "freq")?,
             RoundingMode::Ceil
         )?,
         "arguments",
@@ -1528,7 +1508,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, freq| boundary::_pydt_round(
             value,
-            named(py, "unit", required(freq)?.cast().map_err(PyErr::from))?,
+            string(required(freq)?, "freq")?,
             RoundingMode::Floor
         )?,
         "arguments",
@@ -1541,7 +1521,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         0,
         |py, value: PyDateTime, unit| boundary::_pydt_snap(
             value,
-            named(py, "unit", unit.map(boundary::snap_unit).transpose())?.unwrap_or("s")
+            unit.map(boundary::snap_unit).transpose()?.unwrap_or("s")
         )?,
         "unit",
         unit
@@ -1553,7 +1533,7 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
         1,
         |py, value: PyDateTime, precision| boundary::_pydt_fsp(
             value,
-            named(py, "precision", required(precision)?.extract())?
+            integer(required(precision)?, "precision")?
         )?,
         "arguments",
         None
@@ -1636,16 +1616,16 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
          microseconds| arithmetic::_pydt_add(
             value,
             false,
-            named(py, "years", integer(years))?,
-            named(py, "quarters", integer(quarters))?,
-            named(py, "months", integer(months))?,
-            named(py, "weeks", integer(weeks))?,
-            named(py, "days", integer(days))?,
-            named(py, "hours", integer(hours))?,
-            named(py, "minutes", integer(minutes))?,
-            named(py, "seconds", integer(seconds))?,
-            named(py, "milliseconds", integer(milliseconds))?,
-            named(py, "microseconds", integer(microseconds))?
+            increment(years, "years")?,
+            increment(quarters, "quarters")?,
+            increment(months, "months")?,
+            increment(weeks, "weeks")?,
+            increment(days, "days")?,
+            increment(hours, "hours")?,
+            increment(minutes, "minutes")?,
+            increment(seconds, "seconds")?,
+            increment(milliseconds, "milliseconds")?,
+            increment(microseconds, "microseconds")?
         )?,
         "arguments",
         None
@@ -1669,16 +1649,16 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
          microseconds| arithmetic::_pydt_add(
             value,
             true,
-            named(py, "years", integer(years))?,
-            named(py, "quarters", integer(quarters))?,
-            named(py, "months", integer(months))?,
-            named(py, "weeks", integer(weeks))?,
-            named(py, "days", integer(days))?,
-            named(py, "hours", integer(hours))?,
-            named(py, "minutes", integer(minutes))?,
-            named(py, "seconds", integer(seconds))?,
-            named(py, "milliseconds", integer(milliseconds))?,
-            named(py, "microseconds", integer(microseconds))?
+            increment(years, "years")?,
+            increment(quarters, "quarters")?,
+            increment(months, "months")?,
+            increment(weeks, "weeks")?,
+            increment(days, "days")?,
+            increment(hours, "hours")?,
+            increment(minutes, "minutes")?,
+            increment(seconds, "seconds")?,
+            increment(milliseconds, "milliseconds")?,
+            increment(microseconds, "microseconds")?
         )?,
         "arguments",
         None

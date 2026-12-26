@@ -4,6 +4,7 @@ use super::fields::_pydt_stored_timezone;
 use super::inputs::Integer;
 use super::movement::calendar_target;
 use super::state::{CLASS, DATETIME_NEW, REPLACE_TIMEZONE};
+use crate::date_transform::FIELDS;
 use crate::epoch::offset_us;
 use crate::host_zone::ZONEINFO;
 use crate::host_zone::{
@@ -92,6 +93,7 @@ pub(super) fn call_datetime_fields<'py>(
             ),
         )
     }
+    .map_err(crate::error_context::external)
 }
 
 /// Allocate calendar fields for the registered ordinary datetime subclass.
@@ -104,6 +106,23 @@ pub(super) fn allocate<'py>(
     fold: i32,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = class.py();
+    for (field, role) in fields.iter().zip(FIELDS) {
+        let (low, high) = role.bounds.unwrap_or((1, 9999));
+        if !(low..=high).contains(field) {
+            return Err(crate::error_context::value_error(format!(
+                "{}={field} must be in {low}..{high}",
+                role.parameter
+            )));
+        }
+    }
+    if fields[2] > crate::calendar::days_in_month(fields[0], fields[1]) {
+        return Err(crate::error_context::value_error(
+            "day is out of range for month",
+        ));
+    }
+    if !(0..=1).contains(&fold) {
+        return Err(crate::error_context::value_error("fold must be 0 or 1"));
+    }
     // SAFETY: callers verify the exact registered Pydt class, which has no native tail.
     unsafe {
         crate::interop::allocate_datetime(
@@ -114,6 +133,27 @@ pub(super) fn allocate<'py>(
             class.as_type_ptr(),
         )
     }
+}
+
+fn read_field(value: &Bound<'_, PyAny>, index: usize) -> PyResult<i64> {
+    crate::numeric::scalar_int_i64(value).map_err(|reject| {
+        crate::error_context::from_param_reject(
+            value.py(),
+            reject,
+            "",
+            FIELDS[index].parameter,
+            value,
+            None,
+        )
+    })
+}
+
+fn read_fold(value: &Bound<'_, PyAny>) -> PyResult<i32> {
+    crate::numeric::fold_value(value)
+        .map(i32::from)
+        .map_err(|reject| {
+            crate::error_context::from_param_reject(value.py(), reject, "", "fold", value, None)
+        })
 }
 
 /// Prepare public integer fields once; subclasses retain datetime's allocator.
@@ -134,28 +174,20 @@ pub(super) fn _pydt_create<'py>(
     zone: &Bound<'py, PyAny>,
     fold: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let value = (|| {
-        let py = class.py();
-        let mut fields = [0_i64; 7];
-        for (i, item) in [year, month, day, hour, minute, second, microsecond]
-            .iter()
-            .enumerate()
-        {
-            // Read protocols inside this boundary: generic argument extraction would
-            // add its own note to a callback exception before our public context.
-            fields[i] = Integer::extract(item.as_borrowed())?.0;
-        }
-        let fold = if crate::numeric::is_bool(fold) {
-            i64::from(crate::numeric::boolean(fold)?)
-        } else {
-            crate::numeric::index_i64(fold)?
-        };
-        if !(0..=1).contains(&fold) {
-            return Err(crate::error_context::value_error("fold must be 0 or 1"));
-        }
-        if CLASS.get(py).is_some_and(|base| class.is(base.bind(py))) {
-            return allocate(class, fields, zone, fold as i32);
-        }
+    let py = class.py();
+    let mut fields = [0_i64; 7];
+    for (i, item) in [year, month, day, hour, minute, second, microsecond]
+        .iter()
+        .enumerate()
+    {
+        // Read protocols inside this boundary: generic argument extraction would
+        // add its own note to a callback exception before our public context.
+        fields[i] = read_field(item, i)?;
+    }
+    let fold = read_fold(fold)?;
+    let value = if CLASS.get(py).is_some_and(|base| class.is(base.bind(py))) {
+        allocate(class, fields, zone, fold)?
+    } else {
         let kwargs = pyo3::types::PyDict::new(py);
         kwargs.set_item("fold", fold)?;
         DATETIME_NEW
@@ -169,9 +201,8 @@ pub(super) fn _pydt_create<'py>(
                 ),
                 Some(&kwargs),
             )
-            .map_err(crate::error_context::external)
-    })()
-    .map_err(crate::error_context::external)?;
+            .map_err(crate::error_context::external)?
+    };
     if is_zoneinfo_instance(zone) {
         normalize_local(value)
     } else {
@@ -233,6 +264,11 @@ pub(crate) fn try_from_fields<'py>(
     let Some(base) = CLASS.get(py).filter(|base| class.is(base.bind(py))) else {
         return Ok(None);
     };
+    if !(1..=9999).contains(&fields[0]) {
+        return Err(crate::error_context::overflow(
+            "year must be in 1 through 9999",
+        ));
+    }
     // SAFETY: Parser initialized the datetime capsule before constructing values.
     let fixed = unsafe {
         ffi::Py_TYPE(zone.as_ptr()) == ffi::Py_TYPE((*ffi::PyDateTimeAPI()).TimeZone_UTC)
@@ -244,14 +280,6 @@ pub(crate) fn try_from_fields<'py>(
             .is_some_and(|kind| zone.get_type().is(kind.bind(py)))
     {
         return Ok(None);
-    }
-    // This is a parsed input boundary, rather than a calendar arithmetic result.
-    // Preserve datetime's invalid-field category without narrowing wide parser
-    // fields before the target class has been selected.
-    if !(1..=9999).contains(&fields[0]) {
-        return Err(crate::error_context::value_error(
-            "year must be in 1 through 9999",
-        ));
     }
     normalize_construct(allocate(base.bind(py), fields, zone, fold)?).map(Some)
 }
@@ -595,44 +623,11 @@ pub(super) fn _pydt_replace<'py>(
     let exact = CLASS.get(py).is_some_and(|base| class.is(base.bind(py)));
     let original = parts(value);
     let mut fields = original;
-    let mut normalized = std::array::from_fn::<_, 7, _>(|_| None);
-    let mut wide = false;
-    let mut unchanged = true;
     for (i, item) in supplied.into_iter().enumerate() {
         if item.is_none() || item.is(unset) {
             continue;
         }
-        if crate::numeric::is_bool(item) {
-            return Err(crate::error_context::type_error(
-                "replacement fields must be integers; boolean values are not accepted",
-            ));
-        }
-        let number = if item.is_exact_instance_of::<PyInt>() {
-            item.clone()
-        } else {
-            // SAFETY: item is live and PyNumber_Index returns an owned integer or exception.
-            unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyNumber_Index(item.as_ptr())) }
-                .map_err(crate::error_context::external)?
-        };
-        if exact {
-            let mut overflow = 0;
-            // SAFETY: number is an exact integer, checked directly or normalized by PyNumber_Index.
-            let field =
-                unsafe { ffi::PyLong_AsLongLongAndOverflow(number.as_ptr(), &mut overflow) };
-            if unsafe { !ffi::PyErr_Occurred().is_null() } {
-                return Err(crate::error_context::fetch(py));
-            }
-            if overflow == 0 && i32::try_from(field).is_ok() {
-                fields[i] = field;
-                unchanged &= field == original[i];
-            } else {
-                unchanged = false;
-                wide = true;
-            }
-        } else {
-            unchanged &= number.eq(original[i])?;
-            normalized[i] = Some(number);
-        }
+        fields[i] = read_field(item, i)?;
     }
 
     let previous_zone = _pydt_stored_timezone(value);
@@ -660,45 +655,18 @@ pub(super) fn _pydt_replace<'py>(
     let previous_fold = i32::from(value.get_fold());
     let new_fold = if fold.is_none() || fold.is(unset) {
         previous_fold
-    } else if crate::numeric::is_bool(fold) {
-        i32::from(crate::numeric::boolean(fold)?)
     } else {
-        let number = if fold.is_exact_instance_of::<PyInt>() {
-            fold.clone()
-        } else {
-            // SAFETY: fold is live and the returned integer owns its reference.
-            unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyNumber_Index(fold.as_ptr())) }
-                .map_err(crate::error_context::external)?
-        };
-        if number.eq(0)? {
-            0
-        } else if number.eq(1)? {
-            1
-        } else {
-            return Err(crate::error_context::value_error(format!(
-                "fold={number} must be 0 or 1",
-                number = crate::error_context::preview(&number)?
-            )));
-        }
+        read_fold(fold)?
     };
-    if unchanged && zone.is(&previous_zone) && new_fold == previous_fold {
+    if fields == original && zone.is(&previous_zone) && new_fold == previous_fold {
         return Ok(value.clone().into_any());
     }
     if exact {
-        if wide {
-            return Err(crate::error_context::overflow(
-                "Pydt integer exceeds the signed 32-bit range",
-            ));
-        }
         return normalize_construct(allocate(&class, fields, &zone, new_fold)?);
     }
     call_datetime_fields(
         &class,
-        std::array::from_fn(|i| {
-            normalized[i]
-                .take()
-                .unwrap_or_else(|| PyInt::new(py, original[i]).into_any())
-        }),
+        fields.map(|field| PyInt::new(py, field).into_any()),
         &zone,
         new_fold,
     )
@@ -721,7 +689,7 @@ pub(super) fn _pydt_strptime<'py>(
     let parsed = crate::parser::formatted::read(&context, text)?;
     let fields = parsed.fields;
     if !(1..=9999).contains(&fields[0]) {
-        return Err(crate::error_context::value_error(format!(
+        return Err(crate::error_context::overflow(format!(
             "year {} is out of range",
             fields[0]
         )));
