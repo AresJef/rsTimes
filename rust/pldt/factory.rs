@@ -25,7 +25,7 @@ fn _pldt_now<'py>(
     target: &Bound<'py, PyAny>,
     count: usize,
     unit: &str,
-    name: &str,
+    #[pyo3(from_py_with = super::input::column_name)] name: &str,
     zone: Option<PyRef<'_, Context>>,
     naive: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -137,7 +137,7 @@ fn _pldt_number_objects<'py>(
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,
     size: Option<usize>,
-    name: &str,
+    #[pyo3(from_py_with = super::input::column_name)] name: &str,
     local: Option<&Bound<'py, PyAny>>,
     column: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -174,6 +174,15 @@ fn _pldt_number_objects<'py>(
             values.resize(count, value);
         }
     } else {
+        if !column && !crate::temporal_operand::has_row_protocol(data) {
+            return Err(crate::error_context::argument(
+                py,
+                crate::error_context::type_error("expected a numeric epoch quantity or collection"),
+                operation.entry(),
+                "data",
+                data,
+            ));
+        }
         if size.is_some() {
             return Err(crate::error_context::value_error(
                 "omit size for a collection input",

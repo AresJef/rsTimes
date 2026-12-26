@@ -42,6 +42,7 @@ from .input import (
     _iso_factory,
     _numeric_eager,
     _numeric_expression,
+    _strptime_eager,
     _text_expression,
 )
 from .output import _OutputMethods, _PythonOutputMethods
@@ -103,31 +104,31 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
     def fromisoformat(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Parse complete ISO text into one native date column."""
         cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
-        return _iso_factory(cls, self._series, tz=tz, unit=unit, name=name,
+        return _iso_factory(cls, self._series, tz=tz, entry="Series.pldt.fromisoformat", unit=unit, name=name,
                              ambiguous=ambiguous, nonexistent=nonexistent)
 
     def combine(self, time: _CombineTime=None, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Use this Series for dates and compose one final native Pldt."""
         cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
-        return _combine_factory(cls, self._series, time, tz=tz, unit=unit, name=name,
+        return _combine_factory(cls, self._series, time, tz=tz, entry="Series.pldt.combine", unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
 
     def fromordinal(self, *, tz: _Zone=None, unit: _Unit='us', name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Build dates from Gregorian day numbers, with 1 for January 1 of year 1."""
         cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
-        return _calendar_factory(cls, "ordinal", (self._series,), tz=tz, unit=unit, name=name,
+        return _calendar_factory(cls, "ordinal", (self._series,), tz=tz, prefix="Series.pldt.", unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
 
     def fromisocalendar(self, week: _CalendarInput, weekday: _CalendarInput, *, tz: _Zone=None, unit: _Unit='us', name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Build dates from ISO week-years, week numbers and weekdays."""
         cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
-        return _calendar_factory(cls, "iso", (self._series, week, weekday), tz=tz, unit=unit, name=name,
+        return _calendar_factory(cls, "iso", (self._series, week, weekday), tz=tz, prefix="Series.pldt.", unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
 
     def fromdayofyear(self, doy: _CalendarInput, *, tz: _Zone=None, unit: _Unit='us', name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Build dates from years and their one-based day numbers."""
         cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
-        return _calendar_factory(cls, "doy", (self._series, doy), tz=tz, unit=unit, name=name,
+        return _calendar_factory(cls, "doy", (self._series, doy), tz=tz, prefix="Series.pldt.", unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
 
     def parse(self, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
@@ -144,7 +145,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
 
     def strptime(self, fmt: str, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Match text using the shared format language and final output unit."""
-        return _bindings.public.strptime(self._series, fmt, tz=tz, unit=unit, name=name, cfg=cfg,
+        return _strptime_eager(_bindings.public, self._series, fmt, entry="Series.pldt.strptime", tz=tz, unit=unit, name=name, cfg=cfg,
                              ambiguous=ambiguous, nonexistent=nonexistent)
 
     def fromseconds(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
@@ -165,12 +166,12 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
 
     def fromdate(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Take each source's local calendar date at midnight."""
-        return _date_factory((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, "date", tz=tz, unit=unit, name=name,
+        return _date_factory((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, "date", tz=tz, prefix="Series.pldt.", unit=unit, name=name,
                                   ambiguous=ambiguous, nonexistent=nonexistent)
 
     def fromdatetime(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Read the complete source clock fields and keep the source zone by default."""
-        return _date_factory((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, "datetime", tz=tz, unit=unit, name=name,
+        return _date_factory((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, "datetime", tz=tz, prefix="Series.pldt.", unit=unit, name=name,
                                   ambiguous=ambiguous, nonexistent=nonexistent)
 
     def as_unit(self, unit: _Unit, round_ok: _Boolean=True) -> Pldt:
@@ -179,19 +180,19 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
 
     def tz_localize(self, tz: _Zone, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Interpret naive clocks, or remove a timezone while keeping clocks."""
-        return cast(Pldt, _tz_eager(self._series, "localize", tz, ambiguous=ambiguous, nonexistent=nonexistent))
+        return cast(Pldt, _tz_eager(self._series, "localize", tz, ambiguous=ambiguous, nonexistent=nonexistent, prefix="Series.pldt."))
 
     def tz_convert(self, tz: _Zone) -> Pldt:
         """Preserve actual instants; None removes the UTC timezone metadata."""
-        return cast(Pldt, _tz_eager(self._series, "convert", tz))
+        return cast(Pldt, _tz_eager(self._series, "convert", tz, prefix="Series.pldt."))
 
     def astimezone(self, tz: _Zone=None, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Convert to the target; naive input uses the process-local timezone."""
-        return cast(Pldt, _tz_eager(self._series, "astimezone", tz, ambiguous=ambiguous, nonexistent=nonexistent))
+        return cast(Pldt, _tz_eager(self._series, "astimezone", tz, ambiguous=ambiguous, nonexistent=nonexistent, prefix="Series.pldt."))
 
     def tz_switch(self, targ_tz: _Zone, base_tz: _Zone=None, naive: _Boolean=False, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Convert with an explicit naive source zone, optionally removing target metadata."""
-        return cast(Pldt, _tz_eager(self._series, "switch", targ_tz, base_tz, naive, ambiguous, nonexistent))
+        return cast(Pldt, _tz_eager(self._series, "switch", targ_tz, base_tz, naive, ambiguous, nonexistent, prefix="Series.pldt."))
 
 class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods):
     """Build native Polars expressions for rsTimes date operations."""

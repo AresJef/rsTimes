@@ -231,7 +231,7 @@ fn _pldt_operand_column(
         let kind = operand_kind(op::OPERAND_UNKNOWN, false, subtract, named, sample)?;
         return Ok(Operand {
             data: Data {
-                physical: Some(Physical::Null(source.0.len())),
+                physical: (!source.0.is_empty()).then_some(Physical::Null(source.0.len())),
                 version: rstimes_polars::wire::VERSION,
                 kind,
                 unit: Unit::Second.name().into(),

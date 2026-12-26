@@ -216,6 +216,7 @@ pub(crate) fn null_dates(
 ) -> Result<Series, Failure> {
     let zone = TimeZone::opt_try_new(zone)
         .map_err(|error| Failure::new(Kind::Value, error.to_string()))?;
+    Rows::check_repeat_size(len)?;
     Ok(Series::full_null(
         name,
         len,

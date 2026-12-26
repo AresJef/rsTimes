@@ -37,7 +37,7 @@ from .._native import (
 from ..errors import _location_error, _own_error, _raise_argument_context
 from .input import _NUMPY_DATE_CODES, _arrow_input, _base_array, _pandas_timestamp_column
 from .pandas_interop import pandas_types as _pandas_types
-from .tz import _timezone_policy, prepare_timezone as _prepare_zone
+from .tz import _check_policy, _timezone_policy, prepare_timezone as _prepare_zone
 
 if TYPE_CHECKING:
     from .._backend_types import _PandasDateTicks, _PandasTicks
@@ -127,6 +127,8 @@ def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
     """Prepare roles once and enter one native Series/Expr calendar kernel."""
     entry = _entry(owner, method)
     try:
+        if kind == "replace":
+            _check_policy(ambiguous, nonexistent)
         if not isinstance(owner, _bindings.expr):
             actual = owner._series if isinstance(owner, _bindings.series) else owner
             return _pldt_transform_eager(actual, kind, entry, components, _eager_component,

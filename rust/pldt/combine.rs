@@ -8,8 +8,18 @@ use crate::parser::text::UNICODE;
 use rstimes_polars::combine::*;
 const NS_DAY: i128 = 86_400_000_000_000;
 
-#[pyclass(frozen, skip_from_py_object, name = "_PldtParts")]
-struct HostParts(Parts);
+#[pyclass(skip_from_py_object, name = "_PldtParts")]
+struct HostParts(Option<Parts>);
+
+impl HostParts {
+    fn new(parts: Parts) -> Self {
+        Self(Some(parts))
+    }
+
+    fn consumed() -> PyErr {
+        crate::error_context::runtime("prepared combine input has already been consumed")
+    }
+}
 use crate::epoch::Zone as HostZone;
 use polars::prelude::*;
 use pyo3::prelude::*;
@@ -22,7 +32,8 @@ impl HostParts {
         &self,
         py: Python<'py>,
     ) -> PyResult<(PySeries, PySeries, Bound<'py, PyDict>)> {
-        let (values, scalar) = match &self.0.values {
+        let parts = self.0.as_ref().ok_or_else(Self::consumed)?;
+        let (values, scalar) = match &parts.values {
             Column::Scalar(value) => (std::slice::from_ref(value), true),
             Column::Values(values) => (values.as_slice(), false),
         };
@@ -47,17 +58,15 @@ impl HostParts {
                     .transpose()?,
             );
         }
-        let snapshots = self
-            .0
+        let snapshots = parts
             .zones
             .iter()
             .map(SourceZone::snapshot)
             .collect::<Vec<_>>();
-        let declared = if let Some(declared) = self.0.declared {
+        let declared = if let Some(declared) = parts.declared {
             Some(declared)
         } else {
-            let keys = self
-                .0
+            let keys = parts
                 .zones
                 .iter()
                 .map(source_key)
@@ -77,7 +86,7 @@ impl HostParts {
             }
             selected
         };
-        let prepared = Prepared::new(snapshots, self.0.nano, scalar, declared);
+        let prepared = Prepared::new(snapshots, parts.nano, scalar, declared);
         let kwargs = crate::py_serde::to_dict(py, &prepared)?;
         Ok((
             PySeries(
@@ -197,12 +206,12 @@ fn _pldt_parts_objects(
     )
     .map_err(|error| error.python(py, "Pldt.combine"))?;
     result.today = today;
-    Ok(HostParts(result))
+    Ok(HostParts::new(result))
 }
 #[pyfunction]
 fn _pldt_parts_time(py: Python<'_>, physical: PySeries) -> PyResult<HostParts> {
     py.detach(|| time_parts(&physical.0, false))
-        .map(HostParts)
+        .map(HostParts::new)
         .map_err(|error| error.python(py, "Pldt.combine"))
 }
 
@@ -214,7 +223,7 @@ fn _pldt_parts_column(
     keep_zone: bool,
 ) -> PyResult<HostParts> {
     py.detach(|| native_parts(&source.0, clock, false, keep_zone, UNICODE))
-        .map(HostParts)
+        .map(HostParts::new)
         .map_err(|error| error.python(py, "Pldt.combine"))
 }
 #[pyfunction]
@@ -276,7 +285,7 @@ fn _pldt_parts_buffer(
         }));
     }
     Parts::new(false, values, zones, (id != 0).then_some(id))
-        .map(HostParts)
+        .map(HostParts::new)
         .map_err(|error| error.python(py, "Pldt.combine"))
 }
 
@@ -288,21 +297,24 @@ fn _pldt_parts_buffer(
 #[pyo3(signature=(date,time,target,local,size,unit,tz,policy,name))]
 fn _pldt_combine<'py>(
     py: Python<'py>,
-    date: PyRef<'_, HostParts>,
-    time: PyRef<'_, HostParts>,
+    mut date: PyRefMut<'_, HostParts>,
+    mut time: PyRefMut<'_, HostParts>,
     target: &Bound<'py, PyAny>,
     local: &Bound<'py, PyAny>,
     size: Option<usize>,
     unit: Option<&str>,
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,
-    name: &str,
+    #[pyo3(from_py_with = super::input::column_name)] name: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let requested = super::input::selected(unit)?;
     let zone = tz.as_ref().map(|zone| &zone.value);
     let policy = &policy.value;
-    let date = &date.0;
-    let time = &time.0;
+    // Transfer both single-use buffers and release Python borrows before callbacks.
+    let days = date.0.take().ok_or_else(HostParts::consumed)?;
+    let clocks = time.0.take().ok_or_else(HostParts::consumed)?;
+    drop((date, time));
+    let (date, time) = (days, clocks);
     if !date.today {
         let result = py
             .detach(|| {
@@ -336,7 +348,7 @@ fn _pldt_combine<'py>(
         policy,
         || {
             (|| -> PyResult<i128> {
-                let raw = local.call0().map_err(crate::error_context::external)?;
+                let raw = local.call0()?;
                 let zone = prepare_host_zone(&raw)?;
                 let instant = crate::clock::system_nanos(std::time::SystemTime::now());
                 zone.wall(instant)

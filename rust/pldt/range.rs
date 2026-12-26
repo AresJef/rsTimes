@@ -312,7 +312,7 @@ fn _pldt_range<'py>(
     plan: Option<PyRef<'_, Plan>>,
     policy: PyRef<'_, PolicyContext>,
     closed: &str,
-    name: &str,
+    #[pyo3(from_py_with = super::input::column_name)] name: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let unit = inputs.unit.max(Unit::Millisecond);
@@ -409,7 +409,7 @@ fn _pldt_range_external<'py>(
     closed: &str,
     unit: Option<&str>,
     infer: bool,
-    name: &str,
+    #[pyo3(from_py_with = super::input::column_name)] name: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let output = inclusive(closed).map_err(|error| error.python(py, "Pldt.date_range"))?;

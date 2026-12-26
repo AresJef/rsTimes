@@ -378,8 +378,8 @@ fn source_id(rows: &mut Rows, zone: &SourceZone) -> Result<usize, Failure> {
 )]
 /// Evaluate the operation on native inputs and assemble its typed result.
 pub fn calculate(
-    date_input: impl std::borrow::Borrow<Parts>,
-    time_input: impl std::borrow::Borrow<Parts>,
+    date: Parts,
+    time: Parts,
     size: Option<usize>,
     name: PlSmallStr,
     requested: Option<Unit>,
@@ -387,8 +387,6 @@ pub fn calculate(
     policy: &Policies,
     mut local_day: impl FnMut() -> Result<i128, Failure>,
 ) -> Result<Series, Failure> {
-    let date = date_input.borrow();
-    let time = time_input.borrow();
     let len = length(
         [
             date.null_len.or(date.values.len()),
@@ -430,7 +428,7 @@ pub fn calculate(
         } else {
             Unit::Microsecond
         });
-        drop((date_input, time_input));
+        drop((date, time));
         return super::finish::null_dates(
             name,
             len,
@@ -482,7 +480,7 @@ pub fn calculate(
     if repeat && len != 0 {
         rows.repeat(len)?;
     }
-    drop((date_input, time_input));
+    drop((date, time));
     rows.finish(name, requested, target, policy, false)
 }
 /// Static clock precision is distinct from the public ms/us/ns output unit.
@@ -828,20 +826,23 @@ mod tests {
     }
     #[test]
     fn empty_and_missing_clocks_do_not_request_a_local_day() {
-        let mut date = Parts::new(
-            true,
-            vec![Some(Piece { value: 0, zone: 0 })],
-            vec![SourceZone::Naive],
-            None,
-        )
-        .unwrap_or_else(|error| panic!("{}", error.message));
-        date.today = true;
+        let today = || {
+            let mut date = Parts::new(
+                true,
+                vec![Some(Piece { value: 0, zone: 0 })],
+                vec![SourceZone::Naive],
+                None,
+            )
+            .unwrap_or_else(|error| panic!("{}", error.message));
+            date.today = true;
+            date
+        };
         let clock = Parts::new(false, vec![None, None], vec![SourceZone::Naive], None)
             .unwrap_or_else(|error| panic!("{}", error.message));
         let policy = Policies::strict();
         let result = calculate(
-            &date,
-            &clock,
+            today(),
+            clock,
             None,
             "time".into(),
             None,
@@ -859,8 +860,8 @@ mod tests {
             .unwrap_or_else(|error| panic!("{}", error.message));
         assert_eq!(
             calculate(
-                &date,
-                &clock,
+                today(),
+                clock,
                 None,
                 "time".into(),
                 None,

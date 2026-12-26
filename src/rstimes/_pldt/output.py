@@ -51,7 +51,7 @@ def _output_operation(owner, code, method, utc: _Boolean=False, sep="T", timespe
         _raise_argument_context(error, entry, "arguments", None)
 
 def _python_output(owner, clock=False):
-    entry = "Pldt.timetz" if clock else "Pldt.datetime"
+    entry = _entry(owner, "timetz" if clock else "datetime")
     try:
         actual = owner._series if isinstance(owner, _bindings.series) else owner
         source = _plain_series(actual)

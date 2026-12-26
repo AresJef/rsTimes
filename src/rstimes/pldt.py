@@ -20,11 +20,11 @@ from ._native import _pldt_restore_core
 from ._pldt.state import _class as _state_class, _shell as _state_shell, _mark_sorted as _state_mark_sorted
 from ._pldt.state import (register as _state_register, capture as _capture_state,
                           apply as _apply_state, recipe as _state_recipe, copy_value as _state_copy,
-                          reduce as _state_reduce)
+                          reduce as _state_reduce, _named_result)
 from ._core.polars_interop import plain_series as _plain_series, register as _register_polars_base
 from ._native import _pldt_check_numpy, _pldt_check_temporal
 from ._pldt.tz import prepare_timezone as _prepare_zone
-from .errors import _preview, _own_error, _raise_argument_context
+from .errors import _external_error, _preview, _own_error, _raise_argument_context
 from ._core.types import is_text, public_method_names
 
 from typing import Any, SupportsIndex, Self, cast
@@ -58,6 +58,7 @@ from ._pldt.input import (
     _combine_factory,
     _construct,
     _date_factory,
+    _encoded_name,
     _iso_factory,
     _name,
     _numeric_eager,
@@ -68,7 +69,7 @@ from ._pldt.output import _NUMPY_EXPORT_SUBNS, _OutputMethods, _PythonOutputMeth
 from ._pldt.period import _PeriodMethods
 from ._pldt.query import _QueryMethods
 from ._pldt.transform import _TransformMethods, _binary_eager
-from ._pldt.tz import _TimezoneMetadata, _as_unit, _timezone_policy, _tz_eager
+from ._pldt.tz import _TimezoneMetadata, _as_unit, _check_policy, _timezone_policy, _tz_eager
 
 
 def _restore_pldt(cls, marker, version, data, validity, unit, zone, name, sorted):
@@ -111,6 +112,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             dayfirst = None if dayfirst is None else _bool_option(dayfirst, "Pldt", "dayfirst")
             if cfg is not None and not issubclass(type(cfg), Configs):
                 raise _own_error(TypeError("must be a Configs instance or None"), "cfg", cfg)
+            _check_policy(ambiguous, nonexistent)
             target = _prepare_zone(tz)
             policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
             carrier = _construct(data, unit=unit, name=name, copy=copy, default=default,
@@ -273,8 +275,15 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
     def copy(self, name: str | None=None, deep: _Boolean=False) -> Self:
         """Copy dates and subclass attributes without rerunning subclass initialization."""
         try:
-            return _state_copy(self, _bool_option(deep, 'Pldt.copy', 'deep'),  # pyright: ignore[reportReturnType] -- TY027; see tests/typing/pyright_exceptions.json.
-                               name=_name(name), honor_copy=True)
+            if name is None:
+                return _state_copy(self, _bool_option(deep, 'Pldt.copy', 'deep'),  # pyright: ignore[reportReturnType] -- TY027; see tests/typing/pyright_exceptions.json.
+                                   honor_copy=True)
+            deep = _bool_option(deep, 'Pldt.copy', 'deep')
+            name = cast(str, _name(name))
+            result = _state_copy(self, deep, honor_copy=True)
+            if isinstance(result, pl.Series):
+                name = _encoded_name(name)
+            return cast(Self, _named_result(self, result, name))
         except Exception as error:
             _raise_argument_context(error, 'Pldt.copy', 'arguments', None)
 
@@ -336,8 +345,11 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         try:
             # Preserve Polars' dtype/copy protocol, but bind the real exporter once:
             # a neutral attribute wrapper does not transfer ownership of this exit.
-            if dtype is None and not self.has_nulls() and self.dtype == pl.String:
-                dtype = np.dtype("U")
+            try:
+                if dtype is None and not self.has_nulls() and self.dtype == pl.String:
+                    dtype = np.dtype("U")
+            except Exception as error:
+                raise _external_error(error)
             if copy is None:
                 writable, allow_copy = False, True
             elif copy is True:
@@ -346,19 +358,34 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
                 writable, allow_copy = False, False
             else:
                 raise _own_error(TypeError("invalid input for copy"), "copy", copy)
-            exporter = self.to_numpy
+            try:
+                exporter = self.to_numpy
+            except Exception as error:
+                raise _external_error(error)
             base_exporter = (type(exporter) is MethodType and exporter.__self__ is self
                              and exporter.__func__ is _BASE_NUMPY_EXPORT)
             protected = dtype is not None and base_exporter
             source = _plain_series(self) if base_exporter else None
-            result = (_numpy_export(cast(pl.Series, source), writable, allow_copy, False)
-                      if base_exporter else exporter(writable=writable, allow_copy=allow_copy))
+            if base_exporter:
+                result = _numpy_export(cast(pl.Series, source), writable, allow_copy, False)
+            else:
+                try:
+                    result = exporter(writable=writable, allow_copy=allow_copy)
+                except Exception as error:
+                    raise _external_error(error)
             converted = False
-            source_dtype = result.dtype if dtype is not None else None
-            if dtype is not None and dtype != source_dtype:
+            try:
+                source_dtype = result.dtype if dtype is not None else None
+                needs_cast = dtype is not None and bool(dtype != source_dtype)
+            except Exception as error:
+                raise _external_error(error)
+            if needs_cast:
                 if copy is False:
                     raise _own_error(RuntimeError(f"copy not allowed: cast from {_preview(source_dtype)} to {_preview(dtype)} prohibited"))
-                result = result.__array__(dtype)
+                try:
+                    result = result.__array__(dtype)
+                except Exception as error:
+                    raise _external_error(error)
                 converted = True
             # A genuine business override owns its returned representation. Do not
             # invoke its descriptor again or impose this base exit on that protocol.

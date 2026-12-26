@@ -47,7 +47,7 @@ fn _pldt_date_objects<'py>(
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,
     size: Option<usize>,
-    name: &str,
+    #[pyo3(from_py_with = super::input::column_name)] name: &str,
     column: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let requested = super::input::selected(unit)?;

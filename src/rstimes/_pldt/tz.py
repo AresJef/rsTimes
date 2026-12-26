@@ -15,7 +15,7 @@ from polars.plugins import register_plugin_function
 
 from . import (
     _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH,
-    _SeriesT, _WIRE_VERSION, _bindings, _construct_series, _unit, pl,
+    _SeriesT, _WIRE_VERSION, _bindings, _construct_series, _entry, _unit, pl,
 )
 from .._core.localization import (
     _UTC_ALIASES, fixed_offset_to_iana, local_timezone as _local_zone,
@@ -151,6 +151,21 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
         result = _arrow_result(receiver, carrier, result)
     return cast(_SeriesT, result if target is _bindings.public else _construct_series(target, result))
 
+def _check_policy(ambiguous, nonexistent):
+    """Reject invalid scalar policies before touching masks, zones or size protocols."""
+    if type(nonexistent) is str and nonexistent == "raise" and type(ambiguous) is str and ambiguous == "raise":
+        return
+    # Delegate diagnostics (including surrogate causes) to the native decoder
+    # only on failure. Never pass a live mask to this preliminary check.
+    if is_text(nonexistent):
+        if str.__str__(nonexistent) not in ("raise", "NaT", "shift_forward", "shift_backward"):
+            _pldt_policies("raise", nonexistent)
+    elif not issubclass(type(nonexistent), timedelta):
+        _pldt_policies("raise", nonexistent)
+    if is_text(ambiguous) and str.__str__(ambiguous) not in ("raise", "NaT", "infer"):
+        _pldt_policies(ambiguous, "raise")
+
+
 def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, expression):
     kind = type(ambiguous)
     if type(ambiguous) is str and ambiguous == "raise" and type(nonexistent) is str and nonexistent == "raise":
@@ -178,10 +193,11 @@ def _timezone_targets(source, dtype, operation, tz, base_tz):
         base = prepare_timezone(base_tz, "base_tz")
     return target, base
 
-def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=False, ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise") -> _SeriesT:
-    entry = "Pldt." + {"localize": "tz_localize", "convert": "tz_convert", "switch": "tz_switch", "astimezone": "astimezone"}[operation]
+def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=False, ambiguous: _Ambiguous="raise", nonexistent: _Nonexistent="raise", *, prefix="Pldt.") -> _SeriesT:
+    entry = prefix + {"localize": "tz_localize", "convert": "tz_convert", "switch": "tz_switch", "astimezone": "astimezone"}[operation]
     try:
         naive = _bool_option(naive, entry, "naive")
+        _check_policy(ambiguous, nonexistent)
         if operation == "convert":
             policy = _STRICT_POLICY
         else:
@@ -204,6 +220,7 @@ def _tz_expr(source, operation, tz, base_tz=None, naive: _Boolean=False, ambiguo
     entry = "Expr.pldt." + {"localize": "tz_localize", "convert": "tz_convert", "switch": "tz_switch", "astimezone": "astimezone"}[operation]
     try:
         naive = _bool_option(naive, entry, "naive")
+        _check_policy(ambiguous, nonexistent)
         policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)
         target = prepare_timezone(_local_zone() if operation == "astimezone" and tz is None else tz,
                                "targ_tz" if operation == "switch" else "tz")
@@ -245,7 +262,7 @@ class _TimezoneMetadata:
             key = self._timezone_key()
             return None if key is None else _named_zone(key)
         except Exception as error:
-            _raise_argument_context(error, 'Pldt.tzinfo', 'metadata', None)
+            _raise_argument_context(error, _entry(self, 'tzinfo'), 'metadata', None)
 
     @property
     def tz_available(self) -> set[str]:
@@ -258,7 +275,7 @@ class _TimezoneMetadata:
             key = self._timezone_key()
             return key is not None and key.lower() in _UTC_ALIASES
         except Exception as error:
-            _raise_argument_context(error, 'Pldt.is_utc', 'metadata', None)
+            _raise_argument_context(error, _entry(self, 'is_utc'), 'metadata', None)
 
     def is_local(self) -> bool:
         """Compare encoded metadata with the cached process-local zone."""
@@ -266,4 +283,4 @@ class _TimezoneMetadata:
             key = self._timezone_key()
             return key is not None and prepare_timezone(key).key == prepare_timezone(_local_zone()).key
         except Exception as error:
-            _raise_argument_context(error, 'Pldt.is_local', 'metadata', None)
+            _raise_argument_context(error, _entry(self, 'is_local'), 'metadata', None)

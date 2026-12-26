@@ -458,9 +458,13 @@ pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
 }
 
 pub(super) fn rename(result: &mut Series, name: &Bound<'_, PyAny>) -> PyResult<()> {
+    result.rename(column_name(name)?.into());
+    Ok(())
+}
+
+pub(super) fn column_name<'a>(name: &'a Bound<'_, PyAny>) -> PyResult<&'a str> {
     let text = name
         .cast::<PyString>()
         .map_err(|_| crate::error_context::type_error("name must be a string"))?;
-    result.rename(crate::error_context::argument_text(text, "name")?.into());
-    Ok(())
+    crate::error_context::argument_text(text, "name")
 }

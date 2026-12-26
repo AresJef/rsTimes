@@ -189,6 +189,15 @@ pub fn output_field(
 
 pub use rstimes_core::format::temporal_output::missing_text as missing;
 
+fn parsed_offset(rows: &mut Rows, offset: i64) -> Result<usize, Failure> {
+    rows.offset(offset).map_err(|mut error| {
+        if matches!(error.kind, Kind::Value) {
+            error.kind = Kind::Parse;
+        }
+        error
+    })
+}
+
 fn region(rows: &mut Rows, value: &NativeRegion) -> Result<usize, Failure> {
     if !value.available {
         return Err(Failure::new(
@@ -197,7 +206,7 @@ fn region(rows: &mut Rows, value: &NativeRegion) -> Result<usize, Failure> {
         ));
     }
     if let Some(offset) = value.fixed_offset_us {
-        rows.offset(offset)
+        parsed_offset(rows, offset)
     } else {
         rows.region(&value.key)
     }
@@ -241,7 +250,7 @@ pub fn format_error(error: FormatError) -> Failure {
     match error {
         FormatError::Parse(message) => Failure::new(Kind::Parse, message),
         FormatError::Format(message) => Failure::new(Kind::Value, message),
-        FormatError::Overflow(message) => Failure::new(Kind::Parse, message),
+        FormatError::Overflow(message) => Failure::new(Kind::Capacity, message),
         FormatError::Runtime(message) => Failure::new(Kind::Runtime, message),
     }
 }
@@ -297,7 +306,7 @@ fn parse_into<P: Policy>(
                     .map_err(format_error)?;
                 let zone = match parsed.zone {
                     FormattedZone::Naive => 0,
-                    FormattedZone::Offset(offset) => rows.offset(offset)?,
+                    FormattedZone::Offset(offset) => parsed_offset(rows, offset)?,
                     FormattedZone::Region(value) => region(rows, &value)?,
                 };
                 Ok((
@@ -321,7 +330,7 @@ fn parse_into<P: Policy>(
                 let zone = if let Some(value) = parsed.region {
                     region(rows, &value)?
                 } else if parsed.fields.is_tzoffset_set() {
-                    rows.offset(parsed.fields.timezone_microseconds())?
+                    parsed_offset(rows, parsed.fields.timezone_microseconds())?
                 } else {
                     0
                 };

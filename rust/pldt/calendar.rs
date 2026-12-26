@@ -17,7 +17,7 @@ struct Integer(Component);
 #[pyo3(signature=(sources,name,target,kind,unit,tz,policy,size=None))]
 fn _pldt_calendar<'py>(
     sources: Vec<Py<Integer>>,
-    name: String,
+    #[pyo3(from_py_with = super::input::column_name)] name: &str,
     target: &Bound<'py, PyAny>,
     kind: &str,
     unit: &str,
