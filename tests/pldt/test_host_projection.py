@@ -429,3 +429,64 @@ def test_text_target_overflow_keeps_its_role():
         Pldt.combine([None, text], None)
     with pytest.raises(OverflowError, match=r"Series\.pldt\.diff\(\): dtobj\[1\]"):
         Pldt([0, 1]).pldt.diff([None, text], "s")
+
+
+def test_named_source_cache_does_not_retain_zone_instances():
+    import gc
+    import weakref
+
+    class Key(str):
+        pass
+
+    tz._cached.cache_clear()
+    fresh = zoneinfo.ZoneInfo.no_cache(Key("America/New_York"))
+    ref = weakref.ref(fresh)
+    context = tz.prepare_source_timezone(fresh)
+    assert context is not None
+    assert context is tz.prepare_source_timezone(zoneinfo.ZoneInfo.no_cache("America/New_York"))
+    del fresh
+    gc.collect()
+    assert ref() is None
+    assert tz._cached.cache_info().currsize == 1
+    file_zone = zoneinfo.ZoneInfo.from_file(io.BytesIO(context.plugin_kwargs()["data"]), key="UTC")
+    before = tz._cached.cache_info()
+    assert tz.prepare_source_timezone(file_zone) is None
+    assert tz._cached.cache_info() == before
+
+
+def test_import_uses_defining_series_class_even_if_alias_is_restored():
+    from rstimes_test_support.subproc import run_isolated_python
+
+    result = run_isolated_python("-c", """
+import pickle
+import polars as pl
+from polars.series.series import Series
+
+events = []
+def traced(name):
+    def read(self):
+        events.append(name)
+        return getattr(super(Traced, self), name)
+    return property(read)
+
+class Traced(Series):
+    dtype = traced("dtype")
+    flags = traced("flags")
+    name = traced("name")
+
+pl.Series = Traced
+try:
+    from rstimes import Pldt
+finally:
+    pl.Series = Series
+
+assert Series in Pldt.__mro__ and Traced not in Pldt.__mro__
+s = Pldt.fromseconds([1], tz="UTC", name="event")
+assert s.is_utc() and type(s.is_local()) is bool and str(s.tzinfo) == "UTC"
+for value, name in ((s.copy(), "event"), (s.copy(name="new"), "new"),
+                    (pickle.loads(pickle.dumps(s)), "event")):
+    assert type(value) is Pldt and value.name == name and value.dtype == s.dtype
+    assert value.to_physical().to_list() == [1000000]
+assert events == [], events
+""", timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr

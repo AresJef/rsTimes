@@ -476,3 +476,35 @@ def test_empty_null_delta_preserves_datetime_schema(unit, method):
                    query.collect(engine="streaming")["stamp"]):
         assert actual.name == "stamp" and actual.dtype == source.dtype
         assert actual.to_physical().to_list() == [] and actual.null_count() == 0
+
+
+def test_row_callback_accepts_exactly_one_null():
+    class NullResult(Delta):
+        def __radd__(self, other):
+            return pl.Series([None], dtype=pl.Null)
+
+    class Multiple(Delta):
+        def __radd__(self, other):
+            return pl.Series([None, None], dtype=pl.Null)
+
+    source = Pldt([0, 1], unit="ns", name="event")
+    result = source + [NullResult(), Delta()]
+    assert result.name == source.name and result.dtype == source.dtype
+    assert ticks(result) == [None, 1]
+    with pytest.raises(TypeError):
+        source + [Multiple(), Delta()]
+    assert ticks(source) == [0, 1]
+
+
+def test_named_delta_errors_identify_the_operand():
+    for owner in (Pldt([0, 1]).pldt, pl.col("event").pldt):
+        for apply in (owner.add_delta, owner.sub_delta):
+            with pytest.raises(TypeError, match=r"delta\[0\]"):
+                apply([1, 2])
+
+    class Refused(Delta):
+        def __radd__(self, other):
+            return NotImplemented
+
+    with pytest.raises(TypeError, match="delta="):
+        Pldt([0]).pldt.add_delta(Refused())

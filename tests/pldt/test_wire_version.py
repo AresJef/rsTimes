@@ -130,21 +130,53 @@ def test_independent_plugin_rejects_invalid_payloads_during_planning():
     zone = {"operation": "localize", "base": None, "target": None, "policy": policy,
             "naive": False, "mask_scalar": False}
     frame = pl.LazyFrame(schema={"text": pl.String, "number": pl.Float32,
-                                 "time": pl.Datetime("us"), "mask": pl.Int64})
+                                 "time": pl.Datetime("us"), "mask": pl.Int64,
+                                 "choice": pl.Boolean, "year": pl.Int32})
     for plugin, entry, columns, options in (
         ("parse", "parse", ["text"], {"prepared": dict(prepared, unknown=1)}),
         ("iso", "fromisoformat", ["text"], missing_unit),
         ("numbers", "fromseconds", ["number"], dict(missing_unit, operation="seconds", local=None)),
-        ("timezone", "tz_localize", ["time", "mask", "mask"], zone),
-        ("transform", "is_year", ["time"], {"entry": "Pldt.is_year", "kind": "is_year",
-                                              "scalars": [True], "replace_zone": False, "mask_scalar": False}),
+        ("timezone", "tz_localize", ["time", "choice", "choice"], zone),
+        ("transform", "is_year", ["time", "year"], {
+            "entry": "Pldt.is_year", "kind": "is_year", "scalars": [False],
+            "replace_zone": False, "mask_scalar": False,
+        }),
     ):
         expr = register_plugin_function(
             plugin_path=Path(_native.__file__), function_name="pldt_" + plugin,
             args=[pl.col(column) for column in columns],
             kwargs={"version": _WIRE_VERSION, **options}, is_elementwise=False,
         )
-        with pytest.raises(pl.exceptions.ComputeError, match=rf"Expr\.pldt\.{entry}:"):
+        with pytest.raises(pl.exceptions.ComputeError, match=rf"Expr\.pldt\.{entry}:") as caught:
             frame.select(expr).collect_schema()
+        if plugin == "timezone":
+            assert "at most one mask" in str(caught.value)
+        if plugin == "transform":
+            assert "query" in str(caught.value)
     with pytest.raises(pl.exceptions.ComputeError, match=r"Expr\.pldt\.tz_localize: .*Boolean"):
         frame.select(pl.col("time").pldt.tz_localize("UTC", ambiguous=pl.col("mask"))).collect_schema()
+
+
+def test_independent_plugin_checks_zone_and_reference_at_execution():
+    from polars.plugins import register_plugin_function
+    from rstimes import _native
+
+    policy = _native._pldt_policies("raise", "raise").plugin_kwargs()
+    invalid = {"key": "UTC", "data": b"", "fixed_seconds": 86400}
+    convert = dict(operation="convert", target=invalid, base=None, policy=policy,
+                   naive=False, mask_scalar=False)
+    past = dict(code=107, scalar=False, reference=(-(1 << 63), 0), entry="Pldt.is_past")
+    for plugin, zone, options, dtype, reason in (
+        ("timezone", "UTC", convert, pl.Datetime("us", "UTC"), "target timezone data"),
+        ("query", None, past, pl.Boolean, "second"),
+    ):
+        source = pl.Series("time", [0], dtype=pl.Datetime("us", zone))
+        expr = register_plugin_function(
+            plugin_path=Path(_native.__file__), function_name="pldt_" + plugin,
+            args=[pl.col("time")], kwargs={"version": _WIRE_VERSION, **options},
+            is_elementwise=False,
+        )
+        query = source.to_frame().lazy().select(expr)
+        assert query.collect_schema()["time"] == dtype
+        with pytest.raises(pl.exceptions.ComputeError, match=reason):
+            query.collect()

@@ -218,6 +218,7 @@ def test_configs_overlapping_edit_reports_conflict_before_a_second_conversion():
             with pytest.raises(RuntimeError, match="Configs.*concurrent"):
                 parse_str("7 October 2024", cfg=cfg)
             readers = (
+                lambda value: Pydt.strptime("2024", "%Y", cfg=value),
                 copy.deepcopy, copy.copy, repr,
                 lambda value: value.yearfirst,
                 lambda value: value.dayfirst,

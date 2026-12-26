@@ -781,6 +781,10 @@ def test_calendar_arithmetic_checks_final_year_without_wrapping():
         prior = year - 1
         return 365 * prior + prior // 4 - prior // 100 + prior // 400
 
+    assert start.add(hours=2**40, minutes=-60 * 2**40) == start
+    assert start.sub(microseconds=-(1 << 63), milliseconds=9223372036854775) == datetime(
+        2024, 1, 1, microsecond=808
+    )
     years = 2**40
     days = days_before(2024) - days_before(2024 + years)
     assert start.add(years=years, days=days) == datetime(2024, 1, 1)
@@ -820,3 +824,58 @@ def test_business_state_shape_and_field_types_are_atomic(state, error):
         value.__setstate__(state)
     assert type(caught.value) is error
     assert value.__dict__ == {"label": "original"}
+
+
+def test_internal_timezone_errors_keep_entry_and_external_constructor_keeps_args(monkeypatch):
+    from rstimes.errors import _own_error
+
+    def unavailable():
+        raise _own_error(ValueError("missing local zone"))
+
+    monkeypatch.setattr(pydt, "_local_timezone", unavailable)
+    value = Pydt(2024, 1, 1, tzinfo=UTC)
+    bad = "Not/A_Zone"
+    for entry, call in (
+        ("replace", lambda: value.replace(tzinfo=bad)),
+        ("__replace__", lambda: value.__replace__(tzinfo=bad)),
+        ("fromseconds", lambda: Pydt.fromseconds(0, tz=bad)),
+        ("fromdatetime64", lambda: Pydt.fromdatetime64(np.datetime64("2024-01-01"), tz=bad)),
+        ("is_local", value.is_local),
+    ):
+        with pytest.raises(ValueError) as caught:
+            call()
+        assert str(caught.value).startswith(f"Pydt.{entry}()")
+
+    marker = caught.value
+    args = marker.args
+
+    class Business(Pydt):
+        def __new__(cls, *args, **kwargs):
+            raise marker
+
+    with pytest.raises(ValueError) as reraised:
+        Business.fromdate(value.date())
+    assert reraised.value is marker and marker.args == args
+
+
+def test_fmt_and_config_validation_before_locale(monkeypatch):
+    with pytest.raises(ValueError, match="fmt="):
+        Pydt.strptime("invalid", "%G %c")
+
+    def forbidden(*args):
+        raise AssertionError("locale accessed before cfg validation")
+
+    monkeypatch.setattr("locale.setlocale", forbidden)
+    with pytest.raises(TypeError, match="cfg"):
+        Pydt.strptime("invalid", "%c", cfg=1)
+
+
+def test_scalar_error_entry_and_parameter_positions():
+    with pytest.raises(TypeError) as invalid:
+        Pydt.fromdatetime64(object())
+    assert str(invalid.value).count("Pydt.fromdatetime64()") == 1
+    value = Pydt(2024, 1, 1)
+    for call, parameter in ((Pydt.fromisoformat, "dtstr"), (value.to_first_of, "unit"),
+                            (value.round, "freq")):
+        with pytest.raises(ValueError, match=parameter + "="):
+            call("bad")

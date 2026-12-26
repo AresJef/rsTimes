@@ -146,3 +146,48 @@ def test_prepared_clock_expr_snapshots_objects_and_preserves_ns_and_zones():
     # Concrete clock values are prepared eagerly and may supply known metadata.
     expr=pl.col("day").pldt.combine([pd.Timestamp("2000-05-07 12:34:56.123456789",tz="Asia/Shanghai"),None],tz="UTC")
     assert ticks(frame.select(expr)["day"])==[tick("2024-01-02T12:34:56.123456789","ns"),None]
+
+
+def test_combine_interns_offsets_but_distinguishes_equal_business_zones(monkeypatch):
+    from datetime import tzinfo
+    from rstimes._pldt.input import _part_source
+
+    times = ["12:00+01:00"] * 10_000
+    parts, _ = _part_source(times, True, True)
+    _, ids, _ = parts.expression()
+    assert len(ids) == len(times) and ids.n_unique() == 1
+    assert ticks(Pldt.combine("2024-01-01", times)) == [tick("2024-01-01T11")] * len(times)
+
+    class EqualZone(tzinfo):
+        def __init__(self, hours):
+            self.offset = timedelta(hours=hours)
+
+        def __eq__(self, other):
+            return isinstance(other, EqualZone)
+
+        def __hash__(self):
+            return 1
+
+        def utcoffset(self, dt):
+            return self.offset
+
+        def dst(self, dt):
+            return timedelta(0)
+
+    clocks = [time(12, tzinfo=EqualZone(hours)) for hours in (1, 2)]
+    with pytest.raises(ValueError, match="custom"):
+        Pldt.combine("2024-01-01", clocks)
+
+    # Expose both identities to the reader using encodable resolved zones.
+    offsets = []
+
+    def resolve(zone):
+        offsets.append(zone.utcoffset(None))
+        return timezone.utc
+
+    monkeypatch.setattr("rstimes._pldt.input._resolve_zone", resolve)
+    parts, _ = _part_source([*clocks, clocks[0]], True, True)
+    _, ids, _ = parts.expression()
+    assert offsets == [timedelta(hours=1), timedelta(hours=2)]
+    first, second, repeated = ids.to_list()
+    assert first == repeated and first != second

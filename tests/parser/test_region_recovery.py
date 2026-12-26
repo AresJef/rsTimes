@@ -181,10 +181,16 @@ def test_pddt_parse_unavailable_registered_region_utf8_error(monkeypatch):
     assert type(unregistered.value) is ParseError
     assert "cfg.add_tzone" in str(unregistered.value)
 
-    with pytest.raises(ValueError, match="registered region is unavailable") as objects:
+    with pytest.raises(ParseError, match="registered region is unavailable") as objects:
         Pddt.parse(values, cfg=cfg)
-    assert type(objects.value) is ValueError
+    assert type(objects.value) is ParseError
     assert "data[1]" in str(objects.value)
+
+    from rstimes import Pldt
+    for source in (values, column):
+        with pytest.raises(ParseError, match=r"data\[1\].*unavailable") as missing:
+            Pldt.parse(source, cfg=cfg)
+        assert type(missing.value) is ParseError
 
 
 def test_zone_key_boundaries_across_consumers(monkeypatch):

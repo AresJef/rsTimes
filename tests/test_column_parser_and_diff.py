@@ -539,9 +539,200 @@ def test_as_unit_receiver_boundaries(name):
         assert source._s is before and source.name == name
         assert source.to_physical().to_list() == [1, None]
 
-    with pytest.raises(TypeError, match="as_unit requires a Date/Datetime source"):
+    with pytest.raises(ValueError, match="unit="):
         RejectedDates(column).as_unit("invalid")
+    with pytest.raises(TypeError, match="as_unit requires a Date/Datetime source"):
+        RejectedDates(column).as_unit("ns")
     for invalid in (pl.Series(name, [1]), pl.Series(name, [{"x\0y": 1}]),
                     MaskedSeries(name, [{"x\0y": 1}])):
         with pytest.raises(TypeError, match="as_unit requires a Date/Datetime source"):
             invalid.pldt.as_unit("ns")
+
+
+@pytest.mark.parametrize("method, args", [
+    ("fromseconds", (0,)), ("frommicroseconds", (0,)),
+    ("strptime", ("2024-01-01", "%Y-%m-%d")), ("fromdate", (date(2024, 1, 1),)),
+    ("fromordinal", (738886,)), ("fromisoformat", ("2024-01-01",)),
+    ("combine", ("2024-01-01", "12:00")), ("fromisocalendar", (2024, 1, 1)),
+    ("fromdayofyear", (2024, 1)),
+])
+@pytest.mark.parametrize("cls", [Pddt, Pldt])
+def test_scalar_factory_rejects_mask_before_expansion(cls, method, args):
+    with pytest.raises(ValueError, match="ambiguous"):
+        getattr(cls, method)(*args, size=10**17, tz="America/New_York", ambiguous=[True, False])
+
+    # The first input must still be read before the deferred length error.
+    from rstimes.errors import ParseError
+    error = ParseError if method in ("strptime", "combine", "fromisoformat") else TypeError
+    with pytest.raises(error, match="bad"):
+        getattr(cls, method)("bad", *args[1:], size=10**17, tz="UTC", ambiguous=[True, False])
+
+
+def test_diff_short_and_empty_targets():
+    source = Pldt([0, 1], unit="us", name="event")
+    for target in ([0, 1], (0, 1), iter([0, 1])):
+        assert source.pldt.diff(target, "s").to_list() == [0, -1]
+    large = Pldt.fromseconds(0, size=100_000)
+    for target in ([], [0, 1], iter([0, 1])):
+        with pytest.raises(ValueError, match="length"):
+            large.pldt.diff(target, "s")
+
+
+def test_missing_sentinels_in_factories_and_diff():
+    missing = [pd.NA, pd.NaT]
+    for result in (Pldt(missing), Pldt.fromseconds(missing), Pldt.fromordinal(missing),
+                   Pldt.combine(missing, missing)):
+        assert result.to_list() == [None, None]
+    source = Pldt([0, 1], name="event")
+    for target in (pd.NA, pd.NaT, missing):
+        assert source.pldt.diff(target, "s").to_list() == [None, None]
+        check_expr(source.to_frame(), pl.col("event").pldt.diff(target, "s"),
+                   pl.Series("event", [None, None], dtype=pl.Int64))
+
+
+@pytest.mark.parametrize("field", ["name", "array", "dtype"])
+def test_series_property_preserves_reraised_library_error(field):
+    with pytest.raises(ValueError) as original:
+        Pldt([], unit="invalid")
+    marker = original.value
+    args = marker.args
+
+    class Business(pd.Series):
+        pass
+
+    def fail(self):
+        raise marker
+
+    source = Business(["2024-01-01"])
+    setattr(Business, field, property(fail))
+    with pytest.raises(ValueError) as caught:
+        Pldt.parse(source)
+    assert caught.value is marker and marker.args == args
+
+
+@pytest.mark.parametrize("cls", [Pddt, Pldt])
+def test_readonly_state_reports_slot(cls):
+    class Business(cls):
+        @property
+        def broken(self):
+            return 0
+
+    with pytest.raises(AttributeError) as caught:
+        Business([0]).__setstate__((None, {"broken": 1}))
+    assert any("state slot 'broken'" in note for note in caught.value.__notes__)
+
+
+def test_extended_floats_rejected_before_reading_or_byte_swapping(monkeypatch):
+    class Extended(pd.api.extensions.ExtensionArray):
+        dtype = type("ExtendedDtype", (), {"kind": "f", "type": complex})()
+        ndim = 1
+
+        def __len__(self):
+            return 2
+
+        def __getitem__(self, index):
+            raise AssertionError("read before dtype validation")
+
+    class OppositeEndian(np.ndarray):
+        def astype(self, *args, **kwargs):
+            raise AssertionError("converted before dtype validation")
+
+    sources = [Extended()]
+    if np.longdouble is not np.float64:
+        dtype = np.dtype(np.longdouble).newbyteorder("S")
+        swapped = np.array([1, 2], dtype=dtype).view(OppositeEndian)
+        sources.append(swapped)
+        asarray = np.asarray
+
+        def preserve_probe(value, *args, **kwargs):
+            return swapped if value is swapped else asarray(value, *args, **kwargs)
+
+        monkeypatch.setattr(np, "asarray", preserve_probe)
+    source = Pldt([0, 1])
+    for values in sources:
+        for call in (lambda: source.pldt.diff(values, "s"),
+                     lambda: pl.col("event").pldt.diff(values, "s"),
+                     lambda: Pldt.combine(values, "12:00"),
+                     lambda: Pldt.fromordinal(values)):
+            with pytest.raises(TypeError, match="extended"):
+                call()
+
+
+@pytest.mark.parametrize("cls", [Pddt, Pldt])
+@pytest.mark.parametrize("carrier", [None, pd.Series, pd.Index])
+def test_sparse_float_fill_preserves_numeric_role(cls, carrier, monkeypatch):
+    def sparse(values, fill):
+        array = pd.arrays.SparseArray(values, fill_value=fill)
+        return array if carrier is None else carrier(array)
+
+    bad = sparse([np.nan, 1.0], 1)
+    missing = sparse([np.nan, np.nan], 1)
+    seconds = sparse([1.25, 1.25], 1.25)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("materialized a sparse column")
+
+    monkeypatch.setattr(pd.arrays.SparseArray, "to_numpy", forbidden)
+    monkeypatch.setattr(pd.arrays.SparseArray, "isna", forbidden)
+    for factory in (cls, cls.frommicroseconds, cls.fromordinal,
+                    lambda x: cls.fromdayofyear(2024, x), lambda x: cls.fromisocalendar(2024, x, 1)):
+        with pytest.raises(TypeError, match=r"\[1\]"):
+            factory(bad)
+        result = factory(missing)
+        assert len(result) == 2
+        assert (result.isna() if cls is Pddt else result.is_null()).all()
+    values = cls.fromseconds(seconds, unit="us")
+    ticks = values.asi8.tolist() if cls is Pddt else values.to_physical().to_list()
+    assert ticks == [1_250_000, 1_250_000]
+    owner = values if cls is Pddt else values.pldt
+    assert list(owner.diff(seconds, "s")) == [0, 0]
+
+
+@pytest.mark.parametrize("dtype", ["float64", "Float64"])
+def test_dense_floats_use_buffer_without_element_callbacks(dtype, monkeypatch):
+    source = pd.Series([np.nan, 1.25] * 32, dtype=dtype)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("dense float buffer read element by element")
+
+    for method in ("__iter__", "__getitem__"):
+        monkeypatch.setattr(type(source.array), method, forbidden)
+    for factory in (Pddt.fromordinal, Pddt.frommicroseconds):
+        with pytest.raises(TypeError, match=r"\[1\]"):
+            factory(source)
+
+
+def test_format_validation_precedes_mask_and_size():
+    class Count:
+        def __index__(self):
+            raise AssertionError("read size before format")
+
+    mask = iter([True, False])
+    with pytest.raises(ValueError, match="fmt"):
+        Pddt.strptime("2024", "%Q", size=Count(), ambiguous=mask)
+    assert list(mask) == [True, False]
+
+
+def test_index_scalar_does_not_require_column_metadata():
+    class Day:
+        @property
+        def dtype(self):
+            raise AssertionError("scalar dtype")
+
+        def __index__(self):
+            return 2
+
+    assert Pddt(["2024-01-01"]).to_date(day=Day())[0].day == 2
+
+
+@pytest.mark.parametrize("buffer", [memoryview(b""), memoryview(b"1")])
+def test_arithmetic_rejects_buffers_even_when_empty(buffer):
+    for source in (Pddt([0]), Pldt([0])):
+        with pytest.raises(TypeError):
+            source + buffer
+        with pytest.raises(TypeError):
+            source - buffer
+    for owner in (Pldt([0]).pldt, pl.col("event").pldt):
+        for apply in (owner.add_delta, owner.sub_delta):
+            with pytest.raises(TypeError):
+                apply(buffer)

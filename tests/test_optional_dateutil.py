@@ -94,13 +94,17 @@ from rstimes import Configs, Delta
 entry = """ + repr(entry) + """
 owner, method = entry.split(".")
 try:
-    getattr({"Configs": Configs, "Delta": Delta}[owner], method)(object())
-except ImportError as error:
-    assert entry in str(error)
-    assert "rstimes[dateutil]" in str(error)
-    assert error.args == (str(error),)
-else:
-    raise AssertionError("missing explicit integration was not reported")
+    raise LookupError("outer")
+except LookupError:
+    try:
+        getattr({"Configs": Configs, "Delta": Delta}[owner], method)(object())
+    except ImportError as error:
+        assert entry in str(error)
+        assert "rstimes[dateutil]" in str(error)
+        assert error.args == (str(error),)
+        assert error.__cause__ is None and error.__suppress_context__ is True
+    else:
+        raise AssertionError("missing explicit integration was not reported")
 """)
 
 
@@ -129,7 +133,18 @@ def test_polars_epoch_adapter_does_not_require_dateutil():
         '{"dateutil", "pandas", "polars"}', '{"dateutil", "pandas"}'
     ) + """
 import polars as pl
-from rstimes import parse_to_epoch
+from rstimes import Pldt, parse_to_epoch
+assert Pldt([None]).is_null().all()
+try:
+    raise LookupError("outer")
+except LookupError:
+    try:
+        Pldt.date_range("2024-01-01", periods=2, freq="bh")
+    except ImportError as error:
+        assert "pandas" in str(error)
+        assert error.__cause__ is None and error.__suppress_context__ is True
+    else:
+        raise AssertionError("missing pandas was not reported")
 value = 1704164645123456789
 series = pl.Series("event", [value], dtype=pl.Int64).cast(pl.Datetime("ns"))
 assert parse_to_epoch(series, unit="ns") == value

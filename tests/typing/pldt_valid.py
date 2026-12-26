@@ -2,6 +2,7 @@ from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from typing_extensions import assert_type
 import numpy as np
 import polars as pl
+import pandas as pd
 from rstimes import Delta, Pldt
 from rstimes.pldt import _ExprNamespace
 
@@ -50,3 +51,12 @@ assert_type(expr.fromisocalendar(pl.col('week'), pl.col('weekday')), pl.Expr)
 assert_type(expr.diff(pl.col('target').max(), 'D'), pl.Expr)
 assert_type(expr.replace(day=pl.col('day')), pl.Expr)
 assert_type(Pldt([1]).pldt.diff(None, 'D'), pl.Series)
+
+for missing in (pd.NA, pd.NaT):
+    assert_type(Pldt([missing]), Pldt)
+    assert_type(x.pldt.diff(missing, 's'), pl.Series)
+    assert_type(expr.diff(missing, 's'), pl.Expr)
+    assert_type(expr.diff([missing, 0.5], 's'), pl.Expr)
+    assert_type(Pldt.fromseconds(missing, size=1), Pldt)
+    assert_type(Pldt.fromordinal([missing]), Pldt)
+    assert_type(Pldt.combine('2024-01-01', [missing]), Pldt)

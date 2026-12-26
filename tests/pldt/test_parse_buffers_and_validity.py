@@ -39,7 +39,8 @@ def test_region_callback_refreshes_rules_for_the_next_exact_string(monkeypatch):
     calls = []
 
     def resolve(zone):
-        calls.append(zone.key)
+        assert type(zone) is str
+        calls.append(zone)
         cfg.add_month("harvest", 10)
         return original(zone)
 
@@ -182,9 +183,11 @@ def test_eager_parse_packing_after_successful_reads(offset_config):
 def test_eager_strptime_read_failure_precedes_packing():
     source = chunked_text(OVERFLOW, None, "bad text")
     fmt = "%Y-%m-%d"
-    for parse in (lambda: Pldt.strptime(source, fmt, unit="ns"),
-                  lambda: source.pldt.strptime(fmt, unit="ns")):
-        with pytest.raises(ParseError, match=r'data\[2\]="bad text"') as info:
+    for field, parse in (
+        ("dtstr", lambda: Pldt.strptime(source, fmt, unit="ns")),
+        ("data", lambda: source.pldt.strptime(fmt, unit="ns")),
+    ):
+        with pytest.raises(ParseError, match=rf'{field}\[2\]="bad text"') as info:
             parse()
         assert type(info.value) is ParseError
         assert source.to_list() == [OVERFLOW, None, "bad text"]
@@ -198,9 +201,9 @@ def test_iso_offset_limit_and_deferred_capacity(sign):
     assert Pldt.fromisoformat(source, tz="UTC", unit="us").to_physical().to_list() == [
         expected * 10**6
     ]
-    with pytest.raises(ValueError, match=r"data\[1\].*ISO"):
+    with pytest.raises(ValueError, match=r"dtstr\[1\].*ISO"):
         Pldt.fromisoformat(pl.Series([OVERFLOW, prefix + "24:00:00"]), tz="UTC", unit="ns")
-    with pytest.raises(OverflowError, match=r"data\[0\].*capacity"):
+    with pytest.raises(OverflowError, match=r"dtstr\[0\].*capacity"):
         Pldt.fromisoformat(pl.Series([OVERFLOW, "1970-01-01"]), tz="UTC", unit="ns")
 
 
@@ -209,7 +212,7 @@ def test_policy_length_order():
     options = dict(unit="ns", tz="UTC", ambiguous=[True])
     with pytest.raises(ValueError, match="complete date source length"):
         Pldt.parse(source, **options)
-    with pytest.raises(ValueError, match=r"data\[0\].*ISO"):
+    with pytest.raises(ValueError, match=r"dtstr\[0\].*ISO"):
         Pldt.fromisoformat(source, **options)
     with pytest.raises(ValueError, match="complete date source length"):
         Pldt.fromisoformat(pl.Series([OVERFLOW, None]), **options)

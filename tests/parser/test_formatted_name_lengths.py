@@ -230,7 +230,7 @@ def test_formatted_multichunk_first_bad_row_preserves_bounded_control_preview():
             execute()
         message = str(caught.value)
         assert type(caught.value) is error_type
-        prefix = 'Pldt.strptime(): data[2]=' if error_type is ParseError else 'Expr.pldt.strptime: batch item 2 (input '
+        prefix = 'Pldt.strptime(): dtstr[2]=' if error_type is ParseError else 'Expr.pldt.strptime: batch item 2 (input '
         assert prefix + r'"2024\0AAAA' in message
         assert "row 2" not in message
         assert f"(length {len(first)})" in message
@@ -306,3 +306,64 @@ def test_long_zone_and_config_errors_preserve_bounded_escaped_previews():
         assert f"length {len(key)}" in message and len(message) < 500
         if "\ud800" in prefix:
             assert r"\ud800" in message
+
+
+def test_formatted_year_overflow_survives_column_transport():
+    values = ["2024-02-29", "999999999999999999-01-01"]
+    for source in (values, pl.Series(values)):
+        with pytest.raises(OverflowError, match=r"dtstr\[1\]"):
+            Pldt.strptime(source, "%Y-%m-%d")
+
+
+def _assert_bounded_errors(text, scalar, pandas, polars, expr, detail):
+    frame = pl.DataFrame({"event": [text]})
+    lazy = frame.lazy().select(expr)
+    assert lazy.collect_schema()["event"] == pl.Datetime("us")
+    for error_type, execute in (
+        (ParseError, scalar), (ParseError, pandas), (ParseError, polars),
+        (pl.exceptions.ComputeError, lambda: frame.select(expr)),
+        (pl.exceptions.ComputeError, lazy.collect),
+        (pl.exceptions.ComputeError, lambda: lazy.collect(engine="streaming")),
+    ):
+        with pytest.raises(error_type) as caught:
+            execute()
+        message = str(caught.value)
+        assert detail in message and f"... (length {len(text)})" in message
+        for hidden in ("SECRET", "Shanghai", "Paris", "\0"):
+            assert hidden not in message and hidden not in str(getattr(caught.value, "__notes__", []))
+        if "\0" in text:
+            assert r"\0" in message or r"\x00" in message
+        preview = message.split(f"... (length {len(text)})", 1)[0].split("2024-02-29", 1)
+        assert len(preview) == 2 and len(preview[1]) <= 120 - len("2024-02-29")
+
+
+@pytest.mark.parametrize("char, consumed", [
+    ("x", 0), ("x", 86), ("界", 86), ("😀", 86), ("\x01", 86), ("\0", 86), ("x", 90),
+])
+def test_unconverted_tail_uses_absolute_preview_position(char, consumed):
+    text = "2024-02-29" + char * max(86, consumed) + "SECRET"
+    fmt = "%Y-%m-%d" + char * consumed
+    tail = len(text) - 10 - consumed
+    _assert_bounded_errors(
+        text, lambda: Pydt.strptime(text, fmt), lambda: Pddt.strptime([text], fmt),
+        lambda: Pldt.strptime(pl.Series([text]), fmt),
+        pl.col("event").pldt.strptime(fmt, unit="us"), f"... (length {tail})",
+    )
+
+
+@pytest.mark.parametrize("first, key", [
+    (11, "Asia/" + "Z" * 80 + "SECRET"), (92, "Foo/SECRET"),
+    (96, "SECRET/Test"), (101, "SECRET/Test"), (100, "Asia/Shanghai Europe/Paris"),
+])
+def test_region_details_respect_absolute_preview_position(first, key):
+    cfg = Configs()
+    cfg.add_tzone("Asia/Shanghai")
+    cfg.add_tzone("Europe/Paris")
+    text = "2024-02-29" + " " * (first - 10) + key
+    detail = "conflicting time zones" if " " in key else f"... (length {len(key)})"
+    _assert_bounded_errors(
+        text, lambda: Pydt.parse(text, ignoretz=False, cfg=cfg, strict=True),
+        lambda: Pddt.parse([text], cfg=cfg, strict=True),
+        lambda: Pldt.parse(pl.Series([text]), cfg=cfg, strict=True),
+        pl.col("event").pldt.parse(unit="us", cfg=cfg, strict=True), detail,
+    )

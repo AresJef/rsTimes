@@ -51,7 +51,7 @@
 
 - 两个纯 Rust crate 保持零 PyO3 和禁止 unsafe。宿主共享 `scalar_int_i64`、`scalar_int_i128`、`scalar_number`、`scalar_bool`、`fold_value`。保留精确类型快路，NumPy 浮点基类缓存锁外准备，自由线程持强引用。零分配只指精确标量快路与 `ParamReject` 枚举本身。
 - 三端至少接收 64 位整数。Pydt 的 `replace`／`__replace__` 七字段共用整数判定，分配前先查 i64 日历值域，禁止 `2**32 + 2024` 截成 2024。提取、先扩至 i128 再检查乘加和最终范围检查必须同批交付与回滚。`is_year(2**31)` 返回 False，`years=2**62` 不得回绕，验证 `2**40` 抵消和 `-(1<<63)` 微秒。Delta 固定量累加前检查转换。外部 `dateutil.relativedelta` 用独立适配保留其布尔含义，不给公开提取器加开关。
-- 宿主用 `ParamReject` 区分布尔、浮点、文本或缓冲、其他类型、非数、溢出、闭集错误与 `Callback(PyErr)`。已证整数的 C 转换溢出才归自有溢出，当场取走错误指示器。回调经 `external`／`fetch` 保留身份，失败冷路由 `from_param_reject` 或 Python `_param_error` 接入[异常标准](exception-standard-20261226.md)，不重复包装。
+- 宿主用 `ParamReject` 区分布尔、浮点、文本或缓冲、其他类型、溢出、闭集错误与 `Callback(PyErr)`。已证整数的 C 转换溢出才归自有溢出，当场取走错误指示器。回调经 `external`／`fetch` 保留身份，失败冷路由 `from_param_reject` 或 Python `_param_error` 接入[异常标准](exception-standard-20261226.md)，不重复包装。
 
 ## 非目标（Non-Goals）
 

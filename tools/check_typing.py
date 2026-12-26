@@ -884,7 +884,7 @@ def _public_inputs(owner: str, stub: bool) -> dict[str, list[dict[str, str]]]:
     projection = " | pl.Expr" if expr else ""
     series = "_PolarsSeries" if pandas else "pl.Series"
     columns = f"np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray | {series}"
-    missing = "None | _NAType | _NaTType" if pandas else "None"
+    missing = "None | _NAType | _NaTType"
 
     def batch(element: str, carriers: str) -> str:
         return f"{element} | Iterable[{element}] | {carriers}{projection}"
@@ -1012,7 +1012,7 @@ def _public_inputs(owner: str, stub: bool) -> dict[str, list[dict[str, str]]]:
     if not namespace:
         numpy_date = factory_input("np.datetime64")
         if owner == "Pldt":
-            numpy_date = batch("np.datetime64 | None", "np.ndarray")
+            numpy_date = batch(f"np.datetime64 | {missing}", "np.ndarray")
         bind("fromdatetime64", dt64=numpy_date, **options)
     if not scalar:
         bind("fromdate", **options, **({} if namespace else {"dt": factory_input("_dt.date")}))
