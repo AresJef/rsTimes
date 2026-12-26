@@ -54,10 +54,17 @@ enum CheckedUnit<'a, 'py> {
 impl<'a, 'py> EpochUnit<'a, 'py> {
     #[inline]
     fn checked(self, parameter: &str) -> PyResult<CheckedUnit<'a, 'py>> {
-        let value = match self {
-            Self::Known(unit) => return Ok(CheckedUnit::Known(unit)),
-            Self::Supplied(value) => value,
-        };
+        match self {
+            Self::Known(unit) => Ok(CheckedUnit::Known(unit)),
+            Self::Supplied(value) => Self::checked_supplied(value, parameter),
+        }
+    }
+
+    #[inline(never)]
+    fn checked_supplied(
+        value: Borrowed<'a, 'py, PyAny>,
+        parameter: &str,
+    ) -> PyResult<CheckedUnit<'a, 'py>> {
         let text = value.cast::<PyString>().map_err(|_| {
             crate::error_context::expected_type(&value, "parse_to_epoch", parameter, "a str")
         })?;

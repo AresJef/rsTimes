@@ -90,23 +90,43 @@ fn keyword_index(key: &Bound<'_, PyAny>) -> PyResult<usize> {
     {
         return Ok(index);
     }
+    keyword_index_fallback(key)
+}
+
+#[inline(never)]
+fn keyword_index_fallback(key: &Bound<'_, PyAny>) -> PyResult<usize> {
     let key = key.cast::<PyString>()?;
     let text = match key.to_str() {
         Ok(text) => text,
         Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(key.py()) => {
-            return Err(crate::error_context::type_error(format!(
-                "Delta() got an unexpected keyword argument {}",
-                crate::error_context::unicode_preview(key)?,
-            )));
+            return Err(unencodable_keyword(key));
         }
         Err(error) => return Err(error),
     };
-    NAMES.iter().position(|name| *name == text).ok_or_else(|| {
-        crate::error_context::type_error(format!(
-            "Delta() got an unexpected keyword argument {}",
-            crate::error_context::native_text_preview(text, char::from(39)),
-        ))
-    })
+    NAMES
+        .iter()
+        .position(|name| *name == text)
+        .ok_or_else(|| unexpected_keyword(text))
+}
+
+#[cold]
+#[inline(never)]
+fn unencodable_keyword(key: &Bound<'_, PyString>) -> PyErr {
+    match crate::error_context::unicode_preview(key) {
+        Ok(preview) => crate::error_context::type_error(format!(
+            "Delta() got an unexpected keyword argument {preview}"
+        )),
+        Err(error) => error,
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn unexpected_keyword(text: &str) -> PyErr {
+    crate::error_context::type_error(format!(
+        "Delta() got an unexpected keyword argument {}",
+        crate::error_context::native_text_preview(text, char::from(39)),
+    ))
 }
 
 /// Carry whole nanoseconds alongside the core sum across dateutil's field reader.

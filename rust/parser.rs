@@ -71,11 +71,14 @@ impl Flag<'_, '_> {
     pub(crate) fn resolve(self, entry: &str, parameter: &str) -> PyResult<bool> {
         match self {
             Self::Default(value) => Ok(value),
-            Self::Supplied(value) => truth(&value).map_err(|error| {
-                crate::error_context::argument(value.py(), error, entry, parameter, &value)
-            }),
+            Self::Supplied(value) => resolve_supplied(&value, entry, parameter),
         }
     }
+}
+
+#[inline(never)]
+fn resolve_supplied(value: &Bound<'_, PyAny>, entry: &str, parameter: &str) -> PyResult<bool> {
+    truth(value).map_err(|error| entry_error(value.py(), entry, parameter, value, error))
 }
 
 #[cold]

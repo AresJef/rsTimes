@@ -366,13 +366,20 @@ fn read_i64(value: &Bound<'_, PyAny>) -> Result<i64, ParamReject> {
     let number = unsafe { pyo3::ffi::PyLong_AsLongLong(value.as_ptr()) };
     // SAFETY: still attached to the same thread state immediately after conversion.
     if number == -1 && unsafe { !pyo3::ffi::PyErr_Occurred().is_null() } {
-        let error = PyErr::fetch(value.py());
-        if error.is_instance_of::<PyOverflowError>(value.py()) {
-            return Err(ParamReject::Overflow);
-        }
-        return Err(ParamReject::Callback(crate::error_context::external(error)));
+        return Err(read_i64_error(value.py()));
     }
     Ok(number as i64)
+}
+
+#[cold]
+#[inline(never)]
+fn read_i64_error(py: Python<'_>) -> ParamReject {
+    let error = PyErr::fetch(py);
+    if error.is_instance_of::<PyOverflowError>(py) {
+        ParamReject::Overflow
+    } else {
+        ParamReject::Callback(crate::error_context::external(error))
+    }
 }
 
 #[cfg(test)]

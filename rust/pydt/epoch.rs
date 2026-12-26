@@ -63,6 +63,9 @@ fn factory_result<'py>(
             0,
         )?);
     }
+    if tz.is_none() {
+        return allocate(class, fields, tz, 0);
+    }
     let zone = resolve_zone(tz)?;
     let fixed =
         unsafe { ffi::Py_TYPE(zone.as_ptr()) == ffi::Py_TYPE(ffi::PyDateTime_TimeZone_UTC()) };
