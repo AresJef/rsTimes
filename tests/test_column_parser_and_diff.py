@@ -209,11 +209,13 @@ def test_default_probe_lifetime(monkeypatch):
 
 
 def test_format_table_and_range():
-    for directive in "YymdeHIklMSfbBaApjGVuwUWzZ":
+    for directive in "YymdeHIklMSfbBaApjuwUWzZ":
         _native._strptime_compile("%" + directive)
-    for pattern in ("%Q", "%Y%Y"):
-        with pytest.raises(ValueError):
+    _native._strptime_compile("%G %V %u")
+    for pattern in ("%Q", "%Y%Y", "%G", "%V", "%G %V %j %u"):
+        with pytest.raises(ValueError) as caught:
             _native._strptime_compile(pattern)
+        assert type(caught.value) is ValueError
     assert Pldt.strptime("202410102", "%Y1%m%d", size=2).to_list() == [datetime(2024, 1, 2)] * 2
     for cls in (Pddt, Pldt):
         assert len(cls.date_range("2024-01-01", periods=0, unit="us")) == 0
@@ -487,23 +489,23 @@ def test_diff_nested_validation_order(field):
     with pytest.raises(ValueError) as length:
         dates.pldt.diff(longer, "D")
     message = str(length.value)
-    assert message.startswith("Pldt.pldt.diff():")
+    assert message.startswith("Series.pldt.diff():")
     assert all(term in message for term in ("target length", "equal", "source length", "one-element", "scalar"))
     with pytest.raises(TypeError) as target:
         dates.pldt.diff(nested, "D")
     message = str(target.value)
-    assert message.startswith("Pldt.pldt.diff():")
+    assert message.startswith("Series.pldt.diff():")
     assert all(term in message for term in ("dates", "text", "numeric seconds", "Boolean/duration/binary"))
     for source in (nested, pl.Series("bad", [1])):
         with pytest.raises(TypeError) as invalid:
             source.pldt.diff(longer, "D")
         message = str(invalid.value)
-        assert message.startswith("Pldt.pldt.diff():")
+        assert message.startswith("Series.pldt.diff():")
         assert all(term in message for term in ("boundary diff", "Date", "Datetime", "source"))
         with pytest.raises(ValueError) as shape:
             source.pldt.diff([0, 1], "D")
         message = str(shape.value)
-        assert message.startswith("Pldt.pldt.diff():")
+        assert message.startswith("Series.pldt.diff():")
         assert all(term in message for term in ("target length", "equal", "source length"))
         with pytest.raises(ParseError, match="no date/time fields"):
             source.pldt.diff("invalid", "D")

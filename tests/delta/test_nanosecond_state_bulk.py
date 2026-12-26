@@ -33,7 +33,7 @@ def test_newobj_payload_requires_one_argument_and_valid_canonical_fields():
     assert_core(Delta.__new__(Delta, PAYLOAD))
     assert_core(Delta.__new__(Delta, PAYLOAD, **{}))
     assert_core(Delta.__new__(Delta, Payload(PAYLOAD)))
-    with pytest.raises(TypeError, match=r"years=.*an integer is required"):
+    with pytest.raises(TypeError, match=r"years=.*bytes"):
         Delta.__new__(Delta, PAYLOAD, days=1)
 
     wrong_version = MAGIC[:7] + b"\x03" + PAYLOAD[8:]

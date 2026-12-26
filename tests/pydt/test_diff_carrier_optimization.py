@@ -120,10 +120,10 @@ def test_invalid_absolute_is_rejected_before_actual_timezone_offset_callback():
     assert calls == []
 
 
-def test_bad_other_is_reported_before_invalid_unit_or_absolute():
+def test_invalid_unit_precedes_other_and_absolute():
     with pytest.raises(TypeError) as caught:
         Pydt(2024, 5, 7).diff(object(), object(), absolute=object())
-    assert 'dtobj' in str(caught.value)
+    assert 'unit' in str(caught.value)
 
 
 def test_exact_pydt_naive_aware_mix_remains_an_error():

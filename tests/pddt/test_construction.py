@@ -21,7 +21,7 @@ pytestmark = pytest.mark.pandas
 def test_default_follows_pandas3(data):
     # P05.2: bare numeric construction requires integral ticks, unlike pandas coercion.
     if data==[0.,1.5]:
-        with pytest.raises(ValueError):Pddt(data)
+        with pytest.raises(TypeError):Pddt(data)
         return
     result=Pddt(data);expected=pd.DatetimeIndex(data)
     assert result.unit==expected.unit

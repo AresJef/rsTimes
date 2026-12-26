@@ -41,9 +41,10 @@ def test_epoch_unknown_units_are_value_errors_with_the_parameter(parameter, valu
 
 @pytest.mark.parametrize("parameter", ["unit", "input_unit"])
 def test_epoch_unit_encoding_error_stays_in_argument_extraction(parameter):
-    with pytest.raises(UnicodeEncodeError) as caught:
+    with pytest.raises(ValueError, match=parameter) as caught:
         parse_to_epoch(0, **{parameter: "\ud800"})
-    assert any(parameter in note for note in caught.value.__notes__)
+    assert type(caught.value) is ValueError
+    assert type(caught.value.__cause__) is UnicodeEncodeError
 
 
 @pytest.mark.parametrize("parameter", ["unit", "input_unit"])
@@ -71,12 +72,13 @@ def test_invalid_string_unit_does_not_run_subclass_repr_for_error_preview():
     ({"unit": "invalid", "strict": 1}, TypeError, "strict"),
     ({"unit": "invalid", "input_unit": None}, TypeError, "input_unit"),
     ({"unit": "invalid", "input_unit": "invalid"}, ValueError, "unit"),
-    ({"unit": "\ud800", "strict": 1}, UnicodeEncodeError, "unit"),
+    ({"unit": "\ud800", "strict": 1}, TypeError, "strict"),
     ({"input_unit": "\ud800", "strict": 1}, TypeError, "strict"),
 ])
 def test_epoch_unit_value_validation_preserves_binding_error_order(options, expected, parameter):
     with pytest.raises(expected) as caught:
         parse_to_epoch(0, **options)
+    assert type(caught.value) is expected
     assert parameter in " ".join([str(caught.value), *getattr(caught.value, "__notes__", [])])
 
 

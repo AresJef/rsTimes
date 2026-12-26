@@ -37,7 +37,7 @@ def test_strptime_retains_standard_acceptance_and_error_reason(text, fmt):
     try:
         expected = datetime.strptime(text, fmt)
     except ValueError as error:
-        with pytest.raises(ValueError) as actual:
+        with pytest.raises(OverflowError if text == "0000-01-01" else ValueError) as actual:
             Pydt.strptime(text, fmt)
         # Calendar validation is owned by our native kernel. CPython3.14
         # changed its wording; retain the approved reason and public context.

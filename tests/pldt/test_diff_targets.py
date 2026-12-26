@@ -9,6 +9,7 @@ import polars as pl
 import pytest
 
 from rstimes import Pldt, Pydt
+from rstimes.errors import ParseError
 from rstimes._core.optional import optional_pandas
 from rstimes._pldt import query
 
@@ -99,16 +100,16 @@ def test_aware_pandas_target():
 
 def test_error_locations_and_external_iterator_error():
     source = Pldt([None, 2], unit="ns", name="clock")
-    with pytest.raises(ValueError, match=r"Pldt\.pldt\.diff.*dtobj\[1\]"):
+    with pytest.raises(ParseError, match=r"Series\.pldt\.diff.*dtobj\[1\]"):
         source.pldt.diff(iter([None, "definitely-not-a-date"]), "ns")
-    with pytest.raises(TypeError, match=r"Pldt\.pldt\.diff.*data\[1\]"):
+    with pytest.raises(TypeError, match=r"Series\.pldt\.diff.*data\[1\]"):
         source.pldt.diff([None, datetime(1970, 1, 1, tzinfo=timezone.utc)], "ns")
     with pytest.raises(ValueError, match="target length must equal source length"):
         source.pldt.diff([None], "ns")
-    with pytest.raises(OverflowError, match=r"Pldt\.pldt\.diff.*data\[1\]"):
+    with pytest.raises(OverflowError, match=r"Series\.pldt\.diff.*data\[1\]"):
         source.pldt.diff(np.array([0, 2**63 - 1], dtype="datetime64[2ns]"), "ns")
     for target in (b"1970-01-01", bytearray(b"1970-01-01")):
-        with pytest.raises(TypeError, match="byte strings are not date targets"):
+        with pytest.raises(TypeError, match="Series.pldt.diff.*dtobj=.*target collection"):
             source.pldt.diff(target, "ns")
 
     original = RuntimeError("external generator error")

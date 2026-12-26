@@ -125,9 +125,9 @@ def test_compact_length_and_numeric_overflow_are_distinct():
 
 def test_validation_order_and_numeric_defaults():
     bad = object()
-    with pytest.raises(TypeError, match="dtstr"):
+    with pytest.raises(TypeError, match="cfg"):
         parse_str(bad, default=True, cfg=bad)
-    with pytest.raises(TypeError, match="boolean"):
+    with pytest.raises(TypeError, match="cfg"):
         parse_str("12:34", default=True, cfg=bad)
     with pytest.raises(TypeError, match="cfg"):
         parse_str("12:34", default=-1, cfg=bad)
@@ -139,5 +139,5 @@ def test_validation_order_and_numeric_defaults():
         assert entry("12:34", default=86400) == datetime(1970, 1, 2, 12, 34)
         with pytest.raises(TypeError, match="boolean"):
             entry("12:34", default=False)
-        with pytest.raises(OverflowError, match="numeric epoch is too large"):
+        with pytest.raises(OverflowError, match="default=.*range"):
             entry("12:34", default=2**126)

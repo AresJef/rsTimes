@@ -273,8 +273,9 @@ def test_scalar_offset_free_boundary_keeps_the_input_fold(method):
 
 @pytest.mark.parametrize("unit", ["d", "ns"])
 def test_scalar_diff_invalid_unit_lists_only_supported_units(unit):
-    with pytest.raises(ValueError, match="unit must be Y, Q, M, W, D, h, m, min, s, ms or us"):
+    with pytest.raises(ValueError, match="unit must be one of Y, Q, M, W, D, h, m, min, s, ms, us") as caught:
         Pydt(2024, 1, 15).diff(Pydt(2024, 1, 1), unit)
+    assert type(caught.value) is ValueError
 
 
 @pytest.mark.parametrize("fold", [0, 1])

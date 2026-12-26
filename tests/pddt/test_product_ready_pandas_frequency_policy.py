@@ -82,6 +82,11 @@ def test_real_bool_mask_keeps_pandas_element_domain_and_one_iteration(mode,dtype
         def __iter__(self):events.append("iterate");return super().__iter__()
     source=np.array([True,False],dtype=dtype)
     mask=source if mode=="plain" else source.view(Passive if mode=="passive" else Display)
+    if dtype is object:
+        with pytest.raises(TypeError, match="ambiguous"):
+            Pddt(["2024-11-03T01:30"]*2, tz="America/New_York", unit="us", ambiguous=mask)
+        assert events == []
+        return
     actual=Pddt(["2024-11-03T01:30"]*2,tz="America/New_York",unit="us",ambiguous=mask)
     assert actual.asi8.tolist()==[1730611800000000,1730615400000000]
     assert events==(["iterate"] if mode=="display" else [])
@@ -90,8 +95,9 @@ def test_real_bool_mask_keeps_pandas_element_domain_and_one_iteration(mode,dtype
 @pytest.mark.parametrize("values,nonexistent,error,role", [
     ([1,0],"raise",TypeError,"ambiguous"), ([[True,False]],"raise",ValueError,"ambiguous"),
     ([True],"raise",ValueError,"ambiguous"), ([True,False],"invalid",ValueError,"nonexistent"),
-    ([True],"invalid",ValueError,"nonexistent"), ([1,0],"invalid",TypeError,"ambiguous")])
+    ([True],"invalid",ValueError,"nonexistent"), ([1,0],"invalid",ValueError,"nonexistent")])
 def test_policy_shape_first_error_and_no_broadcast(values,nonexistent,error,role):
     mask=np.asarray(values)
-    with pytest.raises(error,match=role):
+    with pytest.raises(error, match=role) as caught:
         Pddt(["2024-11-03T01:30"]*2,tz="America/New_York",ambiguous=mask,nonexistent=nonexistent)
+    assert type(caught.value) is error

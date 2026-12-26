@@ -44,7 +44,8 @@ def test_native_dates_and_numeric_ticks_have_explicit_unit_meanings(unit):
     assert Pddt(native).unit == unit
     assert Pddt(native).asi8.tolist() == values.tolist()
     assert Pddt(values,unit=unit).asi8.tolist() == values.tolist()
-    assert Pddt([1.0],unit=unit).asi8.tolist() == [1]
+    with pytest.raises(TypeError, match=r"data\[0\]"):
+        Pddt([1.0], unit=unit)
 
 
 @pytest.mark.parametrize("unit,expected", [("Y",31536000),("M",2678400),("W",604800),("D",86400),("h",3600),("m",60),("s",1),("ms",1),("us",1),("ns",1)])
@@ -75,8 +76,8 @@ def test_near_missing_tokens_remain_bad_text(token):
     with pytest.raises(ValueError):Pddt([token])
 
 
-@pytest.mark.parametrize("bad,error", [(1.5,ValueError),(True,TypeError),(np.bool_(False),TypeError),
-    (np.inf,OverflowError),(2**63,OverflowError),(b"2024",TypeError),
+@pytest.mark.parametrize("bad,error", [(1.5,TypeError),(True,TypeError),(np.bool_(False),TypeError),
+    (np.inf,TypeError),(2**63,OverflowError),(b"2024",TypeError),
     (np.timedelta64("NaT","s"),TypeError)])
 def test_bad_date_values_are_not_coerced_or_truncated(bad,error):
     with pytest.raises(error):Pddt([bad])

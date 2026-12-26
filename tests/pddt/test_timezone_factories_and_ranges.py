@@ -78,8 +78,9 @@ def test_calendar_role_order_and_deferred_lengths():
     days = Column("weekday", [4, 5])
     with pytest.raises(ValueError, match="unit"):
         Pddt.fromisocalendar(years, weeks, days, unit="bad", size=-1)
-    with pytest.raises(ValueError, match="size"):
+    with pytest.raises(ValueError, match="ambiguous") as caught:
         Pddt.fromisocalendar(years, weeks, days, size=-1, ambiguous="bad")
+    assert type(caught.value) is ValueError
     with pytest.raises(ValueError, match="ambiguous"):
         Pddt.fromisocalendar(years, weeks, days, ambiguous="bad", tz=1)
     with pytest.raises(TypeError, match="tz"):
@@ -319,10 +320,10 @@ def test_timezone_snapshot_order(method, target, refresh):
     (None, "astimezone", 5, TypeError, ('tz=5:', 'IANA', 'tzinfo', 'None')),
     (None, "tz_switch", "Not/AZone", ValueError,
      ("targ_tz='Not/AZone':", 'invalid', 'timezone data', 'unavailable')),
-    (None, "tz_convert", "UTC", TypeError, ('naive', 'tz_localize')),
-    (None, "tz_convert", 5, TypeError, ('naive', 'tz_localize')),
+    (None, "tz_convert", "UTC", ValueError, ('naive', 'tz_localize')),
+    (None, "tz_convert", 5, ValueError, ('naive', 'tz_localize')),
     (timezone.utc, "tz_convert", 5, TypeError, ('tz=5:', 'IANA', 'tzinfo', 'None')),
-    (timezone.utc, "tz_localize", "UTC", TypeError,
+    (timezone.utc, "tz_localize", "UTC", ValueError,
      ('already', 'timezone', 'tz_convert', 'instants')),
     (None, "tz_localize", None, None, None),
     (None, "tz_switch", None, None, None),
@@ -414,3 +415,78 @@ def test_constructor_drops_numpy_dtype_metadata():
     assert result.dtype.metadata is None
     assert source.dtype.metadata == {"source": "custom"}
     assert result.asi8.tolist() == [0, 123]
+
+
+@pytest.mark.parametrize("factory,unit", [
+    (lambda size, tz: Pddt.fromseconds(1704067200, size=size, tz=tz), "us"),
+    (lambda size, tz: Pddt.strptime("2024-01-01", "%Y-%m-%d", size=size, tz=tz), "us"),
+    (lambda size, tz: Pddt.fromdate(date(2024, 1, 1), size=size, tz=tz), "s"),
+    (lambda size, tz: Pddt.fromordinal(738886, size=size, tz=tz), "us"),
+    (lambda size, tz: Pddt.combine(date(2024, 1, 1), time(), size=size, tz=tz), "us"),
+])
+def test_localized_scalar_broadcast_preserves_custom_zone_callbacks(factory, unit):
+    events = []
+
+    class Observed(ZoneInfo):
+        def utcoffset(self, value):
+            if value is not None:
+                events.append(value.fold)
+            return super().utcoffset(value)
+
+    key = "America/New_York"
+    scale = 1 if unit == "s" else 1_000_000
+    expected = 1704085200 * scale
+    single = factory(1, ZoneInfo(key))
+    repeated = factory(257, ZoneInfo(key))
+    assert single.unit == repeated.unit == unit
+    assert single.asi8.tolist() == [expected]
+    assert repeated.asi8.tolist() == [expected] * 257
+    observed = factory(3, Observed.no_cache(key))
+    assert events == [0, 1] * 3
+    assert observed.asi8.tolist() == [expected] * 3
+
+
+def test_combine_resolves_each_distinct_clock_zone_once(monkeypatch):
+    from rstimes._pddt import input as inputs
+
+    zones = [timezone(timedelta(seconds=i)) for i in range(50_000)]
+    clocks = [time(12, tzinfo=zone) for zone in zones] * 2
+    resolved = []
+    resolve = inputs._timezone
+
+    def record(zone, *args):
+        resolved.append(id(zone))
+        return resolve(zone, *args)
+
+    monkeypatch.setattr(inputs, "_timezone", record)
+    result = Pddt.combine(date(1970, 1, 1), clocks, tz="UTC", unit="s")
+    assert resolved == list(map(id, zones))
+    assert result.asi8.tolist() == [43200] * len(clocks)
+
+
+def test_unavailable_local_zone_has_the_callers_entry_and_position():
+    run_isolated_python("-c", """
+import os
+from zoneinfo import ZoneInfoNotFoundError
+os.environ["TZ"] = "rsTimes/NeverAvailable"
+from rstimes import Pddt
+
+source = Pddt([None, 1], unit="s")
+for entry, position, operation in (
+    ("fromtimestamp", "ts[1]", lambda: Pddt.fromtimestamp([None, 0])),
+    ("combine", "result[1]", lambda: Pddt.combine(None, [None, "01:00"])),
+    ("timestamp", "result[1]", source.timestamp),
+    ("is_past", "result[1]", source.is_past),
+    ("is_future", "result[1]", source.is_future),
+):
+    try:
+        operation()
+    except ValueError as error:
+        assert type(error) is ValueError and type(error.__cause__) is ZoneInfoNotFoundError
+        assert str(error).startswith(f"Pddt.{entry}():") and position in str(error)
+        assert "NeverAvailable" in str(error)
+    else:
+        raise AssertionError(entry)
+os.environ["TZ"] = "UTC"
+assert source.timestamp()[1] == 1
+""", check=True)

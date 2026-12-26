@@ -321,7 +321,7 @@ def test_fixed_grid_projection_overflow_in_eager_and_expression(method, hours, d
     freq = f"{((1 << 127) - 1) // 1000}us"
     source = Pldt([None, date, date], tz=timezone(timedelta(hours=hours)), unit="us", name="time")
     before = ticks(source)
-    with pytest.raises(OverflowError, match=rf"Pldt\.pldt\.{method}.*data\[1\].*overflow"):
+    with pytest.raises(OverflowError, match=rf"Series\.pldt\.{method}.*data\[1\].*overflow"):
         getattr(source.pldt, method)(freq)
     frame = pl.DataFrame({"time": source})
     expr = getattr(pl.col("time").pldt, method)(freq)
@@ -329,12 +329,12 @@ def test_fixed_grid_projection_overflow_in_eager_and_expression(method, hours, d
     assert lazy.collect_schema() == frame.schema
     # In-memory evaluation keeps the leading null in the failing batch.
     for compute in (lambda: frame.select(expr), lambda: lazy.collect(engine="in-memory")):
-        with pytest.raises(pl.exceptions.ComputeError, match=rf"Pldt\.pldt\.{method}.*batch item 1.*overflow"):
+        with pytest.raises(pl.exceptions.ComputeError, match=rf"Expr\.pldt\.{method}.*batch item 1.*overflow"):
             compute()
     # Streaming reports offsets relative to the batch, not the input frame.
     singleton = frame.slice(1, 1).lazy().select(expr)
     for engine in ("auto", "streaming"):
-        with pytest.raises(pl.exceptions.ComputeError, match=rf"Pldt\.pldt\.{method}.*batch item 0.*overflow"):
+        with pytest.raises(pl.exceptions.ComputeError, match=rf"Expr\.pldt\.{method}.*batch item 0.*overflow"):
             singleton.collect(engine=engine)
     assert ticks(source) == before
     expected = [None] + [-hours * 3_600_000_000] * 2

@@ -83,7 +83,7 @@ def check_localization_failure(source, expr, row, reason):
         with pytest.raises(pl.exceptions.ComputeError) as info:
             run()
         message = str(info.value)
-        assert "Pldt.tz_localize" in message and f"batch item {row}:" in message
+        assert "Expr.pldt.tz_localize" in message and f"batch item {row}:" in message
         assert reason in message
         if row > 0:
             assert "capacity" not in message and "exceeds the current unit" not in message

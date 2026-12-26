@@ -77,7 +77,7 @@ def test_string_conversion_result_still_requires_builtin_string():
 
 def test_string_checks_and_object_cfg_check_have_separate_priority():
     text,obj,_=functions()
-    with pytest.raises(TypeError,match="dtstr"):text(None,cfg=object())
+    with pytest.raises(TypeError,match="cfg"):text(None,cfg=object())
     with pytest.raises(TypeError,match="cfg"):obj(None,cfg=object())
     class Broken(str):
         def __str__(self):raise RuntimeError("str callback")

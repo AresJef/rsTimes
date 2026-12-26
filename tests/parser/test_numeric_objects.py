@@ -5,7 +5,6 @@ import numpy as np
 import pytest
 
 from rstimes import parse, parse_to_epoch, parse_to_float, parse_to_integer
-from rstimes.errors import _EntryNote
 from rstimes_test_support.subproc import run_isolated_python
 
 pytestmark = pytest.mark.core
@@ -81,14 +80,12 @@ def test_calendar_failure_does_not_limit_integer_epoch(seconds, detail):
 
 
 @pytest.mark.parametrize("entry", [parse, parse_to_epoch])
-def test_python_integer_extraction_retains_external_note(entry):
+def test_python_integer_extraction_has_owned_context(entry):
     value = 2**200
     with pytest.raises(OverflowError) as caught:
         entry(value)
-    note, = caught.value.__notes__
-    assert type(note) is _EntryNote
-    assert note == f"{entry.__name__}(): dtobj={value} failed"
-    assert note.field == "dtobj"
+    assert str(caught.value).startswith(f"{entry.__name__}(): dtobj={value}:")
+    assert not getattr(caught.value, "__notes__", ())
     with pytest.raises(TypeError, match="boolean values"):
         entry(True)
 

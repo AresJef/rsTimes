@@ -93,8 +93,9 @@ def test_numpy_finer_unsupported_units_remain_rejected(kind,unit):
     source=kind(1,unit)
     for operation in (lambda: source+Delta(),lambda: Delta()+source,
                       lambda: source-Delta(),lambda: Delta().apply_many([source])):
-        with pytest.raises(TypeError):
+        with pytest.raises(ValueError, match=unit) as caught:
             operation()
+        assert type(caught.value) is ValueError
 
 
 @pytest.mark.parametrize("kind", [np.datetime64,np.timedelta64])

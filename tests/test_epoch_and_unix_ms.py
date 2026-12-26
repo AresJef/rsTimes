@@ -38,8 +38,10 @@ def test_unit_preview_uses_native_code_points(field, character):
         parse_to_epoch(0, **{field: text})
     preview = repr(character * 96) + "... (length 1000000)"
     assert str(caught.value).startswith(f"parse_to_epoch(): {field}={preview}: ")
-    with pytest.raises(UnicodeEncodeError):
+    with pytest.raises(ValueError, match=field) as invalid:
         parse_to_epoch(0, **{field: Literal("x" * 100 + "\ud800")})
+    assert type(invalid.value) is ValueError
+    assert type(invalid.value.__cause__) is UnicodeEncodeError
     assert calls == []
 
 
@@ -97,14 +99,13 @@ def test_range_note(number):
     class Large(int):
         pass
 
-    with pytest.raises(OverflowError, match="date value out of range") as caught:
+    with pytest.raises(OverflowError, match="range") as caught:
         from_unix_ms(Large(number))
-    note, = caught.value.__notes__
-    assert (note.field, note.preview) == ("value", "<Large>")
+    assert str(caught.value).startswith("from_unix_ms(): value=<Large>:")
 
 
 def test_bad_arguments():
-    with pytest.raises(TypeError, match="bool is not accepted"):
+    with pytest.raises(TypeError, match="boolean values"):
         from_unix_ms(True)
     with pytest.raises(TypeError, match="value must be a datetime"):
         to_unix_ms(1)
@@ -116,16 +117,14 @@ def test_bad_arguments():
 def test_submillisecond_overflow(date, offset):
     with pytest.raises(OverflowError, match="range") as caught:
         to_unix_ms(date.replace(tzinfo=timezone(timedelta(microseconds=offset))))
-    note, = caught.value.__notes__
-    assert (note.field, note.preview) == ("value", "<datetime>")
+    assert str(caught.value).startswith("to_unix_ms(): value=<datetime>:")
 
 
 @pytest.mark.parametrize("date, name", [(datetime.min, "Etc/GMT-1"), (datetime.max, "Etc/GMT+1")])
 def test_zoneinfo_utc_range(date, name):
     with pytest.raises(OverflowError, match="range") as caught:
         to_unix_ms(date.replace(tzinfo=ZoneInfo(name)))
-    note, = caught.value.__notes__
-    assert note.field == "value"
+    assert str(caught.value).startswith("to_unix_ms(): value=<datetime>:")
 
 
 def test_offsets_and_fold():

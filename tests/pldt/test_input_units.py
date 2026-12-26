@@ -445,7 +445,7 @@ def test_numpy_dimension_is_value_error(data):
         Pldt(data)
 
 
-@pytest.mark.parametrize("value,error", [(True, TypeError), (np.bool_(False), TypeError), (1.5, ValueError), (float("inf"), OverflowError), (b"1970", TypeError)])
+@pytest.mark.parametrize("value,error", [(True, TypeError), (np.bool_(False), TypeError), (1.5, TypeError), (float("inf"), TypeError), (b"1970", TypeError)])
 def test_numeric_and_element_roles(value, error):
     with pytest.raises(error):
         Pldt([value])
@@ -626,9 +626,12 @@ def test_numpy_multiplier_and_generic_missing():
 
 def test_numpy_float_roles_follow_real_type_identity():
     for kind in (np.float16, np.float32, np.float64):
-        assert ticks(Pldt(np.array([1.0, -1.0, np.nan], dtype=kind))) == [1, -1, None]
+        with pytest.raises(TypeError, match=r"data\[0\]"):
+            Pldt(np.array([1.0, -1.0, np.nan], dtype=kind))
+        assert ticks(Pldt(np.array([np.nan], dtype=kind))) == [None]
     if np.longdouble is np.float64:
-        assert ticks(Pldt(np.array([1.0], dtype=np.longdouble))) == [1]
+        with pytest.raises(TypeError):
+            Pldt(np.array([1.0], dtype=np.longdouble))
     else:
         for values in ([], [1.0]):
             with pytest.raises(TypeError):

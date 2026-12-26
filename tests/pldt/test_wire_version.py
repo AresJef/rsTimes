@@ -101,3 +101,50 @@ def test_prepared_plugin_rejects_version_mismatch(monkeypatch, module, plugin, p
     frame = pl.LazyFrame(schema={"dt": pl.Datetime("us")})
     with pytest.raises(pl.exceptions.PolarsError, match="preparation version"):
         frame.select(expr).collect_schema()
+
+
+def test_formatted_null_plugin_infers_unit_without_python_defaults():
+    from polars.plugins import register_plugin_function
+    from rstimes import _native
+
+    plan = _native._pldt_prepare_format(_native._strptime_compile("%Y"))
+    expr = register_plugin_function(
+        plugin_path=Path(_native.__file__), function_name="pldt_parse", args=[pl.col("text")],
+        kwargs={"version": _WIRE_VERSION, **plan.plugin_kwargs()}, is_elementwise=True,
+    )
+    frame = pl.DataFrame({"text": pl.Series([None, None], dtype=pl.Null)})
+    query = frame.lazy().select(expr)
+    expected = pl.DataFrame({"text": pl.Series([None, None], dtype=pl.Datetime("us"))})
+    assert query.collect_schema() == expected.schema
+    for result in (frame.select(expr), query.collect(), query.collect(engine="streaming")):
+        assert_frame_equal(result, expected)
+
+
+def test_independent_plugin_rejects_invalid_payloads_during_planning():
+    from polars.plugins import register_plugin_function
+    from rstimes import _native
+
+    policy = _native._pldt_policies("raise", "raise").plugin_kwargs()
+    prepared = _native._pldt_prepare_text().plugin_kwargs()
+    missing_unit = {"target": None, "policy": policy, "mask_scalar": False}
+    zone = {"operation": "localize", "base": None, "target": None, "policy": policy,
+            "naive": False, "mask_scalar": False}
+    frame = pl.LazyFrame(schema={"text": pl.String, "number": pl.Float32,
+                                 "time": pl.Datetime("us"), "mask": pl.Int64})
+    for plugin, entry, columns, options in (
+        ("parse", "parse", ["text"], {"prepared": dict(prepared, unknown=1)}),
+        ("iso", "fromisoformat", ["text"], missing_unit),
+        ("numbers", "fromseconds", ["number"], dict(missing_unit, operation="seconds", local=None)),
+        ("timezone", "tz_localize", ["time", "mask", "mask"], zone),
+        ("transform", "is_year", ["time"], {"entry": "Pldt.is_year", "kind": "is_year",
+                                              "scalars": [True], "replace_zone": False, "mask_scalar": False}),
+    ):
+        expr = register_plugin_function(
+            plugin_path=Path(_native.__file__), function_name="pldt_" + plugin,
+            args=[pl.col(column) for column in columns],
+            kwargs={"version": _WIRE_VERSION, **options}, is_elementwise=False,
+        )
+        with pytest.raises(pl.exceptions.ComputeError, match=rf"Expr\.pldt\.{entry}:"):
+            frame.select(expr).collect_schema()
+    with pytest.raises(pl.exceptions.ComputeError, match=r"Expr\.pldt\.tz_localize: .*Boolean"):
+        frame.select(pl.col("time").pldt.tz_localize("UTC", ambiguous=pl.col("mask"))).collect_schema()

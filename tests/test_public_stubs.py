@@ -32,7 +32,7 @@ def test_expr_as_unit_reports_the_public_option(unit, round_ok, error_type, para
 
 def test_expr_as_unit_reports_the_expression_entry_on_invalid_schema():
     query = pl.DataFrame({"event": [1]}).lazy().select(pl.col("event").pldt.as_unit("us"))
-    with pytest.raises(pl.exceptions.ComputeError, match=r"Expr\.pldt\.as_unit requires Date/Datetime"):
+    with pytest.raises(pl.exceptions.ComputeError, match=r"Expr\.pldt\.as_unit: requires Date/Datetime"):
         query.collect_schema()
 
 

@@ -53,7 +53,7 @@ def test_regional_epoch_keeps_fraction_and_argument_order():
     assert parse_to_epoch(text, cfg=cfg, unit="ns", ignoretz=False) == seconds * 10**9 + 123456789
     with pytest.raises(TypeError, match="cfg"):
         parse(datetime(2024, 5, 7), cfg=object())
-    with pytest.raises(TypeError, match="default"):
+    with pytest.raises(TypeError, match="cfg"):
         parse_str("15:30", default=True, cfg=object())
 
 

@@ -158,8 +158,12 @@ def test_timezone_methods_preserve_instants_or_local_clocks_as_named():
     switched=base.tz_switch("UTC",base_tz="Asia/Shanghai",naive=True)
     assert switched.tzinfo is None and switched.asi8.tolist()==source.asi8.tolist()
     assert source.as_unit("us").unit=="us" and source.as_unit("us").tzinfo is source.tzinfo
-    with pytest.raises(TypeError):base.tz_convert("UTC")
-    with pytest.raises(TypeError):source.tz_localize("UTC")
+    with pytest.raises(ValueError, match="Pddt.tz_convert") as naive:
+        base.tz_convert("UTC")
+    assert type(naive.value) is ValueError
+    with pytest.raises(ValueError, match="Pddt.tz_localize") as aware:
+        source.tz_localize("UTC")
+    assert type(aware.value) is ValueError
     with pytest.raises(ValueError,match="base_tz"):base.tz_switch("UTC")
 
 

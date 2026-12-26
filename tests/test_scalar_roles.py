@@ -1,12 +1,13 @@
 """Regression coverage for the shared calendar input boundaries."""
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 import numpy as np
 import pandas as pd
 import polars as pl
 import pytest
 
-from rstimes import Configs, Pddt, Pldt, Pydt, _native
+from rstimes import Configs, Delta, Pddt, Pldt, Pydt, _native
 from rstimes.errors import ParseError
 from rstimes._native import _pldt_as_unit
 from rstimes._pddt.ops import _transformed
@@ -26,10 +27,10 @@ pytestmark = [pytest.mark.pandas, pytest.mark.polars]
 def test_pldt_invalid_scalar_components_report_the_native_field(method, field, value, message):
     source = Pldt(["2024-01-01"], unit="us")
     eager = source.pldt if method == "replace" else source
-    entry = r"Pldt\.pldt\.replace" if method == "replace" else rf"Pldt\.{method}"
+    entry = r"Series\.pldt\.replace" if method == "replace" else rf"Pldt\.{method}"
     with pytest.raises(TypeError, match=rf"{entry}.*\b{field}\b.*{message}"):
         getattr(eager, method)(**{field: value})
-    with pytest.raises(TypeError, match=rf"{entry}.*\b{field}\b.*{message}"):
+    with pytest.raises(TypeError, match=rf"Expr\.pldt\.{method}.*\b{field}\b.*{message}"):
         getattr(pl.col("stamp").pldt, method)(**{field: value})
 
 
@@ -89,12 +90,11 @@ def test_pddt_combine_rejects_indexed_byte_strings_as_date_scalars(base, options
     assert type(caught.value) is TypeError
     message = str(caught.value)
     assert message.startswith("Pddt.combine(): date=<IndexedBytes>:")
-    assert all(term in message for term in ("date/time text", "datetime", "numeric seconds",
-                                            "numpy.datetime64", "one-element Polars Datetime"))
+    assert "byte buffers" in message and "date" in message
     assert calls == []
 
 
-def test_numeric_factory_keeps_a_real_float_protocol_on_a_duration_subclass():
+def test_numeric_factory_rejects_a_real_float_protocol_on_a_duration_subclass():
     calls = []
 
     class Seconds(timedelta):
@@ -102,9 +102,9 @@ def test_numeric_factory_keeps_a_real_float_protocol_on_a_duration_subclass():
             calls.append("float")
             return 2.0
 
-    result = Pldt.fromseconds(Seconds(), size=1, unit="us")
-    assert result.to_physical().to_list() == [2_000_000]
-    assert calls == ["float"]
+    with pytest.raises(TypeError, match="Pldt.fromseconds"):
+        Pldt.fromseconds(Seconds(), size=1, unit="us")
+    assert calls == []
 
 
 def test_calendar_component_count_must_match_the_shared_table():
@@ -121,7 +121,7 @@ def test_worker_preview_bounds_and_escapes_bad_text():
     frame = pl.LazyFrame({"stamp": [value]})
     expr = pl.col("stamp").pldt.parse(unit="us", strict=True)
     assert frame.select(expr).collect_schema()["stamp"] == pl.Datetime("us")
-    with pytest.raises(pl.exceptions.ComputeError, match=r"row 0, input .*\\u\{1\}.*length 256") as caught:
+    with pytest.raises(pl.exceptions.ComputeError, match=r"batch item 0 \(input .*\\u\{1\}.*length 256") as caught:
         frame.select(expr).collect()
     message = str(caught.value)
     assert '\x01' not in message
@@ -225,3 +225,169 @@ def test_numpy_date_codes_cover_array_conversion_and_generic_nat():
         assert result.to_list() == [expected_wall]
     nat = np.array([-(2**63)], dtype=np.int64).view("datetime64")
     assert Pldt.fromdatetime64(nat).to_list() == [None]
+
+
+@pytest.mark.parametrize("container", [Pddt, Pldt])
+@pytest.mark.parametrize("kind", [memoryview, bytes, bytearray])
+@pytest.mark.parametrize("shape", ["outer", "empty", "elements"])
+def test_binary_input_is_not_a_column_of_integer_ticks(container, kind, shape):
+    raw = kind(b"" if shape == "empty" else b"01")
+    value = [raw, raw] if shape == "elements" else raw
+    source = container([0, 1], unit="us")
+    receiver = source.pldt if container is Pldt else source
+    for call in (
+        container, container.fromseconds, container.fromordinal,
+        lambda data: container.combine("2024-01-01", data),
+        lambda data: container.combine(data, None),
+        lambda data: receiver.diff(data, "s"),
+        Delta(days=1).apply_many,
+        lambda data: pl.col("clock").pldt.diff(data, "s"),
+    ):
+        with pytest.raises(TypeError):
+            call(value)
+    if shape != "elements":
+        with pytest.raises(TypeError):
+            container.fromseconds(value, size=2)
+
+
+@pytest.mark.parametrize("container", [Pddt, Pldt])
+def test_physical_float_domain_precedes_conversion(container):
+    source = container([0, 1])
+    receiver = source.pldt if container is Pldt else source
+    unsupported = [pl.Series([Decimal("1.00"), None])]
+    if np.longdouble is not np.float64:
+        class Extended(pd.api.extensions.ExtensionArray):
+            dtype = np.dtype(np.longdouble)
+            ndim = 1
+
+            def __len__(self):
+                return 2
+
+            def __getitem__(self, index):
+                return np.array([1, 2], dtype=self.dtype)[index]
+
+            def isna(self):
+                raise AssertionError("must reject the dtype before reading missing values")
+
+            def to_numpy(self, *args, **kwargs):
+                raise AssertionError("must reject the dtype before conversion")
+
+            astype = to_numpy
+
+        unsupported.append(Extended())
+        for number in (1, np.nan):
+            array = np.array([number, number], dtype=np.longdouble)
+            series = pd.Series(array)
+            unsupported.extend([array, series, series.array, pd.Index(array)])
+    else:
+        result = container.fromseconds(np.array([1.5], dtype=np.longdouble))
+        assert result[0] == datetime(1970, 1, 1, 0, 0, 1, 500000)
+
+    for data in unsupported:
+        for method in (container.fromseconds, container.fromordinal,
+                       lambda values: receiver.diff(values, "s")):
+            with pytest.raises(TypeError) as caught:
+                method(data)
+            assert type(caught.value) is TypeError
+            assert str(caught.value).startswith((container.__name__ + ".", "Series.pldt."))
+            assert not getattr(caught.value, "__notes__", ())
+
+
+@pytest.mark.parametrize("container", [Pddt, Pldt])
+def test_static_options_leave_count_and_mask_unread(container):
+    class Count:
+        calls = 0
+
+        def __index__(self):
+            self.calls += 1
+            return 2
+
+    count = Count()
+    for error, field, call in (
+        (ValueError, "inclusive", lambda mask: container.date_range(
+            "2024-01-01", periods=count, freq="D", ambiguous=mask, inclusive="invalid")),
+        (ValueError, "nonexistent", lambda mask: container.fromseconds(
+            0, size=count, ambiguous=mask, nonexistent="invalid")),
+        (TypeError, "cfg", lambda mask: container.strptime(
+            ["2024", "2025"], "%Y", ambiguous=mask, cfg=object())),
+        (TypeError, "strict", lambda mask: pl.col("clock").pldt.parse(ambiguous=mask, strict=1)),
+    ):
+        mask = iter([True, False])
+        with pytest.raises(error, match=field) as caught:
+            call(mask)
+        assert type(caught.value) is error
+        assert count.calls == 0
+        assert list(mask) == [True, False]
+    with pytest.raises(ValueError, match="unit") as caught:
+        container.now(count, unit="invalid")
+    assert type(caught.value) is ValueError
+    assert count.calls == 0
+
+
+@pytest.mark.parametrize("container", [Pddt, Pldt])
+@pytest.mark.parametrize("number", [1.0, 1.5, np.inf, -np.inf])
+def test_bare_ticks_reject_non_nan_floats(container, number):
+    for wrap in (list, np.array, pd.Series, pl.Series):
+        with pytest.raises(TypeError):
+            container(wrap([np.nan, number]), unit="us")
+        missing = container(wrap([np.nan]), unit="us")
+        assert len(missing) == 1
+        if container is Pddt:
+            assert missing.isna().tolist() == [True]
+        else:
+            assert missing.to_physical().to_list() == [None]
+
+
+@pytest.mark.parametrize("container", [Pddt, Pldt])
+def test_seconds_use_one_index_but_preserve_native_scalar_identity(container):
+    calls = []
+
+    class Dual:
+        def __index__(self):
+            calls.append("index")
+            return 3
+
+        def __float__(self):
+            raise AssertionError("index takes precedence")
+
+    class FloatWithIndex(float):
+        def __index__(self):
+            raise AssertionError("stored float takes precedence")
+
+    class StrWithIndex(str):
+        def __index__(self):
+            raise AssertionError("stored text takes precedence")
+
+    result = container.fromseconds([Dual(), FloatWithIndex(1.25)], unit="us")
+    assert list(result) == [datetime(1970, 1, 1, 0, 0, 3), datetime(1970, 1, 1, 0, 0, 1, 250000)]
+    assert calls == ["index"]
+    assert container([StrWithIndex("2024-02-29")])[0] == datetime(2024, 2, 29)
+    with pytest.raises(TypeError):
+        container.fromseconds([StrWithIndex("1")])
+
+
+@pytest.mark.parametrize("method", ["isoformat", "is_month", "is_weekday"])
+def test_surrogate_options_keep_the_public_entry_and_encoding_cause(method):
+    source = Pldt([0], unit="us")
+    receivers = [(Pddt([0]), "Pddt"), (source, "Pldt"), (source.pldt, "Series.pldt"),
+                 (pl.col("clock").pldt, "Expr.pldt")]
+    if method != "isoformat":
+        receivers.append((Pydt(2024), "Pydt"))
+    for receiver, entry in receivers:
+        with pytest.raises(ValueError) as caught:
+            getattr(receiver, method)("\ud800")
+        assert type(caught.value) is ValueError
+        assert type(caught.value.__cause__) is UnicodeEncodeError
+        assert str(caught.value).startswith(f"{entry}.{method}():")
+
+
+def test_pandas_type_cache_rechecks_the_loaded_module(monkeypatch):
+    import sys
+    from rstimes._pldt.pandas_interop import pandas_types
+
+    assert pandas_types().module is pd
+    with monkeypatch.context() as patch:
+        patch.delitem(sys.modules, "pandas")
+        assert pandas_types().module is None
+    assert pandas_types().module is pd
+    assert Pldt.fromseconds(pd.Series([1])).to_physical().to_list() == [1_000_000]

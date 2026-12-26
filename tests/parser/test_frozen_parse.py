@@ -5,6 +5,7 @@ import numpy as np
 from datetime import date, datetime
 from pathlib import Path
 from rstimes import Configs, parse_str, Pydt, parse, parse_to_epoch
+from rstimes.errors import ParseError
 from rstimes_test_support.parser_oracle import error_category, load_cases
 
 pytestmark = pytest.mark.core
@@ -26,7 +27,23 @@ def test_retained_string_contract_without_importing_upstream(case):
     actual = cases.outcome(lambda: parse_str(case["text"], **kwargs))
     if "error_category" in case:
         assert "error" in actual, (case, actual)
-        assert error_category(actual["error"]) == case["error_category"]
+        # With a reference year of 1 the short-year window is [-49, 50].
+        # Check the resolved year separately from the narrow datetime exit.
+        short_years = {
+            "31-Dec-00": 0, "04.04.95 01:22": -5, "Wed, July 11, '96'": -4,
+            "950404 122212": -5, "7-4-76": -24, "Feb-02-99": -1, "Feb of 99": -1,
+        }
+        if kwargs["default"].year == 1 and case["text"] in short_years:
+            years = []
+
+            def record(**fields):
+                years.append(fields["year"])
+
+            assert parse_str(case["text"], dtclass=record, **kwargs) is None
+            assert years == [short_years[case["text"]]]
+            assert error_category(actual["error"]) == "OverflowError"
+        else:
+            assert error_category(actual["error"]) == case["error_category"]
     else:
         assert actual == case["expected"], (case, actual)
 
@@ -58,7 +75,7 @@ def test_explicit_invalid_lower_bounds_never_fall_back(text, strict, entry):
     if text == "0000-01-02" and entry is parse_to_epoch:
         assert entry(text, default=datetime(2024, 5, 7), strict=strict) == -62167132800000000
     else:
-        with pytest.raises(ValueError):
+        with pytest.raises(OverflowError if text == "0000-01-02" else ParseError):
             entry(text, default=datetime(2024, 5, 7), strict=strict)
 
 
