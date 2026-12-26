@@ -134,7 +134,7 @@ impl<'a, 'py> NumericRows<'a, 'py> {
                 let loader = self.local.ok_or_else(|| {
                     crate::error_context::runtime("local timestamp has no zone loader")
                 })?;
-                let zone = loader.call0().map_err(crate::error_context::external)?;
+                let zone = loader.call0()?;
                 let object = Zone::Object(zone.clone().unbind());
                 let offset = super::common::fixed_offset(py, &object)?;
                 self.prepared = Some((zone.unbind(), offset));
@@ -246,10 +246,11 @@ fn _pddt_numbers<'py>(
             let value = value
                 .map_err(crate::error_context::external)
                 .map_err(|e| crate::error_context::item(py, e, entry, parameter, i, None, true))?;
-            let number = read_number(&value, kind).map_err(|e| {
-                crate::error_context::item(py, e, entry, parameter, i, Some(&value), false)
-            })?;
-            output.push(py, number)?;
+            read_number(&value, kind)
+                .and_then(|number| output.push(py, number))
+                .map_err(|e| {
+                    crate::error_context::item(py, e, entry, parameter, i, Some(&value), false)
+                })?;
         }
     }
     super::common::finish(py, output.rows, requested, target, entry, &policy)

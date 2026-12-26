@@ -214,7 +214,9 @@ fn _pddt_combine<'py>(
             if let Some(day) = today {
                 day
             } else {
-                let zone = local.call0().map_err(crate::error_context::external)?;
+                let zone = local.call0().map_err(|error| {
+                    crate::error_context::item(py, error, entry, "result", i, None, false)
+                })?;
                 let fixed = super::common::fixed_offset(py, &Zone::Object(zone.clone().unbind()))?;
                 let day = super::zones::utc_wall(
                     crate::clock::system_nanos(std::time::SystemTime::now()),

@@ -75,13 +75,18 @@ pub(super) fn register_zone_resolver(py: Python<'_>, resolver: Py<PyAny>) {
     let _ = RESOLVE_ZONE.set(py, resolver);
 }
 
-pub(super) fn local_zone(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+// The registered rstimes resolver owns its callback boundaries. Preserve
+// its error provenance for both local discovery and pytz normalization.
+fn resolve_zone<'py>(py: Python<'py>, zone: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     RESOLVE_ZONE
         .get(py)
         .ok_or_else(|| crate::error_context::runtime("Pddt timezone resolver is not registered"))?
         .bind(py)
-        .call1(("local",))
-        .map_err(crate::error_context::external)
+        .call1((zone,))
+}
+
+pub(super) fn local_zone(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    resolve_zone(py, &pyo3::types::PyString::new(py, "local"))
 }
 
 /// Each row holds only native metadata; live Python zones are shared by identity.
@@ -208,13 +213,7 @@ impl Rows {
                 && !crate::host_zone::is_zoneinfo_instance(object)
                 && crate::localization::loaded_pytz(object)?
             {
-                let resolver = RESOLVE_ZONE.get(py).ok_or_else(|| {
-                    crate::error_context::runtime("Pddt timezone resolver is not registered")
-                })?;
-                let resolved = resolver
-                    .bind(py)
-                    .call1((object,))
-                    .map_err(crate::error_context::external)?;
+                let resolved = resolve_zone(py, object)?;
                 // An instant may discard its slot now and need the resolved zone later.
                 self.validated_pytz.insert(
                     pointer,
