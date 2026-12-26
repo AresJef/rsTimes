@@ -234,16 +234,16 @@ def _numeric_source(value, parameter="data") -> tuple[object, bool, object, _Num
     known = is_known_collection(value)
     if not known:
         return value, False, None, None, False
-    prepared = _outer(value, parameter)
-    values, _, name, kind, _ = prepared
-    if kind == "f" and issubclass(type(values), pd.api.extensions.ExtensionArray):
-        return values, True, name, None, True
-    return _numeric_values(prepared, value, parameter)
+    return _numeric_values(_outer(value, parameter), value, parameter)
 
 def _numeric_values(prepared, value, parameter="data") -> tuple[object, bool, object, _NumericLayout | None, bool]:
     """Consume an existing outer snapshot without rerunning source adaptation."""
     pl = loaded_polars()
     values, _, name, kind, validity = prepared
+    # Sparse fill values can be Python ints even for a floating source.
+    # Preserve its dtype on the object bridge without materializing a mask.
+    if kind == "f" and issubclass(type(values), pd.arrays.SparseArray):
+        return values, True, name, None, True
     if validity is not None and kind == "M":
         raise _own_error(TypeError("native date columns do not supply numeric fields or epoch seconds"), parameter, value)
     mask = None

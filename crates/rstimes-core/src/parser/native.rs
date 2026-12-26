@@ -138,6 +138,23 @@ mod tests {
     }
 
     #[test]
+    fn unknown_region_uses_absolute_positions() {
+        let mut rules = NativeRules::library();
+        for first in [11, 92, 96, 101] {
+            let key = "Foo/SECRET";
+            let input = format!("2024-01-01{}{key}", " ".repeat(first - 10));
+            let Err(error) = parse::<Lenient>(&input, &mut Scratch::default(), &mut rules, OPTIONS)
+            else {
+                panic!("expected an unknown region");
+            };
+            let message = error.to_string();
+            assert_eq!(message.contains("SECRET"), first == 11);
+            assert_eq!(message.contains("... (length 10)"), first != 11);
+            assert!(message.contains("cfg.add_tzone()"));
+        }
+    }
+
+    #[test]
     fn unknown_region_retains_only_a_bounded_prefix() {
         let input = format!("2024-01-01 Asia/{}", "x".repeat(1 << 20));
         let mut rules = NativeRules::library();
@@ -148,7 +165,7 @@ mod tests {
             panic!("expected an unknown region");
         };
         assert_eq!(length, (1 << 20) + 5);
-        assert_eq!(prefix.len(), 96);
+        assert_eq!(prefix.len(), 96 - 11);
         assert_eq!(prefix[0], u32::from('A'));
         assert!(scratch.tokens.is_empty());
 

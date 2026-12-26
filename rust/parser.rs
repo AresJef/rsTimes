@@ -87,19 +87,12 @@ pub(crate) fn native_error(error: ParseError) -> PyErr {
         }
         ParseError::Overflow(message) => crate::error_context::overflow(message),
         ParseError::Assertion(message) => crate::error_context::runtime(message),
-        ParseError::UnknownRegion { prefix, length } => Python::attach(|py| {
-            // The core retains only a prefix for long names. In that case the
-            // preview needs the original code point count, not prefix.len().
-            let preview = if length == prefix.len() {
-                crate::error_context::preview_codepoints(py, &prefix)
-            } else {
-                text::unicode(py, &prefix[..prefix.len().min(96)]).and_then(|word| {
-                    py.import("rstimes.errors")?
-                        .getattr("_preview")?
-                        .call1((word, length))?
-                        .extract::<String>()
-                })
-            };
+        ParseError::UnknownRegion { ref prefix, length } if length > prefix.len() => {
+            // A short key can still be clipped by its position in the original input.
+            Python::attach(|py| crate::error_context::domain(py, "ParseError", error.to_string()))
+        }
+        ParseError::UnknownRegion { prefix, .. } => Python::attach(|py| {
+            let preview = crate::error_context::preview_codepoints(py, &prefix);
             match preview {
                 Ok(key) => crate::error_context::domain(
                     py,

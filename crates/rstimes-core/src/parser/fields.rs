@@ -55,18 +55,33 @@ impl std::fmt::Display for ParseError {
                 f.write_str(message)
             }
             Self::UnknownRegion { prefix, length } => {
+                let width = |&code: &u32| {
+                    char::from_u32(code).map_or_else(
+                        || format!("\\u{code:04x}").len(),
+                        |ch| ch.escape_debug().count(),
+                    )
+                };
+                let suffix =
+                    if *length > prefix.len() || prefix.iter().map(width).sum::<usize>() > 118 {
+                        format!("... (length {length})")
+                    } else {
+                        String::new()
+                    };
+                let mut remaining = 118 - suffix.len();
                 f.write_str("time zone '")?;
                 for &code in prefix {
+                    let size = width(&code);
+                    if size > remaining {
+                        break;
+                    }
+                    remaining -= size;
                     if let Some(value) = char::from_u32(code) {
                         write!(f, "{}", value.escape_debug())?;
                     } else {
                         write!(f, "\\u{code:04x}")?;
                     }
                 }
-                f.write_str("'")?;
-                if *length > prefix.len() {
-                    write!(f, "... (length {length})")?;
-                }
+                write!(f, "'{suffix}")?;
                 f.write_str(" is not registered; register it with cfg.add_tzone()")
             }
             Self::ConflictingRegions(key, previous) => {

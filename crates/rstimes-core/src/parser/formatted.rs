@@ -1138,28 +1138,31 @@ fn read<T: Copy + Into<u32>, R>(
         }
     }
     if pos != len {
-        let mut rest = String::new();
-        let suffix = if len - pos > 96 {
+        let end = len.min(96);
+        let character = |index| char::from_u32(point(index).into()).unwrap_or('\u{fffd}');
+        let width = |ch: char| {
+            if ch.is_control() {
+                ch.escape_default().len()
+            } else {
+                1
+            }
+        };
+        let suffix = if len > end || (pos..end).map(character).map(width).sum::<usize>() > 120 {
             format!("... (length {})", len - pos)
         } else {
             String::new()
         };
         let mut remaining = 120 - suffix.len();
-        for index in (pos..len).take(96) {
-            let ch = char::from_u32(point(index).into()).unwrap_or('\u{fffd}');
+        let mut rest = String::new();
+        for ch in (pos..end).map(character) {
+            if width(ch) > remaining {
+                break;
+            }
+            remaining -= width(ch);
             if ch.is_control() {
-                let escaped = ch.escape_default();
-                if escaped.len() > remaining {
-                    break;
-                }
-                remaining -= escaped.len();
-                rest.extend(escaped);
+                rest.extend(ch.escape_default());
             } else {
                 rest.push(ch);
-                remaining -= 1;
-            }
-            if remaining == 0 {
-                break;
             }
         }
         return Err(parse_error(format!(
@@ -1691,6 +1694,35 @@ mod native_tests {
     }
 
     #[test]
+    fn trailing_preview_uses_absolute_positions() {
+        let rules = NativeRules::library();
+        for fill in ["x", "界", "😀", "\x01", "\0"] {
+            for pos in [0, 90, 96, 100] {
+                let prefix = fill.repeat(pos);
+                let pattern = format(&prefix);
+                let reader = FormatReader::new(&pattern, UNICODE);
+                let input = format!("{}SECRET", fill.repeat(pos.max(96)));
+                let Err(FormatError::Parse(message)) = reader.read(&rules, &input, &mut Vec::new())
+                else {
+                    panic!("expected trailing text");
+                };
+                assert!(!message.contains("SECRET"));
+                assert!(!message.contains('\0'));
+                assert!(
+                    message.ends_with(&format!("... (length {})", input.chars().count() - pos))
+                );
+                assert!(
+                    message
+                        .trim_start_matches("unconverted data remains: ")
+                        .chars()
+                        .count()
+                        <= 120
+                );
+            }
+        }
+    }
+
+    #[test]
     fn trailing_controls_are_escaped_without_partial_sequences() {
         let rules = NativeRules::library();
         let format = format("%Y");
@@ -1699,7 +1731,7 @@ mod native_tests {
             ("\0\n\r\t\u{85}".to_owned(), r"\u{0}\n\r\t\u{85}".to_owned()),
             (
                 format!("{}\n", "界".repeat(119)),
-                format!("{}... (length 120)", "界".repeat(96)),
+                format!("{}... (length 120)", "界".repeat(92)),
             ),
         ] {
             let result = reader.read(&rules, &format!("2024{tail}"), &mut Vec::new());

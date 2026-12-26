@@ -93,11 +93,16 @@ fn suffix<T: CharacterRead, R: Recognition>(
         }
         if !ignore {
             let zone = registered.ok_or_else(|| ParseError::UnknownRegion {
-                prefix: input.range(first, first + length.min(96)),
+                prefix: input.range(first, first + length.min(96usize.saturating_sub(first))),
                 length,
             })?;
             if let Some(previous) = &selected {
                 if strict && R::region_key(previous) != R::region_key(&zone) {
+                    // Canonical keys have no source positions. Do not echo either
+                    // name if the suffix extends outside the input preview.
+                    if input.len() > 96 {
+                        return Err(ParseError::Value("conflicting time zones".into()));
+                    }
                     return Err(ParseError::ConflictingRegions(
                         R::region_key(&zone).into(),
                         R::region_key(previous).into(),

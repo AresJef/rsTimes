@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, cast, overload
 from polars.plugins import register_plugin_function
 
 from . import (
-    _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH,
+    _Ambiguous, _BaseSeries, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH,
     _SeriesT, _WIRE_VERSION, _bindings, _construct_series, _entry, _unit, pl,
 )
 from .._core.localization import (
@@ -38,7 +38,7 @@ def _timedelta_us(delta: timedelta) -> int:
 if TYPE_CHECKING:
     from .._native import _PldtZoneContext
 
-_series_dtype = _series_getter(pl.Series.dtype)
+_series_dtype = _series_getter(_BaseSeries.dtype)
 _UTC = _pldt_zone_context("UTC", b"", 0)
 _STRICT_POLICY = _pldt_policies("raise", "raise")
 

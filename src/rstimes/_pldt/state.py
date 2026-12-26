@@ -5,7 +5,7 @@
 from copy import copy, deepcopy
 from typing import TYPE_CHECKING
 
-from . import _bindings, pl
+from . import _BaseSeries, _bindings, pl
 from .._native import _pldt_core, _pldt_copy_core
 from .._core.protocol import definition, copy_reduction, reconstruct_copy, NATIVE_COPY
 from .._core.protocol import apply_state, reduce_ex
@@ -31,8 +31,8 @@ def _series_getter(descriptor: property):
     return getter
 
 
-_series_flags = _series_getter(pl.Series.flags)
-_series_name = _series_getter(pl.Series.name)
+_series_flags = _series_getter(_BaseSeries.flags)
+_series_name = _series_getter(_BaseSeries.name)
 
 
 def register(base):
