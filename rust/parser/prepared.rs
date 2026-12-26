@@ -31,7 +31,11 @@ impl TextContext {
     ) -> PyResult<Self> {
         let cfg = cfg.filter(|value| !value.is_none());
         let default =
-            super::prepare_default(py, default, yearfirst, dayfirst, isoformat, cfg, strict)?;
+            super::prepare_default(py, default, yearfirst, dayfirst, isoformat, cfg, strict)
+                .map_err(|error| match default {
+                    Some(value) => crate::error_context::argument(py, error, "", "default", value),
+                    None => error,
+                })?;
         let rules = match cfg {
             Some(value) => super::config::read_rules(value.cast::<Configs>()?)?,
             None => NativeRules::library(),
@@ -109,7 +113,7 @@ fn _pldt_prepare_text(
                     dayfirst,
                     isoformat.0,
                     &frozen,
-                )?
+                )
             } else {
                 super::prepare_snapshot_default::<Nano<Lenient>>(
                     text,
@@ -117,7 +121,7 @@ fn _pldt_prepare_text(
                     dayfirst,
                     isoformat.0,
                     &frozen,
-                )?
+                )
             }
         } else {
             // Non-text defaults do not consult recognition rules, and may
@@ -130,8 +134,12 @@ fn _pldt_prepare_text(
                 isoformat.0,
                 None,
                 strict.0,
-            )?
-        };
+            )
+        }
+        .map_err(|error| match default {
+            Some(value) => crate::error_context::argument(py, error, "", "default", value),
+            None => error,
+        })?;
         return Ok(TextContext {
             rules: frozen.native_snapshot(),
             options: native::Options {
