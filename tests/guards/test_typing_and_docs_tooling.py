@@ -1077,6 +1077,8 @@ def test_split_overloads_require_both_call_forms(name, change):
         tool["_compare_overloads"](name, getattr(_native, name), variants)
 
 
+@pytest.mark.pandas
+@pytest.mark.polars
 def test_raises_gate_rejects_unknown_module_exception(tmp_path):
     audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
     package = tmp_path / "rstimes"
@@ -1089,10 +1091,13 @@ def test_raises_gate_rejects_unknown_module_exception(tmp_path):
     assert any(name == "__doc__" and "ImaginaryError" in issue for _, name, issue in result["missing"])
 
 
-@pytest.mark.pandas
 @pytest.mark.parametrize("owner_name,method,change", [
-    ("Pddt", "date", "missing"), ("Pddt", "diff", "missing"), ("Pddt", "date", "unknown"),
-    ("Pddt", "date", "not_exception"), ("Pddt", "date", "heading"), ("Pddt", "date", "description"),
+    pytest.param("Pddt", "date", "missing", marks=pytest.mark.pandas),
+    pytest.param("Pddt", "diff", "missing", marks=pytest.mark.pandas),
+    pytest.param("Pddt", "date", "unknown", marks=pytest.mark.pandas),
+    pytest.param("Pddt", "date", "not_exception", marks=pytest.mark.pandas),
+    pytest.param("Pddt", "date", "heading", marks=pytest.mark.pandas),
+    pytest.param("Pddt", "date", "description", marks=pytest.mark.pandas),
     ("Pydt", "__replace__", "missing"), ("Pydt", "to_tomorrow", "missing"),
 ])
 def test_raises_gate_checks_active_properties_and_methods(tmp_path, owner_name, method, change):
