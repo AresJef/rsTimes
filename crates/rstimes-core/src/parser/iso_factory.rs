@@ -165,27 +165,37 @@ pub fn read_native_with(
     let year = digits(input, &mut run, 4)?;
     if !wide_year {
         // A valid compact date (including a digit separator) takes precedence.
-        match read_date(input, run, year) {
-            Ok(parsed) => {
+        let compact_zero = match read_date(input, run, year) {
+            Ok(parsed) if year != 0 => {
                 let ordinal = parsed.nanos.div_euclid(86_400_000_000_000) + 719_163;
-                if year == 0 || !(1..=3_652_059).contains(&ordinal) {
+                if !(1..=3_652_059).contains(&ordinal) {
                     return Err(Error::Overflow("ISO date outside years 1 through 9999"));
                 }
                 return Ok(parsed);
             }
-            Err(Error::Invalid) if digit(input.get(run)) => {
-                while digit(input.get(run)) {
-                    run += 1;
-                }
-                if input.get(run) != 45 {
-                    return Err(invalid());
-                }
-                // Validate even unbounded year strings before reporting capacity.
-                read_date(input, run, cycle_year(input, run))?;
-                return Err(Error::Overflow("ISO year outside years 1 through 9999"));
-            }
+            Ok(_) => true,
+            Err(Error::Invalid) => false,
             Err(error) => return Err(error),
+        };
+        // Width alone cannot distinguish a padded in-range year from overflow.
+        // Cap the magnitude independently of the Gregorian validation cycle.
+        let mut magnitude = year;
+        while digit(input.get(run)) {
+            magnitude = (magnitude * 10 + i64::from(input.get(run) - 48)).min(10_000);
+            run += 1;
         }
+        if run > 4 && input.get(run) == 45 {
+            // A compact year-zero date can also spell a padded in-range year.
+            // Only a complete extended interpretation can displace that date.
+            match read_date(input, run, cycle_year(input, run)) {
+                Ok(_) if (1..=9999).contains(&magnitude) => return Err(invalid()),
+                Err(error) if !compact_zero => return Err(error),
+                _ => {}
+            }
+        } else if !compact_zero {
+            return Err(invalid());
+        }
+        return Err(Error::Overflow("ISO year outside years 1 through 9999"));
     }
     if !digit(input.get(run)) {
         return read_date(input, run, year);
@@ -420,6 +430,17 @@ mod native_tests {
         let narrow =
             |text: &str| read_native_with(&ByteView(text.as_bytes(), Default::default()), false);
         for text in [
+            "02024-02-29",
+            "00001-01-01",
+            "000001-001",
+            "00000101-01-01",
+            "0000001-01-01",
+            "09999-W01-1",
+            "09999-12-31T24:00",
+            "02024-02-30",
+            "00000-02-30",
+            "00000-01-01T24:01",
+            "010000-01-01T00:00+24:00",
             "0000-02-30",
             "0000-01-01T25:00",
             "10000-02-30",
@@ -430,6 +451,9 @@ mod native_tests {
         }
         for text in [
             "0000-01-01",
+            "00000-01-01",
+            "00000101-12:30",
+            "010000-01-01",
             "10000-01-01",
             "9999-12-31T24:00",
             "10000-02-29",
@@ -447,6 +471,43 @@ mod native_tests {
         points[10] = 0xd800;
         let parsed = read_native_with(&CodepointSlice(&points, Default::default()), false).unwrap();
         assert_eq!(parsed.nanos, 1_709_208_000_000_000_000);
+    }
+
+    #[test]
+    fn padded_years_do_not_change_compact_or_wide_interpretations() {
+        use crate::parser::text::ByteView;
+        let narrow =
+            |text: &str| read_native_with(&ByteView(text.as_bytes(), Default::default()), false);
+        for year in 1..=9999 {
+            let padded = format!("{year:05}-01-01");
+            assert!(matches!(narrow(&padded), Err(Error::Invalid)), "{padded}");
+            let compact = narrow(&format!("{year:04}0101-01-02")).unwrap();
+            let explicit = narrow(&format!("{year:04}-01-01T01-02")).unwrap();
+            assert_eq!(compact.nanos, explicit.nanos);
+            assert_eq!(compact.offset, Some(-7_200_000_000));
+            assert_eq!(compact.unit, Unit::Microsecond);
+            assert!(!compact.end_of_day);
+        }
+        let zeros = "0".repeat(4096);
+        for suffix in ["2024-02-29", "1-001", "9999-W01-1"] {
+            assert!(matches!(
+                narrow(&format!("{zeros}{suffix}")),
+                Err(Error::Invalid)
+            ));
+        }
+        for suffix in ["0-01-01", "10000-02-29"] {
+            assert!(matches!(
+                narrow(&format!("{zeros}{suffix}")),
+                Err(Error::Overflow(_))
+            ));
+        }
+        assert_eq!(
+            read_native("02024-02-29").unwrap().nanos,
+            1_709_164_800_000_000_000
+        );
+        let compact = narrow("20000229-01-02").unwrap();
+        assert_eq!(compact.nanos, 951_786_000_000_000_000);
+        assert_eq!(compact.offset, Some(-7_200_000_000));
     }
 
     #[test]
