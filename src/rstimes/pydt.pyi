@@ -2998,10 +2998,10 @@ class Pydt(datetime):
             In a subtraction expression, other is unsupported or an
             unrecognizable string, or aware and naive datetimes are mixed.
         ValueError
-            other is NaT, or a recognized date string has invalid date fields
-            or an out-of-range year.
+            other is NaT, or a recognized date string has invalid date fields.
         OverflowError
-            The difference exceeds datetime.timedelta's supported range.
+            The parsed year falls outside 1..9999, or the difference exceeds
+            datetime.timedelta's supported range.
 
         Examples
         --------
@@ -3156,6 +3156,8 @@ class Pydt(datetime):
         ------
         TypeError
             fmt is not a str.
+        ValueError
+            strftime rejects a fractional or system directive.
         """
         ...
 

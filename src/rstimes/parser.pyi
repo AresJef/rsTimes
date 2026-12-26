@@ -1298,7 +1298,27 @@ def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool
     ...
 
 @overload
-def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: type[_DT] | None=None) -> _DT:
+def parse_str(
+    dtstr: str,
+    default: _EpochDateScalar | None,
+    yearfirst: bool | np.bool_ | None,
+    dayfirst: bool | np.bool_ | None,
+    ignoretz: bool | np.bool_,
+    isoformat: bool | np.bool_,
+    strict: bool | np.bool_,
+    cfg: Configs | None,
+    dtclass: type[_DT],
+    /,
+) -> _DT:
+    """Parse date or datetime text into a datetime.datetime (or dtclass) instance.
+
+    Passing dtclass in the ninth position requires all preceding arguments.
+    The options and exceptions are the same as for the keyword form.
+    """
+    ...
+
+@overload
+def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, *, dtclass: type[_DT]) -> _DT:
     """Parse date or datetime text into a datetime.datetime (or dtclass) instance.
 
     Parse date or datetime text into an instance of dtclass.
@@ -1530,7 +1550,27 @@ def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfi
     ...
 
 @overload
-def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: type[_DT] | None=None) -> _DT:
+def parse(
+    dtobj: _EpochDateScalar,
+    default: _EpochDateScalar | None,
+    yearfirst: bool | np.bool_ | None,
+    dayfirst: bool | np.bool_ | None,
+    ignoretz: bool | np.bool_,
+    isoformat: bool | np.bool_,
+    strict: bool | np.bool_,
+    cfg: Configs | None,
+    dtclass: type[_DT],
+    /,
+) -> _DT:
+    """Convert text or a scalar date/time value (rejecting bool) into a datetime.datetime (or dtclass).
+
+    Passing dtclass in the ninth position requires all preceding arguments.
+    The options and exceptions are the same as for the keyword form.
+    """
+    ...
+
+@overload
+def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, *, dtclass: type[_DT]) -> _DT:
     """Convert text or a scalar date/time value (rejecting bool) into a datetime.datetime (or dtclass).
 
     Convert text or a scalar date/time value into an instance of dtclass.
