@@ -477,6 +477,32 @@ def _rust_groups(tokens):
     return groups
 
 
+def _production_tokens(tokens):
+    """Exclude only inline modules compiled exclusively for Rust unit tests."""
+    groups = _rust_groups(tokens)
+    index = 0
+    while index < len(tokens):
+        if (tokens[index:index + 8] == ["#", "[", "cfg", "(", "test", ")", "]", "mod"]
+                and tokens[index + 9:index + 10] == ["{"]):
+            index = groups[index + 9] + 1
+        else:
+            yield tokens[index]
+            index += 1
+
+
+def test_attach_isolation_keeps_production_code_around_test_modules(tmp_path):
+    source = tmp_path / "lib.rs"
+    source.write_text("""
+        fn before() { Python::attach(first); }
+        #[cfg(test)] mod example { fn probe() { Python::attach(test_only); } }
+        #[cfg(not(test))] mod adapter { fn after() { Python::attach(last); } }
+    """, encoding="utf-8")
+    tokens = list(_production_tokens(_rust_tokens(source)))
+    assert "test_only" not in tokens
+    assert {"first", "last"}.issubset(tokens)
+    assert tokens.count("attach") == 2
+
+
 def _rust_module_functions(tokens):
     """Yield free functions grouped by their file or inline mod."""
     groups = _rust_groups(tokens)
@@ -802,7 +828,8 @@ def test_w1_01_workspace_zero_pyo3_isolation():
 
     for crate in ("rstimes-core", "rstimes-polars"):
         source = Path("crates") / crate / "src"
-        assert any((ROOT / source).rglob("*.rs")), source
+        tokens = _rust_tokens(ROOT / source / "lib.rs")
+        assert "# ! [ forbid ( unsafe_code ) ]" in " ".join(tokens), source
     sources = sorted((ROOT / "crates").rglob("*.rs"))
     assert sources, ROOT / "crates"
     for path in sources:
@@ -813,8 +840,13 @@ def test_w1_01_workspace_zero_pyo3_isolation():
 
     for path, tokens in root_tokens.items():
         violations.extend(f"{path} uses {name}" for name in _adapter_violations(tokens))
+        for forbidden in {"argument_extraction_error", "PyNumber_Float", "has_float"}.intersection(tokens):
+            violations.append(f"{path} uses {forbidden}")
+        if any("Pldt.pldt." in token for token in tokens):
+            violations.append(f"{path} uses the wrong Polars namespace")
         if path == Path("rust/pldt.rs") or path.is_relative_to("rust/pldt"):
-            for use in _python_boundary_uses(tokens, _rust_imports(tokens)):
+            production = list(_production_tokens(tokens))
+            for use in _python_boundary_uses(production, _rust_imports(production)):
                 if use != "error_context":
                     violations.append(f"{path} uses {use}")
     found_expr = False
@@ -977,7 +1009,9 @@ def test_w1_03_standalone_expr_format_payload_validation(text, code):
         assert "\0" not in str(error.value)
     old = {"steps": [], "label": [], "locale": False, "system_words": {}}
     for malformed in (old, list(payload), json.dumps(old).encode(), b"", payload[:-1], payload + b"x"):
-        diagnostic = "could not parse kwargs" if isinstance(malformed, (dict, list)) else "invalid prepared format"
+        diagnostic = "invalid prepared format"
+        if isinstance(malformed, (dict, list)):
+            diagnostic = r"Expr\.pldt\.parse: .*strptime bytes"
         for stage in ("collect_schema", "collect"):
             with pytest.raises(pl.exceptions.PolarsError, match=diagnostic):
                 getattr(query({**kwargs, "format": malformed}), stage)()
@@ -1285,3 +1319,7 @@ def test_handrolled_build_rs_no_python_subprocess():
     assert build.is_file(), "missing workspace build.rs"
     violations = list(dict.fromkeys(_build_subprocesses(_rust_tokens(build))))
     assert not violations, "build.rs launches external Python or a Unicode generator: " + "; ".join(violations)
+
+
+def test_inline_errors_are_not_shadowed_by_a_stub():
+    assert not (ROOT / "src/rstimes/errors.pyi").exists()

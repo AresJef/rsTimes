@@ -90,12 +90,12 @@ def test_w2_02_pldt_construct_preserves_own_error_origin(data, error_type):
         pytest.param("Pddt", "unit", lambda fake: Pddt([0], unit=fake), id="pddt-unit"),
         pytest.param("Pldt", "unit", lambda fake: Pldt([0], unit=fake), id="pldt-unit"),
         pytest.param(
-            "Pldt.pldt.diff", "unit",
+            "Series.pldt.diff", "unit",
             lambda fake: Pldt([0], unit="us").pldt.diff([0], unit=fake),
             id="diff-unit",
         ),
         pytest.param(
-            "Pldt.pldt.diff", "inclusive",
+            "Series.pldt.diff", "inclusive",
             lambda fake: Pldt([0], unit="us").pldt.diff([0], unit="us", inclusive=fake),
             id="diff-inclusive",
         ),
@@ -329,7 +329,7 @@ def check_while_import_paused():
         try:
             parse_to_epoch(object())
         except TypeError as error:
-            assert "Polars Datetime Series" in str(error)
+            assert str(error).startswith("parse_to_epoch(): dtobj=")
         else:
             raise AssertionError("unsupported epoch input accepted")
 
@@ -678,3 +678,43 @@ def test_pandas_versions_are_confined_to_optional():
 def test_pandas_version_guard_rejects_adapter_special_cases(source):
     assert list(_pandas_version_reads(source))
     assert not list(_pandas_version_reads("pl.__version__"))
+
+
+@pytest.mark.parametrize("backend,entry", [("pandas", "Pddt"), ("polars", "Pldt")])
+def test_lazy_import_distinguishes_absent_and_broken_dependencies(tmp_path, backend, entry):
+    result = _run_isolated("""
+import builtins
+import sys
+import rstimes
+
+backend, entry = sys.argv[1:]
+assert backend not in sys.modules and entry not in vars(rstimes)
+original_import = builtins.__import__
+cause = RuntimeError("dependency initialization")
+nested = ImportError("nested initialization", name=backend + ".internal")
+
+def intercept(name, *args, **kwargs):
+    if name == backend:
+        if broken:
+            raise nested from cause
+        raise ModuleNotFoundError(name, name=name)
+    return original_import(name, *args, **kwargs)
+
+builtins.__import__ = intercept
+for broken in (False, True):
+    try:
+        getattr(rstimes, entry)
+    except ImportError as error:
+        if broken:
+            assert error is nested and error.__cause__ is cause
+            assert error.msg == "nested initialization"
+        else:
+            assert type(error) is ImportError and error.msg is None
+            assert error.__suppress_context__ is True and error.__cause__ is None
+            assert isinstance(error.__context__, ModuleNotFoundError)
+            assert entry in str(error) and backend in str(error).lower()
+        assert entry not in vars(rstimes)
+    else:
+        raise AssertionError("missing dependency accepted")
+""", tmp_path, backend, entry)
+    assert result.returncode == 0, (result.stdout, result.stderr)

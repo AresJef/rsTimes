@@ -352,7 +352,7 @@ class Public:
     ("pddt.pyi", "@classmethod", "@staticmethod", "decorators"),
     ("pddt.pyi", "copy: _Boolean=False", "copy: _Boolean=0", "arguments"),
     ("pddt.py", "copy: _Boolean=False", "copy: bool=False", "arguments"),
-    ("pddt.pyi", "unit: str, round_ok:", "unit: str, *, round_ok:", "arguments"),
+    ("pddt.pyi", "unit: _Unit, round_ok:", "unit: _Unit, *, round_ok:", "arguments"),
     ("pddt.pyi", "def asi8(self) -> NDArray[np.int64]", "def asi8(self) -> int", "return annotation"),
     ("pddt.pyi", " = _UNSET,", " = None,", "tzinfo"),
     ("pddt.py", 'cast("_dt.tzinfo | str | None", _UNSET)', "_UNSET", "tzinfo"),
@@ -793,7 +793,7 @@ if output.exists():
 
 installed = tool["_installed"]
 installed.__globals__["_require_debug"] = lambda: None
-extra = {"severity": "error", "range": {"start": {"line": 999}}}
+extra = {"file": str(tool["_fixtures"]()[0]), "severity": "error", "range": {"start": {"line": 999}}}
 installed.__globals__["_run"] = lambda *args: (0, {"generalDiagnostics": [extra]})
 try:
     installed([], Path.cwd(), {}, "3.15")
@@ -832,7 +832,7 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
     script = TOOLS / "check_typing.py"
     tool = runpy.run_path(str(script))
     main = tool["main"]
-    fixtures = dict(tool["FIXTURES"])
+    fixtures = {path.name: tool["_fixture_expectations"](path) for path in tool["_fixtures"]()}
 
     def run(command, output, env):
         if "--verifytypes" in command:
@@ -842,13 +842,11 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
                 "completenessScore": 1,
             }}
         filename = Path(command[-1]).name
-        lines = fixtures[filename]
-        reasons = {}
-        if filename == "native_boundary_invalid.py":
-            reasons = {7: {"rule": "reportArgumentType", "message": "SupportsIndex"},
-                       8: {"rule": "reportCallIssue", "message": "Expected 1 more positional argument"}}
-        return int(bool(lines)), {"generalDiagnostics": [
-            {"severity": "error", "range": {"start": {"line": line - 1}}, **reasons.get(line, {})} for line in lines
+        markers = fixtures[filename]
+        return int(bool(markers)), {"generalDiagnostics": [
+            {"file": command[-1], "severity": "error", "range": {"start": {"line": line - 1}},
+             "rule": rule, "message": detail}
+            for line, (rules, detail) in markers.items() for rule in rules
         ]}
 
     # Exercise the JSON writer without requiring Node or npm in the release suite.
@@ -857,6 +855,7 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
     checker.touch()
     shutil.copytree(ROOT / "tests/typing", tmp_path / "tests/typing")
     monkeypatch.setitem(main.__globals__, "ROOT", tmp_path)
+    monkeypatch.setitem(main.__globals__, "check_public_slots", lambda *args: {})
     monkeypatch.setitem(main.__globals__, "check_native", lambda *args: {
         "functions": 0, "classes": {}, "call_sites": 0,
     })
@@ -870,15 +869,19 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
     counts = {row["file"]: len(row["error_lines"]) for row in installed["fixtures"]}
     assert len(counts) == 18
     assert installed["negative_locations_by_fixture"] == counts
-    assert installed["negative_locations_total"] == sum(counts.values()) == 79
+    assert installed["negative_locations_total"] == sum(counts.values()) == 85
+    assert sum(row["diagnostics"] for row in installed["fixtures"]) == 87
     assert {"original_negative_locations", "new_negative_locations", "repair_negative_locations",
             "configs_construction_negative_locations"}.isdisjoint(installed)
 
     # A new checked location must change both totals without editing the report.
-    fixtures["range_carrier_invalid.py"].add(99)
+    path = tmp_path / "tests/typing/range_carrier_invalid.py"
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write("assert_never(0)  # expect-error reportArgumentType\n")
+    fixtures[path.name] = tool["_fixture_expectations"](path)
     main()
     updated = json.loads((tmp_path / "typing.json").read_text(encoding="utf-8"))["installed"]
-    assert updated["negative_locations_total"] == 80
+    assert updated["negative_locations_total"] == 86
     assert updated["negative_locations_by_fixture"]["range_carrier_invalid.py"] == 2
 
 
@@ -1013,3 +1016,120 @@ def test_pldt_stub_check_preserves_bytes(tmp_path):
     before = stub.read_bytes()
     run_isolated_python(TOOLS / "generate_pldt_stubs.py", "--check", cwd=tmp_path, check=True)
     assert stub.read_bytes() == before
+
+
+@pytest.mark.parametrize("filename,before,after,location", [
+    ("__init__.pyi", "value: SupportsIndex", "value: SupportsIndex | float", "from_unix_ms.value"),
+    ("__init__.pyi", "value: SupportsIndex", "value: SupportsIndex, extra: int", "from_unix_ms.extra"),
+    ("pydt.pyi", "seconds: _BinaryNumber", "seconds: _BinaryNumber | str", "Pydt.fromseconds.seconds"),
+    ("pddt.pyi", "_DiffScalar | Iterable[_DiffScalar] | _Column",
+     "_DiffScalar | _DateCollection", "Pddt.diff.dtobj"),
+    ("pldt.pyi", "dtobj: _DiffInput | pl.Expr", "dtobj: _DiffInput", "_ExprNamespace.diff.dtobj"),
+    ("pldt.pyi", "data: _DateCollection", "data: _DiffInput", "Pldt.__init__.data"),
+    ("pydt.pyi", "absolute: bool | np.bool_", "absolute: bool", "Pydt.diff.absolute"),
+    ("parser.pyi", "dtobj: _EpochInput", "dtobj: _EpochDateScalar", "parse_to_epoch.dtobj"),
+    ("parser.pyi", "input_unit: _Unit", "input_unit: str", "parse_to_epoch.input_unit"),
+    ("parser.pyi", "input_unit: _Unit", 'input_unit: _Unit | Literal["minute"]', "parse_to_epoch.input_unit"),
+    ("pydt.pyi", "'ms', 'us'],\n        absolute:", "'ms', 'us', 'ns'],\n        absolute:", "Pydt.diff.unit"),
+    ("pddt.pyi", '"ms", "us", "ns"]\ntype _Timespec', '"ms", "us"]\ntype _Timespec', "Pddt.diff.unit"),
+    ("pldt.pyi", "start: _RangeEndpoint", "start: _DateCollection", "Pldt.date_range.start"),
+    ("pddt.py", "end: _RangeEndpoint", "end: _DateCollection", "Pddt.date_range.end"),
+    ("pldt.pyi", "tz: _Zone", "tz: _Zone | _dt.tzinfo", "Pldt.__init__.tz"),
+    ("pydt.pyi", "ts: _BinaryNumber", "ts: SupportsFloat", "SupportsFloat"),
+    ("pddt.py", "_BinaryNumber = SupportsIndex", "_BinaryNumber = SupportsFloat", "SupportsFloat"),
+])
+def test_public_parameter_domains_reject_drift(tmp_path, filename, before, after, location):
+    from rstimes import _native
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_public_slots"]
+    package = tmp_path / "rstimes"
+    shutil.copytree(PACKAGE, package)
+    path = package / filename
+    text = path.read_text(encoding="utf-8")
+    assert before in text
+    path.write_text(text.replace(before, after, 1), encoding="utf-8")
+    with pytest.raises(ValueError) as caught:
+        check(package, _native)
+    assert location in str(caught.value)
+
+
+@pytest.mark.parametrize("name", ["parse", "parse_str"])
+@pytest.mark.parametrize("change", ["missing_position", "missing_keyword", "prefix_name", "default", "kind"])
+def test_split_overloads_require_both_call_forms(name, change):
+    from rstimes import _native
+
+    tool = runpy.run_path(str(TOOLS / "check_typing.py"))
+    tree = ast.parse((PACKAGE / "parser.pyi").read_text(encoding="utf-8"))
+    variants = tool["_definition_groups"](tree)[name]
+    positional, = [node for node in variants if node.args.posonlyargs]
+    keyword, = [node for node in variants if node.args.kwonlyargs]
+    if change == "missing_position":
+        variants.remove(positional)
+    elif change == "missing_keyword":
+        variants.remove(keyword)
+    elif change == "prefix_name":
+        positional.args.posonlyargs[0].arg = "other"
+    elif change == "default":
+        keyword.args.defaults[-1] = ast.Constant(False)
+    else:
+        positional.args.args.append(positional.args.posonlyargs.pop())
+    with pytest.raises(ValueError, match=name):
+        tool["_compare_overloads"](name, getattr(_native, name), variants)
+
+
+def test_raises_gate_rejects_unknown_module_exception(tmp_path):
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    package = tmp_path / "rstimes"
+    shutil.copytree(PACKAGE, package)
+    path = package / "__init__.pyi"
+    text = path.read_text(encoding="utf-8")
+    assert "ImportError" in ast.get_docstring(ast.parse(text))
+    path.write_text(text.replace("ImportError", "ImaginaryError", 1), encoding="utf-8")
+    result = audit(package, ("__init__",))
+    assert any(name == "__doc__" and "ImaginaryError" in issue for _, name, issue in result["missing"])
+
+
+@pytest.mark.pandas
+@pytest.mark.parametrize("owner_name,method,change", [
+    ("Pddt", "date", "missing"), ("Pddt", "diff", "missing"), ("Pddt", "date", "unknown"),
+    ("Pddt", "date", "not_exception"), ("Pddt", "date", "heading"), ("Pddt", "date", "description"),
+    ("Pydt", "__replace__", "missing"), ("Pydt", "to_tomorrow", "missing"),
+])
+def test_raises_gate_checks_active_properties_and_methods(tmp_path, owner_name, method, change):
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    package = tmp_path / "rstimes"
+    shutil.copytree(PACKAGE, package)
+    module = owner_name.lower()
+    path = package / f"{module}.pyi"
+    text = path.read_text(encoding="utf-8")
+    owner = next(node for node in ast.parse(text).body if isinstance(node, ast.ClassDef) and node.name == owner_name)
+    node = next(item for item in owner.body if isinstance(item, ast.FunctionDef) and item.name == method)
+    doc = ast.get_docstring(node, clean=False)
+    start = doc.index("        Raises\n")
+    end = doc.find("\n\n", start)
+    section = doc[start:] if end < 0 else doc[start:end]
+    changed = {
+        "missing": "",
+        "unknown": section.replace("OverflowError", "ImaginaryError"),
+        "not_exception": section.replace("OverflowError", "int"),
+        "heading": section.replace("------", "---"),
+        "description": "        Raises\n        ------\n        OverflowError",
+    }[change]
+    assert changed != section
+    path.write_text(text.replace(doc, doc.replace(section, changed), 1), encoding="utf-8")
+    result = audit(package, (module,))
+    assert any(name == f"{owner_name}.{method}" and "Raises" in issue for _, name, issue in result["missing"])
+
+
+@pytest.mark.parametrize("reported", [0, 2])
+def test_typing_rejects_missing_or_duplicate_diagnostics(tmp_path, monkeypatch, reported):
+    tool = runpy.run_path(str(TOOLS / "check_typing.py"))
+    installed = tool["_installed"]
+    fixture = tmp_path / "sample_invalid.py"
+    fixture.write_text('bad(0)  # expect-error reportArgumentType\n', encoding="utf-8")
+    issue = {"file": str(fixture), "severity": "error", "rule": "reportArgumentType",
+             "message": "bad argument", "range": {"start": {"line": 0}}}
+    monkeypatch.setitem(installed.__globals__, "_fixtures", lambda: [fixture])
+    monkeypatch.setitem(installed.__globals__, "_run", lambda *args: (1, {"generalDiagnostics": [issue] * reported}))
+    with pytest.raises(AssertionError, match="sample_invalid"):
+        installed([], tmp_path, {}, "3.13")

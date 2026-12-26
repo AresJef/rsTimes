@@ -6,15 +6,16 @@ import datetime as _dt
 from collections.abc import Hashable, Iterable
 from types import NotImplementedType
 from typing import (
-    TYPE_CHECKING, Generic, Literal, Self, SupportsFloat, SupportsIndex, TypeVar,
+    TYPE_CHECKING, Generic, Literal, Self, SupportsIndex, TypeVar,
     overload,
 )
 
 import numpy as np
-import pandas as pd
 
 if TYPE_CHECKING:
+    import pandas as pd
     from numpy.typing import NDArray
+    from polars import Series as _PolarsSeries
     from pandas._libs.missing import NAType as _NAType
     from pandas._libs.tslibs.nattype import NaTType as _NaTType
     from .delta import Delta
@@ -23,31 +24,34 @@ if TYPE_CHECKING:
 
 _UNSET: _dt.tzinfo | str | None
 
-type _DateValue = (
-    str | _dt.date | _dt.datetime | np.datetime64 | SupportsIndex | float
-    | np.float16 | np.float32 | np.float64 | None
-)
-type _DateCollection = Iterable[_DateValue] | np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _Unit = Literal["s", "ms", "us", "ns"]
+type _DiffUnit = Literal["Y", "Q", "M", "W", "D", "h", "m", "min", "s", "ms", "us", "ns"]
+type _Timespec = Literal[
+    "auto", "hours", "h", "minutes", "m", "min", "seconds", "s",
+    "milliseconds", "ms", "microseconds", "us", "nanoseconds", "ns",
+]
+type _BinaryNumber = SupportsIndex | float | np.float16 | np.float32 | np.float64
+type _DateTickScalar = str | _dt.date | np.datetime64 | SupportsIndex | _Missing
+type _RangeEndpoint = str | _dt.date | np.datetime64 | SupportsIndex | None
+type _DateCollection = Iterable[_DateTickScalar] | _Column
+type _EpochDateScalar = str | _dt.date | np.datetime64 | _BinaryNumber
+type _DiffScalar = _EpochDateScalar | _Missing
+type _DiffInput = _DiffScalar | Iterable[_DiffScalar] | _Column
 type _Boolean = bool | np.bool_
-type _BoolCollection = Iterable[_Boolean] | np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _BoolCollection = Iterable[_Boolean] | _Column
 type _Ambiguous = Literal["raise", "NaT", "infer"] | _Boolean | _BoolCollection
 type _Nonexistent = Literal["raise", "NaT", "shift_forward", "shift_backward"] | _dt.timedelta
 type _Missing = None | _NAType | _NaTType
-type _Column = np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _Column = np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray | _PolarsSeries
 type _IntegerInput = SupportsIndex | _Missing | Iterable[SupportsIndex | _Missing] | _Column
-type _NumericInput = SupportsIndex | SupportsFloat | _Missing | Iterable[SupportsIndex | SupportsFloat | _Missing] | _Column
+type _NumericInput = _BinaryNumber | _Missing | Iterable[_BinaryNumber | _Missing] | _Column
 type _ActualDateInput = _dt.date | _Missing | Iterable[_dt.date | _Missing] | _Column
 type _DatetimeInput = _dt.datetime | _Missing | Iterable[_dt.datetime | _Missing] | _Column
 type _NumpyInput = np.datetime64 | _Missing | Iterable[np.datetime64 | _Missing] | _Column
 type _IsoInput = str | _Missing | Iterable[str | _Missing] | _Column
-type _CombineDate = (
-    str | _dt.date | np.datetime64 | int | float | _Missing
-    | Iterable[str | _dt.date | np.datetime64 | int | float | _Missing] | _Column
-)
-type _CombineTime = (
-    str | _dt.time | _dt.datetime | np.datetime64 | int | float | _Missing
-    | Iterable[str | _dt.time | _dt.datetime | np.datetime64 | int | float | _Missing] | _Column
-)
+type _CombineDate = _EpochDateScalar | _Missing | Iterable[_EpochDateScalar | _Missing] | _Column
+type _TimeScalar = _dt.time | _EpochDateScalar | _Missing
+type _CombineTime = _TimeScalar | Iterable[_TimeScalar] | _Column
 type _IntegerArgument = SupportsIndex | Iterable[SupportsIndex] | _Column
 type _OptionalField = SupportsIndex | None | Iterable[SupportsIndex | None] | _Column
 type _StoredSelection = SupportsIndex | str | None | Iterable[SupportsIndex | str | None] | _Column
@@ -77,7 +81,7 @@ class Pddt(pd.DatetimeIndex):
         Storage resolution. Without a unit, text uses us for up to six fractional digits
         and ns for seven through nine, even if the additional digits are zero.
         Python datetime starts at us. Native dates retain their unit.
-        Bare numbers mean ticks in unit, or nanoseconds when unit is omitted.
+        Bare integers mean ticks in unit, or nanoseconds when unit is omitted.
         Explicit construction must preserve all source precision.
     tz : tzinfo or str, optional
         Target timezone. Naive date fields are localized; aware dates and numeric
@@ -106,14 +110,26 @@ class Pddt(pd.DatetimeIndex):
 
     Notes
     -----
-    Numeric date data, integer fields, and counts reject booleans. Bare numeric
-    ticks accept whole integers and whole-number floats; integer-only fields
-    reject floats, including 1.0.
+    Numeric date data, integer fields, and counts reject booleans. Bare ticks
+    must be integers. Floating-point values such as 1.0 are rejected.
 
     Returns
     -------
     Pddt
         A real DatetimeIndex subclass with original order and missing positions.
+
+    Raises
+    ------
+    TypeError
+        An element or option has an unsupported type, including a float used as
+        an integer tick.
+    ParseError
+        Date text cannot be parsed under the selected rules.
+    ValueError
+        The shape, unit, precision, timezone or localization policy is invalid.
+    OverflowError
+        The result exceeds the storage unit's capacity or the supported timezone
+        range.
     """
 
     _data: _PandasDateTicks
@@ -138,12 +154,12 @@ class Pddt(pd.DatetimeIndex):
         cls,
         data: _DateCollection,
         *,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         copy: _Boolean=False,
         freq: object=None,
         tz: _dt.tzinfo | str | None=None,
-        default: str | _dt.date | _dt.datetime | int | float | np.datetime64 | None=None,
+        default: _EpochDateScalar | None=None,
         yearfirst: _Boolean | None=None,
         dayfirst: _Boolean | None=None,
         isoformat: _Boolean=True,
@@ -163,7 +179,7 @@ class Pddt(pd.DatetimeIndex):
             Storage resolution. Without a unit, text uses us for up to six fractional digits
             and ns for seven through nine, even if the additional digits are zero.
             Python datetime starts at us. Native dates retain their unit.
-            Bare numbers mean ticks in unit, or nanoseconds when unit is omitted.
+            Bare integers mean ticks in unit, or nanoseconds when unit is omitted.
             Explicit construction must preserve all source precision.
         tz : tzinfo or str, optional
             Target timezone. Naive date fields are localized; aware dates and numeric
@@ -194,9 +210,8 @@ class Pddt(pd.DatetimeIndex):
 
         Notes
         -----
-        Numeric date data, integer fields, and counts reject booleans. Bare numeric
-        ticks accept whole integers and whole-number floats; integer-only fields
-        reject floats, including 1.0.
+        Numeric date data, integer fields, and counts reject booleans. Bare ticks
+        must be integers. Floating-point values such as 1.0 are rejected.
 
         Returns
         -------
@@ -229,12 +244,12 @@ class Pddt(pd.DatetimeIndex):
         cls,
         data: _DateCollection,
         *,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         copy: _Boolean=False,
         freq: object=None,
         tz: _dt.tzinfo | str | None=None,
-        default: str | _dt.date | _dt.datetime | int | float | np.datetime64 | None=None,
+        default: _EpochDateScalar | None=None,
         yearfirst: _Boolean | None=None,
         dayfirst: _Boolean | None=None,
         isoformat: _Boolean=True,
@@ -254,7 +269,7 @@ class Pddt(pd.DatetimeIndex):
             Storage resolution. Without a unit, text uses us for up to six fractional digits
             and ns for seven through nine, even if the additional digits are zero.
             Python datetime starts at us. Native dates retain their unit.
-            Bare numbers mean ticks in unit, or nanoseconds when unit is omitted.
+            Bare integers mean ticks in unit, or nanoseconds when unit is omitted.
             Explicit construction must preserve all source precision.
         tz : tzinfo or str, optional
             Target timezone. Naive date fields are localized; aware dates and numeric
@@ -285,9 +300,8 @@ class Pddt(pd.DatetimeIndex):
 
         Notes
         -----
-        Numeric date data, integer fields, and counts reject booleans. Bare numeric
-        ticks accept whole integers and whole-number floats; integer-only fields
-        reject floats, including 1.0.
+        Numeric date data, integer fields, and counts reject booleans. Bare ticks
+        must be integers. Floating-point values such as 1.0 are rejected.
 
         Returns
         -------
@@ -316,7 +330,7 @@ class Pddt(pd.DatetimeIndex):
         ...
 
 
-    def as_unit(self, unit: str, round_ok: _Boolean=True) -> Self:
+    def as_unit(self, unit: _Unit, round_ok: _Boolean=True) -> Self:
         """Return dates at another storage resolution.
 
         Parameters
@@ -391,6 +405,11 @@ class Pddt(pd.DatetimeIndex):
         bool
             False for a naive column. The local timezone is loaded only when
             a timezone-bearing column actually needs this query.
+
+        Raises
+        ------
+        ValueError
+            The local timezone cannot be determined.
         """
         ...
 
@@ -411,7 +430,11 @@ class Pddt(pd.DatetimeIndex):
         Raises
         ------
         TypeError
-            The source is naive or the timezone type is unsupported.
+            The timezone type is unsupported.
+        ValueError
+            The source is naive, or the target timezone is invalid.
+        OverflowError
+            A date is outside the target timezone's supported range.
 
         Examples
         --------
@@ -451,9 +474,10 @@ class Pddt(pd.DatetimeIndex):
         Raises
         ------
         TypeError
-            A policy has an unsupported type, or an aware source is relocalized.
+            A timezone or policy has an unsupported type.
         ValueError
-            A local time cannot be resolved or a result loses unit precision.
+            An aware index is localized to a non-None zone, a local time cannot
+            be resolved, or a result loses unit precision.
         OverflowError
             A result exceeds the current unit or dynamic timezone range.
 
@@ -556,7 +580,7 @@ class Pddt(pd.DatetimeIndex):
         size: SupportsIndex,
         *,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
     ) -> Self:
         """Repeat one current system time in this column's chosen resolution.
@@ -579,6 +603,15 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             size copies of one current value, constructed once as this class.
 
+        Raises
+        ------
+        TypeError
+            The size or a clock option has an unsupported type.
+        ValueError
+            The size is negative or a clock option is invalid.
+        OverflowError
+            The requested size or sampled time exceeds the supported range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -588,7 +621,7 @@ class Pddt(pd.DatetimeIndex):
         ...
 
     @classmethod
-    def today(cls, size: SupportsIndex, *, unit: str | None=None, name: Hashable | None=None) -> Self:
+    def today(cls, size: SupportsIndex, *, unit: _Unit | None=None, name: Hashable | None=None) -> Self:
         """Repeat the complete current local time, as datetime.today does.
 
         Parameters
@@ -605,11 +638,20 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Local naive dates retaining the clock, microseconds and any supported
             system nanoseconds. This method does not normalize to midnight.
+
+        Raises
+        ------
+        TypeError
+            The size or a clock option has an unsupported type.
+        ValueError
+            The size is negative or a clock option is invalid.
+        OverflowError
+            The requested size or sampled time exceeds the supported range.
         """
         ...
 
     @classmethod
-    def utcnow(cls, size: SupportsIndex, *, unit: str | None=None, name: Hashable | None=None) -> Self:
+    def utcnow(cls, size: SupportsIndex, *, unit: _Unit | None=None, name: Hashable | None=None) -> Self:
         """Repeat one current actual time with datetime.timezone.utc.
 
         Parameters
@@ -625,6 +667,15 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             An aware UTC column. All valid rows contain exactly the same value.
+
+        Raises
+        ------
+        TypeError
+            The size or a clock option has an unsupported type.
+        ValueError
+            The size is negative or a clock option is invalid.
+        OverflowError
+            The requested size or sampled time exceeds the supported range.
         """
         ...
 
@@ -636,7 +687,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -669,6 +720,18 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Dates on the requested clock, unit and timezone.
 
+        Raises
+        ------
+        TypeError
+            A value or option has an unsupported type, or a numeric input is
+            boolean.
+        ValueError
+            The input shape, size, value, storage precision or timezone option is
+            invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -686,7 +749,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -716,6 +779,18 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Dates of this class, preserving missing input positions.
 
+        Raises
+        ------
+        TypeError
+            A value or option has an unsupported type, or a numeric input is
+            boolean.
+        ValueError
+            The input shape, size, value, storage precision or timezone option is
+            invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -731,7 +806,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
     ) -> Self:
         """Build from real UTC epoch seconds, converting to a zone or local naive time.
@@ -755,6 +830,18 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Same actual instants in the requested display coordinates.
 
+        Raises
+        ------
+        TypeError
+            A value or option has an unsupported type, or a numeric input is
+            boolean.
+        ValueError
+            The input shape, size, value, storage precision or timezone option is
+            invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -769,7 +856,7 @@ class Pddt(pd.DatetimeIndex):
         ts: _NumericInput,
         *,
         size: SupportsIndex | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
     ) -> Self:
         """Build aware UTC dates from real POSIX seconds.
@@ -789,6 +876,18 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Dates of this class with datetime.timezone.utc metadata.
+
+        Raises
+        ------
+        TypeError
+            A value or option has an unsupported type, or a numeric input is
+            boolean.
+        ValueError
+            The input shape, size, value, storage precision or timezone option is
+            invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -799,7 +898,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -828,6 +927,17 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Dates of this class, in original order and with missing positions.
+
+        Raises
+        ------
+        TypeError
+            A date value or option has an unsupported type.
+        ValueError
+            The input shape, size, value, storage precision or timezone option is
+            invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -838,7 +948,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -868,6 +978,17 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Dates of this class, in original order and with missing positions.
 
+        Raises
+        ------
+        TypeError
+            A date value or option has an unsupported type.
+        ValueError
+            The input shape, size, value, storage precision or timezone option is
+            invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         See the complete example at
@@ -882,7 +1003,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -912,6 +1033,17 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Dates of this class, in original order and with missing positions.
 
+        Raises
+        ------
+        TypeError
+            A date value or option has an unsupported type.
+        ValueError
+            A NumPy date unit is unsupported, or the size, precision or timezone is
+            invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         See the complete example at
@@ -926,7 +1058,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -957,6 +1089,18 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Native calendar results, including representable zero or negative years.
+
+        Raises
+        ------
+        TypeError
+            A value or option has an unsupported type, or a numeric input is
+            boolean.
+        ValueError
+            The input shape, size, value, storage precision or timezone option is
+            invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -969,7 +1113,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -1004,6 +1148,18 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Native calendar results, including representable zero or negative years.
+
+        Raises
+        ------
+        TypeError
+            A value or option has an unsupported type, or a numeric input is
+            boolean.
+        ValueError
+            The input shape, size, value, storage precision or timezone option is
+            invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1015,7 +1171,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -1048,6 +1204,18 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Native calendar results, including representable zero or negative years.
+
+        Raises
+        ------
+        TypeError
+            A value or option has an unsupported type, or a numeric input is
+            boolean.
+        ValueError
+            The input shape, size, value, storage precision or timezone option is
+            invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1058,7 +1226,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -1093,6 +1261,18 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             ISO dates of this class, retaining order and date-missing positions.
 
+        Raises
+        ------
+        TypeError
+            An input or option has an unsupported type.
+        ParseError
+            The input is not valid ISO date or datetime text.
+        ValueError
+            The size, storage precision, timezone or localization policy is invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -1113,7 +1293,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -1150,6 +1330,19 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             One combined date column with original row order and missing values.
 
+        Raises
+        ------
+        TypeError
+            An input or option has an unsupported type.
+        ParseError
+            A date or time string cannot be parsed.
+        ValueError
+            Input lengths disagree, or a clock, unit or localization option is
+            invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -1166,7 +1359,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         cfg: Configs | None=None,
         ambiguous: _Ambiguous='raise',
@@ -1207,6 +1400,20 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Formatted dates with original order, precision and missing positions.
 
+        Raises
+        ------
+        TypeError
+            An input or option has an unsupported type.
+        ParseError
+            Text does not match the format or names an unavailable registered
+            timezone.
+        ValueError
+            The format contains conflicting directives, or a size, unit or
+            localization option is invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -1223,17 +1430,17 @@ class Pddt(pd.DatetimeIndex):
     @classmethod
     def date_range(
         cls,
-        start: _DateValue=None,
+        start: _RangeEndpoint=None,
         *,
-        end: _DateValue=None,
+        end: _RangeEndpoint=None,
         periods: SupportsIndex | None=None,
-        freq: object=None,
+        freq: str | _dt.timedelta | pd.DateOffset | None=None,
         tz: _dt.tzinfo | str | None=None,
         normalize: _Boolean=False,
         inclusive: Literal['both', 'left', 'right', 'neither']='both',
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
-        default: _DateValue=None,
+        default: _EpochDateScalar | None=None,
         yearfirst: _Boolean | None=None,
         dayfirst: _Boolean | None=None,
         isoformat: _Boolean=True,
@@ -1248,7 +1455,7 @@ class Pddt(pd.DatetimeIndex):
         ----------
         start, end : date-like scalar, optional
             Range endpoints. Text uses Configs and the shared parser. Bare
-            numbers are ticks at unit, or nanoseconds when unit is omitted.
+            integers are ticks at unit, or nanoseconds when unit is omitted.
         periods : integer, optional
             Nonnegative requested number of dates. Omit when both endpoints
             and a frequency are given.
@@ -1275,6 +1482,20 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             The generated date index at the requested resolution.
+
+        Raises
+        ------
+        TypeError
+            An endpoint is a collection or a floating-point tick, or an option has
+            an unsupported type.
+        ParseError
+            An endpoint string cannot be parsed.
+        ValueError
+            The endpoint combination, frequency, period count, inclusion rule,
+            precision or timezone policy is invalid.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
 
         Examples
         --------
@@ -1328,6 +1549,18 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates with original unit, name and missing positions.
 
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -1353,6 +1586,18 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             New dates, or the original object if no value changes.
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
 
         Examples
         --------
@@ -1382,6 +1627,18 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Dates with selected clocks at the existing storage resolution.
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
 
         Examples
         --------
@@ -1421,6 +1678,18 @@ class Pddt(pd.DatetimeIndex):
             Dates with the same unit, name and NaT positions. A finer result
             requires an explicit as_unit conversion before this operation.
 
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -1459,6 +1728,18 @@ class Pddt(pd.DatetimeIndex):
             Dates with the same unit, name and NaT positions. A finer result
             requires an explicit as_unit conversion before this operation.
 
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -1486,6 +1767,18 @@ class Pddt(pd.DatetimeIndex):
             clock is kept when it exists on the target day, and adjusts across a
             regional DST gap in the direction of the move (forward when moving
             later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1508,6 +1801,18 @@ class Pddt(pd.DatetimeIndex):
             clock is kept when it exists on the target day, and adjusts across a
             regional DST gap in the direction of the move (forward when moving
             later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1528,6 +1833,18 @@ class Pddt(pd.DatetimeIndex):
             clock is kept when it exists on the target day, and adjusts across a
             regional DST gap in the direction of the move (forward when moving
             later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1548,6 +1865,18 @@ class Pddt(pd.DatetimeIndex):
             clock is kept when it exists on the target day, and adjusts across a
             regional DST gap in the direction of the move (forward when moving
             later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1566,6 +1895,18 @@ class Pddt(pd.DatetimeIndex):
             clock is kept when it exists on the target day, and adjusts across a
             regional DST gap in the direction of the move (forward when moving
             later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1586,6 +1927,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1606,6 +1959,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1626,6 +1991,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1646,6 +2023,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1666,6 +2055,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1686,6 +2087,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1704,6 +2117,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1722,6 +2147,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1740,6 +2177,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
 
         Examples
         --------
@@ -1763,6 +2212,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1781,6 +2242,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1799,6 +2272,18 @@ class Pddt(pd.DatetimeIndex):
             the local clock is kept when it exists on the target day, and
             adjusts across a regional DST gap in the direction of the move
             (forward when moving later, backward when moving earlier).
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1813,6 +2298,14 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Selected weekday dates with original resolution and missing values.
+
+        Raises
+        ------
+        ValueError
+            The selected local time cannot be resolved in the source timezone.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1827,6 +2320,14 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Selected weekday dates with original resolution and missing values.
+
+        Raises
+        ------
+        ValueError
+            The selected local time cannot be resolved in the source timezone.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1841,6 +2342,14 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Selected weekday dates with original resolution and missing values.
+
+        Raises
+        ------
+        ValueError
+            The selected local time cannot be resolved in the source timezone.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1855,6 +2364,14 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Selected weekday dates with original resolution and missing values.
+
+        Raises
+        ------
+        ValueError
+            The selected local time cannot be resolved in the source timezone.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1869,6 +2386,14 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Selected weekday dates with original resolution and missing values.
+
+        Raises
+        ------
+        ValueError
+            The selected local time cannot be resolved in the source timezone.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1883,6 +2408,14 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Selected weekday dates with original resolution and missing values.
+
+        Raises
+        ------
+        ValueError
+            The selected local time cannot be resolved in the source timezone.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1897,6 +2430,14 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Selected weekday dates with original resolution and missing values.
+
+        Raises
+        ------
+        ValueError
+            The selected local time cannot be resolved in the source timezone.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1910,6 +2451,14 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             New dates with original resolution, name and missing positions.
+
+        Raises
+        ------
+        ValueError
+            The selected local time cannot be resolved in the source timezone.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1923,6 +2472,14 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             New dates with original resolution, name and missing positions.
+
+        Raises
+        ------
+        ValueError
+            The selected local time cannot be resolved in the source timezone.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
         """
         ...
 
@@ -1942,6 +2499,15 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Adjusted dates at this index's resolution, preserving name and NaT
             positions.
+
+        Raises
+        ------
+        TypeError
+            The operand is not a supported duration or calendar adjustment.
+        ValueError
+            The operand has an unsupported unit or the result would lose precision.
+        OverflowError
+            The result exceeds the date or duration range.
         """
         ...
 
@@ -1969,6 +2535,15 @@ class Pddt(pd.DatetimeIndex):
             when delegated to pandas.DatetimeIndex (for example, DateOffset may
             return a plain pandas.DatetimeIndex at a different resolution), or
             NotImplemented for pandas Series/DataFrame dispatch.
+
+        Raises
+        ------
+        TypeError
+            The operand is not a supported duration or calendar adjustment.
+        ValueError
+            The operand has an unsupported unit or the result would lose precision.
+        OverflowError
+            The result exceeds the date or duration range.
         """
         ...
 
@@ -1985,6 +2560,15 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Adjusted dates at the original storage resolution.
+
+        Raises
+        ------
+        TypeError
+            The operand is not a supported duration or calendar adjustment.
+        ValueError
+            The operand has an unsupported unit or the result would lose precision.
+        OverflowError
+            The result exceeds the date or duration range.
         """
         ...
 
@@ -2007,6 +2591,15 @@ class Pddt(pd.DatetimeIndex):
             Pddt at this index's fixed unit for rsTimes-handled adjustments,
             pandas' actual result type and unit when delegated to
             pandas.DatetimeIndex, or NotImplemented for pandas Series/DataFrame.
+
+        Raises
+        ------
+        TypeError
+            The operand is not a supported duration or calendar adjustment.
+        ValueError
+            The operand has an unsupported unit or the result would lose precision.
+        OverflowError
+            The result exceeds the date or duration range.
         """
         ...
 
@@ -2025,6 +2618,16 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Adjusted dates retaining this index's resolution, name, and NaT
             positions.
+
+        Raises
+        ------
+        TypeError
+            The operands cannot be combined, or a subtraction mixes naive and aware
+            dates.
+        ValueError
+            The operand has an unsupported unit or the result would lose precision.
+        OverflowError
+            The result exceeds the date or duration range.
         """
         ...
 
@@ -2043,6 +2646,16 @@ class Pddt(pd.DatetimeIndex):
         pandas.TimedeltaIndex
             Elapsed differences at the finer source date resolution, without
             discarding a nonzero tail.
+
+        Raises
+        ------
+        TypeError
+            The operands cannot be combined, or a subtraction mixes naive and aware
+            dates.
+        ValueError
+            The operand has an unsupported unit or the result would lose precision.
+        OverflowError
+            The result exceeds the date or duration range.
         """
         ...
 
@@ -2071,6 +2684,16 @@ class Pddt(pd.DatetimeIndex):
             pandas-delegated operands (such as DateOffset) return pandas'
             actual result type and unit, and pandas Series/DataFrame return
             NotImplemented.
+
+        Raises
+        ------
+        TypeError
+            The operands cannot be combined, or a subtraction mixes naive and aware
+            dates.
+        ValueError
+            The operand has an unsupported unit or the result would lose precision.
+        OverflowError
+            The result exceeds the date or duration range.
         """
         ...
 
@@ -2089,6 +2712,16 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Selected dates at the original resolution, timezone and name.
+
+        Raises
+        ------
+        TypeError
+            The unit is not a string.
+        ValueError
+            The period or stored name is invalid or contains an unpaired surrogate.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
 
         Examples
         --------
@@ -2110,6 +2743,15 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Boolean results; original NaT positions are False.
+
+        Raises
+        ------
+        TypeError
+            The unit is not a string.
+        ValueError
+            The period or stored name is invalid or contains an unpaired surrogate.
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
 
         Examples
         --------
@@ -2134,6 +2776,16 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates at the original resolution, timezone and name.
 
+        Raises
+        ------
+        TypeError
+            The unit is not a string.
+        ValueError
+            The period or stored name is invalid or contains an unpaired surrogate.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         See the complete example at
@@ -2154,6 +2806,15 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Boolean results; original NaT positions are False.
+
+        Raises
+        ------
+        TypeError
+            The unit is not a string.
+        ValueError
+            The period or stored name is invalid or contains an unpaired surrogate.
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2171,6 +2832,16 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Selected dates at the original resolution, timezone and name.
+
+        Raises
+        ------
+        TypeError
+            The unit is not a string.
+        ValueError
+            The period or stored name is invalid or contains an unpaired surrogate.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
 
         Examples
         --------
@@ -2194,6 +2865,15 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean results; original NaT positions are False.
 
+        Raises
+        ------
+        TypeError
+            The unit is not a string.
+        ValueError
+            The period or stored name is invalid or contains an unpaired surrogate.
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
+
         Examples
         --------
         See the complete example at
@@ -2216,6 +2896,16 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Selected dates at the original resolution, timezone and name.
 
+        Raises
+        ------
+        TypeError
+            The unit is not a string.
+        ValueError
+            The period or stored name is invalid or contains an unpaired surrogate.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         See the complete example at
@@ -2237,6 +2927,15 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Boolean results; original NaT positions are False.
+
+        Raises
+        ------
+        TypeError
+            The unit is not a string.
+        ValueError
+            The period or stored name is invalid or contains an unpaired surrogate.
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2248,6 +2947,14 @@ class Pddt(pd.DatetimeIndex):
         -------
         Pddt
             Normalized dates in the same day, unit and timezone; NaT remains NaT.
+
+        Raises
+        ------
+        ValueError
+            The selected local time cannot be resolved in the source timezone.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
 
         Examples
         --------
@@ -2273,6 +2980,16 @@ class Pddt(pd.DatetimeIndex):
             Exact standard ZoneInfo time zones stay whole-second invariant and
             support wide years beyond 1..9999.
 
+        Raises
+        ------
+        TypeError
+            Precision must be an integer, excluding booleans.
+        ValueError
+            The precision is negative.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -2297,6 +3014,17 @@ class Pddt(pd.DatetimeIndex):
             Rounded dates at the existing unit, timezone and name, with NaT
             positions retained.
 
+        Raises
+        ------
+        TypeError
+            The frequency has an unsupported type.
+        ValueError
+            The frequency is invalid, nonfixed or cannot be represented at the
+            current unit.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         See the complete example at
@@ -2320,6 +3048,17 @@ class Pddt(pd.DatetimeIndex):
             Rounded dates at the existing unit, timezone and name, with NaT
             positions retained.
 
+        Raises
+        ------
+        TypeError
+            The frequency has an unsupported type.
+        ValueError
+            The frequency is invalid, nonfixed or cannot be represented at the
+            current unit.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         See the complete example at
@@ -2342,6 +3081,17 @@ class Pddt(pd.DatetimeIndex):
         Pddt
             Rounded dates at the existing unit, timezone and name, with NaT
             positions retained.
+
+        Raises
+        ------
+        TypeError
+            The frequency has an unsupported type.
+        ValueError
+            The frequency is invalid, nonfixed or cannot be represented at the
+            current unit.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
 
         Examples
         --------
@@ -2374,6 +3124,16 @@ class Pddt(pd.DatetimeIndex):
             Clock periods (h, min, s and finer) preserve both occurrences.
             Original unit, name, timezone and NaT positions are preserved.
 
+        Raises
+        ------
+        TypeError
+            The unit is not a string.
+        ValueError
+            The period or stored name is invalid or contains an unpaired surrogate.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -2390,6 +3150,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2401,6 +3166,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2412,6 +3182,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2423,6 +3198,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2434,6 +3214,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2445,6 +3230,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2456,6 +3246,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2467,6 +3262,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2478,6 +3278,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2489,6 +3294,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Nullable Int64 values, with pd.NA at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2514,6 +3324,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Boolean values, with False at original NaT positions.
             Uses actual local calendar fields; no Pydt objects are constructed.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2531,6 +3346,16 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Boolean matches, with False for original NaT dates.
+
+        Raises
+        ------
+        TypeError
+            A target is missing or has an unsupported type.
+        ValueError
+            The target shape or length is invalid.
+        OverflowError
+            A target exceeds the signed integer range or a date exceeds its timezone
+            range.
         """
         ...
 
@@ -2548,6 +3373,16 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Boolean matches, with False for original NaT dates.
+
+        Raises
+        ------
+        TypeError
+            A target is missing or has an unsupported type.
+        ValueError
+            The target shape or length is invalid.
+        OverflowError
+            A target exceeds the signed integer range or a date exceeds its timezone
+            range.
         """
         ...
 
@@ -2566,6 +3401,16 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Boolean matches, with False for original NaT dates.
+
+        Raises
+        ------
+        TypeError
+            A target is missing or has an unsupported type.
+        ValueError
+            A name is unknown or the target shape or length is invalid.
+        OverflowError
+            A target exceeds the signed integer range or a date exceeds its timezone
+            range.
         """
         ...
 
@@ -2584,6 +3429,16 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Boolean matches, with False for original NaT dates.
+
+        Raises
+        ------
+        TypeError
+            A target is missing or has an unsupported type.
+        ValueError
+            A name is unknown or the target shape or length is invalid.
+        OverflowError
+            A target exceeds the signed integer range or a date exceeds its timezone
+            range.
         """
         ...
 
@@ -2601,6 +3456,16 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Boolean matches, with False for original NaT dates.
+
+        Raises
+        ------
+        TypeError
+            A target is missing or has an unsupported type.
+        ValueError
+            The target shape or length is invalid.
+        OverflowError
+            A target exceeds the signed integer range or a date exceeds its timezone
+            range.
         """
         ...
 
@@ -2618,6 +3483,16 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Nullable Int64 leap counts, with pd.NA for original NaT dates.
+
+        Raises
+        ------
+        TypeError
+            A target is missing or has an unsupported type.
+        ValueError
+            The target shape or length is invalid.
+        OverflowError
+            A target exceeds the signed integer range or a date exceeds its timezone
+            range.
         """
         ...
 
@@ -2631,6 +3506,11 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Standard int32 years when representable, int64 for wider years,
             or float64 with NaN at missing positions. The source name is retained.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2649,6 +3529,11 @@ class Pddt(pd.DatetimeIndex):
         -----
         Read the same-version example at https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#pddt-iso-week-year
 
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -2665,6 +3550,11 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             A bool index of the same length. Naive and missing dates return False; negative DST also counts as DST.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2675,6 +3565,11 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             An Int64 index of the same length. Naive and missing dates return pd.NA. Fractional negative offsets round toward the earlier second.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2698,7 +3593,7 @@ class Pddt(pd.DatetimeIndex):
         """
         ...
 
-    def diff(self, dtobj: _DateValue | _DateCollection, unit: str, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY057; see tests/typing/pyright_exceptions.json.
+    def diff(self, dtobj: _DiffInput, unit: _DiffUnit, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY057; see tests/typing/pyright_exceptions.json.
         """Count unit boundaries between dates and scalar or positional targets.
 
         Parameters
@@ -2724,6 +3619,18 @@ class Pddt(pd.DatetimeIndex):
             The entire signed int64 range is valid, including -2**63.
             Results outside that range raise OverflowError.
 
+        Raises
+        ------
+        TypeError
+            A target or option has an unsupported type, or the dates mix
+            naive and aware values.
+        ParseError
+            A target string cannot be parsed.
+        ValueError
+            The unit, inclusion rule or target length is invalid.
+        OverflowError
+            A target or the signed boundary count exceeds its supported range.
+
         Examples
         --------
         >>> import numpy as np
@@ -2745,6 +3652,12 @@ class Pddt(pd.DatetimeIndex):
             The current unit and missing positions are retained. Removing a
             timezone preserves the local clock, rather than exposing UTC ticks.
             An unrepresentable local clock requires an explicit as_unit().
+
+        Raises
+        ------
+        OverflowError
+            The local clock cannot be represented at the current unit or in the
+            source timezone.
         """
         ...
 
@@ -2762,6 +3675,13 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Correctly rounded float64 seconds; missing dates give NaN.
+
+        Raises
+        ------
+        TypeError
+            The utc flag is not a boolean.
+        OverflowError
+            A local time or converted value exceeds the output range.
 
         Examples
         --------
@@ -2787,6 +3707,13 @@ class Pddt(pd.DatetimeIndex):
             Nullable Int64 microseconds. Nanoseconds are floored only at this
             explicit export, and missing dates remain pd.NA.
 
+        Raises
+        ------
+        TypeError
+            The utc flag is not a boolean.
+        OverflowError
+            A local time or converted value exceeds the output range.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -2803,6 +3730,11 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Nullable Int64 ordinals, retaining missing dates and wide years.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2815,6 +3747,13 @@ class Pddt(pd.DatetimeIndex):
             Float64 seconds with NaN for missing dates. Naive repeated or
             nonexistent local times require tz_localize() with explicit policies
             before this conversion. Already-aware dates keep their instants.
+
+        Raises
+        ------
+        ValueError
+            A naive clock cannot be resolved in the local timezone.
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2827,6 +3766,11 @@ class Pddt(pd.DatetimeIndex):
             A positional table with nullable Int64 year, Int16 day-of-year and
             seven Int8 columns. tm_isdst is -1 when DST is unspecified, otherwise
             zero or one. A missing date fills all nine cells with pd.NA.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2842,7 +3786,7 @@ class Pddt(pd.DatetimeIndex):
         """
         ...
 
-    def isoformat(self, sep: str='T', timespec: str='auto') -> pd.Index:
+    def isoformat(self, sep: str='T', timespec: _Timespec='auto') -> pd.Index:
         """Return ISO date strings with chosen display precision.
 
         Parameters
@@ -2861,6 +3805,15 @@ class Pddt(pd.DatetimeIndex):
             timezone offsets. Years are zero-padded to at least four digits,
             including negative years (for example, '-0001-01-01T00:00:00').
             Missing dates give missing strings.
+
+        Raises
+        ------
+        TypeError
+            The separator or timespec has an unsupported type.
+        ValueError
+            The separator or timespec is invalid or contains an unpaired surrogate.
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
 
         Examples
         --------
@@ -2892,6 +3845,16 @@ class Pddt(pd.DatetimeIndex):
             (StringDtype on pandas 3.x, object on pandas 2.x), falling back to
             object only when formatted text contains lone Unicode surrogates.
 
+        Raises
+        ------
+        TypeError
+            The format has an unsupported type.
+        ValueError
+            The format contains an invalid directive.
+        OverflowError
+            A regional zone cannot represent a date, or a system directive
+            needs a Python date outside years 1 through 9999.
+
         Examples
         --------
         >>> from rstimes import Pddt
@@ -2912,7 +3875,13 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         numpy.ndarray
-            Each valid date becomes a Pydt with actual timezone and fold; missing dates are pd.NaT. Nanoseconds are floored to microseconds only at this output. Dates outside years 1 through 9999 raise the target error.
+            Each valid date becomes a Pydt with its timezone and fold. Missing
+            dates are pd.NaT. This export floors nanoseconds to microseconds.
+
+        Raises
+        ------
+        OverflowError
+            A local year lies outside Python's range of 1 through 9999.
         """
         ...
 
@@ -2925,6 +3894,11 @@ class Pddt(pd.DatetimeIndex):
         -------
         numpy.ndarray
             Local calendar dates are exported; missing dates are pd.NaT. Python date capacity is checked at this output.
+
+        Raises
+        ------
+        OverflowError
+            A local year lies outside Python's range of 1 through 9999.
         """
         ...
 
@@ -2937,6 +3911,11 @@ class Pddt(pd.DatetimeIndex):
         -------
         numpy.ndarray
             Clock fields and fold are retained, with microsecond precision. Missing dates are pd.NaT.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2949,6 +3928,11 @@ class Pddt(pd.DatetimeIndex):
         -------
         numpy.ndarray
             The actual clock, timezone and fold are retained at microsecond precision. Missing dates are pd.NaT.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2959,6 +3943,11 @@ class Pddt(pd.DatetimeIndex):
         -------
         pandas.Index
             Winter and summer names may differ. Naive or missing dates return None.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2972,6 +3961,11 @@ class Pddt(pd.DatetimeIndex):
             four digits, including negative years (for example, Tue Oct  1
             08:19:05 2024 or '-0001'). Fractions and timezone text are omitted;
             dates are unchanged.
+
+        Raises
+        ------
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -2988,6 +3982,15 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Local calendar names, retaining missing dates and the index name.
             Parsing Configs do not change these language names.
+
+        Raises
+        ------
+        TypeError
+            The locale has an unsupported type.
+        ValueError
+            The locale is invalid or contains an unpaired surrogate.
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -3004,6 +4007,15 @@ class Pddt(pd.DatetimeIndex):
         pandas.Index
             Local calendar names, retaining missing dates and the index name.
             Parsing Configs do not change these language names.
+
+        Raises
+        ------
+        TypeError
+            The locale has an unsupported type.
+        ValueError
+            The locale is invalid or contains an unpaired surrogate.
+        OverflowError
+            A date falls outside the supported range of its regional timezone.
         """
         ...
 
@@ -3032,7 +4044,15 @@ class Pddt(pd.DatetimeIndex):
         as in Python's copy module. Real descriptors, return choices and exceptions
         are preserved. Actual reducers follow copyreg and __reduce_ex__/__reduce__ fallback, including
         absent/None descriptors and dynamic lookup. Default date copying keeps
-        its native buffer path; genuine state hooks retain their own behavior."""
+        its native buffer path; genuine state hooks retain their own behavior.
+
+        Raises
+        ------
+        TypeError
+            The deep flag is not boolean or the new name is not hashable.
+        ValueError
+            A custom copy hook returned the original index and renaming it
+            would change the source."""
         ...
 
     def __copy__(self) -> Self:
@@ -3087,6 +4107,14 @@ class Pddt(pd.DatetimeIndex):
         None
             State is applied to the already-restored object. Custom setters and
             state hooks preserve their original exceptions.
+
+        Raises
+        ------
+        TypeError
+            A state container has the wrong type or a slot name is not a string.
+        ValueError
+            A state tuple has the wrong length or attempts to overwrite internal
+            date fields.
         """
         ...
 
@@ -3113,6 +4141,11 @@ class Pddt(pd.DatetimeIndex):
         -------
         str or tuple
             A valid pickle recipe, including the result of a real user hook.
+
+        Raises
+        ------
+        TypeError
+            The protocol does not support integer indexing.
         """
         ...
 
@@ -3181,6 +4214,18 @@ class _PddtNamespace(Generic[_PddtT]):
         Pddt
             Updated dates with the same storage unit and name. Unchanged values
             retain the original object. The source is never modified.
+
+        Raises
+        ------
+        TypeError
+            A field or selector has an unsupported type, including a boolean in an
+            integer field.
+        ValueError
+            A field, selector or collection length is invalid, or the result loses
+            precision or cannot be localized.
+        OverflowError
+            The result exceeds the storage unit's capacity or the supported timezone
+            range.
 
         Examples
         --------

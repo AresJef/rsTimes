@@ -9,14 +9,16 @@ matching and optional digit grouping.
 """
 import datetime
 import numpy as np
-from typing import Any, Callable, TypeVar, overload, final, SupportsIndex
+from typing import Any, Callable, TypeVar, overload, final, Literal, SupportsIndex
 from dateutil.parser import parserinfo
-_DT = TypeVar('_DT', bound=datetime.datetime)
+_DT = TypeVar('_DT', bound=datetime.datetime, default=datetime.datetime)
 _MapValue = TypeVar('_MapValue', bound=SupportsIndex)
-_Default = str | datetime.date | datetime.datetime | int | float | np.datetime64
+_Unit = Literal["s", "ms", "us", "ns"]
+_BinaryNumber = SupportsIndex | float | np.float16 | np.float32 | np.float64
+_EpochDateScalar = str | datetime.date | np.datetime64 | _BinaryNumber
 # A type-only optional import does not make Polars a runtime dependency.
 from polars import Series as _PolarsSeries
-_EpochInput = _Default | _PolarsSeries
+_EpochInput = _EpochDateScalar | _PolarsSeries
 
 @final
 class Configs:
@@ -1219,7 +1221,7 @@ class Configs:
         ...
 
 @overload
-def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: None=None) -> datetime.datetime:
+def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: None=None) -> datetime.datetime:
     """Parse date or datetime text into a datetime.datetime (or dtclass) instance.
 
     Parse date or datetime text into a datetime.datetime.
@@ -1274,10 +1276,10 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
     ValueError
-        default is NaN/NaT, or datetime.datetime rejects the completed fields
-        (such as a year outside 1..9999).
+        The default is NaN or NaT, or the local time does not exist.
     OverflowError
-        An integer field exceeds the supported conversion range.
+        An integer field overflows, or the year is outside 1..9999 for
+        datetime.datetime or Pydt. Custom subclasses receive the parsed year.
 
     Notes
     -----
@@ -1296,7 +1298,27 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
     ...
 
 @overload
-def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: type[_DT]=...) -> _DT:
+def parse_str(
+    dtstr: str,
+    default: _EpochDateScalar | None,
+    yearfirst: bool | np.bool_ | None,
+    dayfirst: bool | np.bool_ | None,
+    ignoretz: bool | np.bool_,
+    isoformat: bool | np.bool_,
+    strict: bool | np.bool_,
+    cfg: Configs | None,
+    dtclass: type[_DT],
+    /,
+) -> _DT:
+    """Parse date or datetime text into a datetime.datetime (or dtclass) instance.
+
+    Passing dtclass in the ninth position requires all preceding arguments.
+    The options and exceptions are the same as for the keyword form.
+    """
+    ...
+
+@overload
+def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, *, dtclass: type[_DT]) -> _DT:
     """Parse date or datetime text into a datetime.datetime (or dtclass) instance.
 
     Parse date or datetime text into an instance of dtclass.
@@ -1351,10 +1373,11 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
     ValueError
-        default is NaN/NaT, or dtclass rejects the completed fields (such as a
-        year outside 1..9999). Errors raised by dtclass propagate unchanged.
+        The default is NaN or NaT, or the local time does not exist.
+        Exceptions raised by a custom dtclass propagate unchanged.
     OverflowError
-        An integer field exceeds the supported conversion range.
+        An integer field overflows, or the year is outside 1..9999 for
+        datetime.datetime or Pydt. Custom subclasses receive the parsed year.
 
     Notes
     -----
@@ -1370,7 +1393,7 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
     ...
 
 @overload
-def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: Callable[..., _DT | None]=...) -> _DT | None:
+def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: Callable[..., _DT | None]=...) -> _DT | None:
     """Parse date or datetime text into a datetime.datetime (or dtclass) instance.
 
     Parse date or datetime text using a custom dtclass callable.
@@ -1447,7 +1470,7 @@ def parse_str(dtstr: str, default: _Default | None=None, yearfirst: bool | np.bo
     ...
 
 @overload
-def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.datetime64, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: None=None) -> datetime.datetime:
+def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: None=None) -> datetime.datetime:
     """Convert text or a scalar date/time value (rejecting bool) into a datetime.datetime (or dtclass).
 
     Convert text or a scalar date/time value into a datetime.datetime.
@@ -1506,12 +1529,11 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
     ValueError
-        dtobj (or default on text inputs) is NaN or NaT, or datetime.datetime
-        rejects the completed fields (for example, a parsed text year outside
-        1..9999).
+        An input is NaN or NaT, a NumPy unit is unsupported, or a local time
+        does not exist.
     OverflowError
-        A numeric epoch value or intermediate integer exceeds Python's
-        supported datetime range.
+        The year is outside 1..9999, or an epoch value or intermediate
+        integer exceeds the supported range.
 
     Notes
     -----
@@ -1528,7 +1550,27 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
     ...
 
 @overload
-def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.datetime64, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: type[_DT]=...) -> _DT:
+def parse(
+    dtobj: _EpochDateScalar,
+    default: _EpochDateScalar | None,
+    yearfirst: bool | np.bool_ | None,
+    dayfirst: bool | np.bool_ | None,
+    ignoretz: bool | np.bool_,
+    isoformat: bool | np.bool_,
+    strict: bool | np.bool_,
+    cfg: Configs | None,
+    dtclass: type[_DT],
+    /,
+) -> _DT:
+    """Convert text or a scalar date/time value (rejecting bool) into a datetime.datetime (or dtclass).
+
+    Passing dtclass in the ninth position requires all preceding arguments.
+    The options and exceptions are the same as for the keyword form.
+    """
+    ...
+
+@overload
+def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, *, dtclass: type[_DT]) -> _DT:
     """Convert text or a scalar date/time value (rejecting bool) into a datetime.datetime (or dtclass).
 
     Convert text or a scalar date/time value into an instance of dtclass.
@@ -1588,11 +1630,11 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
     ValueError
-        dtobj (or default on text inputs) is NaN or NaT, or dtclass rejects the
-        completed fields (for example, a year outside 1..9999). Errors raised
-        by dtclass propagate unchanged.
+        An input is NaN or NaT, a NumPy unit is unsupported, or a local time
+        does not exist. Exceptions raised by a custom dtclass propagate unchanged.
     OverflowError
-        A numeric epoch value overflows the supported conversion range.
+        An epoch value overflows, or the year is outside 1..9999 for
+        datetime.datetime or Pydt. Custom subclasses receive the parsed year.
 
     Notes
     -----
@@ -1608,7 +1650,7 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
     ...
 
 @overload
-def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.datetime64, default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: Callable[..., _DT | None]=...) -> _DT | None:
+def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=True, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, dtclass: Callable[..., _DT | None]=...) -> _DT | None:
     """Convert text or a scalar date/time value (rejecting bool) into a datetime.datetime (or dtclass).
 
     Convert text or a scalar date/time value using a custom dtclass callable.
@@ -1688,7 +1730,7 @@ def parse(dtobj: str | datetime.datetime | datetime.date | int | float | np.date
     """
     ...
 
-def parse_to_epoch(dtobj: _EpochInput, unit: str='us', default: _Default | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=False, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, *, input_unit: str='s') -> int:
+def parse_to_epoch(dtobj: _EpochInput, unit: _Unit='us', default: _EpochDateScalar | None=None, yearfirst: bool | np.bool_ | None=None, dayfirst: bool | np.bool_ | None=None, ignoretz: bool | np.bool_=False, isoformat: bool | np.bool_=True, strict: bool | np.bool_=False, cfg: Configs | None=None, *, input_unit: _Unit='s') -> int:
     """Convert a scalar date/time value directly to integer ticks since 1970-01-01.
 
     Returns a Python int directly without constructing a datetime, so results
@@ -1751,11 +1793,11 @@ def parse_to_epoch(dtobj: _EpochInput, unit: str='us', default: _Default | None=
         Text cannot be interpreted, a required date part is missing, or a
         strict rule fails.
     ValueError
-        unit or input_unit is invalid, dtobj (or default on text inputs) is
+        A unit is invalid or contains an unpaired surrogate, an input is
         NaN/NaT/null, or a Polars Series does not have length 1.
     OverflowError
-        An intermediate calculation or numeric epoch exceeds the supported
-        range.
+        The epoch coordinate or an intermediate calculation exceeds the
+        supported range.
 
     Notes
     -----

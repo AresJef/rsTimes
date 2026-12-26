@@ -64,3 +64,12 @@ class BusinessCopy(Delta):
 
 assert_type(BusinessCopy().__copy__(), str)
 assert_type(BusinessCopy().__deepcopy__({}), str)
+
+
+def parser_result_types(factory: type[Pydt] | None) -> None:
+    assert_type(parse("2024-01-01", dtclass=Pydt), Pydt)
+    assert_type(parse_str("2024-01-01", dtclass=Pydt), Pydt)
+    assert_type(parse("2024-01-01", None, None, None, True, True, False, None, Pydt), Pydt)
+    assert_type(parse_str("2024-01-01", None, None, None, True, True, False, None, Pydt), Pydt)
+    assert_type(parse("2024-01-01", dtclass=factory), datetime | Pydt)
+    assert_type(parse_str("2024-01-01", dtclass=factory), datetime | Pydt)

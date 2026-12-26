@@ -6,28 +6,48 @@ Use Pldt for concrete eager date columns, or import rstimes.pldt to enable the
 Series.pldt and Expr.pldt accessors on Polars Series and Expr objects.
 """
 from __future__ import annotations
-from typing import Any, Generic, Literal, Self, SupportsFloat, SupportsIndex, TypeAlias, TypeVar, overload
+
+import datetime as _dt
+from collections.abc import Iterable
 from types import NotImplementedType
+from typing import TYPE_CHECKING, Any, Generic, Literal, Self, SupportsIndex, TypeAlias, TypeVar, overload
+from zoneinfo import ZoneInfo
+
 import numpy as np
 import polars as pl
-import pandas as pd
-from pandas.tseries.offsets import Day, Hour, Micro, Milli, Minute, Nano, Second
+
 from .delta import Delta
 from .parser import Configs
-from collections.abc import Iterable
-import datetime as _dt
+
+if TYPE_CHECKING:
+    import pandas as pd
+    from pandas.tseries.offsets import Day, Hour, Micro, Milli, Minute, Nano, Second
 
 _Unit: TypeAlias = Literal["ms", "us", "ns"]
 _FixedFrequency: TypeAlias = str | _dt.timedelta | Nano | Micro | Milli | Second | Minute | Hour | Day
 _Boolean: TypeAlias = bool | np.bool_
-_Zone: TypeAlias = str | _dt.tzinfo | None
-_DateValue: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | float | np.float16 | np.float32 | np.float64 | None
-_DateCollection: TypeAlias = Iterable[_DateValue] | np.ndarray | pl.Series
-_DateInput: TypeAlias = _DateValue | _DateCollection
-_DiffValue: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | float
-_DiffInput: TypeAlias = _DiffValue | Iterable[_DiffValue] | np.ndarray | pl.Series
+_Zone: TypeAlias = str | _dt.timezone | ZoneInfo | None
+_DiffUnit: TypeAlias = Literal["Y", "Q", "M", "W", "D", "h", "m", "min", "s", "ms", "us", "ns"]
+_DiffInclusive: TypeAlias = Literal["one", "both", "neither"]
+_RangeInclusive: TypeAlias = Literal["both", "left", "right", "neither"]
+_Timespec: TypeAlias = Literal[
+    "auto", "hours", "h", "minutes", "m", "min", "seconds", "s",
+    "milliseconds", "ms", "microseconds", "us", "nanoseconds", "ns",
+]
+_BinaryNumber: TypeAlias = SupportsIndex | float | np.float16 | np.float32 | np.float64
+_DateTickScalar: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | None
+_RangeEndpoint: TypeAlias = _DateTickScalar
+_EpochDateScalar: TypeAlias = str | _dt.date | np.datetime64 | _BinaryNumber
+_DiffScalar: TypeAlias = _EpochDateScalar | None
+type _RangeFrequency = str | _dt.timedelta | pd.DateOffset | None
+type _Column = np.ndarray | pl.Series | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _DateCollection = Iterable[_DateTickScalar] | _Column
+type _DiffInput = _DiffScalar | Iterable[_DiffScalar] | _Column
+type _CombineDate = _EpochDateScalar | None | Iterable[_EpochDateScalar | None] | _Column
+type _TimeScalar = _dt.time | _EpochDateScalar | None
+type _CombineTime = _TimeScalar | Iterable[_TimeScalar] | _Column
 _IntegerInput: TypeAlias = SupportsIndex | Iterable[SupportsIndex] | np.ndarray | pl.Series
-_CalendarInput: TypeAlias = SupportsIndex | None | Iterable[SupportsIndex | None] | np.ndarray | pl.Series
+type _CalendarInput = SupportsIndex | None | Iterable[SupportsIndex | None] | _Column
 _OptionalField: TypeAlias = SupportsIndex | None | Iterable[SupportsIndex | None] | np.ndarray | pl.Series
 _Selection: TypeAlias = SupportsIndex | str | None | Iterable[SupportsIndex | str | None] | np.ndarray | pl.Series
 _QuerySelection: TypeAlias = SupportsIndex | str | Iterable[SupportsIndex | str] | np.ndarray | pl.Series
@@ -36,13 +56,12 @@ _ExprCalendarInput: TypeAlias = _CalendarInput | pl.Expr
 _ExprOptionalField: TypeAlias = _OptionalField | pl.Expr
 _ExprSelection: TypeAlias = _Selection | pl.Expr
 _ExprQuerySelection: TypeAlias = _QuerySelection | pl.Expr
-_NumericInput: TypeAlias = SupportsIndex | SupportsFloat | None | Iterable[SupportsIndex | SupportsFloat | None] | np.ndarray | pl.Series
-_ActualDateInput: TypeAlias = _dt.date | None | Iterable[_dt.date | None] | np.ndarray | pl.Series
-_DatetimeInput: TypeAlias = _dt.datetime | None | Iterable[_dt.datetime | None] | np.ndarray | pl.Series
+type _NumericInput = _BinaryNumber | None | Iterable[_BinaryNumber | None] | _Column
+type _ActualDateInput = _dt.date | None | Iterable[_dt.date | None] | _Column
+type _DatetimeInput = _dt.datetime | None | Iterable[_dt.datetime | None] | _Column
 _NumpyDateInput: TypeAlias = np.datetime64 | None | Iterable[np.datetime64 | None] | np.ndarray
-_IsoInput: TypeAlias = str | None | Iterable[str | None] | np.ndarray | pl.Series
-_CombineTime: TypeAlias = _dt.time | _DateInput | Iterable[_dt.time]
-_BooleanMask: TypeAlias = Iterable[_Boolean] | np.ndarray | pl.Series
+type _IsoInput = str | None | Iterable[str | None] | _Column
+type _BooleanMask = Iterable[_Boolean] | _Column
 _Ambiguous: TypeAlias = Literal["raise", "NaT", "infer"] | _Boolean | _BooleanMask
 _ExprAmbiguous: TypeAlias = _Ambiguous | pl.Expr
 _Nonexistent: TypeAlias = Literal["raise", "NaT", "shift_forward", "shift_backward"] | _dt.timedelta
@@ -76,7 +95,7 @@ class Pldt(pl.Series):
         size. Mapping/set/table/nested/two-dimensional sources are rejected.
     unit : {"ms", "us", "ns"} or None
         Initial source-driven resolution. Text selects its actual declared fraction;
-        numeric ticks default to ns; native dates retain a supported unit. Empty or
+        integer ticks default to ns; native dates retain a supported unit. Empty or
         untyped missing-only data defaults to ms. Explicit construction is lossless.
     name : str or None
         Column name; None retains a usable source name.
@@ -93,7 +112,7 @@ class Pldt(pl.Series):
         not timezone policies or a request to replace parse failures with null.
     cfg : Configs or None
         Shared parser rules and explicitly configured source region names.
-    tz : str, datetime.tzinfo or None
+    tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
         A target must be an IANA name, a built-in datetime.timezone with a
         representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
         subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -108,6 +127,18 @@ class Pldt(pl.Series):
     Pldt
         Independent Series shell with native Datetime(ms/us/ns) data and a separate
         validity bitmap. Valid int64 MIN is a real date, not null.
+
+    Raises
+    ------
+    TypeError
+        An input, element or option has an unsupported type. Bare ticks must be integers.
+    ParseError
+        A date string cannot be parsed or a registered timezone is unavailable.
+    ValueError
+        The shape, unit, precision or localization policy is invalid, a name
+        contains an unpaired surrogate, or Polars cannot represent a timezone.
+    OverflowError
+        A date exceeds the storage unit or timezone range.
 
     Notes
     -----
@@ -1263,7 +1294,7 @@ class Pldt(pl.Series):
         TypeError
             The unit argument or source dtype has an unsupported type.
         ValueError
-            The unit name is unknown or invalid.
+            The unit is unknown or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone.
 
@@ -1330,7 +1361,7 @@ class Pldt(pl.Series):
         TypeError
             The unit argument or source dtype has an unsupported type.
         ValueError
-            The unit name is unknown or invalid.
+            The unit is unknown or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -1392,7 +1423,7 @@ class Pldt(pl.Series):
         TypeError
             The unit argument or source dtype has an unsupported type.
         ValueError
-            The unit name is unknown or invalid.
+            The unit is unknown or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone.
 
@@ -1459,7 +1490,7 @@ class Pldt(pl.Series):
         TypeError
             The unit argument or source dtype has an unsupported type.
         ValueError
-            The unit name is unknown or invalid.
+            The unit is unknown or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -2047,11 +2078,12 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit or target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Notes
         -----
@@ -2107,11 +2139,12 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit or target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Notes
         -----
@@ -2168,11 +2201,12 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit or target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Notes
         -----
@@ -2221,11 +2255,12 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit or target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Notes
         -----
@@ -2550,7 +2585,7 @@ class Pldt(pl.Series):
         """
         ...
 
-    def isoformat(self, sep: str='T', timespec: str='auto') -> pl.Series:
+    def isoformat(self, sep: str='T', timespec: _Timespec='auto') -> pl.Series:
         """Return ISO strings with explicit precision and colon-separated offsets.
 
         Years are zero-padded to at least four digits, including negative years
@@ -2576,8 +2611,7 @@ class Pldt(pl.Series):
         TypeError
             A formatting option or source dtype has an unsupported type.
         ValueError
-            A formatting option (such as sep, timespec, format, or locale) is invalid
-            or unsupported.
+            A formatting option is invalid, unsupported or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone or
             formatter year bounds.
@@ -2608,8 +2642,7 @@ class Pldt(pl.Series):
         TypeError
             A formatting option or source dtype has an unsupported type.
         ValueError
-            A formatting option (such as sep, timespec, format, or locale) is invalid
-            or unsupported.
+            A formatting option is invalid, unsupported or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone or
             formatter year bounds.
@@ -2665,8 +2698,7 @@ class Pldt(pl.Series):
         TypeError
             A formatting option or source dtype has an unsupported type.
         ValueError
-            A formatting option (such as sep, timespec, format, or locale) is invalid
-            or unsupported.
+            A formatting option is invalid, unsupported or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone or
             formatter year bounds.
@@ -2694,8 +2726,7 @@ class Pldt(pl.Series):
         TypeError
             A formatting option or source dtype has an unsupported type.
         ValueError
-            A formatting option (such as sep, timespec, format, or locale) is invalid
-            or unsupported.
+            A formatting option is invalid, unsupported or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone or
             formatter year bounds.
@@ -2776,6 +2807,13 @@ class Pldt(pl.Series):
             None for naive dates, timezone.utc for UTC aliases, or ZoneInfo
             for another supported IANA key. Original object identity is absent
             from Polars metadata, including for empty columns.
+
+        Raises
+        ------
+        TypeError
+            The Series is not a Date or Datetime column.
+        ValueError
+            The encoded timezone is unavailable.
         """
         ...
 
@@ -2799,6 +2837,11 @@ class Pldt(pl.Series):
         bool
             One boolean for the whole column, also for empty/all-null data.
             This query does not resolve the process-local timezone.
+
+        Raises
+        ------
+        TypeError
+            The Series is not a Date or Datetime column.
         """
         ...
 
@@ -2811,16 +2854,23 @@ class Pldt(pl.Series):
             False for naive dates without detecting a local zone. An aware
             column resolves the shared local service only when this is called;
             a failed lookup raises instead of silently assuming UTC.
+
+        Raises
+        ------
+        TypeError
+            The Series is not a Date or Datetime column.
+        ValueError
+            The encoded timezone is unavailable or the local zone cannot be resolved.
         """
         ...
 
-    def __init__(self, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, tz: _Zone=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> None:
+    def __init__(self, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, tz: _Zone=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> None:
         """Initialize this Pldt datetime Series from a one-dimensional collection.
 
         Parameters
         ----------
         data : one-dimensional date collection
-            Supported dates, datetimes, text, numeric ticks or native one-dimensional
+            Supported dates, datetimes, text, integer ticks or native one-dimensional
             columns. Legal mixtures and missing values are accepted. Scalar inputs,
             mappings, sets, tables and nested rows are rejected, without flattening.
         unit : {"ms", "us", "ns"}, default None
@@ -2851,7 +2901,7 @@ class Pldt(pl.Series):
         cfg : Configs, default None
             Effective word/region rules; None uses built-in rules. Text with
             a regional name must have that name registered in these rules.
-        tz : str, datetime.tzinfo, default None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo, default None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets. None
@@ -2876,12 +2926,14 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An input type, element type, or option type is unsupported.
+            An input, element or option has an unsupported type. Bare ticks must be integers.
+        ParseError
+            A date string cannot be parsed or a registered timezone is unavailable.
         ValueError
-            An input is not one-dimensional, or a field, precision conversion,
-            target timezone, or localization policy is invalid or unsupported.
+            The shape, unit, precision or localization policy is invalid, a name
+            contains an unpaired surrogate, or Polars cannot represent a timezone.
         OverflowError
-            A true value cannot be represented at the chosen unit.
+            A date exceeds the storage unit or timezone range.
 
         Examples
         --------
@@ -2897,13 +2949,13 @@ class Pldt(pl.Series):
         ...
 
     @classmethod
-    def parse(cls, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
+    def parse(cls, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
         """Construct a date column through the same shared native input rules.
 
         Parameters
         ----------
         data : one-dimensional date collection
-            Legal one-dimensional date collection; text/date/datetime/NumPy scalars/numeric ticks and
+            Legal one-dimensional date collection; text/date/datetime/NumPy scalars/integer ticks and
             supported native columns may mix. No scalar, mapping, set, table, nested row or automatic
             flattening.
         unit : {"ms", "us", "ns"} or None
@@ -2916,7 +2968,7 @@ class Pldt(pl.Series):
         copy : bool
             True isolates source date buffers; False permits safe sharing but does not promise zero-copy
             or an independent snapshot.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -2960,11 +3012,14 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An input, element or option has an unsupported type. Bare ticks must be integers.
+        ParseError
+            A date string cannot be parsed or a registered timezone is unavailable.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The shape, unit, precision or localization policy is invalid, a name
+            contains an unpaired surrogate, or Polars cannot represent a timezone.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date exceeds the storage unit or timezone range.
 
         Examples
         --------
@@ -2990,7 +3045,7 @@ class Pldt(pl.Series):
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3025,8 +3080,11 @@ class Pldt(pl.Series):
         ------
         TypeError
             An argument has an unsupported type, or a numeric argument received a boolean.
+        ParseError
+            Text does not match the format or a registered timezone is unavailable.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The shape, storage precision, timezone or localization policy is invalid.
+            Invalid or conflicting format directives fail before reading any rows.
         OverflowError
             The true final result exceeds the current unit/target capacity.
 
@@ -3046,7 +3104,7 @@ class Pldt(pl.Series):
         ----------
         size : int
             Number of copies of the sampled time. A zero count produces an empty date column.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3150,7 +3208,7 @@ class Pldt(pl.Series):
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3211,7 +3269,7 @@ class Pldt(pl.Series):
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3268,7 +3326,7 @@ class Pldt(pl.Series):
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3352,7 +3410,7 @@ class Pldt(pl.Series):
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3403,7 +3461,7 @@ class Pldt(pl.Series):
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3460,7 +3518,7 @@ class Pldt(pl.Series):
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3518,7 +3576,7 @@ class Pldt(pl.Series):
             cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
             still validated, and an empty column is returned without evaluating wide scalar values against
             ordinal limits.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3578,7 +3636,7 @@ class Pldt(pl.Series):
             cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
             still validated, and an empty column is returned without evaluating wide scalar years against
             ordinal limits.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3639,7 +3697,7 @@ class Pldt(pl.Series):
             cannot also supply size. With size=0, argument types, shapes, lower bounds, and policies are
             still validated, and an empty column is returned without evaluating wide scalar years against
             ordinal limits.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3682,7 +3740,7 @@ class Pldt(pl.Series):
         ...
 
     @classmethod
-    def combine(cls, date: _DateInput=None, time: _CombineTime=None, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
+    def combine(cls, date: _CombineDate=None, time: _CombineTime=None, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
         """Combine local YMD and clock fields; only the final result is a Pldt.
 
         Parameters
@@ -3697,7 +3755,7 @@ class Pldt(pl.Series):
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3729,8 +3787,10 @@ class Pldt(pl.Series):
         ------
         TypeError
             An argument has an unsupported type, or a numeric argument received a boolean.
+        ParseError
+            A date or time string cannot be parsed.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The shape, storage precision, timezone or localization policy is invalid.
         OverflowError
             The true final result exceeds the current unit/target capacity.
 
@@ -3753,7 +3813,7 @@ class Pldt(pl.Series):
         size : int or None
             Single nonnegative integer count. Named scalar factories require size; a supplied collection
             cannot also supply size.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3786,8 +3846,10 @@ class Pldt(pl.Series):
         ------
         TypeError
             An argument has an unsupported type, or a numeric argument received a boolean.
+        ParseError
+            The text is not a valid ISO date or datetime.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The shape, storage precision, timezone or localization policy is invalid.
         OverflowError
             The true final result exceeds the current unit/target capacity.
 
@@ -3799,27 +3861,27 @@ class Pldt(pl.Series):
         ...
 
     @classmethod
-    def date_range(cls, start: _DateInput=None, *, end: _DateInput=None, periods: SupportsIndex | None=None, freq: object=None, tz: _Zone=None, normalize: _Boolean=False, inclusive: str='both', unit: _Unit | None=None, name: str | None=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
+    def date_range(cls, start: _RangeEndpoint=None, *, end: _RangeEndpoint=None, periods: SupportsIndex | None=None, freq: _RangeFrequency=None, tz: _Zone=None, normalize: _Boolean=False, inclusive: _RangeInclusive='both', unit: _Unit | None=None, name: str | None=None, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
         """Generate native calendar/elapsed dates; only special rules use optional pandas.
 
         Parameters
         ----------
-        start : date-like value or one-dimensional date collection
+        start : date-like scalar or None
             First boundary of the range. Supply a scalar date or a value the parser can read. A
-            number is a tick of the specified unit, or of ns by default. None leaves the
+            bare integer is a tick of the specified unit, or of ns by default. None leaves the
             boundary unspecified.
-        end : date-like value or one-dimensional date collection
+        end : date-like scalar or None
             Last boundary of the range. Supply a scalar date or a value the parser can read. A
-            number is a tick of the specified unit, or of ns by default. None leaves the
+            bare integer is a tick of the specified unit, or of ns by default. None leaves the
             boundary unspecified.
         periods : int or None
             Number of periods as a nonnegative integer.
-        freq : object
+        freq : str, timedelta, pandas DateOffset or None
             A frequency string, timedelta, or supported pandas DateOffset. The step can be positive
             (forward) or negative (backward). Semi-month starts (SMS) accept day anchors 2 through 27,
             and semi-month ends (SME) accept 1 through 27. With start, end, and periods supplied,
             freq=None spaces the values evenly between the endpoints. Otherwise None defaults to days.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3829,7 +3891,7 @@ class Pldt(pl.Series):
         normalize : bool
             Move prepared endpoints to their local day boundary before range validation/generation when
             True.
-        inclusive : str
+        inclusive : {"both", "left", "right", "neither"}
             Keep both endpoints, only start (left), only end (right), or neither.
         unit : {"ms", "us", "ns"} or None
             Storage resolution ms/us/ns. None uses this factory's documented source-driven default; Polars
@@ -3866,17 +3928,22 @@ class Pldt(pl.Series):
         Returns
         -------
         Self
-            Date column preserving the receiver's concrete Pldt class, storage unit
-            (unless changed explicitly), column name, and source null positions.
+            A new date column with the requested boundaries and resolution.
 
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An endpoint is a collection or a floating-point tick, or an option
+            has an unsupported type.
+        ParseError
+            An endpoint string cannot be parsed.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The endpoint combination, frequency, period count, inclusion rule,
+            storage precision or timezone policy is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            The range exceeds the chosen unit or supported timezone range.
+        ImportError
+            The frequency requires a special pandas rule and pandas is unavailable.
 
         Examples
         --------
@@ -3924,7 +3991,7 @@ class Pldt(pl.Series):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3951,7 +4018,8 @@ class Pldt(pl.Series):
         TypeError
             An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The source is already aware and the target is not None.
+            A timezone or localization rule is invalid or unsupported.
         OverflowError
             The true final result exceeds the current unit/target capacity.
 
@@ -3967,7 +4035,7 @@ class Pldt(pl.Series):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -3986,7 +4054,8 @@ class Pldt(pl.Series):
         TypeError
             An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The source is naive.
+            A timezone or localization rule is invalid or unsupported.
         OverflowError
             The true final result exceeds the current unit/target capacity.
 
@@ -4002,7 +4071,7 @@ class Pldt(pl.Series):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -4045,14 +4114,14 @@ class Pldt(pl.Series):
 
         Parameters
         ----------
-        targ_tz : str, datetime.tzinfo or None
+        targ_tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
             Required target timezone. Use an IANA name, ZoneInfo or a representable standard fixed
             offset. Pass None to remove the timezone and keep local clocks. A non-None target converts
             the instant. naive=True removes a target timezone after conversion.
-        base_tz : str, datetime.tzinfo or None
+        base_tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             Source timezone for a naive date when converting to a non-None target. It is required for
             that conversion. An aware source uses its own timezone.
         naive : bool
@@ -4117,6 +4186,14 @@ class Pldt(pl.Series):
             A fresh same-class shell under the default protocol. Genuine custom
             copy/reduction hooks retain their return values and exceptions.
 
+        Raises
+        ------
+        TypeError
+            The name is not a string or deep is not a boolean.
+        ValueError
+            The name is invalid, or a custom hook returned the original column
+            and renaming it would change the source.
+
         Notes
         -----
         Custom shallow-copy hooks are looked up on the class and receive the source;
@@ -4170,6 +4247,13 @@ class Pldt(pl.Series):
         None
             Applies state to the already-restored object; custom setters retain
             their original exceptions.
+
+        Raises
+        ------
+        TypeError
+            A state container has the wrong type or a slot name is not a string.
+        ValueError
+            A state tuple has the wrong length or overwrites internal fields.
         """
         ...
 
@@ -4195,6 +4279,11 @@ class Pldt(pl.Series):
         -------
         str | tuple[object, ...]
             A valid pickle recipe, including the result of a custom reduce hook.
+
+        Raises
+        ------
+        TypeError
+            The protocol does not support integer indexing.
         """
         ...
 
@@ -4255,6 +4344,8 @@ class Pldt(pl.Series):
 
         Raises
         ------
+        ImportError
+            pandas is unavailable.
         TypeError
             An export option has an unsupported type.
         OverflowError
@@ -4348,6 +4439,15 @@ class Pldt(pl.Series):
         -------
         Self
             Date result at the original fixed unit, with genuine subclass rules.
+
+        Raises
+        ------
+        TypeError
+            An argument has an unsupported type, or a numeric argument received a boolean.
+        ValueError
+            A field, shape, precision reduction, or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit or target capacity.
         """
         ...
 
@@ -4395,6 +4495,15 @@ class Pldt(pl.Series):
         -------
         Self
             Date result at the original fixed unit, with genuine subclass rules.
+
+        Raises
+        ------
+        TypeError
+            An argument has an unsupported type, or a numeric argument received a boolean.
+        ValueError
+            A field, shape, precision reduction, or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit or target capacity.
         """
         ...
 
@@ -4441,6 +4550,15 @@ class Pldt(pl.Series):
         -------
         Self
             Date result at the original fixed unit, with genuine subclass rules.
+
+        Raises
+        ------
+        TypeError
+            An argument has an unsupported type, or a numeric argument received a boolean.
+        ValueError
+            A field, shape, precision reduction, or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit or target capacity.
         """
         ...
 
@@ -4459,6 +4577,15 @@ class Pldt(pl.Series):
             Polars Duration Series at the finer common resolution required by the two
             date operands (without discarding a nonzero sub-unit tail), preserving
             original missing positions.
+
+        Raises
+        ------
+        TypeError
+            An argument has an unsupported type, or a numeric argument received a boolean.
+        ValueError
+            A field, shape, precision reduction, or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit or target capacity.
         """
         ...
 
@@ -5678,7 +5805,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         TypeError
             The unit argument or source dtype has an unsupported type.
         ValueError
-            The unit name is unknown or invalid.
+            The unit is unknown or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone.
 
@@ -5745,7 +5872,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         TypeError
             The unit argument or source dtype has an unsupported type.
         ValueError
-            The unit name is unknown or invalid.
+            The unit is unknown or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -5807,7 +5934,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         TypeError
             The unit argument or source dtype has an unsupported type.
         ValueError
-            The unit name is unknown or invalid.
+            The unit is unknown or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone.
 
@@ -5874,7 +6001,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         TypeError
             The unit argument or source dtype has an unsupported type.
         ValueError
-            The unit name is unknown or invalid.
+            The unit is unknown or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone.
         """
@@ -6464,11 +6591,12 @@ class _SeriesNamespace(Generic[_PldtT]):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit or target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Notes
         -----
@@ -6524,11 +6652,12 @@ class _SeriesNamespace(Generic[_PldtT]):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit or target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Notes
         -----
@@ -6585,11 +6714,12 @@ class _SeriesNamespace(Generic[_PldtT]):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit or target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Notes
         -----
@@ -6638,11 +6768,12 @@ class _SeriesNamespace(Generic[_PldtT]):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An argument or source dtype has an unsupported type, or a numeric argument
+            received a boolean.
         ValueError
-            A field, shape, precision reduction, or localization rule is invalid.
+            A target value, selector, or collection length/shape is invalid.
         OverflowError
-            The true final result exceeds the current unit or target capacity.
+            A date falls outside the supported range of its named time zone.
 
         Notes
         -----
@@ -6974,7 +7105,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         """
         ...
 
-    def isoformat(self, sep: str='T', timespec: str='auto') -> pl.Series:
+    def isoformat(self, sep: str='T', timespec: _Timespec='auto') -> pl.Series:
         """Return ISO strings with explicit precision and colon-separated offsets.
 
         Years are zero-padded to at least four digits, including negative years
@@ -7000,8 +7131,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         TypeError
             A formatting option or source dtype has an unsupported type.
         ValueError
-            A formatting option (such as sep, timespec, format, or locale) is invalid
-            or unsupported.
+            A formatting option is invalid, unsupported or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone or
             formatter year bounds.
@@ -7032,8 +7162,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         TypeError
             A formatting option or source dtype has an unsupported type.
         ValueError
-            A formatting option (such as sep, timespec, format, or locale) is invalid
-            or unsupported.
+            A formatting option is invalid, unsupported or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone or
             formatter year bounds.
@@ -7092,8 +7221,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         TypeError
             A formatting option or source dtype has an unsupported type.
         ValueError
-            A formatting option (such as sep, timespec, format, or locale) is invalid
-            or unsupported.
+            A formatting option is invalid, unsupported or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone or
             formatter year bounds.
@@ -7121,8 +7249,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         TypeError
             A formatting option or source dtype has an unsupported type.
         ValueError
-            A formatting option (such as sep, timespec, format, or locale) is invalid
-            or unsupported.
+            A formatting option is invalid, unsupported or contains an unpaired surrogate.
         OverflowError
             A date falls outside the supported range of its named time zone or
             formatter year bounds.
@@ -7206,6 +7333,13 @@ class _SeriesNamespace(Generic[_PldtT]):
             None for naive dates, timezone.utc for UTC aliases, or ZoneInfo
             for another supported IANA key. Original object identity is absent
             from Polars metadata, including for empty columns.
+
+        Raises
+        ------
+        TypeError
+            The Series is not a Date or Datetime column.
+        ValueError
+            The encoded timezone is unavailable.
         """
         ...
 
@@ -7229,6 +7363,11 @@ class _SeriesNamespace(Generic[_PldtT]):
         bool
             One boolean for the whole column, also for empty/all-null data.
             This query does not resolve the process-local timezone.
+
+        Raises
+        ------
+        TypeError
+            The Series is not a Date or Datetime column.
         """
         ...
 
@@ -7241,18 +7380,25 @@ class _SeriesNamespace(Generic[_PldtT]):
             False for naive dates without detecting a local zone. An aware
             column resolves the shared local service only when this is called;
             a failed lookup raises instead of silently assuming UTC.
+
+        Raises
+        ------
+        TypeError
+            The Series is not a Date or Datetime column.
+        ValueError
+            The encoded timezone is unavailable or the local zone cannot be resolved.
         """
         ...
 
-    def diff(self, dtobj: _DiffInput, unit: str, absolute: _Boolean=False, inclusive: str='one') -> pl.Series:
+    def diff(self, dtobj: _DiffInput, unit: _DiffUnit, absolute: _Boolean=False, inclusive: _DiffInclusive='one') -> pl.Series:
         """Count date-unit boundaries; numeric targets are seconds, not ticks.
 
         Parameters
         ----------
-        dtobj : date-like value or one-dimensional date collection
-            Date scalar or equal-length collection to subtract from this column.
+        dtobj : date-like scalar, None or one-dimensional date collection
+            A date scalar or equal-length collection to subtract from this column.
             Bare numbers represent epoch seconds, not raw ticks. Aware and naive
-            dates cannot be mixed.
+            dates cannot be mixed. None or a missing element gives a null result.
         unit : str
             Boundary bucket Y/Q/M/W/D/h/m/min/s/ms/us/ns; it is not a storage-unit conversion.
         absolute : bool
@@ -7272,11 +7418,13 @@ class _SeriesNamespace(Generic[_PldtT]):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            A target or option has an unsupported type, or naive and aware dates are mixed.
+        ParseError
+            A target string cannot be parsed.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            A unit, inclusion rule or target length is invalid.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A target or the signed boundary count exceeds its supported range.
 
         Examples
         --------
@@ -7409,6 +7557,15 @@ class _SeriesNamespace(Generic[_PldtT]):
             value is checked for awareness, exact precision and final capacity. Its date collection
             must have the complete source length. A Pldt subclass is constructed once.
 
+        Raises
+        ------
+        TypeError
+            An argument has an unsupported type, or a numeric argument received a boolean.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
         Examples
         --------
         >>> import polars as pl
@@ -7427,15 +7584,6 @@ class _SeriesNamespace(Generic[_PldtT]):
         ...         return Pldt([7, None], unit="us")
         >>> Pldt([None, 0], unit="us").pldt.add_delta(Fill()).to_physical().to_list()
         [7, None]
-
-        Raises
-        ------
-        TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
-        ValueError
-            A field, shape, precision reduction or localization rule is invalid.
-        OverflowError
-            The true final result exceeds the current unit/target capacity.
         """
         ...
 
@@ -7498,7 +7646,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         nanosecond : integer or one-dimensional integer collection or None
             Set the additional nanosecond tail using 0 through 999. None keeps the tail unless
             microsecond is set.
-        tzinfo : str, datetime.tzinfo or None
+        tzinfo : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -7572,7 +7720,7 @@ class _SeriesNamespace(Generic[_PldtT]):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -7605,8 +7753,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ------
         TypeError
             An argument has an unsupported type, or a numeric argument received a boolean.
+        ParseError
+            The text is not a valid ISO date or datetime.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The shape, storage precision, timezone or localization policy is invalid.
         OverflowError
             The true final result exceeds the current unit/target capacity.
 
@@ -7626,7 +7776,7 @@ class _SeriesNamespace(Generic[_PldtT]):
             Clock fields and an optional source zone. A Python time can supply a timezone. A
             Polars Time column supplies native nanosecond fields. A scalar None means midnight.
             Null positions in a clock column remain null.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -7658,8 +7808,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ------
         TypeError
             An argument has an unsupported type, or a numeric argument received a boolean.
+        ParseError
+            A date or time string cannot be parsed.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The shape, storage precision, timezone or localization policy is invalid.
         OverflowError
             The true final result exceeds the current unit/target capacity.
 
@@ -7675,7 +7827,7 @@ class _SeriesNamespace(Generic[_PldtT]):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -7725,7 +7877,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         weekday : integer or one-dimensional integer collection or None
             ISO weekday: Monday 1 through Sunday 7. Values below 1 fail, values above 7 select Sunday; an
             explicit missing component makes a missing row.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -7772,7 +7924,7 @@ class _SeriesNamespace(Generic[_PldtT]):
             Integer one-based day of year, scalar or equal-length column. Values
             below 1 raise ValueError; values above the year's last day select that
             last day. An explicit missing component makes a missing row.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -7810,7 +7962,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         """
         ...
 
-    def parse(self, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT:
+    def parse(self, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> _PldtT:
         """Parse supported native data into a Pldt without a Python row UDF.
 
         Parameters
@@ -7825,7 +7977,7 @@ class _SeriesNamespace(Generic[_PldtT]):
         copy : bool
             True isolates source date buffers; False permits safe sharing but does not promise zero-copy
             or an independent snapshot.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -7869,11 +8021,14 @@ class _SeriesNamespace(Generic[_PldtT]):
         Raises
         ------
         TypeError
-            An argument has an unsupported type, or a numeric argument received a boolean.
+            An input, element or option has an unsupported type. Bare ticks must be integers.
+        ParseError
+            A date string cannot be parsed or a registered timezone is unavailable.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The shape, unit, precision or localization policy is invalid, a name
+            contains an unpaired surrogate, or Polars cannot represent a timezone.
         OverflowError
-            The true final result exceeds the current unit/target capacity.
+            A date exceeds the storage unit or timezone range.
 
         Examples
         --------
@@ -7895,7 +8050,7 @@ class _SeriesNamespace(Generic[_PldtT]):
             Explicit parsing format. %f reads fractional seconds through ns; excess digits and a
             deliberately requested coarser unit truncate at this format-parse exit. %Z uses explicit
             Configs rules.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -7930,8 +8085,11 @@ class _SeriesNamespace(Generic[_PldtT]):
         ------
         TypeError
             An argument has an unsupported type, or a numeric argument received a boolean.
+        ParseError
+            Text does not match the format or a registered timezone is unavailable.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The shape, storage precision, timezone or localization policy is invalid.
+            Invalid or conflicting format directives fail before reading any rows.
         OverflowError
             The true final result exceeds the current unit/target capacity.
 
@@ -7974,6 +8132,15 @@ class _SeriesNamespace(Generic[_PldtT]):
         Pldt
             A date column with the source nulls in the same positions.
 
+        Raises
+        ------
+        TypeError
+            An argument has an unsupported type, or a numeric argument received a boolean.
+        ValueError
+            A field, shape, precision reduction or localization rule is invalid.
+        OverflowError
+            The true final result exceeds the current unit/target capacity.
+
         Notes
         -----
         A requested unit must represent every result exactly. Use a finer unit
@@ -7996,7 +8163,7 @@ class _SeriesNamespace(Generic[_PldtT]):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -8049,7 +8216,7 @@ class _SeriesNamespace(Generic[_PldtT]):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -8121,7 +8288,7 @@ class _SeriesNamespace(Generic[_PldtT]):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -8164,7 +8331,7 @@ class _SeriesNamespace(Generic[_PldtT]):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -8247,7 +8414,7 @@ class _SeriesNamespace(Generic[_PldtT]):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -8274,7 +8441,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         TypeError
             An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The source is already aware and the target is not None.
+            A timezone or localization rule is invalid or unsupported.
         OverflowError
             The true final result exceeds the current unit/target capacity.
 
@@ -8290,7 +8458,7 @@ class _SeriesNamespace(Generic[_PldtT]):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -8309,7 +8477,8 @@ class _SeriesNamespace(Generic[_PldtT]):
         TypeError
             An argument has an unsupported type, or a numeric argument received a boolean.
         ValueError
-            A field, shape, precision reduction or localization rule is invalid.
+            The source is naive.
+            A timezone or localization rule is invalid or unsupported.
         OverflowError
             The true final result exceeds the current unit/target capacity.
 
@@ -8325,7 +8494,7 @@ class _SeriesNamespace(Generic[_PldtT]):
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -8368,14 +8537,14 @@ class _SeriesNamespace(Generic[_PldtT]):
 
         Parameters
         ----------
-        targ_tz : str, datetime.tzinfo or None
+        targ_tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
             Required target timezone. Use an IANA name, ZoneInfo or a representable standard fixed
             offset. Pass None to remove the timezone and keep local clocks. A non-None target converts
             the instant. naive=True removes a target timezone after conversion.
-        base_tz : str, datetime.tzinfo or None
+        base_tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             Source timezone for a naive date when converting to a non-None target. It is required for
             that conversion. An aware source uses its own timezone.
         naive : bool
@@ -10096,6 +10265,8 @@ class _ExprNamespace:
             a boolean.
         ValueError
             Creating the expression rejects a negative precision value.
+        OverflowError
+            A literal precision exceeds the signed 64-bit range at expression creation.
         polars.exceptions.ComputeError
             Unsupported input dtypes fail during planning; regional range errors or
             unit overflow fail during select or collect.
@@ -10653,6 +10824,8 @@ class _ExprNamespace:
             when the expression is created.
         ValueError
             A target value or collection length/shape is invalid.
+        OverflowError
+            A literal target exceeds the signed 64-bit range at expression creation.
         polars.exceptions.ComputeError
             Unsupported input dtypes fail during planning; if a target expression
             yields a null or a date falls outside its named time zone's range,
@@ -10687,6 +10860,8 @@ class _ExprNamespace:
             including a boolean passed to a numeric target.
         ValueError
             Creating the expression rejects an invalid target value, name, or shape.
+        OverflowError
+            A literal target exceeds the signed 64-bit range at expression creation.
         polars.exceptions.ComputeError
             Unsupported input dtypes fail during planning; invalid target values,
             length mismatches, or regional range errors fail during select or collect.
@@ -10719,6 +10894,8 @@ class _ExprNamespace:
             when the expression is created.
         ValueError
             A target value, month name, or collection length/shape is invalid.
+        OverflowError
+            A literal target exceeds the signed 64-bit range at expression creation.
         polars.exceptions.ComputeError
             Unsupported input dtypes fail during planning; if a target expression
             yields a null or a date falls outside its named time zone's range,
@@ -10753,6 +10930,8 @@ class _ExprNamespace:
             including a boolean passed to a numeric target.
         ValueError
             Creating the expression rejects an invalid target value, name, or shape.
+        OverflowError
+            A literal target exceeds the signed 64-bit range at expression creation.
         polars.exceptions.ComputeError
             Unsupported input dtypes fail during planning; invalid target values,
             length mismatches, or regional range errors fail during select or collect.
@@ -10787,6 +10966,8 @@ class _ExprNamespace:
             when the expression is created.
         ValueError
             A target value or collection length/shape is invalid.
+        OverflowError
+            A literal target exceeds the signed 64-bit range at expression creation.
         polars.exceptions.ComputeError
             Unsupported input dtypes fail during planning; if a target expression
             yields a null or a date falls outside its named time zone's range,
@@ -11221,7 +11402,7 @@ class _ExprNamespace:
         """
         ...
 
-    def isoformat(self, sep: str='T', timespec: str='auto') -> pl.Expr:
+    def isoformat(self, sep: str='T', timespec: _Timespec='auto') -> pl.Expr:
         """Return ISO strings with explicit precision and colon-separated offsets.
 
         Years are zero-padded to at least four digits, including negative years
@@ -11416,15 +11597,15 @@ class _ExprNamespace:
         """
         ...
 
-    def diff(self, dtobj: _DiffInput | pl.Expr, unit: str, absolute: _Boolean=False, inclusive: str='one') -> pl.Expr:
+    def diff(self, dtobj: _DiffInput | pl.Expr, unit: _DiffUnit, absolute: _Boolean=False, inclusive: _DiffInclusive='one') -> pl.Expr:
         """Return native Int64 boundary counts in the logical row domain.
 
         Parameters
         ----------
-        dtobj : date-like value or one-dimensional date collection or polars.Expr
-            Date scalar or equal-length collection to subtract from this column.
+        dtobj : date-like scalar, None or one-dimensional date collection or polars.Expr
+            A date scalar or equal-length collection to subtract from this column.
             Bare numbers represent epoch seconds, not raw ticks. Aware and naive
-            dates cannot be mixed.
+            dates cannot be mixed. None or a missing element gives a null result.
         unit : str
             Boundary bucket Y/Q/M/W/D/h/m/min/s/ms/us/ns; it is not a storage-unit conversion.
         absolute : bool
@@ -11444,6 +11625,8 @@ class _ExprNamespace:
         TypeError
             Creating the expression rejects an unsupported Python option type,
             including a boolean passed to a numeric option.
+        ParseError
+            A literal date or clock string cannot be parsed when building the expression.
         ValueError
             Creating the expression rejects an invalid Python option, field,
             timezone, or localization policy.
@@ -11716,7 +11899,7 @@ class _ExprNamespace:
         nanosecond : integer or one-dimensional integer collection or None or polars.Expr
             Set the additional nanosecond tail using 0 through 999. None keeps the tail unless
             microsecond is set.
-        tzinfo : str, datetime.tzinfo or None
+        tzinfo : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -11796,7 +11979,7 @@ class _ExprNamespace:
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -11860,7 +12043,7 @@ class _ExprNamespace:
             Clock fields and an optional source zone. A Python time can supply a timezone. A
             Polars Time column supplies native nanosecond fields. A scalar None means midnight.
             Null positions in a clock column remain null.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -11892,6 +12075,8 @@ class _ExprNamespace:
         TypeError
             Creating the expression rejects an unsupported Python option type,
             including a boolean passed to a numeric option.
+        ParseError
+            A literal date or clock string cannot be parsed when building the expression.
         ValueError
             Creating the expression rejects an invalid Python option, field,
             timezone, or localization policy.
@@ -11925,7 +12110,7 @@ class _ExprNamespace:
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -11987,7 +12172,7 @@ class _ExprNamespace:
         weekday : integer or one-dimensional integer collection or None or polars.Expr
             ISO weekday: Monday 1 through Sunday 7. Values below 1 fail, values above 7 select Sunday; an
             explicit missing component makes a missing row.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -12046,7 +12231,7 @@ class _ExprNamespace:
             Integer one-based day of year, scalar or equal-length column. Values
             below 1 raise ValueError; values above the year's last day select that
             last day. An explicit missing component makes a missing row.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -12096,16 +12281,16 @@ class _ExprNamespace:
         """
         ...
 
-    def parse(self, *, unit: _Unit | None=None, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:
+    def parse(self, *, unit: _Unit | None=None, tz: _Zone=None, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:
         """Freeze shared String parsing rules and a static output schema.
 
         Parameters
         ----------
         unit : {"ms", "us", "ns"} or None
             Use ms/us/ns for String input, even for a String column containing only nulls. Without a
-            unit, Datetime keeps its declared unit, Date and Null use milliseconds, and numeric ticks
+            unit, Datetime keeps its declared unit, Date and Null use milliseconds, and integer ticks
             use nanoseconds. A missing unit for String is rejected when the schema is resolved.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -12149,17 +12334,21 @@ class _ExprNamespace:
         TypeError
             Creating the expression rejects an unsupported Python option type,
             including a boolean passed to a numeric option.
+        ParseError
+            The default date text cannot be parsed when creating the expression.
         ValueError
             Creating the expression rejects an invalid Python option, field,
             timezone, or localization policy.
         OverflowError
-            A literal Python argument exceeds the supported native integer range
-            when creating the expression.
+            A numeric default is infinite or a literal exceeds the supported
+            range when creating the expression.
+        RuntimeError
+            A concurrent edit prevents taking a snapshot of cfg at creation.
         polars.exceptions.ComputeError
             Unsupported input dtypes (such as Boolean, Binary, Time, or List)
             and missing required options for a source dtype (such as String
             input without an explicit unit) fail during planning; invalid text,
-            non-integer floating-point tick values, precision loss,
+            nonmissing floating-point ticks, precision loss,
             localization failures, or unit overflow fail during select or
             collect.
 
@@ -12189,7 +12378,7 @@ class _ExprNamespace:
         fmt : str
             Parsing format. An active %f reads fractional seconds through nanoseconds. A literal %%f
             matches text. %Z uses the explicit Configs rules.
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -12224,11 +12413,14 @@ class _ExprNamespace:
             Creating the expression rejects an unsupported Python option type,
             including a boolean passed to a numeric option.
         ValueError
-            Creating the expression rejects an invalid Python option, field,
-            timezone, or localization policy.
+            An invalid format, conflicting directives or an invalid timezone
+            policy fails when the expression is created.
         OverflowError
             A literal Python argument exceeds the supported native integer range
             when creating the expression.
+        RuntimeError
+            A concurrent edit prevents taking a snapshot of cfg, or LC_TIME
+            changes while preparing locale data at creation.
         polars.exceptions.ComputeError
             Unsupported input dtypes fail during planning; invalid values,
             precision loss, localization failures, or unit overflow fail during
@@ -12318,7 +12510,7 @@ class _ExprNamespace:
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -12384,7 +12576,7 @@ class _ExprNamespace:
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -12481,7 +12673,7 @@ class _ExprNamespace:
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -12535,7 +12727,7 @@ class _ExprNamespace:
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -12641,7 +12833,7 @@ class _ExprNamespace:
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -12697,7 +12889,7 @@ class _ExprNamespace:
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -12744,7 +12936,7 @@ class _ExprNamespace:
 
         Parameters
         ----------
-        tz : str, datetime.tzinfo or None
+        tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
@@ -12800,14 +12992,14 @@ class _ExprNamespace:
 
         Parameters
         ----------
-        targ_tz : str, datetime.tzinfo or None
+        targ_tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             A target must be an IANA name, a built-in datetime.timezone with a
             representable offset, or an exact named zoneinfo.ZoneInfo. ZoneInfo
             subclasses and ZoneInfo.from_file() are rejected as targets.
             Required target timezone. Use an IANA name, ZoneInfo or a representable standard fixed
             offset. Pass None to remove the timezone and keep local clocks. A non-None target converts
             the instant. naive=True removes a target timezone after conversion.
-        base_tz : str, datetime.tzinfo or None
+        base_tz : str, datetime.timezone, zoneinfo.ZoneInfo or None
             Source timezone for a naive date when converting to a non-None target. It is required for
             that conversion. An aware source uses its own timezone. A supplied base_tz is validated
             before the input schema is known.

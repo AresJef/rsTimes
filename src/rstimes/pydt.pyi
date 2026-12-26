@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as _dt
 from datetime import datetime
-from typing import TYPE_CHECKING, Self, SupportsIndex, SupportsFloat, Literal, TypedDict, TypeVar, Unpack, overload
+from typing import TYPE_CHECKING, Self, SupportsIndex, Literal, TypedDict, Unpack, overload
 
 if TYPE_CHECKING:
     import numpy as np
@@ -13,9 +13,8 @@ if TYPE_CHECKING:
     from .delta import Delta
     from .parser import Configs
 
-_TimedeltaT = TypeVar("_TimedeltaT", bound=_dt.timedelta)
-
-type DatetimeLike = str | _dt.date | _dt.datetime | int | float | np.datetime64
+type _BinaryNumber = SupportsIndex | float | np.float16 | np.float32 | np.float64
+type DatetimeLike = str | _dt.date | np.datetime64 | _BinaryNumber
 
 
 class _ReplaceFields(TypedDict, total=False):
@@ -317,7 +316,7 @@ class Pydt(datetime):
         TypeError
             locale is neither None nor a str.
         ValueError
-            locale is not a recognized CLDR locale identifier.
+            The locale is unknown or contains an unpaired surrogate.
         """
         ...
 
@@ -340,7 +339,7 @@ class Pydt(datetime):
         TypeError
             locale is neither None nor a str.
         ValueError
-            locale is not a recognized CLDR locale identifier.
+            The locale is unknown or contains an unpaired surrogate.
         """
         ...
 
@@ -586,10 +585,10 @@ class Pydt(datetime):
             Text cannot be interpreted, a required date part is missing, or a
             strict rule fails.
         ValueError
-            dtobj (or default on text inputs) is NaN/NaT, a decoded year is
-            outside 1..9999, or the parsed regional local time does not exist.
+            An input is NaN or NaT, a NumPy unit is unsupported, or the
+            regional local time does not exist.
         OverflowError
-            A numeric epoch value exceeds the supported conversion range.
+            The year falls outside 1..9999 or a numeric epoch value overflows.
 
         Examples
         --------
@@ -670,12 +669,13 @@ class Pydt(datetime):
         ------
         TypeError
             date, time, or tz has an unsupported type.
+        ParseError
+            A date or clock string cannot be parsed.
         ValueError
-            An input is NaN/NaT, unparseable text (ParseError), a decoded year
-            is outside 1..9999, tz is invalid, or the combined local time does
-            not exist in a regional timezone.
+            An input is NaN or NaT, a unit or timezone is invalid, or the
+            combined local time does not exist.
         OverflowError
-            A numeric epoch input overflows the supported conversion range.
+            The year falls outside 1..9999 or a numeric epoch value overflows.
 
         Examples
         --------
@@ -719,7 +719,7 @@ class Pydt(datetime):
         ...
 
     @classmethod
-    def fromseconds(cls, /, seconds: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:
+    def fromseconds(cls, /, seconds: _BinaryNumber, tz: _dt.tzinfo | str | None=None) -> Self:
         """Build from naive epoch seconds since 1970-01-01, attaching tz without conversion.
 
         Floating inputs follow parse and round down to the earlier microsecond.
@@ -745,10 +745,9 @@ class Pydt(datetime):
             seconds is bool/str/bytes or not numeric, or tz has an unsupported
             type.
         ValueError
-            seconds is NaN, the decoded year is outside 1..9999, tz is invalid,
-            or the local time does not exist in tz.
+            seconds is NaN, tz is invalid or the local time does not exist in tz.
         OverflowError
-            seconds overflows the supported microsecond conversion range.
+            The microsecond conversion overflows or the year falls outside 1..9999.
 
         Examples
         --------
@@ -799,7 +798,7 @@ class Pydt(datetime):
         ...
 
     @classmethod
-    def fromtimestamp(cls, /, ts: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY041; see tests/typing/pyright_exceptions.json.
+    def fromtimestamp(cls, /, ts: _BinaryNumber, tz: _dt.tzinfo | str | None=None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY041; see tests/typing/pyright_exceptions.json.
         """Convert a POSIX timestamp (seconds since UTC epoch) to tz or naive local time.
 
         Unlike fromseconds, fromtimestamp interprets ts as a UTC instant and
@@ -841,7 +840,7 @@ class Pydt(datetime):
         ...
 
     @classmethod
-    def utcfromtimestamp(cls, /, ts: SupportsFloat | SupportsIndex) -> Self:
+    def utcfromtimestamp(cls, /, ts: _BinaryNumber) -> Self:
         """Convert a POSIX timestamp to an aware UTC Pydt without relying on OS CRT limits.
 
         Parameters
@@ -893,8 +892,10 @@ class Pydt(datetime):
         ------
         TypeError
             dtstr is not a str.
-        ValueError
+        ParseError
             dtstr is not a valid ISO 8601 date or datetime string.
+        OverflowError
+            The parsed year falls outside 1..9999.
 
         Examples
         --------
@@ -1158,10 +1159,10 @@ class Pydt(datetime):
             dt64 is not a numpy.datetime64 scalar, or tz has an unsupported
             type.
         ValueError
-            dt64 is NaT, the decoded year is outside 1..9999, tz is invalid, or
+            dt64 is NaT, its unit is unsupported, tz is invalid, or
             the local time does not exist in tz.
         OverflowError
-            dt64 overflows the supported calendar conversion range.
+            The calendar conversion overflows or the year falls outside 1..9999.
 
         Examples
         --------
@@ -1195,9 +1196,13 @@ class Pydt(datetime):
         ------
         TypeError
             dtstr or fmt is not a str, or cfg is neither None nor a Configs.
+        ParseError
+            Text does not match fmt or a registered timezone is unavailable.
         ValueError
-            dtstr does not match fmt, fmt is invalid, the parsed year is
-            outside 1..9999, or the parsed regional local time does not exist.
+            The format has invalid or conflicting directives, or the regional
+            local time does not exist.
+        OverflowError
+            The parsed year falls outside 1..9999.
 
         Examples
         --------
@@ -2095,7 +2100,7 @@ class Pydt(datetime):
         """
         ...
 
-    def to_first_of(self, /, unit: str | Literal['Y', 'Q', 'M', 'W']) -> Self:
+    def to_first_of(self, /, unit: str) -> Self:
         """Move to the first calendar day of the given period or named month, keeping the clock when valid.
 
         Parameters
@@ -2125,7 +2130,7 @@ class Pydt(datetime):
         """
         ...
 
-    def is_first_of(self, /, unit: str | Literal['Y', 'Q', 'M', 'W']) -> bool:
+    def is_first_of(self, /, unit: str) -> bool:
         """Return True if this date is the first calendar day of unit, ignoring the clock.
 
         Parameters
@@ -2154,7 +2159,7 @@ class Pydt(datetime):
         """
         ...
 
-    def to_last_of(self, /, unit: str | Literal['Y', 'Q', 'M', 'W']) -> Self:
+    def to_last_of(self, /, unit: str) -> Self:
         """Move to the last calendar day of the given period or named month, keeping the clock when valid.
 
         Parameters
@@ -2187,7 +2192,7 @@ class Pydt(datetime):
         """
         ...
 
-    def is_last_of(self, /, unit: str | Literal['Y', 'Q', 'M', 'W']) -> bool:
+    def is_last_of(self, /, unit: str) -> bool:
         """Return True if this date is the last calendar day of unit, ignoring the clock.
 
         Parameters
@@ -2211,7 +2216,7 @@ class Pydt(datetime):
         """
         ...
 
-    def to_start_of(self, /, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> Self:
+    def to_start_of(self, /, unit: str) -> Self:
         """Move to the first valid local instant of the selected period.
 
         Unlike to_first_of, to_start_of also resets finer clock fields to the
@@ -2253,7 +2258,7 @@ class Pydt(datetime):
         """
         ...
 
-    def is_start_of(self, /, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> bool:
+    def is_start_of(self, /, unit: str) -> bool:
         """Return True if this datetime is the first existing local instant of unit.
 
         Always returns True for the native microsecond unit 'us' (and its 'ns'
@@ -2286,7 +2291,7 @@ class Pydt(datetime):
         """
         ...
 
-    def to_end_of(self, /, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> Self:
+    def to_end_of(self, /, unit: str) -> Self:
         """Move to the last valid local instant of the selected period.
 
         Sets finer clock fields to the period's last microsecond (staying
@@ -2322,7 +2327,7 @@ class Pydt(datetime):
         """
         ...
 
-    def is_end_of(self, /, unit: str | Literal['Y', 'Q', 'M', 'W', 'D', 'h', 'm', 's', 'ms', 'us']) -> bool:
+    def is_end_of(self, /, unit: str) -> bool:
         """Return True if this datetime is the last existing local instant of unit.
 
         Always returns True for the native microsecond unit 'us' (and its 'ns'
@@ -2550,6 +2555,11 @@ class Pydt(datetime):
         bool
             True if the attached timezone matches the cached local timezone;
             False otherwise (including for naive values).
+
+        Raises
+        ------
+        ValueError
+            The local timezone cannot be resolved.
         """
         ...
 
@@ -2874,11 +2884,13 @@ class Pydt(datetime):
         TypeError
             dtobj, unit, absolute, or inclusive has an unsupported type, or
             aware and naive datetimes are mixed.
+        ParseError
+            A date string cannot be parsed.
         ValueError
-            unit or inclusive is invalid, or dtobj is NaN/NaT, unparseable
-            (ParseError), or has a decoded year outside 1..9999.
+            A unit or inclusion rule is invalid, contains an unpaired
+            surrogate, or dtobj is NaN or NaT.
         OverflowError
-            A numeric dtobj overflows the supported calendar range.
+            The target year falls outside 1..9999 or an epoch value overflows.
 
         Examples
         --------
@@ -2894,7 +2906,7 @@ class Pydt(datetime):
         (delegated to dateutil), and NumPy timedelta64. Passing a Delta (or
         another unsupported type) directly to __add__ returns NotImplemented;
         the self + delta expression then delegates to Delta.__radd__, which
-        returns the same Pydt subclass (raising ValueError if the resulting
+        returns the same Pydt subclass (raising OverflowError if the resulting
         year is outside 1..9999).
 
         Parameters
@@ -2910,14 +2922,10 @@ class Pydt(datetime):
 
         Raises
         ------
-        TypeError
-            other is a NumPy timedelta64 with an unsupported unit.
         ValueError
-            other is NumPy NaT, or a Delta expression produces a year outside
-            1..9999.
+            other is NumPy NaT or has an unsupported timedelta64 unit.
         OverflowError
-            A timedelta, timedelta64, or relativedelta shift exceeds years
-            1..9999.
+            The adjusted year falls outside 1..9999.
 
         Examples
         --------
@@ -2928,7 +2936,7 @@ class Pydt(datetime):
         """
         ...
 
-    def __radd__(self, /, other: _TimedeltaT | Delta | relativedelta | np.timedelta64) -> Self:
+    def __radd__(self, /, other: _dt.timedelta | Delta | relativedelta | np.timedelta64) -> Self:
         """Add a left-hand duration or calendar adjustment (other + self), keeping this Pydt subclass.
 
         Direct calls handle datetime.timedelta, dateutil.relativedelta
@@ -2946,6 +2954,13 @@ class Pydt(datetime):
         Pydt
             Adjusted value of the same Pydt subclass (or NotImplemented when
             called directly with Delta or an unsupported type).
+
+        Raises
+        ------
+        ValueError
+            other is NumPy NaT or has an unsupported timedelta64 unit.
+        OverflowError
+            The adjusted year falls outside 1..9999.
         """
         ...
 
@@ -2983,10 +2998,10 @@ class Pydt(datetime):
             In a subtraction expression, other is unsupported or an
             unrecognizable string, or aware and naive datetimes are mixed.
         ValueError
-            other is NaT, or a recognized date string has invalid date fields
-            or an out-of-range year.
+            other is NaT, or a recognized date string has invalid date fields.
         OverflowError
-            The difference exceeds datetime.timedelta's supported range.
+            The parsed year falls outside 1..9999, or the difference exceeds
+            datetime.timedelta's supported range.
 
         Examples
         --------
@@ -3008,7 +3023,7 @@ class Pydt(datetime):
         (delegated to dateutil), and NumPy timedelta64. Passing a Delta
         directly to __sub__ returns NotImplemented; the self - delta expression
         then delegates to Delta.__rsub__, which returns the same Pydt subclass
-        (raising ValueError if the resulting year is outside 1..9999).
+        (raising OverflowError if the resulting year is outside 1..9999).
 
         Parameters
         ----------
@@ -3024,14 +3039,11 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            other has an unsupported type (in a subtraction expression) or an
-            unsupported NumPy timedelta64 unit.
+            The subtraction expression has an unsupported operand.
         ValueError
-            other is NumPy NaT, or a Delta expression produces a year outside
-            1..9999.
+            other is NumPy NaT or has an unsupported timedelta64 unit.
         OverflowError
-            A timedelta, timedelta64, or relativedelta shift exceeds years
-            1..9999.
+            The adjusted year falls outside 1..9999.
 
         Notes
         -----
@@ -3144,6 +3156,8 @@ class Pydt(datetime):
         ------
         TypeError
             fmt is not a str.
+        ValueError
+            strftime rejects a fractional or system directive.
         """
         ...
 
@@ -3164,6 +3178,11 @@ class Pydt(datetime):
         str | tuple[object, ...]
             Pickle reconstruction tuple preserving date fields, timezone, fold,
             and subclass state.
+
+        Raises
+        ------
+        TypeError
+            The protocol does not support integer indexing.
         """
         ...
 
@@ -3194,6 +3213,13 @@ class Pydt(datetime):
         None
             Updates subclass attributes in place; the immutable date and clock
             fields are unchanged.
+
+        Raises
+        ------
+        TypeError
+            A state container has the wrong type or a key is not a string.
+        ValueError
+            A state tuple has the wrong length.
         """
         ...
 

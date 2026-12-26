@@ -9,9 +9,11 @@ from . import (
     _Boolean,
     _CalendarInput,
     _CombineTime,
-    _DateValue,
+    _EpochDateScalar,
     _DeltaInput,
     _DiffInput,
+    _DiffUnit,
+    _DiffInclusive,
     _ExprAmbiguous,
     _ExprCalendarInput,
     _ExprOptionalField,
@@ -68,7 +70,7 @@ _UNCHANGED_ZONE = cast("_Zone", _ZONE_SENTINEL)
 class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _PythonOutputMethods, _TimezoneMetadata):
     """Run rsTimes date operations on a native Polars Series."""
 
-    def diff(self, dtobj: _DiffInput, unit: str, absolute: _Boolean=False, inclusive: str='one') -> pl.Series | pl.Expr:
+    def diff(self, dtobj: _DiffInput, unit: _DiffUnit, absolute: _Boolean=False, inclusive: _DiffInclusive='one') -> pl.Series | pl.Expr:
         """Count date-unit boundaries; numeric targets are seconds, not ticks."""
         return _boundary_difference(self, dtobj, unit, absolute, inclusive)
 
@@ -131,7 +133,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         return _calendar_factory(cls, "doy", (self._series, doy), tz=tz, prefix="Series.pldt.", unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
 
-    def parse(self, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
+    def parse(self, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Parse supported native data into a Pldt without a Python row UDF."""
         cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         try:
@@ -197,7 +199,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
 class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods):
     """Build native Polars expressions for rsTimes date operations."""
 
-    def diff(self, dtobj: _DiffInput | pl.Expr, unit: str, absolute: _Boolean=False, inclusive: str='one') -> pl.Series | pl.Expr:
+    def diff(self, dtobj: _DiffInput | pl.Expr, unit: _DiffUnit, absolute: _Boolean=False, inclusive: _DiffInclusive='one') -> pl.Series | pl.Expr:
         """Return native Int64 boundary counts in the logical row domain."""
         return _boundary_difference(self, dtobj, unit, absolute, inclusive)
 
@@ -254,7 +256,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
         return _calendar_expression("doy", (self._expr, doy), tz=tz, unit=unit,
                                     ambiguous=ambiguous, nonexistent=nonexistent)
 
-    def parse(self, *, unit: _Unit | None=None, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:
+    def parse(self, *, unit: _Unit | None=None, tz: _Zone=None, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:
         """Freeze shared String parsing rules and a static output schema."""
         return _text_expression(self._expr, unit=unit, tz=tz, default=default,
                                 yearfirst=yearfirst, dayfirst=dayfirst,

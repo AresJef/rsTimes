@@ -5,9 +5,15 @@ Delta applies calendar and clock adjustments to Python dates, datetimes, and
 rsTimes columns. Configs and the parse* functions read date text, objects, and
 standalone numbers. to_unix_ms and from_unix_ms convert between aware datetimes
 and integer Unix milliseconds without consulting the host local timezone.
+
+Raises
+------
+ImportError
+    Accessing Pddt requires pandas. Accessing Pldt requires Polars.
 """
 from .pydt import Pydt as Pydt
 from datetime import datetime
+from typing import SupportsIndex
 from .delta import Delta as Delta
 
 def to_unix_ms(value: datetime) -> int:
@@ -49,7 +55,7 @@ def to_unix_ms(value: datetime) -> int:
     """
     ...
 
-def from_unix_ms(value: int) -> datetime:
+def from_unix_ms(value: SupportsIndex) -> datetime:
     """Convert integer Unix milliseconds to a UTC-aware datetime.
 
     Negative values represent instants before 1970-01-01T00:00:00Z. Accepted

@@ -111,9 +111,9 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 1300,
+      "line_at_review": 1309,
       "symbol": "diff",
-      "statement": "def diff(self, dtobj: _DateValue | _DateCollection, unit: str, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:",
+      "statement": "def diff(self, dtobj: _DiffInput, unit: _DiffUnit, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -390,9 +390,9 @@
     },
     {
       "file": "src/rstimes/pydt.pyi",
-      "line_at_review": 802,
+      "line_at_review": 801,
       "symbol": "fromtimestamp",
-      "statement": "def fromtimestamp(cls, /, ts: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:",
+      "statement": "def fromtimestamp(cls, /, ts: _BinaryNumber, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -513,9 +513,9 @@
     },
     {
       "file": "src/rstimes/pddt.pyi",
-      "line_at_review": 2701,
+      "line_at_review": 3596,
       "symbol": "diff",
-      "statement": "def diff(self, dtobj: _DateValue | _DateCollection, unit: str, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:",
+      "statement": "def diff(self, dtobj: _DiffInput, unit: _DiffUnit, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
