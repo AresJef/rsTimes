@@ -869,8 +869,8 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
     counts = {row["file"]: len(row["error_lines"]) for row in installed["fixtures"]}
     assert len(counts) == 18
     assert installed["negative_locations_by_fixture"] == counts
-    assert installed["negative_locations_total"] == sum(counts.values()) == 85
-    assert sum(row["diagnostics"] for row in installed["fixtures"]) == 87
+    assert installed["negative_locations_total"] == sum(counts.values()) == 90
+    assert sum(row["diagnostics"] for row in installed["fixtures"]) == 92
     assert {"original_negative_locations", "new_negative_locations", "repair_negative_locations",
             "configs_construction_negative_locations"}.isdisjoint(installed)
 
@@ -881,7 +881,7 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
     fixtures[path.name] = tool["_fixture_expectations"](path)
     main()
     updated = json.loads((tmp_path / "typing.json").read_text(encoding="utf-8"))["installed"]
-    assert updated["negative_locations_total"] == 86
+    assert updated["negative_locations_total"] == 91
     assert updated["negative_locations_by_fixture"]["range_carrier_invalid.py"] == 2
 
 
