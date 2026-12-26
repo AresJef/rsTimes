@@ -209,14 +209,12 @@ pub(crate) fn name_group(py: Python<'_>, locale: Option<&Bound<'_, PyAny>>) -> P
     let Some(locale) = locale.filter(|locale| !locale.is_none()) else {
         return Ok(ENGLISH_GROUP);
     };
-    let text = locale
-        .cast::<PyString>()
-        .map_err(|_| {
-            crate::error_context::type_error(
-                "locale must be a string identifier or None, for example 'en_US'",
-            )
-        })?
-        .to_str()?;
+    let locale = locale.cast::<PyString>().map_err(|_| {
+        crate::error_context::type_error(
+            "locale must be a string identifier or None, for example 'en_US'",
+        )
+    })?;
+    let text = crate::error_context::argument_text(locale, "locale")?;
     if let Some(group) = cldr::group(text) {
         return Ok(group);
     }
