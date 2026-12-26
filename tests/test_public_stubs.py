@@ -5,6 +5,7 @@ from datetime import datetime
 import inspect
 from pathlib import Path
 import pickle
+import re
 
 import numpy as np
 import pandas as pd
@@ -32,8 +33,12 @@ def test_expr_as_unit_reports_the_public_option(unit, round_ok, error_type, para
 
 def test_expr_as_unit_reports_the_expression_entry_on_invalid_schema():
     query = pl.DataFrame({"event": [1]}).lazy().select(pl.col("event").pldt.as_unit("us"))
-    with pytest.raises(pl.exceptions.ComputeError, match=r"Expr\.pldt\.as_unit: requires Date/Datetime"):
+    with pytest.raises(pl.exceptions.ComputeError) as caught:
         query.collect_schema()
+    assert type(caught.value) is pl.exceptions.ComputeError
+    message = str(caught.value).splitlines()[0]
+    assert "Expr.pldt.as_unit:" in message
+    assert set(re.findall(r"\b(?:Date|Datetime)\b", message)) == {"Date", "Datetime"}
 
 
 def test_expr_as_unit_validates_schema_and_preserves_values_and_nulls():

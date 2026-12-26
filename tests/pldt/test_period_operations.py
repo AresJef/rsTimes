@@ -120,7 +120,7 @@ def test_boundaries_require_prepared_datetime_not_implicit_date_or_text_parse():
     for x in (pl.Series("time", [date(2024, 1, 2)]), pl.Series("time", ["2024-01-02"])):
         with pytest.raises(TypeError, match="Datetime"):
             x.pldt.normalize()
-        with pytest.raises(pl.exceptions.PolarsError, match="Datetime"):
+        with pytest.raises(pl.exceptions.ComputeError, match="Datetime"):
             pl.DataFrame({"time": x}).lazy().select(pl.col("time").pldt.to_start_of("M")).collect_schema()
     # Grid operations can promote native Date without parsing text.
     x = pl.Series("time", [date(2024, 1, 2), None])
@@ -552,5 +552,5 @@ def test_calendar_boundaries_still_reject_date_storage(period):
         with pytest.raises(TypeError, match="Datetime"):
             getattr(source.pldt, method)(period)
         expr = getattr(pl.col("time").pldt, method)(period)
-        with pytest.raises(pl.exceptions.PolarsError, match="Datetime"):
+        with pytest.raises(pl.exceptions.ComputeError, match="Datetime"):
             source.to_frame().lazy().select(expr).collect_schema()

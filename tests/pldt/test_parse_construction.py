@@ -240,7 +240,7 @@ def test_naive_text_finish_preserves_ticks_and_schema(method, values, input_dtyp
         assert result.is_null().to_list() == [value is None for value in expected]
     inferred = frame.lazy().select(getattr(pl.col("event").pldt, method)())
     if input_dtype == pl.String:
-        with pytest.raises(pl.exceptions.PolarsError, match="unit"):
+        with pytest.raises(pl.exceptions.ComputeError, match="unit"):
             inferred.collect_schema()
     else:
         assert inferred.collect_schema()["event"] == pl.Datetime("ms")

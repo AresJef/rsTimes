@@ -352,14 +352,26 @@ def test_seconds_use_one_index_but_preserve_native_scalar_identity(container):
 
     class FloatWithIndex(float):
         def __index__(self):
-            raise AssertionError("stored float takes precedence")
+            calls.append("float index")
+            return 13
 
     class StrWithIndex(str):
         def __index__(self):
             raise AssertionError("stored text takes precedence")
 
-    result = container.fromseconds([Dual(), FloatWithIndex(1.25)], unit="us")
+    seconds = FloatWithIndex(1.25)
+    result = container.fromseconds([Dual(), seconds], unit="us")
     assert list(result) == [datetime(1970, 1, 1, 0, 0, 3), datetime(1970, 1, 1, 0, 0, 1, 250000)]
+    assert calls == ["index"]
+    with pytest.raises(TypeError, match=r"data\[0\]") as caught:
+        container([seconds], unit="us")
+    assert type(caught.value) is TypeError
+    source = container([0, None], unit="us")
+    if container is Pddt:
+        result = source.diff(seconds, "us")
+        assert result[0] == -1_250_000 and result[1] is pd.NA
+    else:
+        assert source.pldt.diff(seconds, "us").to_list() == [-1_250_000, None]
     assert calls == ["index"]
     assert container([StrWithIndex("2024-02-29")])[0] == datetime(2024, 2, 29)
     with pytest.raises(TypeError):

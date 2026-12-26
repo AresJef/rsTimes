@@ -321,7 +321,7 @@ def test_compact_producer_and_round_trip(monkeypatch):
             assert lazy.collect_schema() == {"t": pl.Datetime("us")}
             for output in (frame.select(expr), lazy.collect(), lazy.collect(engine="streaming")):
                 assert output["t"].to_list() == [expected, None]
-    with pytest.raises(pl.exceptions.PolarsError):
+    with pytest.raises(pl.exceptions.ComputeError):
         frame.select(column.add(days=pl.col("n").head(1)))
 
 

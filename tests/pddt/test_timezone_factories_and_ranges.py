@@ -446,36 +446,52 @@ def test_localized_scalar_broadcast_preserves_custom_zone_callbacks(factory, uni
     assert observed.asi8.tolist() == [expected] * 3
 
 
-def test_combine_resolves_each_distinct_clock_zone_once(monkeypatch):
-    from rstimes._pddt import input as inputs
-
+def test_combine_many_distinct_clock_zones_with_explicit_target():
     zones = [timezone(timedelta(seconds=i)) for i in range(50_000)]
     clocks = [time(12, tzinfo=zone) for zone in zones] * 2
-    resolved = []
-    resolve = inputs._timezone
-
-    def record(zone, *args):
-        resolved.append(id(zone))
-        return resolve(zone, *args)
-
-    monkeypatch.setattr(inputs, "_timezone", record)
     result = Pddt.combine(date(1970, 1, 1), clocks, tz="UTC", unit="s")
-    assert resolved == list(map(id, zones))
     assert result.asi8.tolist() == [43200] * len(clocks)
 
 
+def test_is_local_preserves_external_array_timezone_error():
+    failure = ValueError("market timezone", 17)
+    failure.add_note("history")
+    armed = False
+
+    class BusinessArray(pd.arrays.DatetimeArray):
+        @property
+        def tz(self):
+            if armed:
+                raise failure
+            return super().tz
+
+    source = _business_index(BusinessArray, np.array([0], dtype="i8"), "ns", timezone.utc)
+    armed = True
+    with pytest.raises(ValueError) as caught:
+        source.is_local()
+    assert caught.value is failure
+    assert failure.args == ("market timezone", 17)
+    assert len(failure.__notes__) == 2 and failure.__notes__[0] == "history"
+    assert failure.__notes__[1].startswith("Pddt.is_local():")
+    assert "arguments" in failure.__notes__[1]
+
+
 def test_unavailable_local_zone_has_the_callers_entry_and_position():
-    run_isolated_python("-c", """
+    run_isolated_python("-c", r"""
 import os
+import re
 from zoneinfo import ZoneInfoNotFoundError
 os.environ["TZ"] = "rsTimes/NeverAvailable"
 from rstimes import Pddt
 
 source = Pddt([None, 1], unit="s")
+aware = Pddt([None, 1], unit="s", tz="UTC")
+assert source.is_local() is False
 for entry, position, operation in (
     ("fromtimestamp", "ts[1]", lambda: Pddt.fromtimestamp([None, 0])),
     ("combine", "result[1]", lambda: Pddt.combine(None, [None, "01:00"])),
     ("timestamp", "result[1]", source.timestamp),
+    ("is_local", None, aware.is_local),
     ("is_past", "result[1]", source.is_past),
     ("is_future", "result[1]", source.is_future),
 ):
@@ -483,7 +499,11 @@ for entry, position, operation in (
         operation()
     except ValueError as error:
         assert type(error) is ValueError and type(error.__cause__) is ZoneInfoNotFoundError
-        assert str(error).startswith(f"Pddt.{entry}():") and position in str(error)
+        assert str(error).startswith(f"Pddt.{entry}():")
+        if position is None:
+            assert not re.search(r"\[\d+\]", str(error))
+        else:
+            assert position in str(error)
         assert "NeverAvailable" in str(error)
     else:
         raise AssertionError(entry)

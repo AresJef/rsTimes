@@ -223,21 +223,21 @@ def test_replace_plugin_policy(layout, policy):
         check_expr(frame.head(0), expr, expected.head(0))
         return
 
-    message = "replace transform requires timezone policy"
+    message = "replace.*timezone.*policy"
     if policy == "missing":
         del kwargs["policy"]
     elif policy == "masked":
         args.append(pl.col("choice"))
-        message = "unexpected ambiguous mask"
+        message = "ambiguous.*mask"
     expr = plugin(kwargs, *args)
     query = frame.lazy().select(expr)
-    with pytest.raises(pl.exceptions.PolarsError, match=message):
+    with pytest.raises(pl.exceptions.ComputeError, match=message):
         query.collect_schema()
-    with pytest.raises(pl.exceptions.PolarsError, match=message):
+    with pytest.raises(pl.exceptions.ComputeError, match=message):
         frame.select(expr)
-    with pytest.raises(pl.exceptions.PolarsError, match=message):
+    with pytest.raises(pl.exceptions.ComputeError, match=message):
         query.collect()
-    with pytest.raises(pl.exceptions.PolarsError, match=message):
+    with pytest.raises(pl.exceptions.ComputeError, match=message):
         query.collect(engine="streaming")
 
 
@@ -257,15 +257,15 @@ def test_compact_mask_is_explicit_and_checked():
     expected = pl.Series("t", [1730611800000000, 1730615400000000], dtype=pl.Datetime("us", NY))
     check_expr(frame, plugin(kwargs, pl.col("choice")), expected)
     for args in ([], [pl.col("t")], [pl.col("choice"), pl.col("choice")]):
-        with pytest.raises(pl.exceptions.PolarsError):
+        with pytest.raises(pl.exceptions.ComputeError):
             frame.lazy().select(plugin(kwargs, *args)).collect_schema()
-    with pytest.raises(pl.exceptions.PolarsError, match="without null"):
+    with pytest.raises(pl.exceptions.ComputeError, match="without null"):
         frame.select(plugin(kwargs, pl.lit(None, dtype=pl.Boolean)))
     kwargs["layout"]["mask"] = False
-    with pytest.raises(pl.exceptions.PolarsError):
+    with pytest.raises(pl.exceptions.ComputeError):
         frame.select(plugin(kwargs))
     check_expr(frame.head(0), plugin(kwargs), expected.head(0))
-    with pytest.raises(pl.exceptions.PolarsError):
+    with pytest.raises(pl.exceptions.ComputeError):
         frame.lazy().select(plugin(kwargs, pl.col("choice"))).collect_schema()
 
 
@@ -274,7 +274,7 @@ def test_compact_rejects_invalid_slots_and_producer_keeps_elementwise_guards(mon
     for invalid in (None, {"value": None}, {"value": True}, {"value": 1, "extra": 2}):
         kwargs = compact("add", [0] * 11)
         kwargs["layout"]["slots"][0] = invalid
-        with pytest.raises(pl.exceptions.PolarsError):
+        with pytest.raises(pl.exceptions.ComputeError):
             frame.lazy().select(plugin(kwargs)).collect_schema()
     flags = []
     register = transform.register_plugin_function

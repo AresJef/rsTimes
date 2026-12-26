@@ -172,7 +172,7 @@ def test_boolean_expr_and_logical_scalar_policy_roles():
     expr = pl.col("time").pldt.tz_localize("America/New_York", ambiguous=pl.col("choice").any())
     assert ticks(frame.select(expr)["time"]) == [us("2024-11-03T05:30")] * 2
     expr = pl.col("time").pldt.tz_localize("America/New_York", ambiguous=pl.col("choice").head(1))
-    with pytest.raises(pl.exceptions.PolarsError):
+    with pytest.raises(pl.exceptions.ComputeError):
         frame.select(expr)
 
 

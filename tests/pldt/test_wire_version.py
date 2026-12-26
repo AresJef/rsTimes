@@ -99,7 +99,7 @@ def test_prepared_plugin_rejects_version_mismatch(monkeypatch, module, plugin, p
     monkeypatch.setattr(module, "register_plugin_function", wrong_version)
     expr = produce(pl.col("dt").pldt)
     frame = pl.LazyFrame(schema={"dt": pl.Datetime("us")})
-    with pytest.raises(pl.exceptions.PolarsError, match="preparation version"):
+    with pytest.raises(pl.exceptions.ComputeError, match="preparation version"):
         frame.select(expr).collect_schema()
 
 

@@ -241,7 +241,7 @@ def test_concrete_delta_vectors_follow_full_domains_slices_chunks_and_streaming(
     expr=pl.col("time").pldt.add_delta([Delta(nanoseconds=i) for i in [1,2,3,4]])
     q=pl.DataFrame(raw).lazy().select(expr).slice(1,2)
     assert ticks(q.collect(engine="streaming")["time"])==[1002,2003]
-    with pytest.raises((ValueError,pl.exceptions.PolarsError)):
+    with pytest.raises(pl.exceptions.ComputeError):
         pl.DataFrame(raw).lazy().filter(pl.col("time")>0).select(expr).collect()
     scalar=pl.col("time").pldt.add_delta(Delta(nanoseconds=1)).over("g")
     frame=pl.DataFrame({"time":raw,"g":["A","B","A","B"]})
@@ -420,7 +420,7 @@ def test_concrete_delta_companion_uses_logical_group_length_and_order():
     deltas=[Delta(nanoseconds=1),Delta(nanoseconds=2)]
     expr=pl.col("time").pldt.add_delta(deltas).over("g")
     assert ticks(frame.lazy().select(expr).collect()["time"])==[1,1001,2002,None]
-    with pytest.raises((ValueError,pl.exceptions.PolarsError)):
+    with pytest.raises(pl.exceptions.ComputeError):
         frame.select(pl.col("time").pldt.add_delta([Delta()]*4).over("g"))
 
 

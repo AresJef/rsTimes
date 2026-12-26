@@ -9,6 +9,7 @@ import pytest
 
 from rstimes import Configs, Pddt, Pldt, Pydt, _native, parse_str, parse_to_epoch
 from rstimes.errors import ParseError
+from rstimes_test_support.subproc import run_isolated_python
 
 pytestmark = [pytest.mark.pandas, pytest.mark.polars]
 
@@ -63,11 +64,13 @@ def test_plugin_default_month_and_day_clamp(month, capfd):
         assert query.collect_schema() == pl.Schema({"d": pl.Datetime("us")})
         assert query.collect()["d"].to_list() == [datetime(2024, 2, 1, 12, 34), None]
     else:
-        with pytest.raises(pl.exceptions.ComputeError, match="Expr.pldt.parse: options.default month"):
-            query.collect_schema()
-        with pytest.raises(pl.exceptions.ComputeError, match="options.default month") as caught:
-            query.collect()
-        assert "plugin panicked" not in str(caught.value)
+        for run in (query.collect_schema, query.collect):
+            with pytest.raises(pl.exceptions.ComputeError) as caught:
+                run()
+            message = str(caught.value).splitlines()[0]
+            assert "Expr.pldt.parse:" in message
+            assert "options.default" in message and "month" in message
+            assert "plugin panicked" not in str(caught.value)
         assert not capfd.readouterr().err
 
 
@@ -177,16 +180,38 @@ def test_independent_formatted_plugin_validates_expanded_directives():
                 query.collect_schema()
 
 
-def test_epoch_uses_the_defining_series_class_and_preserves_embedded_nul(monkeypatch):
-    source = pl.Series("clock\0ns", [123], dtype=pl.Datetime("ns"))
+def test_epoch_uses_the_defining_series_class_and_preserves_embedded_nul():
+    run_isolated_python("-c", r"""
+import sys
+import polars as pl
+from rstimes import parse_to_epoch
 
-    class Impostor:
-        def __getattr__(self, name):
-            raise AssertionError("must not read the impostor as a Polars Series")
+series = pl.Series
+source = series("clock\0ns", [123], dtype=pl.Datetime("ns"))
 
-    with monkeypatch.context() as patch:
-        patch.setattr(pl, "Series", Impostor)
-        assert parse_to_epoch(source, unit="ns") == 123
-        with pytest.raises(TypeError):
-            parse_to_epoch(Impostor(), unit="ns")
-    assert source.name == "clock\0ns" and source.to_physical().to_list() == [123]
+class Replacement(series):
+    pass
+
+class Impostor:
+    def __getattr__(self, name):
+        raise AssertionError("must not read the impostor as a Polars Series")
+
+assert "rstimes.pldt" not in sys.modules
+try:
+    pl.Series = Replacement
+    assert parse_to_epoch(source, unit="ns") == 123
+    assert "rstimes.pldt" not in sys.modules
+    pl.Series = Impostor
+    try:
+        parse_to_epoch(Impostor(), unit="ns")
+    except TypeError as error:
+        assert type(error) is TypeError
+    else:
+        raise AssertionError("accepted impostor")
+finally:
+    pl.Series = series
+assert parse_to_epoch(source, unit="ns") == 123
+assert source.name == "clock\0ns"
+assert source.dtype == pl.Datetime("ns")
+assert source.to_physical().to_list() == [123]
+""", check=True)

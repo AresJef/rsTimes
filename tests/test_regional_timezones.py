@@ -1,6 +1,7 @@
 """Regional wall boundaries and fixed-zone epoch conversion."""
 import pytest
 import pickle
+import re
 from datetime import datetime, timedelta, timezone, tzinfo
 from rstimes import Pydt, _native, Configs, parse_to_epoch, parse_str
 from rstimes._core.localization import _UTC_ALIASES, fixed_offset_to_iana, named_timezone
@@ -273,9 +274,14 @@ def test_scalar_offset_free_boundary_keeps_the_input_fold(method):
 
 @pytest.mark.parametrize("unit", ["d", "ns"])
 def test_scalar_diff_invalid_unit_lists_only_supported_units(unit):
-    with pytest.raises(ValueError, match="unit must be one of Y, Q, M, W, D, h, m, min, s, ms, us") as caught:
+    with pytest.raises(ValueError) as caught:
         Pydt(2024, 1, 15).diff(Pydt(2024, 1, 1), unit)
     assert type(caught.value) is ValueError
+    message = str(caught.value)
+    prefix = f"Pydt.diff(): unit={unit!r}:"
+    assert message.startswith(prefix)
+    units = set(re.findall(r"\b(?:[YyQqMWwDdhHmSs]|min|[munpfaµμ]s)\b", message[len(prefix):]))
+    assert units == {"Y", "Q", "M", "W", "D", "h", "m", "min", "s", "ms", "us"}
 
 
 @pytest.mark.parametrize("fold", [0, 1])

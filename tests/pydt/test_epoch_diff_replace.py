@@ -38,7 +38,8 @@ def test_timestamp_index_boundary(factory):
         with pytest.raises(TypeError, match="boolean values"):
             convert(value)
     for value in (2**200, Index(2**200), 253402300800):
-        with pytest.raises(OverflowError, match="years 1 through 9999" if value == 253402300800 else "ts=.*range"):
+        diagnostic = r"\b1\b.*\b9999\b" if value == 253402300800 else "ts=.*range"
+        with pytest.raises(OverflowError, match=diagnostic):
             convert(value)
     with pytest.raises(OverflowError) as caught:
         convert(Index(failure))
@@ -68,10 +69,10 @@ def test_fromseconds_prefers_index_and_projects_down():
 def test_diff_checks_options_before_parsing_and_offsets():
     events = []
 
-    class Seconds(int):
-        def __float__(self):
-            events.append("parse")
-            return 0.0
+    class Seconds:
+        def __index__(self):
+            events.append("index")
+            return 0
 
     class Invalid:
         def __bool__(self):
@@ -92,12 +93,28 @@ def test_diff_checks_options_before_parsing_and_offsets():
     right = Pydt(1970, 1, 1, tzinfo=Zone())
     events.clear()
     bad = Invalid()
-    for dtobj, unit, field in ((bad, bad, "unit"), (Seconds(0), "D", "absolute")):
-        with pytest.raises(TypeError, match=field) as caught:
-            left.diff(dtobj, unit, bad, "both")
-        assert type(caught.value) is TypeError
-        assert not getattr(caught.value, "__notes__", ())
+    with pytest.raises(TypeError, match="unit") as caught:
+        left.diff(bad, bad, bad, "both")
+    assert type(caught.value) is TypeError
+    assert not getattr(caught.value, "__notes__", ())
     assert events == []
+
+    seconds = Seconds()
+    naive = Pydt(1970, 1, 2)
+    assert naive.diff(seconds, "D", False, "both") == 2
+    assert events == ["index"]
+    events.clear()
+    for unit, absolute, inclusive, field in (
+        (bad, False, "both", "unit"),
+        ("D", bad, "both", "absolute"),
+        ("D", False, bad, "inclusive"),
+    ):
+        with pytest.raises(TypeError) as caught:
+            naive.diff(seconds, unit, absolute, inclusive)
+        assert type(caught.value) is TypeError
+        assert str(caught.value).startswith(f"Pydt.diff(): {field}=")
+        assert not getattr(caught.value, "__notes__", ())
+        assert events == []
     for unit, parameter in ((bad, "unit"), ("D", "inclusive")):
         with pytest.raises(TypeError) as caught:
             left.diff(right, unit, False, bad)

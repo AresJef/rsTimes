@@ -82,11 +82,11 @@ def test_expr_roles_and_aggregation():
     assert frame.filter(expr).height == 2
     assert frame.group_by("m").agg(expr)["d"].to_list() == [[True, True]]
     bad = pl.col("d").pldt.is_month(pl.col("m").cast(pl.Boolean))
-    with pytest.raises(pl.exceptions.PolarsError, match="integer"):
+    with pytest.raises(pl.exceptions.ComputeError, match="integer"):
         frame.lazy().select(bad).collect_schema()
     wrong = pl.col("d").pldt.is_year(pl.Series([1970]))
     assert frame.lazy().select(wrong).collect_schema()["d"] == pl.Boolean
-    with pytest.raises(pl.exceptions.PolarsError, match="length"):
+    with pytest.raises(pl.exceptions.ComputeError, match="length"):
         frame.select(wrong)
 
 
