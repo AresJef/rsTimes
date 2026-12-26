@@ -11,7 +11,7 @@ use rstimes_core::epoch::{decode_numpy_ticks, numpy_date_unit, scaled_ticks};
 use rstimes_core::error::CoreError;
 use serde::Deserialize;
 /// Public entry for failures in the boundary-difference operation.
-pub const ENTRY: &str = "Pldt.pldt.diff";
+pub const ENTRY: &str = "Series.pldt.diff";
 impl From<boundary_count::Error> for Failure {
     fn from(error: boundary_count::Error) -> Self {
         match error {
@@ -158,11 +158,8 @@ fn target_schema(
                 Ok(())
             }
         }
-        (
-            op::STORAGE_NATIVE,
-            DataType::String | DataType::Null | DataType::Float32 | DataType::Float64,
-        ) => Ok(()),
-        (op::STORAGE_NATIVE, dtype) if dtype.is_integer() => Ok(()),
+        (op::STORAGE_NATIVE, DataType::String | DataType::Null) => Ok(()),
+        (op::STORAGE_NATIVE, dtype) if super::input::is_supported_numeric(dtype) => Ok(()),
         _ => Err(Failure::new(
             Kind::Type,
             "targets require dates, text or numeric seconds; Boolean/duration/binary values are not dates",
@@ -183,7 +180,7 @@ fn numpy_failure(error: CoreError) -> Failure {
         CoreError::Overflow(_) | CoreError::Capacity(_) => Kind::Capacity,
         _ => Kind::Value,
     };
-    Failure::new(kind, super::input::numpy_epoch_error(error))
+    Failure::new(kind, error.to_string())
 }
 fn check_awareness(
     value: Option<(i128, bool)>,
@@ -243,7 +240,7 @@ fn visit_parsed_targets(
                             &mut rules,
                             prepared,
                         )
-                        .map_err(|e| Failure::new(Kind::Parse, e.to_string()))?;
+                        .map_err(super::text::parse_error)?;
                         let mut nanos = super::finish::fields_nanos(
                             parsed.completed.map(i64::from),
                             i64::from(parsed.fields.fraction.tail()),
@@ -260,7 +257,7 @@ fn visit_parsed_targets(
                 push(row, value)?;
             }
         }
-        DataType::Float32 | DataType::Float64 => {
+        dtype if super::input::is_supported_float(dtype) => {
             let source = source
                 .cast(&DataType::Float64)
                 .map_err(|e| Failure::new(Kind::Type, e.to_string()))?;
@@ -759,7 +756,10 @@ pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
             target_schema(target.dtype(), aware, &options).map_err(|e| e.polars(ENTRY))?;
         }
         _ => {
-            polars_bail!(InvalidOperation:"boundary diff input count does not match target preparation")
+            return Err(crate::wire::plan_error(
+                ENTRY,
+                "boundary diff input count does not match target preparation",
+            ));
         }
     }
     Ok(Field::new(fields[0].name().clone(), DataType::Int64))
@@ -924,6 +924,8 @@ mod tests {
         .unwrap_err();
         let message = error.to_string();
         assert!(message.contains("batch item 0"));
-        assert!(message.contains("OverflowError: NumPy datetime epoch overflow"));
+        assert!(message.starts_with("Expr.pldt.diff: "));
+        assert!(message.contains("NumPy datetime epoch overflow"));
+        assert!(!message.contains("OverflowError:"));
     }
 }

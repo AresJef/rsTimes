@@ -31,6 +31,7 @@ impl PythonFailure for Failure {
         });
         self.python(py, entry)
     }
+    #[cold]
     fn python_parameter(self, py: Python<'_>, entry: &str, parameter: Option<&str>) -> PyErr {
         let message = self.message.into_owned();
         let error = match self.kind {
@@ -39,13 +40,48 @@ impl PythonFailure for Failure {
             Kind::Capacity => crate::error_context::overflow(message),
             Kind::Runtime => crate::error_context::runtime(message),
             Kind::Parse => crate::error_context::domain(py, "ParseError", message),
-            Kind::Memory => pyo3::exceptions::PyMemoryError::new_err(message),
+            Kind::Memory => return pyo3::exceptions::PyMemoryError::new_err(message),
         };
         if let Some(row) = self.row {
             let location = format!("{}[{row}]", parameter.unwrap_or("data"));
+            if let Some(preview) = self.preview {
+                let group = parameter.unwrap_or("data");
+                let result = py.import("rstimes.errors").and_then(|module| {
+                    module.call_method1(
+                        "_argument_error",
+                        (
+                            error.value(py),
+                            entry,
+                            location,
+                            py.None(),
+                            true,
+                            preview,
+                            (group, row),
+                        ),
+                    )
+                });
+                return result.err().unwrap_or(error);
+            }
             crate::error_context::location(py, error, entry, &location)
         } else {
             crate::error_context::location(py, error, entry, parameter.unwrap_or("arguments"))
         }
     }
+}
+
+pub(super) fn column_buffer<T>(len: usize) -> PyResult<Vec<T>> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(len)
+        .map_err(|_| pyo3::exceptions::PyMemoryError::new_err("cannot allocate column buffer"))?;
+    Ok(values)
+}
+
+pub(super) fn reserve_item<T>(values: &mut Vec<T>) -> PyResult<()> {
+    if values.len() == values.capacity() {
+        values
+            .try_reserve_exact(values.capacity().max(16))
+            .map_err(|_| pyo3::exceptions::PyMemoryError::new_err("cannot grow column buffer"))?;
+    }
+    Ok(())
 }

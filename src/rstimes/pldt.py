@@ -11,7 +11,7 @@ import numpy as np
 
 from ._core.optional import require_pandas
 
-from ._pldt import pl
+from ._pldt import _construct_series, pl
 
 
 from ._native import _bool_option
@@ -20,11 +20,11 @@ from ._native import _pldt_restore_core
 from ._pldt.state import _class as _state_class, _shell as _state_shell, _mark_sorted as _state_mark_sorted
 from ._pldt.state import (register as _state_register, capture as _capture_state,
                           apply as _apply_state, recipe as _state_recipe, copy_value as _state_copy,
-                          reduce as _state_reduce)
+                          reduce as _state_reduce, _named_result)
 from ._core.polars_interop import plain_series as _plain_series, register as _register_polars_base
 from ._native import _pldt_check_numpy, _pldt_check_temporal
 from ._pldt.tz import prepare_timezone as _prepare_zone
-from .errors import _own_error, _raise_argument_context
+from .errors import _external_error, _preview, _own_error, _raise_argument_context
 from ._core.types import is_text, public_method_names
 
 from typing import Any, SupportsIndex, Self, cast
@@ -58,6 +58,7 @@ from ._pldt.input import (
     _combine_factory,
     _construct,
     _date_factory,
+    _encoded_name,
     _iso_factory,
     _name,
     _numeric_eager,
@@ -68,29 +69,32 @@ from ._pldt.output import _NUMPY_EXPORT_SUBNS, _OutputMethods, _PythonOutputMeth
 from ._pldt.period import _PeriodMethods
 from ._pldt.query import _QueryMethods
 from ._pldt.transform import _TransformMethods, _binary_eager
-from ._pldt.tz import _TimezoneMetadata, _as_unit, _timezone_policy, _tz_eager
+from ._pldt.tz import _TimezoneMetadata, _as_unit, _check_policy, _timezone_policy, _tz_eager
 
 
 def _restore_pldt(cls, marker, version, data, validity, unit, zone, name, sorted):
     """Validate the explicit core, without running subclass __new__ or __init__."""
-    _state_class(cls)
-    if type(marker) is not str or marker != 'rstimes.pldt':
-        raise _own_error(ValueError('unsupported state marker; only the current Pldt core is accepted'), 'state.marker', marker)
-    if type(version) is not int:
-        raise _own_error(TypeError('must be an exact integer'), 'state.version', version)
-    if version != 1:
-        raise _own_error(ValueError('unsupported core version; only version 1 is supported'), 'state.version', version)
-    for key, value in (('values', data), ('validity', validity)):
-        if type(value) is not bytes:
-            raise _own_error(TypeError('must be immutable bytes'), 'state.' + key, value)
-    if type(sorted) is not int:
-        raise _own_error(TypeError('must be an exact integer'), 'state.sorted', sorted)
-    if sorted not in (0, 1, 2):
-        raise _own_error(ValueError('must be zero, one or two'), 'state.sorted', sorted)
-    if not is_text(unit) or not is_text(name) or zone is not None and not is_text(zone):
-        raise _own_error(TypeError('unit/name must be strings and timezone a string or None'), 'state.metadata', None)
-    carrier, flag = _pldt_restore_core(data, validity, unit, zone, name, sorted, pl.Series)
-    return _state_shell(cls, _state_mark_sorted(carrier, flag))
+    try:
+        _state_class(cls)
+        if type(marker) is not str or marker != 'rstimes.pldt':
+            raise _own_error(ValueError('unsupported state marker; only the current Pldt core is accepted'), 'state.marker', marker)
+        if type(version) is not int:
+            raise _own_error(TypeError('must be an exact integer'), 'state.version', version)
+        if version != 1:
+            raise _own_error(ValueError('unsupported core version; only version 1 is supported'), 'state.version', version)
+        for key, value in (('values', data), ('validity', validity)):
+            if type(value) is not bytes:
+                raise _own_error(TypeError('must be immutable bytes'), 'state.' + key, value)
+        if type(sorted) is not int:
+            raise _own_error(TypeError('must be an exact integer'), 'state.sorted', sorted)
+        if sorted not in (0, 1, 2):
+            raise _own_error(ValueError('must be zero, one or two'), 'state.sorted', sorted)
+        if not is_text(unit) or not is_text(name) or zone is not None and not is_text(zone):
+            raise _own_error(TypeError('unit/name must be strings and timezone a string or None'), 'state.metadata', None)
+        carrier, flag = _pldt_restore_core(data, validity, unit, zone, name, sorted, pl.Series)
+        return _state_shell(cls, _state_mark_sorted(carrier, flag))
+    except Exception as error:
+        _raise_argument_context(error, "Pldt.__setstate__", "arguments", None)
 
 
 class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _PythonOutputMethods, _TimezoneMetadata, pl.Series):
@@ -108,6 +112,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
             dayfirst = None if dayfirst is None else _bool_option(dayfirst, "Pldt", "dayfirst")
             if cfg is not None and not issubclass(type(cfg), Configs):
                 raise _own_error(TypeError("must be a Configs instance or None"), "cfg", cfg)
+            _check_policy(ambiguous, nonexistent)
             target = _prepare_zone(tz)
             policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
             carrier = _construct(data, unit=unit, name=name, copy=copy, default=default,
@@ -134,7 +139,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
     def parse(cls, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
         """Construct a date column through the same shared native input rules."""
         try:
-            return cls(data, unit=unit, name=name, copy=copy, tz=tz, default=default,
+            return _construct_series(cls, data, unit=unit, name=name, copy=copy, tz=tz, default=default,
                        yearfirst=yearfirst, dayfirst=dayfirst, isoformat=isoformat,
                        strict=strict, cfg=cfg, ambiguous=ambiguous, nonexistent=nonexistent)
 
@@ -270,8 +275,15 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
     def copy(self, name: str | None=None, deep: _Boolean=False) -> Self:
         """Copy dates and subclass attributes without rerunning subclass initialization."""
         try:
-            return _state_copy(self, _bool_option(deep, 'Pldt.copy', 'deep'),  # pyright: ignore[reportReturnType] -- TY027; see tests/typing/pyright_exceptions.json.
-                               name=_name(name), honor_copy=True)
+            if name is None:
+                return _state_copy(self, _bool_option(deep, 'Pldt.copy', 'deep'),  # pyright: ignore[reportReturnType] -- TY027; see tests/typing/pyright_exceptions.json.
+                                   honor_copy=True)
+            deep = _bool_option(deep, 'Pldt.copy', 'deep')
+            name = cast(str, _name(name))
+            result = _state_copy(self, deep, honor_copy=True)
+            if isinstance(result, pl.Series):
+                name = _encoded_name(name)
+            return cast(Self, _named_result(self, result, name))
         except Exception as error:
             _raise_argument_context(error, 'Pldt.copy', 'arguments', None)
 
@@ -285,7 +297,10 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
 
     def __setstate__(self, state: object) -> None:
         """Restore subclass attributes without replacing the validated date core."""
-        _apply_state(self, state)
+        try:
+            _apply_state(self, state)
+        except Exception as error:
+            _raise_argument_context(error, "Pldt.__setstate__", "state", state)
 
     def __reduce__(self) -> str | tuple[object, ...]:
         """Return the versioned native core and separate subclass state recipe."""
@@ -297,85 +312,113 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
 
     def to_numpy(self, *, writable: _Boolean=False, allow_copy: _Boolean=True, allow_nat_collision: _Boolean=False) -> np.ndarray:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY030; see tests/typing/pyright_exceptions.json.
         """Use Polars' NumPy export, rejecting valid ticks that collide with NaT."""
-        allow = _bool_option(allow_nat_collision, "Pldt.to_numpy", "allow_nat_collision")
-        source = _plain_series(self)
-        return _numpy_export(source, writable, allow_copy, allow)
+        try:
+            allow = _bool_option(allow_nat_collision, "Pldt.to_numpy", "allow_nat_collision")
+            source = _plain_series(self)
+            return _numpy_export(source, writable, allow_copy, allow)
+        except Exception as error:
+            _raise_argument_context(error, "Pldt.to_numpy", "arguments", None)
 
     def to_pandas(self, *, use_pyarrow_extension_array: _Boolean=False, allow_nat_collision: _Boolean=False, **kwargs: Any) -> object:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY032; see tests/typing/pyright_exceptions.json.
         """Use Polars' pandas export and verify that values and validity round-trip."""
-        allow = _bool_option(allow_nat_collision, "Pldt.to_pandas", "allow_nat_collision")
-        source = _plain_series(self)
-        require_pandas("Pldt.to_pandas")
-        # Polars calls to_arrow before creating the pandas Series. Keep the
-        # original receiver on the ordinary path, including subclass hooks.
-        carrier = _arrow_input(source)
-        receiver = self if carrier is source else carrier
-        result = pl.Series.to_pandas(receiver, use_pyarrow_extension_array=use_pyarrow_extension_array, **kwargs)  # pyright: ignore[reportArgumentType] -- TY033; see tests/typing/pyright_exceptions.json.
-        if carrier is not source and type(result.name) is str and result.name == "":
-            result.name = source.name
-        # This is the actual returned representation, including user callbacks;
-        # selecting an Arrow keyword alone is not evidence of preserved validity.
-        target = pl.from_pandas(result)
-        _pldt_check_temporal(carrier, _arrow_input(target), allow)
-        return result
+        try:
+            allow = _bool_option(allow_nat_collision, "Pldt.to_pandas", "allow_nat_collision")
+            source = _plain_series(self)
+            require_pandas("Pldt.to_pandas")
+            # Polars calls to_arrow before creating the pandas Series. Keep the
+            # original receiver on the ordinary path, including subclass hooks.
+            carrier = _arrow_input(source)
+            receiver = self if carrier is source else carrier
+            result = pl.Series.to_pandas(receiver, use_pyarrow_extension_array=use_pyarrow_extension_array, **kwargs)  # pyright: ignore[reportArgumentType] -- TY033; see tests/typing/pyright_exceptions.json.
+            if carrier is not source and type(result.name) is str and result.name == "":
+                result.name = source.name
+            # This is the actual returned representation, including user callbacks;
+            # selecting an Arrow keyword alone is not evidence of preserved validity.
+            target = pl.from_pandas(result)
+            _pldt_check_temporal(carrier, _arrow_input(target), allow)
+            return result
+        except Exception as error:
+            _raise_argument_context(error, "Pldt.to_pandas", "arguments", None)
 
     def __array__(self, dtype: Any=None, copy: bool | None=None) -> np.ndarray:
         """Convert to a NumPy array while preserving values, precision, and validity."""
-        # Preserve Polars' dtype/copy protocol, but bind the real exporter once:
-        # a neutral attribute wrapper does not transfer ownership of this exit.
-        if dtype is None and not self.has_nulls() and self.dtype == pl.String:
-            dtype = np.dtype("U")
-        if copy is None:
-            writable, allow_copy = False, True
-        elif copy is True:
-            writable, allow_copy = True, True
-        elif copy is False:
-            writable, allow_copy = False, False
-        else:
-            raise TypeError(f"invalid input for `copy`: {copy!r}")
-        exporter = self.to_numpy
-        base_exporter = (type(exporter) is MethodType and exporter.__self__ is self
-                         and exporter.__func__ is _BASE_NUMPY_EXPORT)
-        protected = dtype is not None and base_exporter
-        source = _plain_series(self) if base_exporter else None
-        result = (_numpy_export(cast(pl.Series, source), writable, allow_copy, False)
-                  if base_exporter else exporter(writable=writable, allow_copy=allow_copy))
-        converted = False
-        if dtype is not None and dtype != result.dtype:
-            if copy is False:
-                raise RuntimeError(f"copy not allowed: cast from {result.dtype} to {dtype} prohibited")
-            result = result.__array__(dtype)
-            converted = True
-        # A genuine business override owns its returned representation. Do not
-        # invoke its descriptor again or impose this base exit on that protocol.
-        if not protected:
+        try:
+            # Preserve Polars' dtype/copy protocol, but bind the real exporter once:
+            # a neutral attribute wrapper does not transfer ownership of this exit.
+            try:
+                if dtype is None and not self.has_nulls() and self.dtype == pl.String:
+                    dtype = np.dtype("U")
+            except Exception as error:
+                raise _external_error(error)
+            if copy is None:
+                writable, allow_copy = False, True
+            elif copy is True:
+                writable, allow_copy = True, True
+            elif copy is False:
+                writable, allow_copy = False, False
+            else:
+                raise _own_error(TypeError("invalid input for copy"), "copy", copy)
+            try:
+                exporter = self.to_numpy
+            except Exception as error:
+                raise _external_error(error)
+            base_exporter = (type(exporter) is MethodType and exporter.__self__ is self
+                             and exporter.__func__ is _BASE_NUMPY_EXPORT)
+            protected = dtype is not None and base_exporter
+            source = _plain_series(self) if base_exporter else None
+            if base_exporter:
+                result = _numpy_export(cast(pl.Series, source), writable, allow_copy, False)
+            else:
+                try:
+                    result = exporter(writable=writable, allow_copy=allow_copy)
+                except Exception as error:
+                    raise _external_error(error)
+            converted = False
+            try:
+                source_dtype = result.dtype if dtype is not None else None
+                needs_cast = dtype is not None and bool(dtype != source_dtype)
+            except Exception as error:
+                raise _external_error(error)
+            if needs_cast:
+                if copy is False:
+                    raise _own_error(RuntimeError(f"copy not allowed: cast from {_preview(source_dtype)} to {_preview(dtype)} prohibited"))
+                try:
+                    result = result.__array__(dtype)
+                except Exception as error:
+                    raise _external_error(error)
+                converted = True
+            # A genuine business override owns its returned representation. Do not
+            # invoke its descriptor again or impose this base exit on that protocol.
+            if not protected:
+                return result
+            # The actual base exporter already checked NaT collisions. Without a
+            # date dtype change its native representation needs no second scan.
+            if not converted and result.dtype.kind == "M":
+                return result
+            # The original protected flag proves the already-captured owner exists.
+            source = _arrow_input(cast(pl.Series, source))
+            if result.dtype.kind == "M":
+                unit, multiplier = np.datetime_data(result.dtype)
+                code = _NUMPY_DATE_CODES.get(unit, _NUMPY_EXPORT_SUBNS.get(unit))
+                if code is None:
+                    raise _own_error(ValueError("NumPy output needs a concrete date unit"))
+                _pldt_check_numpy(source, _plain_series(result.view(np.int64)), (code, multiplier))
+            elif result.dtype.kind == "f" and result.dtype.type not in _NUMPY_FLOAT_TYPES:
+                if np.finfo(result.dtype).nmant < 63:
+                    _pldt_check_numpy(source, _plain_series(result.astype(np.float64)), None)
+                elif source.has_nulls() or not np.array_equal(result, source.to_physical().to_numpy()):
+                    raise _own_error(ValueError("requested NumPy dtype cannot preserve the date tick or missing positions"))
+            elif result.dtype.kind in "iuf":
+                _pldt_check_numpy(source, _plain_series(result), None)
+            else:
+                # Explicit object/text requests still must round-trip each value
+                # and missing position. No implicit fallback or replacement dtype.
+                original = cast(pl.Datetime, source.dtype).time_unit
+                restored = np.asarray(result, dtype=f"datetime64[{original}]")
+                _pldt_check_numpy(source, _plain_series(restored.view(np.int64)), (_NUMPY_DATE_CODES[original], 1))
             return result
-        # The actual base exporter already checked NaT collisions. Without a
-        # date dtype change its native representation needs no second scan.
-        if not converted and result.dtype.kind == "M":
-            return result
-        # The original protected flag proves the already-captured owner exists.
-        source = _arrow_input(cast(pl.Series, source))
-        if result.dtype.kind == "M":
-            unit, multiplier = np.datetime_data(result.dtype)
-            code = _NUMPY_DATE_CODES.get(unit, _NUMPY_EXPORT_SUBNS.get(unit))
-            if code is None:
-                raise ValueError("Pldt.__array__: NumPy output needs a concrete date unit")
-            _pldt_check_numpy(source, _plain_series(result.view(np.int64)), (code, multiplier))
-        elif result.dtype.kind == "f" and result.dtype.type not in _NUMPY_FLOAT_TYPES:
-            if np.finfo(result.dtype).nmant < 63:
-                _pldt_check_numpy(source, _plain_series(result.astype(np.float64)), None)
-            elif source.has_nulls() or not np.array_equal(result, source.to_physical().to_numpy()):
-                raise ValueError("Pldt.__array__: requested NumPy dtype cannot preserve the date tick or missing positions")
-        elif result.dtype.kind in "iuf":
-            _pldt_check_numpy(source, _plain_series(result), None)
-        else:
-            # Explicit object/text requests still must round-trip each value
-            # and missing position. No implicit fallback or replacement dtype.
-            original = cast(pl.Datetime, source.dtype).time_unit
-            restored = np.asarray(result, dtype=f"datetime64[{original}]")
-            _pldt_check_numpy(source, _plain_series(restored.view(np.int64)), (_NUMPY_DATE_CODES[original], 1))
-        return result
+        except Exception as error:
+            _raise_argument_context(error, "Pldt.__array__", "arguments", None)
 
     def __array_ufunc__(self, ufunc: Any, method: Any, *inputs: Any, **kwargs: Any) -> Any:
         """Route NumPy add and subtract ufuncs with temporal operands through Pldt arithmetic."""

@@ -11,6 +11,8 @@ from typing import Literal, SupportsFloat, SupportsIndex, TypeAlias, TypeVar
 from ..delta import Delta
 from .. import _native
 from .._core.types import validate_unit
+from .._core.protocol import definition
+from ..errors import _external_error
 from typing import TYPE_CHECKING, cast, overload
 
 if TYPE_CHECKING:
@@ -81,6 +83,30 @@ class _Bindings:
 
 _bindings = _Bindings()
 _PLUGIN_PATH = Path(_native.__file__)
+
+
+def _entry(owner, method: str) -> str:
+    if isinstance(owner, _bindings.expr):
+        return "Expr.pldt." + method
+    if isinstance(owner, _bindings.series):
+        return "Series.pldt." + method
+    return "Pldt." + method
+
+
+def _construct_series(cls: type[_SeriesT], data, **kwargs) -> _SeriesT:
+    """Preserve library ownership only for the inherited construction protocol."""
+    public = _bindings.public
+    custom = cls is not public and (
+        definition(cls, "__new__") is not definition(public, "__new__")
+        or definition(cls, "__init__") is not definition(public, "__init__")
+        or definition(type(cls), "__call__") is not definition(type(public), "__call__")
+    )
+    try:
+        return cls(data, **kwargs)
+    except Exception as error:
+        if custom:
+            raise _external_error(error)
+        raise
 
 
 _UNITS: tuple[_Unit, ...] = ("ms", "us", "ns")

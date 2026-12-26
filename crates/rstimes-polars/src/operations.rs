@@ -60,7 +60,7 @@ pub fn values(source: &Series, scalar: bool, role: Role) -> Result<Column<Option
     let mut output = if scalar {
         Column::Scalar(None)
     } else {
-        Column::Values(Vec::with_capacity(source.len()))
+        Column::Values(super::finish::reserved(source.len())?)
     };
     let mut push = |value| match &mut output {
         Column::Scalar(slot) => *slot = value,
@@ -183,11 +183,15 @@ fn schema(source: &Field, options: &Options) -> PolarsResult<Field> {
             (TimeUnit::Milliseconds, None)
         }
         _ => {
-            polars_bail!(InvalidOperation:"{} requires Datetime input; use parse/fromdate first for field replacement",options.entry)
+            return Err(crate::wire::plan_error(
+                &options.entry,
+                "requires Datetime input; use parse/fromdate first for field replacement",
+            ));
         }
     };
     let output = if options.replace_zone {
-        TimeZone::opt_try_new(options.target.as_ref().map(|value| value.key.as_str()))?
+        TimeZone::opt_try_new(options.target.as_ref().map(|value| value.key.as_str()))
+            .map_err(|error| crate::wire::plan_error(&options.entry, error))?
     } else {
         zone
     };
@@ -205,21 +209,42 @@ fn validate_layout<'a>(
     dtype: impl Fn(usize) -> &'a DataType,
 ) -> PolarsResult<(&'static [Role], usize)> {
     use rstimes_core::zone::policies::Ambiguous;
+    crate::wire::plan_ensure!(
+        &options.entry,
+        !options.kind.starts_with("is_"),
+        "query operations cannot be used as transforms"
+    );
     let roles = roles(&options.kind).map_err(|e| e.polars(&options.entry))?;
-    polars_ensure!(options.version == crate::wire::VERSION && options.scalars.len() == roles.len()
-        && options.layout.as_ref().is_none_or(|layout| layout.slots.len() == roles.len()),
-        InvalidOperation:"invalid native transform preparation");
+    crate::wire::plan_ensure!(
+        &options.entry,
+        options.version == crate::wire::VERSION
+            && options.scalars.len() == roles.len()
+            && options
+                .layout
+                .as_ref()
+                .is_none_or(|layout| layout.slots.len() == roles.len()),
+        "invalid native transform preparation"
+    );
     let mut cursor = 1;
     for (index, &role) in roles.iter().enumerate() {
         if let Some(value) = options.fixed(index) {
-            polars_ensure!(options.scalars[index], InvalidOperation:"static transform field must be scalar");
+            crate::wire::plan_ensure!(
+                &options.entry,
+                options.scalars[index],
+                "static transform field must be scalar"
+            );
             validate_value(role, value).map_err(|error| error.polars(&options.entry))?;
         } else {
-            polars_ensure!(cursor < count, InvalidOperation:"missing transform input");
+            crate::wire::plan_ensure!(&options.entry, cursor < count, "missing transform input");
             let field = dtype(cursor);
-            polars_ensure!(field.is_integer() || (role.optional && field == &DataType::Null)
-                || (role.selector != Selector::Numeric && field == &DataType::String),
-                InvalidOperation:"{}: invalid field dtype for {}",options.entry,role.parameter);
+            crate::wire::plan_ensure!(
+                &options.entry,
+                field.is_integer()
+                    || (role.optional && field == &DataType::Null)
+                    || (role.selector != Selector::Numeric && field == &DataType::String),
+                "invalid field dtype for {}",
+                role.parameter
+            );
             cursor += 1;
         }
     }
@@ -227,21 +252,41 @@ fn validate_layout<'a>(
         .layout
         .as_ref()
         .map_or(count == cursor + 1, |layout| layout.mask);
-    polars_ensure!(count == cursor + usize::from(mask) && (!options.mask_scalar || mask),
-        InvalidOperation:"invalid transform inputs");
+    crate::wire::plan_ensure!(
+        &options.entry,
+        count == cursor + usize::from(mask) && (!options.mask_scalar || mask),
+        "invalid transform inputs"
+    );
     if let Some(policy) = &options.policy {
-        polars_ensure!(policy.mask.iter().all(|&choice| choice <= 1)
-            && (policy.mask.is_empty() || matches!(policy.ambiguous, Ambiguous::Mask)),
-            InvalidOperation:"invalid concrete ambiguous mask");
+        crate::wire::plan_ensure!(
+            &options.entry,
+            policy.mask.iter().all(|&choice| choice <= 1)
+                && (policy.mask.is_empty() || matches!(policy.ambiguous, Ambiguous::Mask)),
+            "invalid concrete ambiguous mask"
+        );
     }
     if mask {
-        polars_ensure!(options.policy.as_ref().is_some_and(|policy|
-            matches!(policy.ambiguous, Ambiguous::Mask) && policy.mask.is_empty()),
-            InvalidOperation:"unexpected ambiguous mask");
-        polars_ensure!(dtype(cursor) == &DataType::Boolean,InvalidOperation:"ambiguous Expr requires Boolean dtype");
+        crate::wire::plan_ensure!(
+            &options.entry,
+            options
+                .policy
+                .as_ref()
+                .is_some_and(
+                    |policy| matches!(policy.ambiguous, Ambiguous::Mask) && policy.mask.is_empty()
+                ),
+            "unexpected ambiguous mask"
+        );
+        crate::wire::plan_ensure!(
+            &options.entry,
+            dtype(cursor) == &DataType::Boolean,
+            "ambiguous Expr requires Boolean dtype"
+        );
     }
-    polars_ensure!(options.kind != "replace" || options.policy.is_some(),
-        InvalidOperation: "replace transform requires timezone policy");
+    crate::wire::plan_ensure!(
+        &options.entry,
+        options.kind != "replace" || options.policy.is_some(),
+        "replace transform requires timezone policy"
+    );
     Ok((roles, cursor))
 }
 
@@ -397,17 +442,14 @@ pub fn transform<C: Borrow<Column<Option<i64>>>>(
         } else {
             let mut first_output_error = None;
             super::input::visit_nanos(source, |row, instant| {
-                let Some((value, _)) = transform_row(row, instant)? else {
-                    output_ticks.append_null();
-                    return Ok(());
-                };
-                match crate::precision::unit_tick(value, unit, false) {
-                    Ok(tick) => output_ticks.append_value(tick),
-                    Err(error) => {
-                        if first_output_error.is_none() {
-                            first_output_error = Some((row, error));
-                        }
-                        output_ticks.append_null();
+                let transformed = transform_row(row, instant)?;
+                if first_output_error.is_none() {
+                    match transformed {
+                        None => output_ticks.append_null(),
+                        Some((value, _)) => match crate::precision::unit_tick(value, unit, false) {
+                            Ok(tick) => output_ticks.append_value(tick),
+                            Err(error) => first_output_error = Some((row, error)),
+                        },
                     }
                 }
                 Ok(())
@@ -452,15 +494,15 @@ pub fn pldt_transform(inputs: &[Series], mut kwargs: Options) -> PolarsResult<Se
         .take()
         .map(Zone::from_data)
         .transpose()
-        .map_err(|message| polars_err!(ComputeError:"{}: {}",kwargs.entry,message))?;
+        .map_err(|message| crate::wire::plan_error(&kwargs.entry, message))?;
     let policy = if let Some(mask) = inputs.get(end) {
         Some(
             kwargs
                 .policy
                 .as_ref()
-                .ok_or_else(|| polars_err!(InvalidOperation:"unexpected ambiguous mask"))?
+                .ok_or_else(|| crate::wire::plan_error(&kwargs.entry, "unexpected ambiguous mask"))?
                 .with_expression_mask(mask, kwargs.mask_scalar)
-                .map_err(|e| polars_err!(ComputeError:"{}: {}",kwargs.entry,e))?,
+                .map_err(|e| crate::wire::plan_error(&kwargs.entry, e))?,
         )
     } else {
         kwargs.policy.take()
@@ -553,8 +595,8 @@ mod tests {
                 match expected {
                     Some(message) => {
                         let error = result.unwrap_err();
-                        assert!(matches!(error, PolarsError::InvalidOperation(_)));
-                        assert_eq!(error.to_string(), message);
+                        assert!(matches!(error, PolarsError::ComputeError(_)));
+                        assert_eq!(error.to_string(), format!("Expr.pldt.replace: {message}"));
                     }
                     None => result.unwrap(),
                 }

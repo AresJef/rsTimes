@@ -3,7 +3,7 @@ use super::finish::PythonFailure;
 use crate::epoch::{Options as ReadOptions, Unit};
 use polars::prelude::*;
 use pyo3::prelude::*;
-use pyo3::types::{PyByteArray, PyBytes};
+use pyo3::types::PyBytes;
 use pyo3_polars::PySeries;
 use rstimes_polars::difference::*;
 type Epoch = Option<(i128, bool)>;
@@ -18,13 +18,8 @@ fn run_eager(
 }
 
 fn object_is_scalar(value: &Bound<'_, PyAny>, column: bool) -> PyResult<bool> {
-    let scalar = crate::date_input::InputRole::DateTarget.scalar(value, column)?;
-    if value.is_instance_of::<PyBytes>() || value.is_instance_of::<PyByteArray>() {
-        return Err(crate::error_context::type_error(
-            "byte strings are not date targets",
-        ));
-    }
-    Ok(scalar)
+    crate::date_input::reject_binary_buffer(value)?;
+    crate::date_input::InputRole::DateTarget.scalar(value, column)
 }
 
 fn read_object(item: &Bound<'_, PyAny>) -> PyResult<Epoch> {
@@ -119,7 +114,7 @@ fn _pldt_diff_objects_eager(
                 crate::error_context::argument(py, error, ENTRY, "dtobj", value)
             })?)
         } else {
-            let mut epochs = Vec::new();
+            let mut epochs = super::finish::column_buffer(source.len())?;
             read_object_column(value, Some(source.len()), |value| epochs.push(value))?;
             values = epochs;
             EpochTargets::Slice(&values)

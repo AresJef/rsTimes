@@ -22,10 +22,12 @@ impl SeriesStream {
         &self,
         _requested_schema: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Py<PyCapsule>> {
-        self.0
-            .lock()
-            .map_err(|_| crate::error_context::runtime("Series export lock poisoned"))?
-            .take()
+        let capsule = match self.0.lock() {
+            Ok(mut guard) => Ok(guard.take()),
+            Err(_) => Err(()),
+        };
+        capsule
+            .map_err(|()| crate::error_context::runtime("Series export lock poisoned"))?
             .ok_or_else(|| crate::error_context::runtime("Series export was already consumed"))
     }
 }
@@ -42,7 +44,12 @@ unsafe extern "C" fn release_capsule(capsule: *mut ffi::PyObject) {
         // Arrow C Stream move protocol clears the producer's release member
         // when the consumer moves the contents. Dropping the Box releases an
         // unconsumed stream and only frees the shell of a moved stream.
-        drop(unsafe { Box::from_raw(stream) });
+        let owner = unsafe { Box::from_raw(stream) };
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(owner)))
+        {
+            // Even a panicking payload destructor must not unwind across CPython.
+            std::mem::forget(payload);
+        }
     }
 }
 
@@ -77,7 +84,7 @@ static PUBLIC_WRAP: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(super) fn series_type(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
     let base = crate::python_cache::get_or_prepare(&SERIES_TYPE, py, || {
         Ok::<_, PyErr>(
-            py.import("polars")?
+            py.import("polars.series.series")?
                 .getattr("Series")?
                 .cast_into::<PyType>()?
                 .unbind(),
@@ -178,6 +185,26 @@ mod tests {
         fn drop(&mut self) {
             self.0.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    #[test]
+    fn capsule_destructor_releases_an_unconsumed_stream_once() -> PyResult<()> {
+        Python::initialize();
+        Python::attach(|py| {
+            let count = Arc::new(AtomicUsize::new(0));
+            let probe = DropProbe(count.clone());
+            let iterator = std::iter::from_fn(move || {
+                let _ = &probe;
+                None
+            });
+            let field = DataType::Int64.to_arrow_field("x".into(), CompatLevel::newest());
+            let stream = export_iterator(Box::new(iterator), field);
+            let capsule = stream_capsule(py, stream)?;
+            assert_eq!(count.load(Ordering::Relaxed), 0);
+            drop(capsule);
+            assert_eq!(count.load(Ordering::Relaxed), 1);
+            Ok(())
+        })
     }
 
     #[test]

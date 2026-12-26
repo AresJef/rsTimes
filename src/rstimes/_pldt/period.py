@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import _entry
+
 from .._core import opcodes as _op
 from polars.plugins import register_plugin_function
 from typing import TYPE_CHECKING, Literal, SupportsIndex, overload
@@ -49,7 +51,7 @@ def _period_operation(owner, kind, token, value, mode, query, method):
     """Prepare a static period/grid once and enter its shared native loop."""
     pandas = _pandas_types()
     pd = pandas.module
-    entry = "Pldt." + method
+    entry = _entry(owner, method)
     try:
         if kind in ("boundary", "snap") and not is_text(token):
             raise _own_error(TypeError("requires a period string or a supported saved name"), "unit", token)

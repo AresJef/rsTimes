@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import _entry
+
 import numpy as np
 from .._core import opcodes as _op
 from collections.abc import Mapping
@@ -13,7 +15,7 @@ from .state import _arrow_result, _date_input
 from .._core.types import is_text
 from .._native import (
     _DIFF_UNITS, _DIFF_INCLUSIVE,
-    _bool_option, _pldt_diff, _pldt_diff_numpy, _pldt_diff_objects,
+    _pldt_diff, _pldt_diff_numpy, _pldt_diff_objects,
     _pldt_diff_objects_eager, _pldt_query_eager, _pldt_query_clock,
 )
 from ..errors import _own_error, _raise_argument_context
@@ -29,7 +31,7 @@ def _diff_target(value, expression: bool) -> tuple[object, bool, int, tuple[int,
     """Classify targets, snapshotting native ticks with their dtype metadata."""
     pandas = _pandas_types()
     source_type = type(value)
-    if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame) + pandas.table):
+    if issubclass(source_type, (bytes, bytearray, memoryview, Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame) + pandas.table):
         raise _own_error(TypeError("requires a scalar or a one-dimensional target collection"), "dtobj", value)
     column = issubclass(source_type, pandas.column)
     if column and getattr(value.dtype, "kind", None) == "M":
@@ -68,9 +70,12 @@ def _diff_target(value, expression: bool) -> tuple[object, bool, int, tuple[int,
 
 def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
     """Count boundaries directly; targets never become an intermediate Pldt."""
-    entry = "Pldt.pldt.diff"
+    entry = "Expr.pldt.diff" if isinstance(owner, _bindings.expr) else "Series.pldt.diff"
     try:
-        absolute = _bool_option(absolute, entry, "absolute")
+        if type(absolute) is np.bool_:
+            absolute = bool(absolute)
+        elif type(absolute) is not bool:
+            raise _own_error(TypeError("must be a boolean"), "absolute", absolute)
         for name, value in (("unit", unit), ("inclusive", inclusive)):
             if not is_text(value):
                 raise _own_error(TypeError("must be a string"), name, value)
@@ -124,7 +129,7 @@ def _boundary_difference(owner, dtobj, unit, absolute, inclusive):
 
 def _query_operation(owner, code, method, value=_NO_QUERY_TARGET, names=0, parameter=None):
     """Prepare a scalar/strict positional query, emitting only its result."""
-    entry = "Pldt." + method
+    entry = _entry(owner, method)
     try:
         expression = isinstance(owner, _bindings.expr)
         actual = owner._series if isinstance(owner, _bindings.series) else owner

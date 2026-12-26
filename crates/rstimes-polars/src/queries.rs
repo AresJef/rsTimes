@@ -562,9 +562,18 @@ fn evaluate<T: std::borrow::Borrow<Column<Option<i64>>>>(
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], options: Options) -> PolarsResult<Field> {
-    polars_ensure!(fields.len()==1+usize::from(targeted(options.code)),InvalidOperation:"invalid query input count");
+    crate::wire::plan_ensure!(
+        &options.entry,
+        fields.len() == 1 + usize::from(targeted(options.code)),
+        "invalid query input count"
+    );
     if targeted(options.code) {
-        polars_ensure!(fields[1].dtype().is_integer()||(target_names(options.code)!=0&&fields[1].dtype()==&DataType::String),InvalidOperation:"query targets require integers or supported names without missing values");
+        crate::wire::plan_ensure!(
+            &options.entry,
+            fields[1].dtype().is_integer()
+                || (target_names(options.code) != 0 && fields[1].dtype() == &DataType::String),
+            "query targets require integers or supported names without missing values"
+        );
     }
     meta(&fields[0], &options).map_err(|e| e.polars(&options.entry))
 }
