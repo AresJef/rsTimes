@@ -45,17 +45,6 @@ pub(crate) fn read(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult
             "a duration is not a date target",
         ));
     }
-    if crate::date_input::has_index(value) {
-        let nanos = crate::numeric::index_i128(value)?
-            .checked_mul(1_000_000_000)
-            .ok_or_else(|| {
-                crate::error_context::overflow("numeric seconds exceed the native range")
-            })?;
-        return Ok(Some(Date {
-            nanos,
-            aware: false,
-        }));
-    }
     if let Some(number) = crate::numeric::try_float_value(value)? {
         if number.is_nan() {
             return Ok(None);
@@ -66,6 +55,17 @@ pub(crate) fn read(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult
                 aware: false,
             })
         });
+    }
+    if crate::date_input::has_index(value) {
+        let nanos = crate::numeric::index_i128(value)?
+            .checked_mul(1_000_000_000)
+            .ok_or_else(|| {
+                crate::error_context::overflow("numeric seconds exceed the native range")
+            })?;
+        return Ok(Some(Date {
+            nanos,
+            aware: false,
+        }));
     }
     let p = crate::epoch::read(value, opts)?;
     Ok(Some(Date {

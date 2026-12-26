@@ -1,6 +1,6 @@
 //! Shared numeric epoch protocols; each public boundary chooses its date roles.
 use pyo3::prelude::*;
-use pyo3::types::{PyByteArray, PyBytes, PyDelta, PyDeltaAccess, PyString};
+use pyo3::types::{PyDelta, PyDeltaAccess, PyString};
 
 /// Input quantity, independent of a date column's final storage unit.
 #[derive(Clone, Copy)]
@@ -55,46 +55,24 @@ pub(crate) fn missing(value: &Bound<'_, PyAny>) -> PyResult<bool> {
 pub(crate) fn scalar(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     crate::date_input::InputRole::NumericEpoch.scalar(value, false)
 }
-/// Read the existing index/number-float protocol once; do not parse text numbers.
+/// Preserve missing values and read only supported scalars or integer indices.
 pub(crate) fn read(value: &Bound<'_, PyAny>, quantity: Quantity) -> PyResult<Option<i128>> {
     if missing(value)? {
         return Ok(None);
     }
-    if crate::numeric::is_bool(value) {
-        return Err(crate::error_context::type_error(
-            "boolean values are not numeric dates",
-        ));
-    }
-    if matches!(quantity, Quantity::Microseconds) {
-        if crate::numeric::try_float_value(value)?.is_some_and(f64::is_nan) {
-            return Ok(None);
+    match crate::numeric::scalar_number(value).map_err(crate::error_context::param_error)? {
+        crate::numeric::MixedNumber::Float(number) => float_number(number, quantity).map_err(error),
+        crate::numeric::MixedNumber::Int(number) => {
+            let scale = match quantity {
+                Quantity::Microseconds => 1000,
+                Quantity::Seconds => 1_000_000_000,
+            };
+            number
+                .checked_mul(scale)
+                .map(Some)
+                .ok_or_else(|| crate::error_context::overflow("numeric epoch exceeds native range"))
         }
-        return crate::numeric::index_i128(value)?
-            .checked_mul(1000)
-            .map(Some)
-            .ok_or_else(|| crate::error_context::overflow("microseconds exceed native range"));
     }
-    // SAFETY: the live bound object is inspected without executing its index.
-    if crate::date_input::has_index(value) {
-        return crate::numeric::index_i128(value)?
-            .checked_mul(1_000_000_000)
-            .map(Some)
-            .ok_or_else(|| crate::error_context::overflow("seconds exceed native range"));
-    }
-    if value.is_instance_of::<PyString>()
-        || value.is_instance_of::<PyBytes>()
-        || value.is_instance_of::<PyByteArray>()
-    {
-        return Err(crate::error_context::type_error(
-            "seconds must be numeric, not text or byte strings",
-        ));
-    }
-    let number = unsafe {
-        Bound::from_owned_ptr_or_err(value.py(), pyo3::ffi::PyNumber_Float(value.as_ptr()))
-    }
-    .map_err(crate::error_context::external)?
-    .extract::<f64>()?;
-    float_number(number, quantity).map_err(error)
 }
 
 /// Read normalized native timedelta fields with enough width for the full domain.
