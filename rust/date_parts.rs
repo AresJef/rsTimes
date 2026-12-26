@@ -5,6 +5,7 @@ use crate::parser::fields::{Lenient, Nano};
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{PyString, PyTime, PyTimeAccess};
+use std::collections::HashMap;
 const NS_DAY: i128 = 86_400_000_000_000;
 #[derive(Clone, Copy)]
 pub(crate) struct Piece {
@@ -15,7 +16,7 @@ pub(crate) struct Piece {
 pub(crate) struct Reader<'a, 'py> {
     clock: bool,
     pub(crate) zones: Vec<Zone>,
-    resolved: Vec<(Py<PyAny>, usize)>,
+    resolved: HashMap<usize, (Py<PyAny>, usize)>,
     resolver: &'a Bound<'py, PyAny>,
 }
 impl<'a, 'py> Reader<'a, 'py> {
@@ -23,7 +24,7 @@ impl<'a, 'py> Reader<'a, 'py> {
         Self {
             clock,
             zones: vec![Zone::Naive],
-            resolved: Vec::new(),
+            resolved: HashMap::new(),
             resolver,
         }
     }
@@ -32,11 +33,9 @@ impl<'a, 'py> Reader<'a, 'py> {
         if raw.is_none() {
             return Ok(0);
         }
-        if let Some((_, id)) = self
-            .resolved
-            .iter()
-            .find(|(source, _)| source.bind(raw.py()).is(&raw))
-        {
+        // Retain the source alongside its address so the address cannot be reused.
+        let identity = raw.as_ptr() as usize;
+        if let Some((_, id)) = self.resolved.get(&identity) {
             return Ok(*id);
         }
         let zone = self
@@ -46,7 +45,7 @@ impl<'a, 'py> Reader<'a, 'py> {
             .unbind();
         let id = self.zones.len();
         self.zones.push(Zone::Object(zone));
-        self.resolved.push((raw.unbind(), id));
+        self.resolved.insert(identity, (raw.unbind(), id));
         Ok(id)
     }
     pub(crate) fn read(&mut self, value: &Bound<'py, PyAny>) -> PyResult<Option<Piece>> {
@@ -131,5 +130,27 @@ impl<'a, 'py> Reader<'a, 'py> {
             value: parsed.nanos.rem_euclid(NS_DAY),
             zone,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zone_deduplication_uses_identity_and_retains_sources() -> PyResult<()> {
+        Python::initialize();
+        Python::attach(|py| {
+            let resolver = py.eval(c"lambda zone: None", None, None)?;
+            let mut reader = Reader::new(true, &resolver);
+            let first = py.eval(c"[]", None, None)?;
+            assert_eq!(reader.zone(first.clone())?, 1);
+            assert_eq!(reader.zone(first)?, 1);
+            for expected in 2..=256 {
+                assert_eq!(reader.zone(py.eval(c"[]", None, None)?)?, expected);
+            }
+            assert_eq!(reader.resolved.len(), 256);
+            Ok(())
+        })
     }
 }

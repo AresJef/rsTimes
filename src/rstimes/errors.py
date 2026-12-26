@@ -12,6 +12,8 @@ __all__: list[str]
 
 from collections.abc import Sized
 from concurrent.futures import CancelledError as _CancelledError
+from threading import local
+from weakref import ref
 from typing import NoReturn, TypeVar, cast
 
 _Error = TypeVar("_Error", bound=BaseException)
@@ -91,6 +93,8 @@ _OWN_TOKEN = object()
 _ORIGIN_KEY = "_rstimes_failure_origin"
 _EXCEPTION_DICT = BaseException.__dict__["__dict__"]
 _EXCEPTION_ARGS = BaseException.__dict__["args"]
+_IMPORT_MSG = ImportError.__dict__["msg"]
+_PROPAGATION = local()
 _TYPE_NAME = type.__dict__["__name__"]
 
 
@@ -129,6 +133,8 @@ def _own_error(error: _Error, parameter: str | None=None, value: object=None) ->
     """Mark a library-created failure, while its origin is still certain."""
     if _critical(error):
         return error
+    if issubclass(type(error), ImportError):
+        _IMPORT_MSG.__set__(error, None)
     args = _EXCEPTION_ARGS.__get__(error)
     detail = args[0] if len(args) == 1 and type(args[0]) is str else "operation failed"
     preview = None if parameter is None else _preview(value)
@@ -146,16 +152,9 @@ def _external_error(error: _Error) -> _Error:
     origin = dict.get(data, _ORIGIN_KEY)
     if type(origin) is tuple and len(origin) == 4 and origin[0] is _OWN_TOKEN:
         dict.pop(data, _ORIGIN_KEY, None)
-    notes = dict.get(data, "__notes__")
-    if issubclass(type(notes), list):
-        # The real-type check above deliberately bypasses a spoofed __class__.
-        # This cast only describes that proof; it never converts the container.
-        notes = cast(list[object], notes)
-        note = list.__getitem__(notes, -1) if list.__len__(notes) else None
-        if type(note) is _EntryNote:
-            # A previous library note is part of this callback's original error.
-            # Retain its text and identity; the new public call gets its own note.
-            note.active = False
+    # A new callback crossing seals the previous propagation on this thread.
+    # Never retain the exception, traceback, or a user-owned notes list.
+    _PROPAGATION.note = None
     return error
 
 
@@ -165,8 +164,13 @@ class _EntryNote(str):
     field: str
     preview: str | None
     has_value: bool
-    active: bool
     position: tuple[str, int] | None = None
+
+    @property
+    def active(self) -> bool:
+        """Whether this note belongs to the current thread's propagation."""
+        reference = getattr(_PROPAGATION, "note", None)
+        return reference is not None and reference[1]() is self
 
 
 def _external_note(error: _Error, entry: str, parameter: str, preview: str | None,
@@ -174,30 +178,42 @@ def _external_note(error: _Error, entry: str, parameter: str, preview: str | Non
     """Keep one library note while an exception unwinds to its public caller."""
     data = _EXCEPTION_DICT.__get__(error)
     notes = dict.get(data, "__notes__")
-    if issubclass(type(notes), list):
-        notes = cast(list[object], notes)
-        previous = list.__getitem__(notes, -1) if list.__len__(notes) else None
-    else:
-        previous = None
-    # Preserve the existing real-type proof and the original note object.
-    reusable = type(previous) is _EntryNote and previous.active
-    if reusable:
-        previous = cast(_EntryNote, previous)
+    # Only this thread holds the weak reference to its last note. The note
+    # itself serves as a unique token, even when another thread appends later.
+    reference = getattr(_PROPAGATION, "note", None)
+    previous: _EntryNote | None = None
+    if reference is not None and reference[0] == id(error):
+        previous = reference[1]()
+    slot = None
+    if previous is not None and issubclass(type(notes), list):
+        for index, note in enumerate(list.__iter__(cast(list[object], notes))):
+            if note is previous:
+                slot = index
+                break
+    if slot is not None and previous is not None:
         if parameter in ("arguments", "operands") or (position is None and previous.position is not None):
             parameter, preview, has_value = previous.field, previous.preview, previous.has_value
             position = previous.position
     prefix = f"{entry}(): " if entry else ""
     text = _EntryNote(f"{prefix}{parameter}={preview} failed" if has_value
                       else f"{prefix}processing {parameter} failed")
-    text.field, text.preview, text.has_value, text.active = parameter, preview, has_value, True
+    text.field, text.preview, text.has_value = parameter, preview, has_value
     text.position = position
-    if reusable:
-        list.__setitem__(cast(list[object], notes), -1, text)
+    if slot is not None:
+        list.__setitem__(cast(list[object], notes), slot, text)
     else:
         # Use the standard descriptor, bypassing an exception's add_note override.
         # A genuine failure here propagates, including malformed __notes__.
         BaseException.add_note(error, text)
+    _PROPAGATION.note = (id(error), ref(text))
     return error
+
+
+def _is_indexed_slot(parameter: str) -> bool:
+    if not parameter.endswith("]"):
+        return False
+    group, _, index = parameter[:-1].rpartition("[")
+    return bool(group) and index.isascii() and index.isdecimal()
 
 
 def _argument_error(
@@ -216,7 +232,7 @@ def _argument_error(
     prefix = f"{entry}(): " if entry else ""
     if type(origin) is tuple and len(origin) == 4 and origin[0] is _OWN_TOKEN:
         _, detail, field, preview = origin
-        indexed = parameter.startswith(("values[", "data[")) and parameter.endswith("]")
+        indexed = position is not None or _is_indexed_slot(parameter)
         if (field is None or indexed) and parameter not in ("arguments", "operands"):
             field, preview = parameter, (prepared_preview if prepared_preview is not None
                                           else _preview(value)) if has_value else None

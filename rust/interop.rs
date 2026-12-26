@@ -254,9 +254,9 @@ pub(crate) fn _configure_optional(
     timestamp_replace_needs_tail: bool,
 ) -> PyResult<()> {
     prepare_pandas_types(py, timestamp, duration, nat, timestamp_replace_needs_tail)?;
-    if !series.is_none() && POLARS.get(py).is_none() {
-        let series = series.cast::<PyType>()?.clone().unbind();
-        let _ = POLARS.set(py, PolarsCapabilities { series });
+    if !series.is_none() {
+        series.cast::<PyType>()?;
+        polars_series(py);
     }
     Ok(())
 }
@@ -277,7 +277,7 @@ pub(crate) fn loaded_module<'py>(
 /// Borrow the actual Series type once the already-loaded package exposes it.
 pub(crate) fn polars_series(py: Python<'_>) -> Option<&Bound<'_, PyType>> {
     if POLARS.get(py).is_none()
-        && let Some(module) = loaded_module(py, pyo3::intern!(py, "polars"))
+        && let Some(module) = loaded_module(py, pyo3::intern!(py, "polars.series.series"))
         && let Ok(Some(series)) = module.dict().get_item("Series")
         && let Ok(series) = series.cast_into::<PyType>()
     {
@@ -355,7 +355,7 @@ fn prepare_pandas_types(
     // The actual compiled callable class is shared by pandas' two public
     // methods. Python replacements remain external callbacks even when
     // installed before this adapter is initialized; no name-based gate.
-    // SAFETY: the owned callable is live under the GIL; this only checks
+    // SAFETY: the attached thread retains the callable; this only checks
     // its public CPython type and never assumes a Cython object layout.
     let standard_replace = (!unsafe { ffi::PyFunction_Check(replace.as_ptr()) != 0 }
         && replace.get_type().is(as_unit.get_type()))
@@ -964,6 +964,17 @@ pub(crate) fn apply_datetime<'py>(
     apply_general_datetime(&prepared, other, dt).map(Some)
 }
 
+/// Validate only the completed civil result. Calendar days may bring an
+/// intermediate year outside datetime's range back into that range.
+fn final_year(year: i64) -> PyResult<i32> {
+    if !(1..=9999).contains(&year) {
+        return Err(crate::error_context::overflow(
+            "result is outside years 1 through 9999",
+        ));
+    }
+    Ok(year as i32)
+}
+
 #[inline(always)]
 fn date_result(
     fields: &crate::delta::value::DeltaValue,
@@ -997,8 +1008,7 @@ pub(crate) fn apply_builtin_date_fields<'py>(
     if unchanged {
         return Ok(date.clone().into_any());
     }
-    let year = i32::try_from(result[0])
-        .map_err(|_| crate::error_context::overflow("integer overflow in Delta date arithmetic"))?;
+    let year = final_year(result[0])?;
     // SAFETY: the current interpreter's SDK owns the ready builtin date type.
     // The checked constructor returns a new reference or sets an exception.
     unsafe {
@@ -1030,8 +1040,7 @@ fn finish_builtin_datetime<'py>(
         return Ok(dt.clone().into_any());
     }
     let [year, month, day, hour, minute, second, microsecond] = result;
-    let year = i32::try_from(year)
-        .map_err(|_| crate::error_context::overflow("integer overflow in Delta date arithmetic"))?;
+    let year = final_year(year)?;
     let fields = [
         year,
         month as i32,
@@ -1162,6 +1171,10 @@ fn finish_datetime_subclass<'py>(
     dt: &Bound<'py, PyDateTime>,
     result: [i64; 7],
 ) -> PyResult<Bound<'py, PyAny>> {
+    // A foreign constructor owns its year domain and any callback failure.
+    if crate::pydt::is_exact(other) {
+        final_year(result[0])?;
+    }
     let prepared = crate::pydt::delta_calendar_fields(dt, result)?;
     construct_subclass::<true>(
         other,
@@ -1313,8 +1326,7 @@ pub(crate) fn apply_date_only<'py>(
     if unchanged {
         return Ok(Some(other.clone()));
     }
-    i32::try_from(result[0])
-        .map_err(|_| crate::error_context::overflow("integer overflow in Delta date arithmetic"))?;
+    // Pass the full result to the actual date subclass constructor.
     construct_subclass::<false>(
         other,
         None,
@@ -1544,9 +1556,6 @@ pub(crate) fn relativedelta_fields(
             let error = pyo3::exceptions::PyImportError::new_err(
                 "dateutil integration requires python-dateutil; install rstimes[dateutil]",
             );
-            // ImportError otherwise displays its cached msg instead of the
-            // args completed by our existing public-entry error boundary.
-            error.value(value.py()).setattr("msg", value.py().None())?;
             return Err(crate::error_context::own(error));
         }
         return Err(crate::error_context::type_error(
@@ -1598,6 +1607,15 @@ fn check_relative_rules(
     Ok(())
 }
 
+/// dateutil uses booleans as stored integer fields. Keep that source
+/// convention local even when public Delta arguments reject booleans.
+fn relative_integer(item: &Bound<'_, PyAny>) -> PyResult<i64> {
+    if crate::py_ffi::is_bool(item) {
+        return crate::numeric::converted_integer(item);
+    }
+    crate::delta::index_integer(item)
+}
+
 /// Read a source snapshot, adapting absolute meaning before normalization.
 /// # Errors
 /// Preserves attribute access, checked conversion and unsupported-rule failures.
@@ -1613,7 +1631,11 @@ fn read_raw_relative_fields(
         let item = source
             .getattr(keys[index].bind(py))
             .map_err(crate::error_context::external)?;
-        relative[index] = crate::delta::relative_input(&item, role, &mut fraction)?;
+        relative[index] = if crate::py_ffi::is_bool(&item) {
+            relative_integer(&item)?
+        } else {
+            crate::delta::relative_input(&item, role, &mut fraction)?
+        };
     }
     let mut absolute = [None; 8];
     for (index, slot) in absolute.iter_mut().enumerate() {
@@ -1636,10 +1658,10 @@ fn read_raw_relative_fields(
             if day.is_finite() && day >= 31.0 {
                 31
             } else {
-                crate::delta::index_integer(&item)?
+                relative_integer(&item)?
             }
         } else {
-            crate::delta::index_integer(&item)?
+            relative_integer(&item)?
         };
         if index >= 4 || number != 0 {
             *slot = Some(number);

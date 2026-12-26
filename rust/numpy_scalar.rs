@@ -144,9 +144,46 @@ fn scalar_types(py: Python<'_>) -> PyResult<&(Py<PyType>, Py<PyType>)> {
             return Err(crate::error_context::fetch(py));
         }
         let table = api.cast::<*mut pyo3::ffi::PyObject>();
-        let date = Bound::from_borrowed_ptr_or_err(py, *table.add(215))?.cast_into::<PyType>()?;
-        let duration =
-            Bound::from_borrowed_ptr_or_err(py, *table.add(216))?.cast_into::<PyType>()?;
+        // NumPy defines entry 0 as PyArray_GetNDArrayCVersion(void).
+        // The 2.x ABI guarantees both scalar entries before we offset into it.
+        let version = *table;
+        if version.is_null() {
+            return Err(crate::error_context::runtime(
+                "missing NumPy ABI version function",
+            ));
+        }
+        let abi =
+            std::mem::transmute::<*mut pyo3::ffi::PyObject, unsafe extern "C" fn() -> u32>(version);
+        if abi() != 0x0200_0000 {
+            return Err(crate::error_context::runtime("unsupported NumPy C ABI"));
+        }
+        // The ABI check above establishes entry 211, the public
+        // PyArray_GetNDArrayCFeatureVersion(void) function. Require at least
+        // NPY_2_0_API_VERSION before reading the temporal type entries.
+        let feature = *table.add(211);
+        if feature.is_null() {
+            return Err(crate::error_context::runtime(
+                "missing NumPy C API version function",
+            ));
+        }
+        let api_version =
+            std::mem::transmute::<*mut pyo3::ffi::PyObject, unsafe extern "C" fn() -> u32>(feature);
+        if api_version() < 0x12 {
+            return Err(crate::error_context::runtime("unsupported NumPy C API"));
+        }
+        let date = *table.add(215);
+        let duration = *table.add(216);
+        if date.is_null()
+            || duration.is_null()
+            || pyo3::ffi::PyType_Check(date) == 0
+            || pyo3::ffi::PyType_Check(duration) == 0
+        {
+            return Err(crate::error_context::type_error(
+                "invalid NumPy temporal scalar types",
+            ));
+        }
+        let date = Bound::from_borrowed_ptr(py, date).cast_into_unchecked::<PyType>();
+        let duration = Bound::from_borrowed_ptr(py, duration).cast_into_unchecked::<PyType>();
         (date.unbind(), duration.unbind())
     };
     // Publication itself invokes no user code. If a nested prepare won, retain
@@ -447,7 +484,7 @@ fn overflow() -> PyErr {
     crate::error_context::overflow("integer overflow in NumPy scalar conversion")
 }
 
-/// Unsupported temporal dtypes are type failures, with their actual unit named.
+/// Report unsupported units as values of an otherwise valid temporal dtype.
 fn unsupported_unit(unit: i32, datetime: bool) -> PyErr {
     let name = match unit {
         11 => "ps",
@@ -456,7 +493,7 @@ fn unsupported_unit(unit: i32, datetime: bool) -> PyErr {
         NUMPY_GENERIC_CODE => "generic",
         _ => "unknown",
     };
-    crate::error_context::type_error(format!(
+    crate::error_context::value_error(format!(
         "unsupported NumPy {} unit '{name}' (code {unit}); supported units are Y, M, W, D, h, m, s, ms, us and ns",
         if datetime {
             "datetime64"
@@ -477,8 +514,8 @@ fn unsupported_unit(unit: i32, datetime: bool) -> PyErr {
 /// rejected rather than converted into a date or duration.
 ///
 /// # Errors
-/// Raises ValueError for NaT, OverflowError on unrepresentable conversions and TypeError for the
-/// frozen unsupported-unit path. NumPy import/type-check errors propagate.
+/// Raises ValueError for NaT or unsupported units and OverflowError on unrepresentable
+/// conversions. NumPy import/type-check errors propagate.
 ///
 /// # Layout contract
 /// The actual scalar type is checked before reading the public C scalar prefix.
@@ -515,6 +552,21 @@ fn native_datetime<'py>(py: Python<'py>, parts: [i64; 7]) -> PyResult<Bound<'py,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsupported_units_are_values() {
+        Python::initialize();
+        Python::attach(|py| {
+            for code in [11, 12, 13, NUMPY_GENERIC_CODE] {
+                for datetime in [true, false] {
+                    assert!(
+                        unsupported_unit(code, datetime)
+                            .is_instance_of::<pyo3::exceptions::PyValueError>(py)
+                    );
+                }
+            }
+        });
+    }
 
     #[test]
     fn clock_split_preserves_sign_and_wide_dtype_multipliers() {

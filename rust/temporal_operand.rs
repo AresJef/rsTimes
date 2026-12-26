@@ -20,7 +20,7 @@ pub(crate) fn has_row_protocol(data: &Bound<'_, PyAny>) -> bool {
 
 pub(crate) fn numpy_code(name: &str) -> PyResult<i32> {
     crate::numpy_scalar::unit_code(name)
-        .ok_or_else(|| crate::error_context::type_error("unsupported native temporal unit"))
+        .ok_or_else(|| crate::error_context::value_error("unsupported native temporal unit"))
 }
 pub(crate) fn span(ticks: i64, code: i32, multiplier: i32) -> PyResult<Value> {
     let scale = span_scale(code, multiplier)?;

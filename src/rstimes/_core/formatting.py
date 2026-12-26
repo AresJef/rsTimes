@@ -10,6 +10,9 @@ from .._native import _strptime_compile
 from ..errors import _own_error, _external_error, _raise_argument_context
 
 
+_MAX_CACHED_FORMAT_LEN = 256
+
+
 @lru_cache(maxsize=128)
 def _compile(fmt):
     try:
@@ -22,15 +25,18 @@ def prepare_format(fmt):
     """Cache structure only; actual Configs and locale data are not frozen here."""
     if not is_text(fmt):
         raise _own_error(TypeError("must be a strptime format string"), "fmt", fmt)
-    if type(fmt) is not str:
+    cacheable = str.__len__(fmt) <= _MAX_CACHED_FORMAT_LEN
+    if cacheable and type(fmt) is not str:
         fmt = str.__str__(fmt)
-    compiled = _compile(fmt)
+    compiled = _compile(fmt) if cacheable else _compile.__wrapped__(fmt)
     if not compiled.needs_locale:
         return compiled
     try:
         current = _locale.setlocale(_locale.LC_TIME)
     except Exception as error:
         raise _external_error(error)
+    if not cacheable:
+        return _with_locale.__wrapped__(fmt, current)
     return _with_locale(fmt, current)
 
 

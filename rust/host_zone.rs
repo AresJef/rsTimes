@@ -3,7 +3,7 @@ use crate::epoch::offset_us;
 use crate::interop::datetime_parts as parts;
 use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
+use pyo3::sync::{MutexExt, PyOnceLock};
 use pyo3::types::{PyDateAccess, PyTimeAccess, PyTzInfo};
 use pyo3::types::{
     PyDateTime, PyDelta, PyDict, PyString, PyType, PyWeakrefMethods, PyWeakrefReference,
@@ -311,6 +311,26 @@ pub(crate) fn decode_policies(
 ) -> PyResult<Policies> {
     let py = ambiguous.py();
     let mut policy = Policies::strict();
+    policy.nonexistent = (|| {
+        if let Ok(text) = nonexistent.cast::<PyString>() {
+            return match crate::error_context::argument_text(text, "nonexistent")? {
+                "raise" => Ok(Nonexistent::Raise),
+                "NaT" => Ok(Nonexistent::Missing),
+                "shift_forward" => Ok(Nonexistent::Forward),
+                "shift_backward" => Ok(Nonexistent::Backward),
+                _ => Err(crate::error_context::value_error(
+                    "nonexistent must be 'raise', 'NaT', 'shift_forward', 'shift_backward' or one timedelta",
+                )),
+            };
+        }
+        let delta = nonexistent.cast::<PyDelta>().map_err(|_| {
+            crate::error_context::type_error("nonexistent requires a supported policy string or one timedelta")
+        })?;
+        policy.shift_ns = crate::interop::duration_nanoseconds(nonexistent)?
+            .unwrap_or_else(|| crate::numeric_epoch::timedelta_nanoseconds(delta));
+        Ok(Nonexistent::Shift)
+    })().map_err(|error| crate::error_context::argument(py, error, entry, "nonexistent", nonexistent))?;
+
     policy.ambiguous = (|| {
         if expression_mask {
             return Ok(Ambiguous::Mask);
@@ -323,7 +343,7 @@ pub(crate) fn decode_policies(
             });
         }
         if let Ok(text) = ambiguous.cast::<PyString>() {
-            return match text.to_str()? {
+            return match crate::error_context::argument_text(text, "ambiguous")? {
                 "raise" => Ok(Ambiguous::Raise),
                 "NaT" => Ok(Ambiguous::Missing),
                 "infer" => Ok(Ambiguous::Infer),
@@ -342,25 +362,6 @@ pub(crate) fn decode_policies(
         Ok(Ambiguous::Mask)
     })().map_err(|error| crate::error_context::argument(py, error, entry, "ambiguous", ambiguous))?;
 
-    policy.nonexistent = (|| {
-        if let Ok(text) = nonexistent.cast::<PyString>() {
-            return match text.to_str()? {
-                "raise" => Ok(Nonexistent::Raise),
-                "NaT" => Ok(Nonexistent::Missing),
-                "shift_forward" => Ok(Nonexistent::Forward),
-                "shift_backward" => Ok(Nonexistent::Backward),
-                _ => Err(crate::error_context::value_error(
-                    "nonexistent must be 'raise', 'NaT', 'shift_forward', 'shift_backward' or one timedelta",
-                )),
-            };
-        }
-        let delta = nonexistent.cast::<PyDelta>().map_err(|_| {
-            crate::error_context::type_error("nonexistent requires a supported policy string or one timedelta")
-        })?;
-        policy.shift_ns = crate::interop::duration_nanoseconds(nonexistent)?
-            .unwrap_or_else(|| crate::numeric_epoch::timedelta_nanoseconds(delta));
-        Ok(Nonexistent::Shift)
-    })().map_err(|error| crate::error_context::argument(py, error, entry, "nonexistent", nonexistent))?;
     Ok(policy)
 }
 
@@ -400,7 +401,8 @@ impl ZoneOrigins {
         let py = value.py();
         let identity = value.as_ptr() as usize;
         let prior = {
-            let entries = self.entries.lock().map_err(|_| {
+            let entries = self.entries.lock_py_attached(py).map_err(|poisoned| {
+                drop(poisoned);
                 crate::error_context::runtime("timezone origin cache lock poisoned")
             })?;
             entries
@@ -426,9 +428,16 @@ impl ZoneOrigins {
         };
         let owner = PyWeakrefReference::new(value)?.unbind();
         let discarded = {
-            let mut entries = self.entries.lock().map_err(|_| {
+            let mut entries = self.entries.lock_py_attached(py).map_err(|poisoned| {
+                drop(poisoned);
                 crate::error_context::runtime("timezone origin cache lock poisoned")
             })?;
+            if entries.len() < 128 && entries.try_reserve(1).is_err() {
+                drop(entries);
+                return Err(pyo3::exceptions::PyMemoryError::new_err(
+                    "timezone origin cache allocation failed",
+                ));
+            }
             let discarded =
                 if let Some(index) = entries.iter().position(|entry| entry.identity == identity) {
                     entries.remove(index)
@@ -437,9 +446,6 @@ impl ZoneOrigins {
                 } else {
                     None
                 };
-            entries.try_reserve(1).map_err(|_| {
-                pyo3::exceptions::PyMemoryError::new_err("timezone origin cache allocation failed")
-            })?;
             entries.push_back(OriginEntry {
                 identity,
                 owner,
@@ -450,6 +456,19 @@ impl ZoneOrigins {
         drop(discarded);
         Ok(named)
     }
+}
+
+/// Only the original exact ZoneInfo type has immutable origin semantics.
+#[pyfunction]
+pub(crate) fn _zoneinfo_is_named(zone: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let py = zone.py();
+    let Some(base) = zoneinfo_class(py) else {
+        return Ok(false);
+    };
+    if !crate::py_ffi::exact_type(zone, base) {
+        return Ok(false);
+    }
+    zone_origins(py, base)?.named(zone)
 }
 
 /// Prove equivalent named rules for Pddt identity checks.
@@ -606,7 +625,14 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
         .map_err(crate::error_context::external)?
         .getattr("fromutc")
         .map_err(crate::error_context::external)?;
-    // SAFETY: this is the immutable builtin tzinfo instance's bound C method.
+    // SAFETY: builtin is live. Check its actual C function type before
+    // reading the function pointer through the CPython API.
+    if unsafe { ffi::PyCFunction_Check(builtin.as_ptr()) } == 0 {
+        return Err(crate::error_context::runtime(
+            "tzinfo.fromutc must be a builtin method",
+        ));
+    }
+    // SAFETY: the checked bound C function is still retained by builtin.
     if let Some(function) = unsafe { ffi::PyCFunction_GetFunction(builtin.as_ptr()) } {
         let _ = TZINFO_FROMUTC.set(function);
     }
@@ -1159,5 +1185,30 @@ impl<const CALENDAR: bool> HostRegion<'_, '_, CALENDAR> {
         let candidates =
             custom_candidates_from_validity(wall, before, after, first_valid, second_valid)?;
         Ok((offsets, candidates))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_origin_is_stable_across_weak_cache_hits() -> PyResult<()> {
+        Python::initialize();
+        Python::attach(|py| {
+            configure(&PyModule::new(py, "_zone_test")?)?;
+            let class = py.import("zoneinfo")?.getattr("ZoneInfo")?;
+            let utc = class.call1(("UTC",))?;
+            let owner = PyWeakrefReference::new(&utc)?;
+            assert!(_zoneinfo_is_named(&utc)?);
+            assert!(_zoneinfo_is_named(&utc)?);
+            assert!(!_zoneinfo_is_named(&py.None().into_bound(py))?);
+            let file = py.eval(c"__import__('io').BytesIO(b'TZif' + bytes(35) + b'\\x01\\0\\0\\0\\x04' + bytes(6) + b'UTC\\0')", None, None)?;
+            let from_file = class.call_method1("from_file", (file, "UTC"))?;
+            assert!(!_zoneinfo_is_named(&from_file)?);
+            assert!(!_zoneinfo_is_named(&from_file)?);
+            assert!(owner.upgrade().is_some());
+            Ok(())
+        })
     }
 }

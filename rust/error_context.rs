@@ -18,7 +18,17 @@ static HELPERS: PyOnceLock<[Py<PyAny>; 7]> = PyOnceLock::new();
 /// Prepare callback-capable helper lookups before publishing the shared cache.
 fn helper<'py>(py: Python<'py>, index: usize) -> PyResult<&'py Bound<'py, PyAny>> {
     let helpers = crate::python_cache::get_or_prepare(&HELPERS, py, || {
+        #[cfg(not(test))]
         let module = py.import("rstimes.errors")?;
+        // The Rust-only CI job runs before building a wheel. Exercise the
+        // actual inline helpers without importing a stale installed extension.
+        #[cfg(test)]
+        let module = PyModule::from_code(
+            py,
+            pyo3::ffi::c_str!(include_str!("../src/rstimes/errors.py")),
+            c"errors.py",
+            c"_rstimes_error_tests",
+        )?;
         Ok::<_, PyErr>([
             module.getattr("_own_error")?.unbind(),
             module.getattr("_external_error")?.unbind(),
@@ -391,12 +401,9 @@ pub(crate) fn argument_text<'a>(
     match text.to_str() {
         Ok(value) => Ok(value),
         Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(text.py()) => {
-            Err(unicode_argument(
-                text,
-                value_error("contains an unpaired surrogate"),
-                "",
-                parameter,
-            ))
+            let translated = value_error("contains an unpaired surrogate");
+            translated.set_cause(text.py(), Some(error));
+            Err(unicode_argument(text, translated, "", parameter))
         }
         Err(error) => Err(error),
     }
@@ -441,5 +448,65 @@ pub(crate) fn unicode_argument(
     }) {
         Ok(value) => PyErr::from_value(value),
         Err(secondary) => secondary,
+    }
+}
+
+#[cold]
+#[inline(never)]
+pub(crate) fn param_error(reject: crate::numeric::ParamReject) -> PyErr {
+    use crate::numeric::ParamReject::*;
+    match reject {
+        BoolDisallowed => type_error("boolean values are not accepted as numbers"),
+        FloatDisallowed => type_error("unsupported floating-point input"),
+        TextOrBufferDisallowed => type_error("text and byte buffers are not numeric inputs"),
+        UnsupportedType => type_error("an integer is required for index conversion"),
+        NotANumber => value_error("NaN is not accepted"),
+        Overflow => overflow("integer exceeds the supported range"),
+        InvalidClosedOption => value_error("expected one of the permitted values"),
+        Callback(error) => error,
+    }
+}
+
+#[cold]
+#[inline(never)]
+pub(crate) fn from_param_reject(
+    py: Python<'_>,
+    reject: crate::numeric::ParamReject,
+    entry: &str,
+    parameter: &str,
+    value: &Bound<'_, PyAny>,
+    index: Option<usize>,
+) -> PyErr {
+    let error = param_error(reject);
+    match index {
+        Some(row) => item(py, error, entry, parameter, row, Some(value), false),
+        None => argument(py, error, entry, parameter, value),
+    }
+}
+
+#[cold]
+#[cfg_attr(not(test), expect(dead_code, reason = "wired in W1-INT/W2"))]
+pub(crate) fn preview_codepoints(py: Python<'_>, points: &[u32]) -> PyResult<String> {
+    let fragment = crate::parser::text::unicode(py, &points[..points.len().min(96)])?;
+    helper(py, 5)?.call1((fragment, points.len()))?.extract()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_bounds_before_unicode_construction() -> PyResult<()> {
+        Python::initialize();
+        Python::attach(|py| {
+            let mut points = [0x61; 1000];
+            points[0] = 0xd800;
+            points[96] = u32::MAX;
+            let text = preview_codepoints(py, &points)?;
+            assert!(text.starts_with("'\\ud800"));
+            assert!(text.ends_with("(length 1000)"));
+            assert!(text.len() <= 120);
+            Ok(())
+        })
     }
 }

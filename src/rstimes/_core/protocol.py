@@ -121,8 +121,7 @@ def apply_state(value, state, protected=(), *,
         return
     if admit(type(state), tuple):
         if len(state) != 2:
-            error = TypeError if admit is is_ else ValueError
-            raise _own_error(error("business state must be a dictionary or dictionary/slots pair"), "state", state)
+            raise _own_error(ValueError("business state must be a dictionary or dictionary/slots pair"), "state", state)
         dictionary, slots = state
     else:
         dictionary, slots = state, None
