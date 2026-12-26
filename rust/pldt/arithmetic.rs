@@ -113,8 +113,10 @@ fn prepare(
             && let Some(name) =
                 temporal_operand::column_callback(item, &value, subtract, reflected, &bases)?
         {
+            super::finish::reserve_item(&mut callbacks)?;
             callbacks.push((row, item.clone().unbind(), name));
         }
+        super::finish::reserve_item(&mut values)?;
         values.push(value);
         Ok(())
     };
@@ -227,16 +229,15 @@ fn _pldt_operand_column(
         let missing = [Value::Missing(op::OPERAND_UNKNOWN)];
         let sample = &missing[..source.0.len().min(1)];
         let kind = operand_kind(op::OPERAND_UNKNOWN, false, subtract, named, sample)?;
-        let values = vec![missing[0]; source.0.len()];
         return Ok(Operand {
             data: Data {
-                physical: None,
+                physical: Some(Physical::Null(source.0.len())),
                 version: rstimes_polars::wire::VERSION,
                 kind,
                 unit: Unit::Second.name().into(),
                 scalar: false,
                 domain: None,
-                values,
+                values: Vec::new(),
             },
             callbacks: Vec::new(),
         });
@@ -258,8 +259,13 @@ fn _pldt_operand_ticks(
     aware: bool,
     sentinel: bool,
 ) -> PyResult<Operand> {
+    let scale = if storage == "M" {
+        None
+    } else {
+        Some(temporal_operand::span_scale(code, multiplier)?)
+    };
     let unit = crate::date_input::scalar_unit(code)?;
-    let mut values = Vec::with_capacity(source.0.len());
+    let mut values = super::finish::column_buffer(source.0.len())?;
     let kind = if storage == "M" {
         op::OPERAND_DATE
     } else {
@@ -269,11 +275,13 @@ fn _pldt_operand_ticks(
         values.push(match value {
             None => Value::Missing(kind),
             Some(i64::MIN) if sentinel => Value::Missing(kind),
-            Some(value) if kind == op::OPERAND_DATE => Value::Date(
-                super::decode_numpy_ticks(value, code, multiplier)?.nanos,
-                aware,
-            ),
-            Some(value) => temporal_operand::span(value, code, multiplier)?,
+            Some(value) => match scale {
+                Some(scale) => temporal_operand::native_span(value, scale)?,
+                None => Value::Date(
+                    super::decode_numpy_ticks(value, code, multiplier)?.nanos,
+                    aware,
+                ),
+            },
         });
     }
     Ok(Operand {
@@ -315,7 +323,7 @@ fn dynamic<'py>(
         .map(|key| Zone::named(key.as_str()))
         .transpose()
         .map_err(crate::error_context::value_error)?;
-    let mut output = Vec::with_capacity(source.len());
+    let mut output = super::finish::column_buffer(source.len())?;
     let mut callbacks = operand.callbacks.iter().peekable();
     // Holding only immutable native inputs/owners across an actual external call
     // allows reentrancy; no mutable PyClass borrow or native cache lock survives it.

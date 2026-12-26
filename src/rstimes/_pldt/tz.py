@@ -9,26 +9,23 @@ import datetime as _dt
 import zoneinfo
 from datetime import timedelta, timezone, tzinfo
 from functools import lru_cache
-from pickle import PicklingError
 from typing import TYPE_CHECKING, cast, overload
 
-import numpy as np
 from polars.plugins import register_plugin_function
 
 from . import (
     _Ambiguous, _Boolean, _ExprAmbiguous, _Nonexistent, _PLUGIN_PATH,
-    _SeriesT, _WIRE_VERSION, _bindings, _unit, pl,
+    _SeriesT, _WIRE_VERSION, _bindings, _construct_series, _unit, pl,
 )
-from .pandas_interop import pandas_types as _pandas_types
 from .._core.localization import (
     _UTC_ALIASES, fixed_offset_to_iana, local_timezone as _local_zone,
     named_timezone as _named_zone, resolve_timezone,
 )
 from .._core.polars_interop import plain_series as _plain_series
 from .state import _arrow_input, _arrow_result, _date_input, _series_getter
-from .._core.types import is_text
+from .._core.types import is_text, validate_ambiguous_mask
 from .._native import (
-    _TIMEZONE_KEY_MAX_BYTES, _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
+    _zoneinfo_is_named, _TIMEZONE_KEY_MAX_BYTES, _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
     _pldt_policies, _pldt_timezone, _pldt_timezone_eager, _pldt_zone_context,
 )
 from ..errors import _own_error, _raise_argument_context
@@ -59,19 +56,13 @@ def _read_key(key: str) -> _PldtZoneContext:
 
 
 @lru_cache(maxsize=128)
-def _cached(zone: zoneinfo.ZoneInfo) -> _PldtZoneContext | None:
-    # Called only for the exact standard type. Its original descriptor rejects
-    # from_file even when the caller gave that file an existing IANA key.
-    try:
-        zoneinfo.ZoneInfo.__reduce__(zone)
-    except PicklingError:
-        return None
+def _cached(zone: zoneinfo.ZoneInfo) -> _PldtZoneContext:
     return _read_key(zone.key)
 
 
 def prepare_source_timezone(value: zoneinfo.ZoneInfo) -> _PldtZoneContext | None:
     """Read standard rules or defer to the source's actual timezone callbacks."""
-    return _cached(value) if type(value) is zoneinfo.ZoneInfo else None
+    return _cached(value) if type(value) is zoneinfo.ZoneInfo and _zoneinfo_is_named(value) else None
 
 
 @lru_cache(maxsize=128)
@@ -109,7 +100,7 @@ def prepare_timezone(value, parameter: str | None="tz"):
                 ), parameter, value)
             return _read_key(key)
         if kind is zoneinfo.ZoneInfo:
-            context = _cached(value)
+            context = prepare_source_timezone(value)
             if context is not None:
                 return context
         elif not issubclass(kind, tzinfo):
@@ -158,7 +149,7 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
         _raise_argument_context(error, entry, "data", source)
     if carrier is not receiver:
         result = _arrow_result(receiver, carrier, result)
-    return cast(_SeriesT, result if target is _bindings.public else target(result))
+    return cast(_SeriesT, result if target is _bindings.public else _construct_series(target, result))
 
 def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, expression):
     kind = type(ambiguous)
@@ -166,23 +157,10 @@ def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, ex
         return _STRICT_POLICY, None, False
     if kind is str or kind is bool:
         return _pldt_policies(ambiguous, nonexistent), None, False
+    validate_ambiguous_mask(ambiguous, allow_expr=expression, reject_mapping_set=True)
     if issubclass(kind, pl.Expr):
-        if not expression:
-            raise _own_error(TypeError("ambiguous Expr is only valid in an Expr call"), "ambiguous", ambiguous)
         mask = cast(pl.Expr, ambiguous)
         return _pldt_policies("raise", nonexistent, True), mask, mask.meta.is_scalar()
-    if issubclass(kind, np.ndarray):
-        column = cast(np.ndarray, ambiguous)
-        if column.ndim != 1:
-            raise _own_error(ValueError("ambiguous must be one-dimensional"), "ambiguous", ambiguous)
-        if column.dtype.kind != "b":
-            raise _own_error(TypeError("ambiguous array must have Boolean dtype"), "ambiguous", ambiguous)
-        return _pldt_policies(ambiguous, nonexistent), None, False
-    pandas = _pandas_types()
-    if isinstance(ambiguous, pandas.rejected_policy):
-        raise _own_error(TypeError("ambiguous must be one boolean policy or a one-dimensional boolean collection"), "ambiguous", ambiguous)
-    if isinstance(ambiguous, pl.Series) and ambiguous.dtype != pl.Boolean:
-        raise _own_error(TypeError("ambiguous Series must have Boolean dtype"), "ambiguous", ambiguous)
     # The policy decoder iterates masks directly, without Arrow exchange.
     return _pldt_policies(ambiguous, nonexistent), None, False
 
@@ -218,12 +196,12 @@ def _tz_eager(source: _SeriesT, operation, tz, base_tz=None, naive: _Boolean=Fal
         result = _pldt_timezone(carrier, output, operation, target, base, policy, naive)
         if carrier is not receiver:
             result = _arrow_result(receiver, carrier, result)
-        return cast(_SeriesT, result if cls is _bindings.public else cls(result))
+        return cast(_SeriesT, result if cls is _bindings.public else _construct_series(cls, result))
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
 def _tz_expr(source, operation, tz, base_tz=None, naive: _Boolean=False, ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise"):
-    entry = "Pldt." + {"localize": "tz_localize", "convert": "tz_convert", "switch": "tz_switch", "astimezone": "astimezone"}[operation]
+    entry = "Expr.pldt." + {"localize": "tz_localize", "convert": "tz_convert", "switch": "tz_switch", "astimezone": "astimezone"}[operation]
     try:
         naive = _bool_option(naive, entry, "naive")
         policy, mask, scalar = _timezone_policy(ambiguous, nonexistent, expression=True)

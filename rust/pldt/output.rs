@@ -259,7 +259,7 @@ fn check_numpy_date_values(
     {
         Some(
             rstimes_core::epoch::decode_numpy_ticks(1, code, multiplier)
-                .map_err(|e| Failure::new(Kind::Capacity, super::input::numpy_epoch_error(e)))?
+                .map_err(|e| Failure::new(Kind::Capacity, e.to_string()))?
                 .nanos,
         )
     } else {
@@ -285,7 +285,7 @@ fn check_numpy_date_values(
             // scalar decoder's exact error rather than inventing a new one.
             Some(
                 rstimes_core::epoch::decode_numpy_ticks(raw, code, multiplier)
-                    .map_err(|e| Failure::new(Kind::Capacity, super::input::numpy_epoch_error(e)))?
+                    .map_err(|e| Failure::new(Kind::Capacity, e.to_string()))?
                     .nanos,
             )
         };
@@ -386,7 +386,7 @@ fn _pldt_check_temporal(
     // The actual pandas result may expose ordinary writable storage. Read that
     // host-owned representation while attached, then detach only with our own
     // complete values/validity snapshot. Ownership alone does not freeze aliases.
-    let mut values = Vec::with_capacity(target.0.len());
+    let mut values = super::finish::column_buffer(target.0.len())?;
     super::input::visit_nanos(&target.0, |_, value| {
         values.push(value);
         Ok(())

@@ -422,6 +422,8 @@ fn _pldt_range_external<'py>(
     let mut first = None;
     let mut last = None;
     let len = source.0.len();
+    rows.reserve(len)
+        .map_err(|error| error.python(py, "Pldt.date_range"))?;
     for (index, value) in source
         .0
         .i64()

@@ -54,6 +54,7 @@ impl SourceZone {
 pub struct Parts {
     /// Prepared coordinates or operands in positional order.
     pub values: Column<Option<Piece>>,
+    null_len: Option<usize>,
     /// Source timezone table referenced by coordinates.
     pub zones: Vec<SourceZone>,
     /// Whether the date is resolved lazily from the local day.
@@ -88,6 +89,7 @@ impl Parts {
         };
         Ok(Self {
             values,
+            null_len: None,
             zones,
             today: false,
             declared,
@@ -116,13 +118,8 @@ fn fixed_source_key(offset: i64) -> Result<String, Failure> {
 fn part_dtype(dtype: &DataType, clock: bool) -> bool {
     matches!(
         dtype,
-        DataType::Date
-            | DataType::Datetime(_, _)
-            | DataType::Null
-            | DataType::String
-            | DataType::Float32
-            | DataType::Float64
-    ) || dtype.is_integer()
+        DataType::Date | DataType::Datetime(_, _) | DataType::Null | DataType::String
+    ) || super::input::is_supported_numeric(dtype)
         || (clock && dtype == &DataType::Time)
 }
 /// Read date or clock coordinates, source zones and validity from a typed Series.
@@ -155,7 +152,18 @@ pub fn native_parts(
         declared = Some(1);
     }
     let source_id = declared.unwrap_or(0);
-    let mut values = Vec::with_capacity(source.len());
+    if source.dtype() == &DataType::Null {
+        if scalar && source.len() != 1 {
+            return Err(Failure::new(
+                Kind::Value,
+                "a scalar component must contain one value",
+            ));
+        }
+        let mut parts = Parts::new(true, vec![None], zones, None)?;
+        parts.null_len = (!scalar).then_some(source.len());
+        return Ok(parts);
+    }
+    let mut values = super::finish::reserved(source.len())?;
     let mut add = |ns: Option<i128>, zone: usize| {
         values.push(ns.map(|value| Piece {
             value: if clock {
@@ -167,7 +175,6 @@ pub fn native_parts(
         }));
     };
     match source.dtype() {
-        DataType::Null => values.resize(source.len(), None),
         DataType::Date => {
             for value in source
                 .date()
@@ -233,7 +240,7 @@ pub fn native_parts(
                         isoformat: true,
                     },
                 )
-                .map_err(|error| Failure::new(Kind::Parse, error.to_string()).at(row))?;
+                .map_err(|error| super::text::parse_error(error).at(row))?;
                 let ns = fields_nanos(
                     parsed.completed.map(i64::from),
                     i64::from(parsed.fields.fraction.tail()),
@@ -308,7 +315,7 @@ pub fn native_parts(
                 );
             }
         }
-        DataType::Float32 | DataType::Float64 => {
+        dtype if super::input::is_supported_float(dtype) => {
             let cast = source
                 .strict_cast(&DataType::Float64)
                 .map_err(|error| Failure::new(Kind::Type, error.to_string()))?;
@@ -344,7 +351,7 @@ pub fn time_parts(source: &Series, scalar: bool) -> Result<Parts, Failure> {
     let values = source
         .i64()
         .map_err(|error| Failure::new(Kind::Type, error.to_string()))?;
-    let mut output = Vec::with_capacity(values.len());
+    let mut output = super::finish::reserved(values.len())?;
     for (row, value) in values.iter().enumerate() {
         if value.is_some_and(|value| !(0..NS_DAY).contains(&i128::from(value))) {
             return Err(
@@ -371,8 +378,8 @@ fn source_id(rows: &mut Rows, zone: &SourceZone) -> Result<usize, Failure> {
 )]
 /// Evaluate the operation on native inputs and assemble its typed result.
 pub fn calculate(
-    date: &Parts,
-    time: &Parts,
+    date_input: impl std::borrow::Borrow<Parts>,
+    time_input: impl std::borrow::Borrow<Parts>,
     size: Option<usize>,
     name: PlSmallStr,
     requested: Option<Unit>,
@@ -380,8 +387,16 @@ pub fn calculate(
     policy: &Policies,
     mut local_day: impl FnMut() -> Result<i128, Failure>,
 ) -> Result<Series, Failure> {
-    let len = length([date.values.len(), time.values.len()], size)
-        .map_err(|message| Failure::new(Kind::Value, message))?;
+    let date = date_input.borrow();
+    let time = time_input.borrow();
+    let len = length(
+        [
+            date.null_len.or(date.values.len()),
+            time.null_len.or(time.values.len()),
+        ],
+        size,
+    )
+    .map_err(|message| Failure::new(Kind::Value, message))?;
     policy.check_len(len)?;
     let mut rows = Rows::new(if time.nano {
         Unit::Nanosecond
@@ -402,10 +417,32 @@ pub fn calculate(
                 .ok_or_else(|| Failure::new(Kind::Runtime, "invalid declared clock zone"))?,
         );
     }
+    if date.null_len.is_some() || time.null_len.is_some() {
+        let inherited = if let Some(index) = time.declared
+            && target.is_none()
+        {
+            source_key(&time.zones[index])?
+        } else {
+            None
+        };
+        let unit = requested.unwrap_or(if time.nano {
+            Unit::Nanosecond
+        } else {
+            Unit::Microsecond
+        });
+        drop((date_input, time_input));
+        return super::finish::null_dates(
+            name,
+            len,
+            unit,
+            target.map(Zone::key).or(inherited.as_deref()),
+        );
+    }
     let mut today = None;
     let repeat =
         matches!(date.values, Column::Scalar(_)) && matches!(time.values, Column::Scalar(_));
     let iterations = if repeat && len != 0 { 1 } else { len };
+    rows.reserve(iterations)?;
     for row in 0..iterations {
         let (Some(day), Some(clock)) = (date.values.get(row), time.values.get(row)) else {
             rows.missing();
@@ -445,6 +482,7 @@ pub fn calculate(
     if repeat && len != 0 {
         rows.repeat(len)?;
     }
+    drop((date_input, time_input));
     rows.finish(name, requested, target, policy, false)
 }
 /// Static clock precision is distinct from the public ms/us/ns output unit.
@@ -542,13 +580,30 @@ fn declared_key(prepared: Prepared) -> Result<Option<String>, Failure> {
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
     let count = 3;
-    polars_ensure!(kwargs.version==crate::wire::VERSION&&(fields.len()==count||fields.len()==count+1),InvalidOperation:"Pldt.combine: invalid prepared inputs");
-    polars_ensure!(part_dtype(fields[0].dtype(),false),InvalidOperation:"Pldt.combine: unsupported date dtype");
+    crate::wire::plan_ensure!(
+        "combine",
+        kwargs.version == crate::wire::VERSION
+            && (fields.len() == count || fields.len() == count + 1),
+        "invalid prepared inputs"
+    );
+    crate::wire::plan_ensure!(
+        "combine",
+        part_dtype(fields[0].dtype(), false),
+        "unsupported date dtype"
+    );
     if kwargs.prepared.is_none() {
-        polars_ensure!(part_dtype(fields[1].dtype(),true),InvalidOperation:"Pldt.combine: unsupported clock dtype");
+        crate::wire::plan_ensure!(
+            "combine",
+            part_dtype(fields[1].dtype(), true),
+            "unsupported clock dtype"
+        );
     }
     if let Some(mask) = fields.get(count) {
-        polars_ensure!(mask.dtype()==&DataType::Boolean,InvalidOperation:"ambiguous Expr requires Boolean");
+        crate::wire::plan_ensure!(
+            "combine",
+            mask.dtype() == &DataType::Boolean,
+            "ambiguous Expr requires Boolean"
+        );
     }
     let unit = chosen(
         kwargs.unit.as_deref(),
@@ -568,7 +623,11 @@ pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
     };
     Ok(Field::new(
         fields[0].name().clone(),
-        DataType::Datetime(super::input::resolution(unit), TimeZone::opt_try_new(zone)?),
+        DataType::Datetime(
+            super::input::resolution(unit),
+            TimeZone::opt_try_new(zone)
+                .map_err(|error| crate::wire::plan_error("combine", error))?,
+        ),
     ))
 }
 fn prepared_parts(source: &Series, indices: &Series, prepared: Prepared) -> Result<Parts, Failure> {
@@ -595,7 +654,7 @@ fn prepared_parts(source: &Series, indices: &Series, prepared: Prepared) -> Resu
     let indices = indices
         .u32()
         .map_err(|error| Failure::new(Kind::Type, error.to_string()))?;
-    let mut values = Vec::with_capacity(source.len());
+    let mut values = super::finish::reserved(source.len())?;
     for (row, (value, zone)) in source.iter().zip(indices.iter()).enumerate() {
         values.push(match (value, zone) {
             (Some(value), Some(zone)) => {
@@ -628,7 +687,12 @@ pub fn pldt_combine(
     unicode: UnicodeVersion,
 ) -> PolarsResult<Series> {
     let count = 3;
-    polars_ensure!(kwargs.version==crate::wire::VERSION&&(inputs.len()==count||inputs.len()==count+1),InvalidOperation:"Pldt.combine: invalid native inputs");
+    crate::wire::plan_ensure!(
+        "combine",
+        kwargs.version == crate::wire::VERSION
+            && (inputs.len() == count || inputs.len() == count + 1),
+        "invalid native inputs"
+    );
     let unit = chosen(
         kwargs.unit.as_deref(),
         inputs[1].dtype(),
@@ -639,12 +703,12 @@ pub fn pldt_combine(
         .target
         .map(Zone::from_data)
         .transpose()
-        .map_err(|message| polars_err!(ComputeError:"Pldt.combine: {}",message))?;
+        .map_err(|message| crate::wire::plan_error("combine", message))?;
     let policy = if let Some(mask) = inputs.get(count) {
         kwargs
             .policy
             .with_expression_mask(mask, kwargs.mask_scalar)
-            .map_err(|error| polars_err!(ComputeError:"Pldt.combine: {}",error))?
+            .map_err(|error| crate::wire::plan_error("combine", error))?
     } else {
         kwargs.policy
     };
@@ -665,12 +729,15 @@ pub fn pldt_combine(
     }
     .map_err(|error| error.polars("Pldt.combine"))?;
     if target.is_none() && inputs[1].dtype() == &DataType::String && clock.zones.len() > 1 {
-        polars_bail!(ComputeError:"Pldt.combine: String clock Expr containing a source timezone requires an explicit tz");
+        return Err(crate::wire::plan_error(
+            "combine",
+            "String clock Expr containing a source timezone requires an explicit tz",
+        ));
     }
     let size = (kwargs.date_scalar && kwargs.clock_scalar).then_some(1);
     calculate(
-        &date,
-        &clock,
+        date,
+        clock,
         size,
         inputs[0].name().clone(),
         Some(unit),

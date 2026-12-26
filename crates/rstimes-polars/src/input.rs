@@ -183,9 +183,7 @@ pub fn column(
     let (original, source_zone) = match source.dtype() {
         DataType::Datetime(unit, zone) => (epoch_unit(*unit), zone.clone()),
         DataType::Date | DataType::Null => (Unit::Millisecond, None),
-        dtype if dtype.is_integer() || matches!(dtype, DataType::Float32 | DataType::Float64) => {
-            (Unit::Nanosecond, None)
-        }
+        dtype if is_supported_numeric(dtype) => (Unit::Nanosecond, None),
         _ => {
             return Err(Failure::new(
                 Kind::Type,
@@ -224,6 +222,7 @@ pub fn column(
             .into_series());
     }
     let mut rows = Rows::new(chosen);
+    rows.reserve(source.len())?;
     match source.dtype() {
         DataType::Datetime(_, _) => {
             for value in source
@@ -285,7 +284,7 @@ pub fn column(
                 .into_datetime(resolution(chosen), output_zone)
                 .into_series());
         }
-        DataType::Float32 | DataType::Float64 => {
+        dtype if is_supported_float(dtype) => {
             let values = source
                 .cast(&DataType::Float64)
                 .map_err(|error| Failure::new(Kind::Type, error.to_string()))?;
@@ -295,19 +294,10 @@ pub fn column(
                 .iter()
                 .enumerate()
             {
-                let Some(value) = value.filter(|value| !value.is_nan()) else {
-                    rows.missing();
-                    continue;
-                };
-                if !value.is_finite() || value < i64::MIN as f64 || value >= 9223372036854775808.0 {
-                    return Err(
-                        Failure::new(Kind::Capacity, "numeric date tick exceeds signed64").at(row),
-                    );
+                if value.is_some_and(|value| !value.is_nan()) {
+                    return Err(Failure::new(Kind::Type, "numeric construction requires an integer tick; use fromseconds for floating seconds").at(row));
                 }
-                if value.fract() != 0.0 {
-                    return Err(Failure::new(Kind::Value,"numeric construction requires an integer tick; use fromseconds for fractional seconds").at(row));
-                }
-                rows.push(i128::from(value as i64) * chosen.nanos(), 0, true, chosen)
+                rows.missing();
             }
         }
         _ => {
@@ -337,17 +327,20 @@ pub struct ConvertOptions {
 
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], options: ConvertOptions) -> PolarsResult<Field> {
-    polars_ensure!(options.version==crate::wire::VERSION,InvalidOperation:"unsupported rstimes kwargs version");
+    crate::wire::plan_ensure!(
+        "as_unit",
+        options.version == crate::wire::VERSION,
+        "unsupported rstimes kwargs version"
+    );
     let unit = storage_unit(&options.unit)
         .map(resolution)
-        .ok_or_else(|| polars_err!(InvalidOperation:"Expr.pldt.as_unit: unit must be ms/us/ns"))?;
-    let source = fields
-        .first()
-        .ok_or_else(|| polars_err!(InvalidOperation:"Expr.pldt.as_unit requires one source"))?;
+        .ok_or_else(|| crate::wire::plan_error("as_unit", "unit must be ms/us/ns"))?;
+    crate::wire::plan_ensure!("as_unit", fields.len() == 1, "requires one source");
+    let source = &fields[0];
     let zone = match source.dtype() {
         DataType::Datetime(_, zone) => zone.clone(),
         DataType::Date => None,
-        _ => polars_bail!(InvalidOperation:"Expr.pldt.as_unit requires Date/Datetime"),
+        _ => return Err(crate::wire::plan_error("as_unit", "requires Date/Datetime")),
     };
     Ok(Field::new(
         source.name().clone(),
@@ -394,12 +387,16 @@ pub fn as_unit(source: &Series, target: Unit, round_ok: bool) -> Result<Series, 
 
 /// Evaluate the as unit expression on native Series.
 pub fn pldt_as_unit(inputs: &[Series], kwargs: ConvertOptions) -> PolarsResult<Series> {
-    polars_ensure!(kwargs.version==crate::wire::VERSION,InvalidOperation:"unsupported rstimes kwargs version");
+    crate::wire::plan_ensure!(
+        "as_unit",
+        kwargs.version == crate::wire::VERSION,
+        "unsupported rstimes kwargs version"
+    );
     let [source] = inputs else {
-        polars_bail!(InvalidOperation:"Expr.pldt.as_unit requires one source");
+        return Err(crate::wire::plan_error("as_unit", "requires one source"));
     };
     let target = storage_unit(&kwargs.unit)
-        .ok_or_else(|| polars_err!(InvalidOperation:"Expr.pldt.as_unit: unit must be ms/us/ns"))?;
+        .ok_or_else(|| crate::wire::plan_error("as_unit", "unit must be ms/us/ns"))?;
     as_unit(source, target, kwargs.round_ok).map_err(|error| match (error.tick(), error.row) {
         (Some(ScaleError::Precision), Some(row)) => polars_err!(
             ComputeError: "Expr.pldt.as_unit: batch item {} cannot preserve precision; choose round_ok=True explicitly",
@@ -474,15 +471,15 @@ pub fn visit_nanos(
     })
 }
 
-/// Preserve the exception text previously surfaced by NumPy epoch adapters.
-#[cold]
-pub fn numpy_epoch_error(error: rstimes_core::error::CoreError) -> String {
-    use rstimes_core::error::CoreError;
-    let class = match error {
-        CoreError::Overflow(_) | CoreError::Capacity(_) => "OverflowError",
-        _ => "ValueError",
-    };
-    format!("{class}: {error}")
+pub(crate) fn is_supported_float(dtype: &DataType) -> bool {
+    matches!(
+        dtype,
+        DataType::Float16 | DataType::Float32 | DataType::Float64
+    )
+}
+
+pub(crate) fn is_supported_numeric(dtype: &DataType) -> bool {
+    dtype.is_integer() || is_supported_float(dtype)
 }
 
 #[cfg(test)]

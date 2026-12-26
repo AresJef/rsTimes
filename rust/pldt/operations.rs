@@ -109,6 +109,7 @@ fn _pldt_component_objects<'py>(
             let value = value.map_err(crate::error_context::external).map_err(|e| {
                 crate::error_context::item(py, e, entry, parameter, row, None, true)
             })?;
+            super::finish::reserve_item(&mut values)?;
             values.push(convert(&value).map_err(|e| {
                 crate::error_context::item(py, e, entry, parameter, row, Some(&value), false)
             })?);
@@ -190,7 +191,7 @@ fn _pldt_transform_eager<'py>(
             (None, false, None)
         };
     let roles = roles(&kind).map_err(|e| e.python(py, &entry))?;
-    let mut fields = Vec::with_capacity(roles.len());
+    let mut fields = super::finish::column_buffer(roles.len())?;
     for (index, (value, role)) in components.iter().zip(roles).enumerate() {
         fields.push(component(&value, *role, &kind, index, &entry, prepare)?);
     }

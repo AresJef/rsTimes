@@ -127,11 +127,14 @@ fn _pldt_strftime_eager<'py>(
     let snapshot = super::carrier::Snapshot::capture(source)?;
     let mut zone = py.None().into_bound(py);
     if !context.plan.native() {
+        static DATETIME: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
+        let datetime = crate::python_cache::get_or_prepare(&DATETIME, py, || {
+            py.import("polars.datatypes.classes")?
+                .getattr("Datetime")
+                .map(Bound::unbind)
+        })?;
         let dtype = snapshot.dtype()?;
-        if dtype
-            .call_method0("base_type")?
-            .is(py.import("polars")?.getattr("Datetime")?)
-        {
+        if dtype.call_method0("base_type")?.is(datetime.bind(py)) {
             let key = dtype.getattr("time_zone")?;
             if !key.is_none() {
                 zone = resolver.call1((key,))?;

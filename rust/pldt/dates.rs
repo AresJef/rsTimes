@@ -59,6 +59,7 @@ fn _pldt_date_objects<'py>(
     };
     let mut rows = Rows::new(Unit::Second);
     let mut read = |value: &Bound<'py, PyAny>| -> PyResult<()> {
+        rows.ensure_one().map_err(|error| error.python(py, entry))?;
         if matches!(role, DateSource::Numpy)
             && let Some((ticks, code, multiplier)) = crate::numpy_scalar::datetime_ticks(value)?
         {
@@ -162,6 +163,8 @@ fn _pldt_date_buffer<'py>(
     };
     let original = date_input::scalar_unit(code)?;
     let mut rows = Rows::new(original);
+    rows.reserve(source.0.len())
+        .map_err(|error| error.python(py, entry))?;
     let retain = !date && tz.is_none();
     let source_index = if retain {
         if let Some(zone) = source_zone.as_ref() {

@@ -93,13 +93,21 @@ pub fn execute(source: &Series, plan: &Plan) -> Result<Series, Failure> {
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Kwargs) -> PolarsResult<Field> {
-    polars_ensure!(fields.len()==1,InvalidOperation:"strftime requires one temporal source");
+    crate::wire::plan_ensure!(
+        "strftime",
+        fields.len() == 1,
+        "strftime requires one temporal source"
+    );
     prepared(kwargs.prepared).map_err(|e| e.polars("Pldt.strftime"))?;
     meta(&fields[0]).map_err(|e| e.polars("Pldt.strftime"))
 }
 /// Evaluate the strftime expression on native Series.
 pub fn pldt_strftime(inputs: &[Series], kwargs: Kwargs) -> PolarsResult<Series> {
-    polars_ensure!(inputs.len()==1,InvalidOperation:"strftime requires one temporal source");
+    crate::wire::plan_ensure!(
+        "strftime",
+        inputs.len() == 1,
+        "strftime requires one temporal source"
+    );
     let plan = prepared(kwargs.prepared).map_err(|e| e.polars("Pldt.strftime"))?;
     execute(&inputs[0], &plan).map_err(|e| e.polars("Pldt.strftime"))
 }

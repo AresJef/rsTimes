@@ -179,7 +179,7 @@ fn _pldt_text<'py>(
     // Name conversion stays after parsing/unit/localization validation, as in
     // the former post-export rename, without cloning a second Pldt wrapper.
     if let Some(name) = name {
-        result.rename(name.to_str()?.into());
+        super::input::rename(&mut result, name.as_any())?;
     }
     super::export(py, &result, target)
 }
@@ -190,7 +190,7 @@ fn _pldt_text<'py>(
     clippy::too_many_arguments,
     reason = "One formatted object input and final assembly boundary"
 )]
-#[pyo3(signature=(data,target,format,unit,tz,policy,cfg=None,size=None,name=""))]
+#[pyo3(signature=(data,target,format,unit,tz,policy,cfg=None,size=None,name=None), text_signature="(data,target,format,unit,tz,policy,cfg=None,size=None,name='')")]
 fn _pldt_format_objects<'py>(
     py: Python<'py>,
     data: &Bound<'py, PyAny>,
@@ -201,7 +201,7 @@ fn _pldt_format_objects<'py>(
     policy: PyRef<'_, PolicyContext>,
     cfg: Option<&Bound<'py, PyAny>>,
     size: Option<usize>,
-    name: &str,
+    name: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let requested = super::input::selected(unit)?;
     if format.native.needs_locale() {
@@ -220,6 +220,8 @@ fn _pldt_format_objects<'py>(
             .map_err(|error| error.python(py, "Pldt.strptime"))?;
     }
     let mut read = |value: &Bound<'py, PyAny>| -> PyResult<()> {
+        rows.ensure_one()
+            .map_err(|error| error.python(py, "Pldt.strptime"))?;
         let Ok(text) = value.cast::<PyString>() else {
             if crate::date_input::date_missing(value)? {
                 rows.missing();
@@ -263,7 +265,11 @@ fn _pldt_format_objects<'py>(
             .map_err(crate::error_context::external)?
             .enumerate()
         {
-            let value = value.map_err(crate::error_context::external)?;
+            let value = value
+                .map_err(crate::error_context::external)
+                .map_err(|error| {
+                    crate::error_context::item(py, error, "Pldt.strptime", "dtstr", row, None, true)
+                })?;
             read(&value).map_err(|error| {
                 crate::error_context::item(
                     py,
@@ -277,15 +283,18 @@ fn _pldt_format_objects<'py>(
             })?;
         }
     }
-    let result = rows
+    let mut result = rows
         .finish(
-            name.into(),
+            Default::default(),
             requested,
             tz.as_ref().map(|value| &value.value),
             &policy.value,
             true,
         )
         .map_err(|error| error.python(py, "Pldt.strptime"))?;
+    if let Some(name) = name {
+        super::input::rename(&mut result, name)?;
+    }
     super::export(py, &result, target)
 }
 

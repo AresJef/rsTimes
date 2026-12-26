@@ -329,13 +329,21 @@ pub struct Kwargs {
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Kwargs) -> PolarsResult<Field> {
-    polars_ensure!(fields.len()==1,InvalidOperation:"output needs one temporal source");
+    crate::wire::plan_ensure!(
+        &kwargs.prepared.entry,
+        fields.len() == 1,
+        "output needs one temporal source"
+    );
     let options = kwargs.prepared;
     meta(&fields[0], &options).map_err(|e| e.polars(&options.entry))
 }
 /// Evaluate the output expression on native Series.
 pub fn pldt_output(inputs: &[Series], kwargs: Kwargs) -> PolarsResult<Series> {
-    polars_ensure!(inputs.len()==1,InvalidOperation:"output needs one temporal source");
+    crate::wire::plan_ensure!(
+        &kwargs.prepared.entry,
+        inputs.len() == 1,
+        "output needs one temporal source"
+    );
     let options = kwargs.prepared;
     dispatch(&inputs[0], &options).map_err(|e| e.polars(&options.entry))
 }

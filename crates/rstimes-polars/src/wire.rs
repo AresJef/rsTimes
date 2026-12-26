@@ -3,6 +3,7 @@ use rstimes_core::parser::{native, rules::NativeRulesData};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 /// Owned parser preparation shared by the host and the native worker.
 pub struct TextData {
     /// Independent default and numeric-date preferences.
@@ -14,6 +15,21 @@ pub struct TextData {
 }
 
 use polars::prelude::*;
+/// Format a schema or execution error with the public expression namespace.
+pub fn plan_error(entry: &str, detail: impl std::fmt::Display) -> PolarsError {
+    let method = entry.rsplit('.').next().unwrap_or(entry);
+    polars_err!(ComputeError:"Expr.pldt.{}: {}", method, detail)
+}
+
+macro_rules! plan_ensure {
+    ($entry:expr, $condition:expr, $($message:tt)+) => {
+        if !$condition {
+            return Err(crate::wire::plan_error($entry, format_args!($($message)+)));
+        }
+    };
+}
+pub(crate) use plan_ensure;
+
 /// Versions of the SDK kwargs shared by the native plugin entry points.
 pub const VERSION: u8 = 1;
 
@@ -48,10 +64,15 @@ pub fn unpack_date(bytes: &[u8]) -> Result<(i128, bool), crate::finish::Failure>
 /// context, so the value re-rendered by the SDK cannot introduce another NUL.
 pub fn sdk_error(error: PolarsError) -> PolarsError {
     let message = error.to_string();
+    // The pinned SDK adds this envelope only when kwargs decoding fails.
+    let message = message
+        .strip_prefix("could not parse kwargs: '")
+        .and_then(|text| text.strip_suffix("'\n\nCheck: registration of kwargs in the plugin."))
+        .unwrap_or(&message);
     let message = if message.contains('\0') {
         message.replace('\0', r"\0")
     } else {
-        message
+        message.to_owned()
     };
     PolarsError::ComputeError(message.into())
 }

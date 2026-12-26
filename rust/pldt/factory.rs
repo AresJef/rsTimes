@@ -164,12 +164,7 @@ fn _pldt_number_objects<'py>(
             .ok_or_else(|| {
                 crate::error_context::overflow("size exceeds the native date allocation range")
             })?;
-        let fixed = |zone: &Zone| zone.fixed_seconds().is_some();
-        if count > 1
-            && policy.value.is_scalar()
-            && tz.as_ref().is_none_or(|zone| fixed(&zone.value))
-            && prepared_local.as_ref().is_none_or(fixed)
-        {
+        if count > 1 && policy.value.is_scalar() {
             repeat = Some(count);
             values.push(value);
         } else {
@@ -219,6 +214,7 @@ fn _pldt_number_objects<'py>(
             {
                 prepared_local = local_zone(py, true, local)?;
             }
+            super::finish::reserve_item(&mut values)?;
             values.push(nanos);
         }
     }

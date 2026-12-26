@@ -79,9 +79,23 @@ impl Options {
     }
 
     fn decode_format(&self, unicode: UnicodeVersion) -> PolarsResult<Option<Format>> {
-        self.format.as_ref().map(|bytes| Format::decode(&bytes.0, unicode)).transpose().map_err(
-            |error| polars_err!(ComputeError:"{}: invalid prepared format: {}", self.entry(), error),
-        )
+        let format = self
+            .format
+            .as_ref()
+            .map(|bytes| Format::decode(&bytes.0, unicode))
+            .transpose()
+            .map_err(|error| {
+                crate::wire::plan_error(
+                    self.entry(),
+                    format_args!("invalid prepared format: {error}"),
+                )
+            })?;
+        crate::wire::plan_ensure!(
+            self.entry(),
+            !format.as_ref().is_some_and(Format::needs_locale),
+            "prepared format requires locale expansion"
+        );
+        Ok(format)
     }
 }
 
@@ -92,15 +106,37 @@ pub fn output_field(
     unicode: UnicodeVersion,
 ) -> PolarsResult<Field> {
     let entry = options.entry();
-    polars_ensure!(options.version==crate::wire::VERSION,InvalidOperation:"{}: unsupported rstimes text preparation version",entry);
-    polars_ensure!(!fields.is_empty()&&fields.len()<=2,InvalidOperation:"{}: requires one String source and at most one ambiguous mask",entry);
+    crate::wire::plan_ensure!(
+        entry,
+        options.version == crate::wire::VERSION,
+        "unsupported rstimes text preparation version"
+    );
+    crate::wire::plan_ensure!(
+        entry,
+        !fields.is_empty() && fields.len() <= 2,
+        "requires one String source and at most one ambiguous mask"
+    );
     if let Some(mask) = fields.get(1) {
-        polars_ensure!(mask.dtype()==&DataType::Boolean,InvalidOperation:"{}: ambiguous Expr must return booleans",entry);
+        crate::wire::plan_ensure!(
+            entry,
+            mask.dtype() == &DataType::Boolean,
+            "ambiguous Expr must return booleans"
+        );
+    }
+    if let Some([_, month, _]) = options.prepared.options.default {
+        crate::wire::plan_ensure!(
+            entry,
+            (1..=12).contains(&month),
+            "options.default month must be in 1..=12, got {}",
+            month
+        );
     }
     let formatted = options.decode_format(unicode)?.is_some();
     let (unit, source_zone) = match fields[0].dtype() {
         DataType::String => {
-            let unit=options.unit.map(Resolution::epoch).ok_or_else(||polars_err!(InvalidOperation:"{}: String Expr requires an explicit unit (ms/us/ns)",entry))?;
+            let unit = options.unit.map(Resolution::epoch).ok_or_else(|| {
+                crate::wire::plan_error(entry, "String Expr requires an explicit unit (ms/us/ns)")
+            })?;
             (unit, None)
         }
         DataType::Null => (
@@ -125,25 +161,23 @@ pub fn output_field(
                 .unwrap_or(Unit::Millisecond),
             None,
         ),
-        dtype
-            if !formatted
-                && (dtype.is_integer()
-                    || matches!(dtype, DataType::Float32 | DataType::Float64)) =>
-        {
-            (
-                options
-                    .unit
-                    .map(Resolution::epoch)
-                    .unwrap_or(Unit::Nanosecond),
-                None,
-            )
-        }
+        dtype if !formatted && (super::input::is_supported_numeric(dtype)) => (
+            options
+                .unit
+                .map(Resolution::epoch)
+                .unwrap_or(Unit::Nanosecond),
+            None,
+        ),
         _ => {
-            polars_bail!(InvalidOperation:"{}: unsupported source dtype; formatted parsing requires String input",entry)
+            return Err(crate::wire::plan_error(
+                entry,
+                "unsupported source dtype; formatted parsing requires String input",
+            ));
         }
     };
     let zone = if let Some(target) = options.target {
-        TimeZone::opt_try_new(Some(target.key))?
+        TimeZone::opt_try_new(Some(target.key))
+            .map_err(|error| crate::wire::plan_error(entry, error))?
     } else {
         source_zone
     };
@@ -158,7 +192,7 @@ pub use rstimes_core::format::temporal_output::missing_text as missing;
 fn region(rows: &mut Rows, value: &NativeRegion) -> Result<usize, Failure> {
     if !value.available {
         return Err(Failure::new(
-            Kind::Value,
+            Kind::Parse,
             "the registered region is unavailable; restore timezone data and prepare the expression again",
         ));
     }
@@ -193,7 +227,7 @@ pub struct Run<'a> {
     pub prefix: usize,
 }
 
-fn parse_error(error: crate::parser::fields::ParseError) -> Failure {
+pub(crate) fn parse_error(error: crate::parser::fields::ParseError) -> Failure {
     use crate::parser::fields::ParseError;
     let kind = match &error {
         ParseError::Overflow(_) => Kind::Capacity,
@@ -207,7 +241,7 @@ pub fn format_error(error: FormatError) -> Failure {
     match error {
         FormatError::Parse(message) => Failure::new(Kind::Parse, message),
         FormatError::Format(message) => Failure::new(Kind::Value, message),
-        FormatError::Overflow(message) => Failure::new(Kind::Capacity, message),
+        FormatError::Overflow(message) => Failure::new(Kind::Parse, message),
         FormatError::Runtime(message) => Failure::new(Kind::Runtime, message),
     }
 }
@@ -267,7 +301,8 @@ fn parse_into<P: Policy>(
                     FormattedZone::Region(value) => region(rows, &value)?,
                 };
                 Ok((
-                    fields_nanos(parsed.fields, parsed.tail)?,
+                    fields_nanos(parsed.fields, parsed.tail)
+                        .map_err(|error| Failure::new(Kind::Parse, error.message))?,
                     zone,
                     if parsed.tail == 0 {
                         Unit::Microsecond
@@ -292,14 +327,13 @@ fn parse_into<P: Policy>(
                 };
                 let (nanos, unit) =
                     rstimes_core::civil::text_coordinates(parsed.completed, &parsed.fields)
-                        .map_err(|message| Failure::new(Kind::Capacity, message))?;
+                        .map_err(|message| Failure::new(Kind::Parse, message))?;
                 Ok((nanos, zone, unit))
             }
         };
-        let (nanos, zone, unit) = read().map_err(|mut failure| {
+        let (nanos, zone, unit) = read().map_err(|failure| {
             let preview = rstimes_core::error::native_text_preview(value, '"');
-            failure.message = format!("row {row}, input {preview}: {}", failure.message).into();
-            failure.at(row)
+            failure.at(row).with_preview(preview)
         })?;
         if run.expression && run.target.is_none() && zone != 0 {
             return Err(Failure::new(Kind::Value,"timezone-aware text requires an explicit output tz; pass tz='UTC' or another supported common target").at(row));
@@ -323,20 +357,19 @@ pub fn execute(source: &Series, run: Run<'_>) -> Result<Series, Failure> {
             },
         );
     }
+    if source.dtype() == &DataType::Null {
+        let unit = run.requested.unwrap_or(Unit::Microsecond);
+        return super::finish::null_dates(
+            source.name().clone(),
+            source.len(),
+            unit,
+            run.target.map(Zone::key),
+        );
+    }
     if run.expression && run.requested.is_none() {
         return Err(Failure::new(
             Kind::Value,
             "String Expr requires an explicit unit (ms/us/ns)",
-        ));
-    }
-    if source.dtype() == &DataType::Null {
-        let unit = run.requested.unwrap_or(Unit::Microsecond);
-        let zone = TimeZone::opt_try_new(run.target.map(Zone::key))
-            .map_err(|error| Failure::new(Kind::Value, error.to_string()))?;
-        return Ok(Series::full_null(
-            source.name().clone(),
-            source.len(),
-            &DataType::Datetime(super::input::resolution(unit), zone),
         ));
     }
     if run.strict {
@@ -353,27 +386,36 @@ pub fn pldt_parse(
     unicode: UnicodeVersion,
 ) -> PolarsResult<Series> {
     let entry = kwargs.entry();
-    polars_ensure!(kwargs.version==crate::wire::VERSION && !inputs.is_empty()&&inputs.len()<=2,InvalidOperation:"{}: invalid prepared inputs/version",entry);
+    crate::wire::plan_ensure!(
+        entry,
+        kwargs.version == crate::wire::VERSION && !inputs.is_empty() && inputs.len() <= 2,
+        "invalid prepared inputs/version"
+    );
     if let Some([_, month, _]) = kwargs.prepared.options.default {
-        polars_ensure!((1..=12).contains(&month), ComputeError:
-            "{}: options.default month must be in 1..=12, got {}", entry, month);
+        crate::wire::plan_ensure!(
+            entry,
+            (1..=12).contains(&month),
+            "options.default month must be in 1..=12, got {}",
+            month
+        );
     }
     let format = kwargs.decode_format(unicode)?;
     let rules = match kwargs.prepared.rules.take() {
-        Some(data) => NativeRules::from_data(data)
-            .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?,
+        Some(data) => {
+            NativeRules::from_data(data).map_err(|error| crate::wire::plan_error(entry, error))?
+        }
         None => NativeRules::library(),
     };
     let target = kwargs
         .target
         .map(Zone::from_data)
         .transpose()
-        .map_err(|message| polars_err!(ComputeError:"{}: {}",entry,message))?;
+        .map_err(|message| crate::wire::plan_error(entry, message))?;
     let policy = match inputs.get(1) {
         Some(mask) => kwargs
             .policy
             .with_expression_mask(mask, kwargs.mask_scalar)
-            .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?,
+            .map_err(|error| crate::wire::plan_error(entry, error))?,
         None => kwargs.policy,
     };
     execute(

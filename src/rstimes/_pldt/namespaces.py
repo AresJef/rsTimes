@@ -24,6 +24,7 @@ from . import (
     _Zone,
     _WIRE_VERSION,
     _bindings,
+    _construct_series,
     pl,
 )
 from typing import TYPE_CHECKING, cast
@@ -72,15 +73,15 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
 
     def round(self, freq: _FixedFrequency='s') -> Pldt:
         """Round to the nearest point on a fixed time grid, breaking ties toward an even tick."""
-        return _period_operation(self, "round", None, freq, 0, False, "pldt.round")
+        return _period_operation(self, "round", None, freq, 0, False, "round")
 
     def ceil(self, freq: _FixedFrequency='s') -> Pldt:
         """Round up to the first point on a fixed time grid at or after each date."""
-        return _period_operation(self, "round", None, freq, 1, False, "pldt.ceil")
+        return _period_operation(self, "round", None, freq, 1, False, "ceil")
 
     def floor(self, freq: _FixedFrequency='s') -> Pldt:
         """Round down to the last point on a fixed time grid at or before each date."""
-        return _period_operation(self, "round", None, freq, 2, False, "pldt.floor")
+        return _period_operation(self, "round", None, freq, 2, False, "floor")
 
     def add_delta(self, delta: _DeltaInput) -> Pldt:
         """Apply actual Delta rules and return one final Pldt column."""
@@ -93,7 +94,7 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
     def replace(self, year: _OptionalField=None, month: _OptionalField=None, day: _OptionalField=None, hour: _OptionalField=None, minute: _OptionalField=None, second: _OptionalField=None, microsecond: _OptionalField=None, nanosecond: _OptionalField=None, tzinfo: _Zone=_UNCHANGED_ZONE, *, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Strictly merge date fields; omitted tzinfo retains, None removes the zone."""
         return _date_operation(self, "replace", (year, month, day, hour, minute, second, microsecond, nanosecond),
-                               "pldt.replace", tzinfo=tzinfo, ambiguous=ambiguous, nonexistent=nonexistent)
+                               "replace", tzinfo=tzinfo, ambiguous=ambiguous, nonexistent=nonexistent)
 
     def __init__(self, series: pl.Series) -> None:
         """Initialize the registered Series.pldt namespace."""
@@ -133,13 +134,13 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
         """Parse supported native data into a Pldt without a Python row UDF."""
         cls = type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public
         try:
-            return cls(self._series, unit=unit, name=name, copy=copy, tz=tz,
+            return _construct_series(cls, self._series, unit=unit, name=name, copy=copy, tz=tz,
                               default=default, yearfirst=yearfirst, dayfirst=dayfirst,
                               isoformat=isoformat, strict=strict, cfg=cfg,
                               ambiguous=ambiguous, nonexistent=nonexistent)
 
         except Exception as error:
-            _raise_argument_context(error, "Pldt.parse", "arguments", None)
+            _raise_argument_context(error, "Series.pldt.parse", "arguments", None)
 
     def strptime(self, fmt: str, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Match text using the shared format language and final output unit."""
@@ -148,19 +149,19 @@ class _SeriesNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _Output
 
     def fromseconds(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Build dates from a Series of seconds measured on a local clock."""
-        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, 'seconds', tz=tz, unit=unit, name=name, ambiguous=ambiguous, nonexistent=nonexistent, entry="Pldt.fromseconds")
+        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, 'seconds', tz=tz, unit=unit, name=name, ambiguous=ambiguous, nonexistent=nonexistent, entry="Series.pldt.fromseconds")
 
     def frommicroseconds(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Build dates from integer microseconds measured on a local clock."""
-        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, 'micros', tz=tz, unit=unit, name=name, ambiguous=ambiguous, nonexistent=nonexistent, entry="Pldt.frommicroseconds")
+        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, 'micros', tz=tz, unit=unit, name=name, ambiguous=ambiguous, nonexistent=nonexistent, entry="Series.pldt.frommicroseconds")
 
     def fromtimestamp(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None) -> Pldt:
         """Convert POSIX seconds to clock fields in the target timezone."""
-        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, ("local_timestamp" if tz is None else "timestamp"), tz=tz, unit=unit, name=name, entry="Pldt.fromtimestamp")
+        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, ("local_timestamp" if tz is None else "timestamp"), tz=tz, unit=unit, name=name, entry="Series.pldt.fromtimestamp")
 
     def utcfromtimestamp(self, *, unit: _Unit | None=None, name: str | None=None) -> Pldt:
         """Convert POSIX seconds to timezone-aware UTC dates."""
-        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, 'utc_timestamp', tz=timezone.utc, unit=unit, name=name, entry="Pldt.utcfromtimestamp")
+        return _numeric_eager((type(self._series) if isinstance(self._series, _bindings.public) else _bindings.public), self._series, 'utc_timestamp', tz=timezone.utc, unit=unit, name=name, entry="Series.pldt.utcfromtimestamp")
 
     def fromdate(self, *, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Pldt:
         """Take each source's local calendar date at midnight."""
@@ -201,15 +202,15 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
 
     def round(self, freq: _FixedFrequency='s') -> pl.Expr:
         """Round to the nearest point on a fixed time grid, breaking ties toward an even tick."""
-        return _period_operation(self, "round", None, freq, 0, False, "pldt.round")
+        return _period_operation(self, "round", None, freq, 0, False, "round")
 
     def ceil(self, freq: _FixedFrequency='s') -> pl.Expr:
         """Round up to the first point on a fixed time grid at or after each date."""
-        return _period_operation(self, "round", None, freq, 1, False, "pldt.ceil")
+        return _period_operation(self, "round", None, freq, 1, False, "ceil")
 
     def floor(self, freq: _FixedFrequency='s') -> pl.Expr:
         """Round down to the last point on a fixed time grid at or before each date."""
-        return _period_operation(self, "round", None, freq, 2, False, "pldt.floor")
+        return _period_operation(self, "round", None, freq, 2, False, "floor")
 
     def add_delta(self, delta: _DeltaInput) -> pl.Expr:
         """Build a native Expr from concrete ordinary Delta snapshots."""
@@ -222,7 +223,7 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
     def replace(self, year: _ExprOptionalField=None, month: _ExprOptionalField=None, day: _ExprOptionalField=None, hour: _ExprOptionalField=None, minute: _ExprOptionalField=None, second: _ExprOptionalField=None, microsecond: _ExprOptionalField=None, nanosecond: _ExprOptionalField=None, tzinfo: _Zone=_UNCHANGED_ZONE, *, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:
         """Strictly merge date fields; omitted tzinfo retains, None removes the zone."""
         return _date_operation(self, "replace", (year, month, day, hour, minute, second, microsecond, nanosecond),
-                               "pldt.replace", tzinfo=tzinfo, ambiguous=ambiguous, nonexistent=nonexistent)
+                               "replace", tzinfo=tzinfo, ambiguous=ambiguous, nonexistent=nonexistent)
 
     def __init__(self, expr: pl.Expr) -> None:
         """Initialize the registered Expr.pldt namespace without collecting data."""
@@ -266,19 +267,19 @@ class _ExprNamespace(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMe
 
     def fromseconds(self, *, tz: _Zone=None, unit: _Unit | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:
         """Build a date expression from a column of seconds measured on a local clock."""
-        return _numeric_expression(self._expr, 'seconds', tz=tz, unit=unit, ambiguous=ambiguous, nonexistent=nonexistent, entry="Pldt.fromseconds")
+        return _numeric_expression(self._expr, 'seconds', tz=tz, unit=unit, ambiguous=ambiguous, nonexistent=nonexistent, entry="Expr.pldt.fromseconds")
 
     def frommicroseconds(self, *, tz: _Zone=None, unit: _Unit | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:
         """Build dates from integer microseconds measured on a local clock."""
-        return _numeric_expression(self._expr, 'micros', tz=tz, unit=unit, ambiguous=ambiguous, nonexistent=nonexistent, entry="Pldt.frommicroseconds")
+        return _numeric_expression(self._expr, 'micros', tz=tz, unit=unit, ambiguous=ambiguous, nonexistent=nonexistent, entry="Expr.pldt.frommicroseconds")
 
     def fromtimestamp(self, *, tz: _Zone=None, unit: _Unit | None=None) -> pl.Expr:
         """Convert POSIX seconds to clock fields in the target timezone."""
-        return _numeric_expression(self._expr, ("local_timestamp" if tz is None else "timestamp"), tz=tz, unit=unit, entry="Pldt.fromtimestamp")
+        return _numeric_expression(self._expr, ("local_timestamp" if tz is None else "timestamp"), tz=tz, unit=unit, entry="Expr.pldt.fromtimestamp")
 
     def utcfromtimestamp(self, *, unit: _Unit | None=None) -> pl.Expr:
         """Convert POSIX seconds to timezone-aware UTC dates."""
-        return _numeric_expression(self._expr, 'utc_timestamp', tz=timezone.utc, unit=unit, entry="Pldt.utcfromtimestamp")
+        return _numeric_expression(self._expr, 'utc_timestamp', tz=timezone.utc, unit=unit, entry="Expr.pldt.utcfromtimestamp")
 
     def fromdate(self, *, tz: _Zone=None, unit: _Unit | None=None, ambiguous: _ExprAmbiguous='raise', nonexistent: _Nonexistent='raise') -> pl.Expr:
         """Take each source's local calendar date at midnight."""

@@ -47,7 +47,7 @@ fn _pldt_iso_objects<'py>(
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,
     size: Option<usize>,
-    name: &str,
+    name: &Bound<'py, PyAny>,
     column: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = data.py();
@@ -66,6 +66,7 @@ fn _pldt_iso_objects<'py>(
         }
     }
     let mut read_object = |value: &Bound<'py, PyAny>| -> PyResult<()> {
+        rows.ensure_one().map_err(|error| error.python(py, entry))?;
         if !value.is_instance_of::<PyString>() && crate::date_input::date_missing(value)? {
             rows.missing();
             return Ok(());
@@ -105,15 +106,16 @@ fn _pldt_iso_objects<'py>(
             })?;
         }
     }
-    let result = rows
+    let mut result = rows
         .finish(
-            name.into(),
+            Default::default(),
             super::input::selected(unit)?,
             zone,
             &policy.value,
             false,
         )
         .map_err(|error| error.python(py, entry))?;
+    super::input::rename(&mut result, name)?;
     super::export(py, &result, target)
 }
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {

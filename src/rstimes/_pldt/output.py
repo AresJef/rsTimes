@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import _entry
+
 import numpy as np
 from .._core import opcodes as _op
 from polars.plugins import register_plugin_function
@@ -36,7 +38,7 @@ def _numpy_export(source: pl.Series, writable: _Boolean, allow_copy: _Boolean,
 
 def _output_operation(owner, code, method, utc: _Boolean=False, sep="T", timespec="auto", locale=None):
     """Prepare one native output plan, preserving a plain result's role."""
-    entry = "Pldt." + method
+    entry = _entry(owner, method)
     try:
         if isinstance(owner, _bindings.expr):
             context = _pldt_output_prepare(code, utc, sep, timespec, locale, entry)
@@ -74,7 +76,7 @@ class _PythonOutputMethods:
         return _python_output(self, True)
 
 def _strftime_operation(owner, format):
-    entry = "Pldt.strftime"
+    entry = _entry(owner, "strftime")
     try:
         context = _strftime_prepare(format)
         if isinstance(owner, _bindings.expr):

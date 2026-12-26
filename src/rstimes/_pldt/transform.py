@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import _entry
+
 import numpy as np
 from .._core import opcodes as _op
 from collections.abc import Mapping
@@ -123,7 +125,7 @@ def _date_operation(owner: object, kind: object, components: object, method: obj
 def _date_operation(owner, kind, components, method, *, tzinfo=_UNCHANGED_ZONE,
                     ambiguous: _ExprAmbiguous="raise", nonexistent: _Nonexistent="raise"):
     """Prepare roles once and enter one native Series/Expr calendar kernel."""
-    entry = "Pldt." + method
+    entry = _entry(owner, method)
     try:
         if not isinstance(owner, _bindings.expr):
             actual = owner._series if isinstance(owner, _bindings.series) else owner
@@ -261,7 +263,7 @@ def _binary_eager(owner: object, other: object, subtract: bool = False, reflecte
 def _binary_eager(owner, other, subtract=False, reflected=False, named=False):
     """Own arithmetic dispatch; external scalar negotiation remains Python's."""
     method = "sub_delta" if named and subtract else "add_delta" if named else "__sub__" if subtract else "__radd__" if reflected else "__add__"
-    entry = "Pldt." + method
+    entry = _entry(owner, method)
     actual = owner._series if isinstance(owner, _bindings.series) else owner
     try:
         return _pldt_binary_eager(actual, other, entry, (subtract, reflected, named),
@@ -271,7 +273,7 @@ def _binary_eager(owner, other, subtract=False, reflected=False, named=False):
 
 def _delta_expression(source, delta, subtract):
     """Snapshot concrete plain Delta fields; never execute Python in a worker."""
-    entry = "Pldt.sub_delta" if subtract else "Pldt.add_delta"
+    entry = "Expr.pldt.sub_delta" if subtract else "Expr.pldt.add_delta"
     try:
         operand = _prepare_arithmetic(delta, entry, subtract, named=True)
         if operand is None or operand.kind != _op.OPERAND_DELTA:

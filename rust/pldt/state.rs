@@ -36,7 +36,9 @@ fn _pldt_core(py: Python<'_>, source: PySeries, sorted: u8) -> PyResult<Core<'_>
     let mut mask = if source.0.null_count() == 0 {
         Vec::new()
     } else {
-        vec![0u8; length.div_ceil(8)]
+        let mut mask = super::finish::column_buffer(length.div_ceil(8))?;
+        mask.resize(length.div_ceil(8), 0u8);
+        mask
     };
     let data = PyBytes::new_with(py, size, |bytes| {
         for (row, (value, out)) in dates

@@ -88,9 +88,14 @@ pub struct Values {
 }
 /// Read native numeric epoch coordinates in positional order.
 pub fn native_values(source: &Series, operation: Operation) -> Result<Values, Failure> {
-    let mut output = Vec::with_capacity(source.len());
+    if source.dtype() == &DataType::Null {
+        return Ok(Values {
+            nanos: vec![None],
+            repeat: Some(source.len()),
+        });
+    }
+    let mut output = super::finish::reserved(source.len())?;
     match source.dtype() {
-        DataType::Null => output.resize(source.len(), None),
         DataType::String => {
             for (row, value) in source
                 .str()
@@ -138,7 +143,7 @@ pub fn native_values(source: &Series, operation: Operation) -> Result<Values, Fa
                 );
             }
         }
-        dtype if dtype.is_numeric() => {
+        dtype if super::input::is_supported_numeric(dtype) => {
             let values = source
                 .cast(&DataType::Float64)
                 .map_err(|error| Failure::new(Kind::Type, error.to_string()))?;
@@ -188,30 +193,36 @@ pub fn finish(
     policy: &Policies,
 ) -> Result<Series, Failure> {
     policy.check_len(values.repeat.unwrap_or(values.nanos.len()))?;
-    let mut rows = Rows::new(Unit::Microsecond);
-    for (row, value) in values.nanos.into_iter().enumerate() {
-        let Some(mut ns) = value else {
-            rows.missing();
-            continue;
-        };
+    if let Some(len) = values.repeat
+        && values.nanos.as_slice() == [None]
+    {
+        return super::finish::null_dates(
+            name,
+            len,
+            requested.unwrap_or(Unit::Microsecond),
+            target.map(Zone::key),
+        );
+    }
+    let mut unit = Unit::Microsecond;
+    let mut nanos = values.nanos;
+    for (row, value) in nanos.iter_mut().enumerate() {
+        let Some(ns) = value else { continue };
         if matches!(operation, Operation::LocalTimestamp) {
-            ns = local
+            *ns = local
                 .ok_or_else(|| {
                     Failure::new(
                         Kind::Runtime,
                         "local timestamp requires prepared local rules",
                     )
                 })?
-                .wall(ns)
+                .wall(*ns)
                 .map_err(|error| Failure::from(error).at(row))?
         }
-        let unit = if ns.rem_euclid(1000) == 0 {
-            Unit::Microsecond
-        } else {
-            Unit::Nanosecond
-        };
-        rows.push(ns, 0, operation.instant(), unit);
+        if ns.rem_euclid(1000) != 0 {
+            unit = Unit::Nanosecond;
+        }
     }
+    let mut rows = Rows::numeric(nanos, unit, operation.instant())?;
     if let Some(size) = values.repeat {
         rows.repeat(size)?;
     }
@@ -229,21 +240,43 @@ pub struct Options {
     policy: Policies,
     mask_scalar: bool,
 }
-/// Infer the output field from input fields and validated plugin arguments.
-pub fn output_field(fields: &[Field], options: Options) -> PolarsResult<Field> {
-    polars_ensure!(options.version==crate::wire::VERSION&&!fields.is_empty()&&fields.len()<=2,InvalidOperation:"invalid numeric factory preparation");
-    let dtype = fields[0].dtype();
-    polars_ensure!(dtype.is_numeric()||matches!(dtype,DataType::Null|DataType::String),InvalidOperation:"numeric factories require numbers, not dates/durations/booleans");
-    if let Some(mask) = fields.get(1) {
-        polars_ensure!(mask.dtype()==&DataType::Boolean,InvalidOperation:"ambiguous Expr requires Boolean")
-    }
+fn expression_unit(options: &Options, dtype: &DataType) -> PolarsResult<Option<Unit>> {
     let unit = output_unit(options.unit.as_deref())
         .map_err(|error| error.polars(options.operation.entry()))?;
     let default_allowed = matches!(options.operation, Operation::Micros)
         || dtype.is_integer()
         || matches!(dtype, DataType::Null | DataType::String);
-    polars_ensure!(unit.is_some()||default_allowed,InvalidOperation:"floating seconds Expr requires explicit unit (ms/us/ns)");
-    let zone = TimeZone::opt_try_new(options.target.map(|zone| zone.key))?;
+    crate::wire::plan_ensure!(
+        options.operation.entry(),
+        unit.is_some() || default_allowed,
+        "floating seconds Expr requires explicit unit (ms/us/ns)"
+    );
+    Ok(unit.or(Some(Unit::Microsecond)))
+}
+/// Infer the output field from input fields and validated plugin arguments.
+pub fn output_field(fields: &[Field], options: Options) -> PolarsResult<Field> {
+    crate::wire::plan_ensure!(
+        options.operation.entry(),
+        options.version == crate::wire::VERSION && !fields.is_empty() && fields.len() <= 2,
+        "invalid numeric factory preparation"
+    );
+    let dtype = fields[0].dtype();
+    crate::wire::plan_ensure!(
+        options.operation.entry(),
+        super::input::is_supported_numeric(dtype)
+            || matches!(dtype, DataType::Null | DataType::String),
+        "numeric factories require numbers, not dates/durations/booleans"
+    );
+    if let Some(mask) = fields.get(1) {
+        crate::wire::plan_ensure!(
+            options.operation.entry(),
+            mask.dtype() == &DataType::Boolean,
+            "ambiguous Expr requires Boolean"
+        )
+    }
+    let unit = expression_unit(&options, dtype)?;
+    let zone = TimeZone::opt_try_new(options.target.map(|zone| zone.key))
+        .map_err(|error| crate::wire::plan_error(options.operation.entry(), error))?;
     Ok(Field::new(
         fields[0].name().clone(),
         DataType::Datetime(resolution(unit.unwrap_or(Unit::Microsecond)), zone),
@@ -251,25 +284,27 @@ pub fn output_field(fields: &[Field], options: Options) -> PolarsResult<Field> {
 }
 /// Evaluate the numbers expression on native Series.
 pub fn pldt_numbers(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
-    polars_ensure!(kwargs.version==crate::wire::VERSION&&!inputs.is_empty()&&inputs.len()<=2,InvalidOperation:"invalid numeric factory inputs");
+    crate::wire::plan_ensure!(
+        kwargs.operation.entry(),
+        kwargs.version == crate::wire::VERSION && !inputs.is_empty() && inputs.len() <= 2,
+        "invalid numeric factory inputs"
+    );
     let entry = kwargs.operation.entry();
-    let unit = output_unit(kwargs.unit.as_deref())
-        .map_err(|error| error.polars(entry))?
-        .or(Some(Unit::Microsecond));
+    let unit = expression_unit(&kwargs, inputs[0].dtype())?;
     let target = kwargs
         .target
         .map(Zone::from_data)
         .transpose()
-        .map_err(|message| polars_err!(ComputeError:"{}: {}",entry,message))?;
+        .map_err(|message| crate::wire::plan_error(entry, message))?;
     let local = kwargs
         .local
         .map(Zone::from_data)
         .transpose()
-        .map_err(|message| polars_err!(ComputeError:"{}: {}",entry,message))?;
+        .map_err(|message| crate::wire::plan_error(entry, message))?;
     let policy = kwargs
         .policy
         .with_optional_expression_mask(inputs.get(1), kwargs.mask_scalar)
-        .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?;
+        .map_err(|error| crate::wire::plan_error(entry, error))?;
     let values =
         native_values(&inputs[0], kwargs.operation).map_err(|error| error.polars(entry))?;
     finish(

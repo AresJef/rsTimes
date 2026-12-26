@@ -26,8 +26,8 @@ impl HostParts {
             Column::Scalar(value) => (std::slice::from_ref(value), true),
             Column::Values(values) => (values.as_slice(), false),
         };
-        let mut clocks = Vec::with_capacity(values.len());
-        let mut ids = Vec::with_capacity(values.len());
+        let mut clocks = super::finish::column_buffer(values.len())?;
+        let mut ids = super::finish::column_buffer(values.len())?;
         for value in values {
             clocks.push(
                 value
@@ -119,13 +119,20 @@ fn _pldt_parts_objects(
     let mut reader = Reader::new(clock, resolver);
     let today = scalar && data.is_none() && !clock;
     let mut values = Vec::new();
+    let piece = |value: crate::date_parts::Piece| Piece {
+        value: value.value,
+        zone: value.zone,
+    };
     if scalar {
         values.push(if data.is_none() {
-            Some(crate::date_parts::Piece { value: 0, zone: 0 })
+            Some(Piece { value: 0, zone: 0 })
         } else {
-            reader.read(data).map_err(|error| {
-                crate::error_context::argument(py, error, "Pldt.combine", parameter, data)
-            })?
+            reader
+                .read(data)
+                .map_err(|error| {
+                    crate::error_context::argument(py, error, "Pldt.combine", parameter, data)
+                })?
+                .map(piece)
         });
     } else {
         for (row, value) in data
@@ -146,17 +153,23 @@ fn _pldt_parts_objects(
                         true,
                     )
                 })?;
-            values.push(reader.read(&value).map_err(|error| {
-                crate::error_context::item(
-                    py,
-                    error,
-                    "Pldt.combine",
-                    parameter,
-                    row,
-                    Some(&value),
-                    false,
-                )
-            })?);
+            super::finish::reserve_item(&mut values)?;
+            values.push(
+                reader
+                    .read(&value)
+                    .map_err(|error| {
+                        crate::error_context::item(
+                            py,
+                            error,
+                            "Pldt.combine",
+                            parameter,
+                            row,
+                            Some(&value),
+                            false,
+                        )
+                    })?
+                    .map(piece),
+            );
         }
     }
     let declared = if clock && scalar {
@@ -178,15 +191,7 @@ fn _pldt_parts_objects(
     };
     let mut result = Parts::new(
         scalar,
-        values
-            .into_iter()
-            .map(|value| {
-                value.map(|p| Piece {
-                    value: p.value,
-                    zone: p.zone,
-                })
-            })
-            .collect(),
+        values,
         zones,
         if keep_zone { declared } else { None },
     )
@@ -241,7 +246,7 @@ fn _pldt_parts_buffer(
     } else {
         0
     };
-    let mut values = Vec::with_capacity(source.0.len());
+    let mut values = super::finish::column_buffer(source.0.len())?;
     for (row, value) in source
         .0
         .i64()

@@ -30,6 +30,8 @@ pub struct Data {
 
 /// Keep the operand compact across the eager preparation boundary.
 pub enum Physical {
+    /// Logical length of a storage-free missing column.
+    Null(usize),
     /// Day coordinates.
     Days(Int32Chunked),
     /// Datetime or duration ticks with their native resolution.
@@ -271,9 +273,9 @@ pub fn calculate(
     let (unit, dtype) = result_meta(source.dtype(), data, subtract, return_only)?;
     if let Some(physical) = &data.physical {
         // Both iterators advance by logical row, regardless of chunk boundaries.
-        let pair = |other: &mut dyn Iterator<Item = Option<i128>>| {
+        let pair = |dense: bool, other: &mut dyn Iterator<Item = Option<i128>>| {
             arithmetic_zone(source)?;
-            calculate_rows(source, unit, dtype.clone(), |_, left| {
+            calculate_rows(source, unit, dtype.clone(), dense, |_, left| {
                 let right = other
                     .next()
                     .ok_or_else(|| Failure::new(Kind::Runtime, "missing arithmetic row"))?;
@@ -286,13 +288,22 @@ pub fn calculate(
             })
         };
         return match physical {
+            Physical::Null(len) => {
+                delta_shape(source, *len)?;
+                arithmetic_zone(source)?;
+                Ok(Series::full_null(source.name().clone(), *len, &dtype))
+            }
             Physical::Days(days) => {
                 delta_shape(source, days.len())?;
-                pair(&mut days.iter().map(|v| v.map(|day| i128::from(day) * DAY)))
+                pair(
+                    days.null_count() == 0,
+                    &mut days.iter().map(|v| v.map(|day| i128::from(day) * DAY)),
+                )
             }
             Physical::Ticks(ticks, resolution) => {
                 delta_shape(source, ticks.len())?;
                 pair(
+                    ticks.null_count() == 0,
                     &mut ticks
                         .iter()
                         .map(|v| v.map(|tick| i128::from(tick) * resolution.nanos())),
@@ -322,7 +333,7 @@ pub fn calculate(
         }
         return finish(source, output, dtype);
     }
-    calculate_rows(source, unit, dtype, |row, tick| {
+    calculate_rows(source, unit, dtype, false, |row, tick| {
         arithmetic_at(tick, &values[row], zone.as_ref(), subtract)
     })
 }
@@ -373,9 +384,13 @@ fn scalar_rows(
             })
         });
     }
-    calculate_rows(source, unit, dtype, |_, tick| {
-        arithmetic_at(tick, value, zone.as_ref(), subtract)
-    })
+    calculate_rows(
+        source,
+        unit,
+        dtype,
+        !matches!(value, Value::Missing(_)),
+        |_, tick| arithmetic_at(tick, value, zone.as_ref(), subtract),
+    )
 }
 
 fn tick_rows(
@@ -439,12 +454,13 @@ fn calculate_rows(
     source: &Series,
     unit: Unit,
     dtype: DataType,
+    right_dense: bool,
     mut calculate: impl FnMut(usize, Option<i128>) -> Result<Option<i128>, Failure>,
 ) -> Result<Series, Failure> {
     let mut output = super::finish::NumericOutput::<Int64Type>::new(
         source.name().clone(),
         source.len(),
-        source.null_count() == 0,
+        right_dense && source.null_count() == 0,
     );
     super::input::visit_nanos(source, |row, value| {
         let tick = calculate(row, value)
@@ -555,7 +571,7 @@ fn delta_column(source: &Series, target: &Series, subtract: bool) -> Result<Seri
     delta_shape(source, bytes.len())?;
     let zone = arithmetic_zone(source)?;
     let mut values = bytes.iter();
-    calculate_rows(source, unit, dtype, |_, tick| {
+    calculate_rows(source, unit, dtype, true, |_, tick| {
         let bytes = values.next().ok_or_else(|| {
             Failure::new(Kind::Runtime, "validated Delta companion length was lost")
         })?;
@@ -568,9 +584,17 @@ fn delta_column(source: &Series, target: &Series, subtract: bool) -> Result<Seri
 
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
-    polars_ensure!(fields.len()==if kwargs.scalar{1}else{2},InvalidOperation:"invalid Delta plugin input count");
+    crate::wire::plan_ensure!(
+        &kwargs.entry,
+        fields.len() == if kwargs.scalar { 1 } else { 2 },
+        "invalid Delta plugin input count"
+    );
     if !kwargs.scalar {
-        polars_ensure!(fields[1].dtype()==&DataType::Binary,InvalidOperation:"Delta companion requires native Binary dtype")
+        crate::wire::plan_ensure!(
+            &kwargs.entry,
+            fields[1].dtype() == &DataType::Binary,
+            "Delta companion requires native Binary dtype"
+        )
     }
     let dtype = (|| {
         kwargs.scalar_value()?;
@@ -582,7 +606,11 @@ pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
 
 /// Evaluate the delta expression on native Series.
 pub fn pldt_delta(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
-    polars_ensure!(inputs.len()==if kwargs.scalar{1}else{2},InvalidOperation:"invalid Delta plugin input count");
+    crate::wire::plan_ensure!(
+        &kwargs.entry,
+        inputs.len() == if kwargs.scalar { 1 } else { 2 },
+        "invalid Delta plugin input count"
+    );
     (|| {
         if let Some(delta) = kwargs.scalar_value()? {
             let source = &inputs[0];

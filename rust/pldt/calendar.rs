@@ -2,13 +2,12 @@
 use super::finish::PythonFailure;
 use super::input::factory_unit as selected;
 use super::zones::{Context, PolicyContext};
-use crate::batch_shape::Column;
 use polars::prelude::*;
 use pyo3::prelude::*;
 use pyo3_polars::PySeries;
 use rstimes_polars::calendar::*;
 #[pyclass(frozen, skip_from_py_object, name = "_PldtInteger")]
-struct Integer(Column<Option<i64>>);
+struct Integer(Component);
 
 #[pyfunction]
 #[expect(
@@ -67,7 +66,7 @@ fn _pldt_integer_objects<'py>(
         let value = integer(data)
             .map_err(|error| crate::error_context::argument(py, error, entry, parameter, data))?;
         let output = if eager {
-            Bound::new(py, Integer(Column::Scalar(value)))?.into_any()
+            Bound::new(py, Integer(Component::Scalar(value)))?.into_any()
         } else {
             value.into_pyobject(py)?.into_any()
         };
@@ -84,22 +83,24 @@ fn _pldt_integer_objects<'py>(
             .map_err(|error| {
                 crate::error_context::item(py, error, entry, parameter, row, None, true)
             })?;
+        super::finish::reserve_item(&mut values)?;
         values.push(integer(&item).map_err(|error| {
             crate::error_context::item(py, error, entry, parameter, row, Some(&item), false)
         })?);
     }
-    Ok((export_integer(py, Column::Values(values), eager)?, false))
+    Ok((export_integer(py, Component::Values(values), eager)?, false))
 }
 
-fn export_integer(
-    py: Python<'_>,
-    column: Column<Option<i64>>,
-    eager: bool,
-) -> PyResult<Bound<'_, PyAny>> {
+fn export_integer(py: Python<'_>, column: Component, eager: bool) -> PyResult<Bound<'_, PyAny>> {
     if eager {
         return Ok(Bound::new(py, Integer(column))?.into_any());
     }
-    let Column::Values(values) = column else {
+    if let Component::Null(len) = column {
+        return PySeries(Series::full_null(PlSmallStr::EMPTY, len, &DataType::Null))
+            .into_pyobject(py)
+            .map(Bound::into_any);
+    }
+    let Component::Values(values) = column else {
         return Err(crate::error_context::runtime("expected integer column"));
     };
     PySeries(Series::new(PlSmallStr::EMPTY, values))
