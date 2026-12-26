@@ -10,6 +10,8 @@
 | 逐条核心断言与实现底线（C01–C26） | [core-assertions.md](core-assertions.md) |
 | 补充决定：`isocalendar()` 年份使用 `Int64` | [isocalendar-year-int64-20261123.md](isocalendar-year-int64-20261123.md) |
 | 补充决定：1.2.0 Wave A 跨端共享收口与原生直出 | [shared-native-wave-a-20261217.md](shared-native-wave-a-20261217.md) |
+| 公开参数类型、校验顺序与存根（覆盖 C09.4 整值浮点裸刻度例外） | [param-type-standard-20261226.md](param-type-standard-20261226.md) |
+| 异常分类、归属与分阶段诊断 | [exception-standard-20261226.md](exception-standard-20261226.md) |
 | 数值文本解析规范 | [NumericParsing.md](../NumericParsing.md) |
 
 ## 冻结基石决定档案（2026-10/11）

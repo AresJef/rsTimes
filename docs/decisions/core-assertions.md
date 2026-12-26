@@ -15,7 +15,7 @@
 | 日历字段、周期移动、加减与 Delta | P03–P05、P11、P12、P17 | F01–F04、G01–G03、H01–H06、I01–I03。字段替换走 `.pddt.replace`／`.pldt.replace`，宿主 replace 保持原义。Delta ns 按 G01.N、GN01–GN13（尤其 GN03–GN05、GN10）；U1 逐字段合并、U2 NumPy 左侧、U3 真实回调。 |
 | 日期查询、diff、语言与输出 | P05、P14、P15 | J01–J04、K01–K04。自 1.1.1 起，Pddt／Pldt／Series.pldt／Expr.pldt 的 `isocalendar()` 年份按 [isocalendar-year-int64-20261123.md](isocalendar-year-int64-20261123.md) 返回 `Int64`，`week`/`day` 返回 `UInt32`。格式输出的 `%f`、`%.[1-9]f`、`%.0f` 按 K03 与各类已批准精度；1.2.0 候选线中三类 `strftime` 4 位补零、负年与 `toseconds` 精确舍入等覆盖项见 [shared-native-wave-a-20261217.md](shared-native-wave-a-20261217.md)。 |
 | 结果、频率、子类、复制和 pickle | P16、P17 | L01–L04、M01–M04、G03。核宿主容器、元数据和真实回调，区分非 elementwise 伴随列、聚合标量和惰性 schema。 |
-| 错误、文案、验证与发行 | P18、E01–E32 | N01–N04。严格成绩按实际工件归属，权限与预算按当轮明确授权。 |
+| 错误、文案、验证与发行 | P18、[异常标准 Q1–Q8](exception-standard-20261226.md) | N01–N04。严格成绩按实际工件归属，权限与预算按当轮明确授权。 |
 
 ---
 
@@ -153,7 +153,7 @@
 - **C22.2** 深复制同一 memo 保别名/循环，日期缓冲按规则独立；pickle 版本化验证核心后按协议恢复业务。默认不重跑业务初始化。仅支持现行版本化载荷，包括 Configs v2 六元组和 Delta v2 状态四元组 `("rstimes.delta", 2, tuple_of_17_ints, metadata)`（按 GN10 验证）。基础 Delta 的 `metadata` 为 `None`，四元组第三项要求 17 个精确 Python 整数的元组。第三项为 `bytes(144)` 时拒绝。Polars Binary 伴随列及标量 Delta Expr 使用 136 字节小端记录。pickle 归约的私有重建实参另加 8 字节标记，这些出口共享 17 个规范字段的顺序和范围校验。自定义真实状态协议仍按 C22.3。Pydt、Pddt 和 Pldt 共用 `__setstate__` 验证与 `__reduce_ex__(protocol)` 分派，无 `error_order` 开关。
 - **C22.3** 尊重真实 `__copy__`/`__deepcopy__`/`__reduce*__`/`__getstate__`/`__setstate__` 及原异常，自定义状态不套默认格式，不丢字段/额外补用户没选的字段；用户协议自己选择构造则保留。C22.1 的默认容器存储与这些真实自定义协议分工，正常 setter、同一 memo、别名／循环及独立核心 codec 仍保留；浅快照不冻结整个业务对象图，不承诺任意回调副作用回滚。Delta 采用标准库 `copy` 分派。其哈希按规范字段在 Rust 中确定性计算，跨 Python 版本复用同一算法，零 Python 对象分配。
 
-### C23 E01–E32 错误架构
+### C23 [异常标准 Q6–Q7](exception-standard-20261226.md) 错误架构
 
 - **C23.1** 自有错误写实际公开入口、字段、可靠位置／范围和简短安全预览，仅在失败时构造上下文。保全原始阶段与角色，避免泄露整列或用内部 Rust 名替代公开入口。eager 可报告确定的全列行号，Expr 创建、schema 规划和 worker 算行按各自阶段诊断，只有能可靠定位时才报批内位置。
 - **C23.2** 外部原异常、严重错误和必要原因链/二次失败保持，不吞错求成功；完整复用宿主保持原异常、不加包装。

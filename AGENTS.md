@@ -22,8 +22,8 @@ rsTimes 是 Python（`src/rstimes/`）与 Rust（`crates/`、宿主入口 `rust/
 
 - **真容器与原生读取**：`Pydt`/`Pddt`/`Pldt` 分别真继承 `datetime`/`pandas.DatetimeIndex`/`polars.Series`。按真实类身份、dtype/unit/tz 与原生存储（含 `str`/`int` 子类）分流，不按类型名猜；保护外部真实协议、回调与原异常（含 `take`/`repeat` 完整委托宿主）。
 - **Python／Rust 分层与 Expr 隔离**：共同日历、解析与单位走最小共享 Rust 内核，禁 panic 跨 FFI；批量运算保持原生缓冲，不逐行调公开标量类。Polars Expr 创建时固定配置快照，**worker 只处理 Rust 字段与 typed buffers，严禁接触 Python 对象或重新 attach**。
-- **单位、真纳秒与有效位**：已有对象固定 `unit`，不静默升降、截尾或变 NaT。`Pddt` 支持 `s/ms/us/ns`（`i64::MIN` 为 NaT）；`Pldt` 支持 `ms/us/ns`（独立 validity，可保留有效 `i64::MIN`）。保留真实 ns 至各自出口；数值参数拒 `bool` 混入；失败必须原子，不修改源、不交付半结果。
-- **核心语义与错误契约**：严格区分日历移动、固定经过时长与单位边界计数；区分 naive 本地化与 aware 时刻转换，集中处理 DST 策略。新日期子类构造与浅/深复制/pickle 恢复职责分离。自有错误遵循 E01–E32（真实公开入口、阶段、可靠位置、安全预览，仅在失败冷路构造）。核心仅依赖 `NumPy`/`packaging`（Windows 加 `tzdata`），`pandas`/`Polars`/`dateutil` 按需加载并守版本警告与自由线程无 GIL 资格。
+- **单位、真纳秒与有效位**：已有对象固定 `unit`，不静默升降、截尾或变 NaT。`Pddt` 支持 `s/ms/us/ns`（`i64::MIN` 为 NaT）；`Pldt` 支持 `ms/us/ns`（独立 validity，可保留有效 `i64::MIN`）。保留真实 ns 至各自出口；[数值参数](docs/decisions/param-type-standard-20261226.md)拒 `bool` 混入；失败必须原子，不修改源、不交付半结果。
+- **核心语义与错误契约**：严格区分日历移动、固定经过时长与单位边界计数；区分 naive 本地化与 aware 时刻转换，集中处理 DST 策略。新日期子类构造与浅/深复制/pickle 恢复职责分离。自有错误遵循[异常标准 Q6–Q7](docs/decisions/exception-standard-20261226.md)（真实公开入口、阶段、可靠位置、安全预览，仅在失败冷路构造）。核心仅依赖 `NumPy`/`packaging`（Windows 加 `tzdata`），`pandas`/`Polars`/`dateutil` 按需加载并守版本警告与自由线程无 GIL 资格。
 
 ## 4. 工程原则与反补丁
 
