@@ -43,7 +43,7 @@ fn _pddt_parts<'py>(
 ) -> PyResult<Parts> {
     let py = data.py();
     let parameter = if clock { "time" } else { "date" };
-    let mut reader = Reader::new(clock, resolver);
+    let mut reader = Reader::new(clock, resolver)?;
     if let Some(bytes) = buffer {
         crate::date_input::reject_binary_buffer(data)?;
         let bytes = bytes.as_slice()?;
@@ -178,20 +178,29 @@ fn _pddt_combine<'py>(
     let length = length([date.values.len(), time.values.len()], size)?;
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let replace = target.is_some_and(|t| !t.is_none());
+    let scalar = date.values.len().is_none() && time.values.len().is_none();
     let repeat = length > 1
-        && date.values.len().is_none()
-        && time.values.len().is_none()
+        && scalar
         && time
             .declared_zone
             .is_none_or(|id| super::common::standard_source(py, &time.zones[id]))
         && target.is_none_or(super::common::standard_zone)
         && policy.is_scalar();
-    let count = if repeat { 1 } else { length };
     let mut today = None;
     let mut rows = Rows::new(Unit::Microsecond);
-    if repeat {
-        Rows::check_capacity(length)?;
-    }
+    Rows::check_capacity(length)?;
+    // Resolve one scalar before reporting a mask mismatch, without
+    // allocating the entire requested column on the failure path.
+    let mask = if scalar {
+        policy.check_len(length)
+    } else {
+        Ok(())
+    };
+    let count = if repeat || mask.is_err() {
+        length.min(1)
+    } else {
+        length
+    };
     rows.reserve(count)?;
     if length == 0
         && let Column::Scalar(Some(clock)) = &time.values
@@ -264,6 +273,7 @@ fn _pddt_combine<'py>(
         rows.zones.push(clone_zone(py, &time.zones[id]));
         rows.empty_zone = rows.zones.len() - 1;
     }
+    mask?;
     let (packed, unit, zone) = finish(py, rows, requested, target, entry, &policy)?;
     let packed = if repeat {
         broadcast_tick(py, &packed, length)?

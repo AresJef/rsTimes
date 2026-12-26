@@ -244,9 +244,7 @@ fn _pddt_operand<'py>(
                 callbacks: Vec::new(),
             }))));
         }
-        if data.is_instance_of::<pyo3::types::PyString>()
-            || data.is_instance_of::<pyo3::types::PyBytes>()
-            || data.is_instance_of::<pyo3::types::PyByteArray>()
+        if data.is_instance_of::<pyo3::types::PyString>() || crate::numeric::is_binary_buffer(data)
         {
             return Ok(None);
         }

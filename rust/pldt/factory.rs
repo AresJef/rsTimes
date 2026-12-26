@@ -127,7 +127,7 @@ fn _pldt_number_column<'py>(
     clippy::too_many_arguments,
     reason = "One actual numeric scalar/collection protocol boundary"
 )]
-#[pyo3(signature=(data,target,kind,unit,tz,policy,size=None,name="",local=None,column=false))]
+#[pyo3(signature=(data,target,kind,unit,tz,policy,size=None,name="",local=None,column=false,float_column=false))]
 fn _pldt_number_objects<'py>(
     py: Python<'py>,
     data: &Bound<'py, PyAny>,
@@ -140,6 +140,7 @@ fn _pldt_number_objects<'py>(
     #[pyo3(from_py_with = super::input::column_name)] name: &str,
     local: Option<&Bound<'py, PyAny>>,
     column: bool,
+    float_column: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let operation = operation(kind)?;
     let requested = selected(unit)?;
@@ -168,6 +169,9 @@ fn _pldt_number_objects<'py>(
             repeat = Some(count);
             values.push(value);
         } else {
+            policy.value.check_len(count).map_err(|error| {
+                super::finish::Failure::from(error).python(py, operation.entry())
+            })?;
             values.try_reserve_exact(count).map_err(|_| {
                 pyo3::exceptions::PyMemoryError::new_err("cannot reserve numeric factory dates")
             })?;
@@ -206,7 +210,12 @@ fn _pldt_number_objects<'py>(
                         true,
                     )
                 })?;
-            let nanos = actual_number(&value, quantity(operation)).map_err(|error| {
+            let nanos = if float_column && matches!(operation, Operation::Micros) {
+                crate::date_input::floating_missing(&value)
+            } else {
+                actual_number(&value, quantity(operation))
+            }
+            .map_err(|error| {
                 crate::error_context::item(
                     py,
                     error,

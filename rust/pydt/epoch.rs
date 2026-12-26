@@ -63,9 +63,7 @@ fn factory_result<'py>(
             0,
         )?);
     }
-    // These two exact numeric factories historically report a resolver
-    // failure as a nested operation. Other callers own their tz argument.
-    let zone = resolve_zone(tz).map_err(crate::error_context::external)?;
+    let zone = resolve_zone(tz)?;
     let fixed =
         unsafe { ffi::Py_TYPE(zone.as_ptr()) == ffi::Py_TYPE(ffi::PyDateTime_TimeZone_UTC()) };
     let regional = ZONEINFO
@@ -208,7 +206,7 @@ pub(super) fn _pydt_from_numpy<'py>(
     })?
     else {
         return Err(crate::error_context::type_error(format!(
-            "Pydt.fromdatetime64(): dt64 must be numpy.datetime64; got {}",
+            "dt64 must be numpy.datetime64; got {}",
             crate::error_context::preview(value)?
         )));
     };
@@ -229,7 +227,7 @@ pub(super) fn _pydt_from_numpy_zoned<'py>(
     })?
     else {
         return Err(crate::error_context::type_error(format!(
-            "Pydt.fromdatetime64(): dt64 must be numpy.datetime64; got {}",
+            "dt64 must be numpy.datetime64; got {}",
             crate::error_context::preview(value)?
         )));
     };

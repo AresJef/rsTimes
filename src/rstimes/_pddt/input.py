@@ -220,23 +220,27 @@ def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
         if native is None:
             hint = "ns" if kind in ("i", "u", "f") else None
             packed, selected, zone = _pddt_prepare(values, policy, unit, hint, default,
-                yearfirst, dayfirst, isoformat, strict, cfg, target, entry)
+                yearfirst, dayfirst, isoformat, strict, cfg, target, entry, kind == "f")
         else:
             packed, selected, zone = native
     return _date_ticks(packed, selected), zone, name
 
-def _numeric_source(value, parameter="data") -> tuple[object, bool, object, _NumericLayout | None]:
+def _numeric_source(value, parameter="data") -> tuple[object, bool, object, _NumericLayout | None, bool]:
     if type(value) is list or type(value) is tuple:
-        return value, True, None, None
+        return value, True, None, None, False
     if (type(value) is np.ndarray and value.ndim == 1 and value.dtype.type in (np.int64, np.uint64, np.float64)
             and value.dtype.isnative):
-        return value, True, None, (_snapshot_ticks(value), value.dtype.kind, None)
+        return value, True, None, (_snapshot_ticks(value), value.dtype.kind, None), False
     known = is_known_collection(value)
     if not known:
-        return value, False, None, None
-    return _numeric_values(_outer(value, parameter), value, parameter)
+        return value, False, None, None, False
+    prepared = _outer(value, parameter)
+    values, _, name, kind, _ = prepared
+    if kind == "f" and issubclass(type(values), pd.api.extensions.ExtensionArray):
+        return values, True, name, None, True
+    return _numeric_values(prepared, value, parameter)
 
-def _numeric_values(prepared, value, parameter="data") -> tuple[object, bool, object, _NumericLayout | None]:
+def _numeric_values(prepared, value, parameter="data") -> tuple[object, bool, object, _NumericLayout | None, bool]:
     """Consume an existing outer snapshot without rerunning source adaptation."""
     pl = loaded_polars()
     values, _, name, kind, validity = prepared
@@ -257,10 +261,10 @@ def _numeric_values(prepared, value, parameter="data") -> tuple[object, bool, ob
         if issubclass(type(values), np.ndarray) and kind in ("i", "u", "f"):
             dtype = {"i":"int64", "u":"uint64", "f":"float64"}[kind]
             values = np.asarray(values, dtype=dtype)
-            return values, True, name, (_snapshot_ticks(values), kind, mask)
+            return values, True, name, (_snapshot_ticks(values), kind, mask), False
     except Exception as error:
         raise _external_error(error)
-    return values, True, name, None
+    return values, True, name, None, False
 
 def _calendar_field(value, entry, parameter):
     if type(value) is np.ndarray and value.ndim == 1 and value.dtype == np.int64:
@@ -283,9 +287,9 @@ def _calendar_factory(cls, components, kind, size, tz, unit, name, ambiguous, no
 def _integer_component(value, entry, parameter):
     if type(value) is int:
         return _pddt_integers(value, False, entry, parameter), None
-    source, column, name, native = _numeric_source(value, parameter)
+    source, column, name, native, floating = _numeric_source(value, parameter)
     if native is None:
-        return _pddt_integers(source, column, entry, parameter), name
+        return _pddt_integers(source, column, entry, parameter, kind="f" if floating else None), name
     data, kind, mask = native
     return _pddt_integers(None, True, entry, parameter, data, kind, mask), name
 
@@ -315,10 +319,11 @@ def _combine_part(value, clock):
 def _component(value, length, entry, kind, field, parameter):
     if value is None or type(value) is int:
         return _pddt_component(value, False, length, entry, kind, field)
-    data, column, _, native = _numeric_source(value, parameter)
-    dtype = getattr(data, "dtype", None)
-    if column and getattr(dtype, "kind", None) in ("M", "m", "b", "c", "f", "S", "V"):
-        raise _own_error(TypeError("requires integer fields or explicitly supported stored names, not this dtype"), parameter, value)
+    data, column, _, native, floating = _numeric_source(value, parameter)
+    if column:
+        dtype = getattr(data, "dtype", None)
+        if floating or getattr(dtype, "kind", None) in ("M", "m", "b", "c", "f", "S", "V"):
+            raise _own_error(TypeError("requires integer fields or explicitly supported stored names, not this dtype"), parameter, value)
     if native is not None:
         buffer, dtype, mask = native
         return _pddt_component(data, column, length, entry, kind, field, buffer, dtype, mask)

@@ -104,10 +104,7 @@ unsafe extern "C" fn allocate(
             error.restore(py);
             ptr::null_mut()
         }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while allocating Delta").restore(py);
-            ptr::null_mut()
-        }
+        Err(payload) => slot_panic(py, c"Rust panic while allocating Delta", payload),
     }
 }
 
@@ -175,10 +172,7 @@ unsafe extern "C" fn vectorcall_construct(
             error.restore(py);
             ptr::null_mut()
         }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while constructing Delta").restore(py);
-            ptr::null_mut()
-        }
+        Err(payload) => slot_panic(py, c"Rust panic while constructing Delta", payload),
     }
 }
 
@@ -231,10 +225,7 @@ unsafe extern "C" fn compare(
             error.restore(py);
             ptr::null_mut()
         }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while comparing Delta").restore(py);
-            ptr::null_mut()
-        }
+        Err(payload) => slot_panic(py, c"Rust panic while comparing Delta", payload),
     }
 }
 
@@ -666,7 +657,7 @@ unsafe fn direct(
     }));
     match outcome {
         Ok(Ok(value)) => value,
-        Err(_) => slot_panic(py),
+        Err(payload) => slot_panic(py, c"Rust panic while applying Delta", payload),
         Ok(Err(error)) => restore_slot_error(py, || {
             // METH_O keeps both arguments alive even when a callback mutates a container.
             let other = unsafe { Borrowed::from_ptr(py, other) };
@@ -694,19 +685,21 @@ fn restore_slot_error(
     py: Python<'_>,
     restore: impl FnOnce() -> *mut ffi::PyObject,
 ) -> *mut ffi::PyObject {
-    catch_unwind(AssertUnwindSafe(restore)).unwrap_or_else(|_| slot_panic(py))
+    catch_unwind(AssertUnwindSafe(restore))
+        .unwrap_or_else(|payload| slot_panic(py, c"Rust panic while applying Delta", payload))
 }
 
 #[cold]
-fn slot_panic(_py: Python<'_>) -> *mut ffi::PyObject {
+fn slot_panic(
+    _py: Python<'_>,
+    message: &'static std::ffi::CStr,
+    payload: Box<dyn std::any::Any + Send>,
+) -> *mut ffi::PyObject {
+    // A payload destructor may itself panic at the FFI boundary.
+    std::mem::forget(payload);
     // SAFETY: the slot caller is attached. Use a static C string and the
     // builtin exception directly, without re-entering Python context helpers.
-    unsafe {
-        ffi::PyErr_SetString(
-            ffi::PyExc_RuntimeError,
-            c"Rust panic while applying Delta".as_ptr(),
-        )
-    };
+    unsafe { ffi::PyErr_SetString(ffi::PyExc_RuntimeError, message.as_ptr()) };
     ptr::null_mut()
 }
 
@@ -777,8 +770,8 @@ fn hash_slow(py: Python<'_>, delta: Option<Borrowed<'_, '_, Delta>>) -> ffi::Py_
             -1
         }
     }))
-    .unwrap_or_else(|_| {
-        crate::error_context::runtime("Rust panic while hashing Delta").restore(py);
+    .unwrap_or_else(|payload| {
+        slot_panic(py, c"Rust panic while hashing Delta", payload);
         -1
     })
 }
@@ -928,7 +921,7 @@ unsafe fn binary<const SUBTRACT: bool>(
             // SAFETY: CPython retains both operands through this synchronous restore.
             unsafe { restore_binary_error::<SUBTRACT>(py, error, left, right) }
         }),
-        Err(_) => slot_panic(py),
+        Err(payload) => slot_panic(py, c"Rust panic while applying Delta", payload),
     }
 }
 /// Combine a genuine timedelta, retaining any pandas nanosecond remainder.
@@ -1069,10 +1062,7 @@ unsafe extern "C" fn unary<const ABSOLUTE: bool>(
             error.restore(py);
             ptr::null_mut()
         }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic in unary Delta arithmetic").restore(py);
-            ptr::null_mut()
-        }
+        Err(payload) => slot_panic(py, c"Rust panic in unary Delta arithmetic", payload),
     }
 }
 

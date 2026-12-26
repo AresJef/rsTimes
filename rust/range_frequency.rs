@@ -36,11 +36,7 @@ fn fixed(step: i128, precision: Unit) -> PyResult<Plan> {
 #[pyfunction]
 fn _pldt_frequency(value: &Bound<'_, PyAny>) -> PyResult<Option<Plan>> {
     if let Ok(text) = value.cast::<PyString>() {
-        return text
-            .to_str()
-            .map_err(|_| {
-                crate::error_context::value_error("frequency must be ASCII without whitespace")
-            })
+        return crate::error_context::argument_text(text, "freq")
             .and_then(|text| parse_frequency(text).map_err(frequency_error))
             .map(|parsed| parsed.map(Plan::from));
     }

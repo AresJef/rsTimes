@@ -58,20 +58,15 @@ impl HostParts {
                     .transpose()?,
             );
         }
-        let snapshots = parts
-            .zones
-            .iter()
-            .map(SourceZone::snapshot)
-            .collect::<Vec<_>>();
+        let mut snapshots = super::finish::column_buffer(parts.zones.len())?;
+        snapshots.extend(parts.zones.iter().map(SourceZone::snapshot));
         let declared = if let Some(declared) = parts.declared {
             Some(declared)
         } else {
-            let keys = parts
-                .zones
-                .iter()
-                .map(source_key)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| error.python(py, "Pldt.combine"))?;
+            let mut keys = super::finish::column_buffer(parts.zones.len())?;
+            for zone in &parts.zones {
+                keys.push(source_key(zone).map_err(|error| error.python(py, "Pldt.combine"))?);
+            }
             let mut selected = None;
             for value in values.iter().flatten() {
                 let current = keys
@@ -125,7 +120,7 @@ fn _pldt_parts_objects(
     let parameter = if clock { "time" } else { "date" };
     let scalar = !column
         && (crate::numeric_epoch::scalar(data)? || data.is_instance_of::<pyo3::types::PyTime>());
-    let mut reader = Reader::new(clock, resolver);
+    let mut reader = Reader::new(clock, resolver)?;
     let today = scalar && data.is_none() && !clock;
     let mut values = Vec::new();
     let piece = |value: crate::date_parts::Piece| Piece {
@@ -186,18 +181,21 @@ fn _pldt_parts_objects(
     } else {
         None
     };
-    let zones = if clock && keep_zone {
-        reader
-            .zones
-            .iter()
-            .map(|zone| host_zone(py, zone))
-            .collect::<PyResult<Vec<_>>>()?
+    let mut zones = super::finish::column_buffer(if clock && keep_zone {
+        reader.zones.len()
+    } else {
+        1
+    })?;
+    if clock && keep_zone {
+        for zone in &reader.zones {
+            zones.push(host_zone(py, zone)?);
+        }
     } else {
         for value in values.iter_mut().flatten() {
             value.zone = 0;
         }
-        vec![SourceZone::Naive]
-    };
+        zones.push(SourceZone::Naive);
+    }
     let mut result = Parts::new(
         scalar,
         values,

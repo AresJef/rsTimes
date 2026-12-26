@@ -171,7 +171,7 @@ fn numeric_scalar(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     clippy::too_many_arguments,
     reason = "Prepared numeric factory boundary"
 )]
-#[pyo3(signature=(data,policy,kind,size=None,column=false,unit=None,target=None,local=None,entry="Pddt",parameter="data"))]
+#[pyo3(signature=(data,policy,kind,size=None,column=false,unit=None,target=None,local=None,entry="Pddt",parameter="data",float_column=false))]
 fn _pddt_numbers<'py>(
     py: Python<'py>,
     data: &Bound<'py, PyAny>,
@@ -184,6 +184,7 @@ fn _pddt_numbers<'py>(
     local: Option<&Bound<'py, PyAny>>,
     entry: &str,
     parameter: &str,
+    float_column: bool,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
     let kind = Numeric::parse(kind)?;
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
@@ -209,9 +210,12 @@ fn _pddt_numbers<'py>(
             return Ok((broadcast_tick(py, &packed, count)?, unit, zone));
         }
         // Normalize a scalar once, including its possible local-zone protocol.
-        output.rows.reserve(count)?;
+        Rows::check_capacity(count)?;
         if count != 0 {
+            let mask = policy.check_len(count);
+            output.rows.reserve(if mask.is_ok() { count } else { 1 })?;
             output.push(py, value)?;
+            mask?;
             let first = output.rows.values[0];
             let source = output.rows.sources[0];
             output.rows.values.resize(count, first);
@@ -246,7 +250,12 @@ fn _pddt_numbers<'py>(
             let value = value
                 .map_err(crate::error_context::external)
                 .map_err(|e| crate::error_context::item(py, e, entry, parameter, i, None, true))?;
-            read_number(&value, kind)
+            let number = if float_column && matches!(kind, Numeric::Micros) {
+                crate::date_input::floating_missing(&value)
+            } else {
+                read_number(&value, kind)
+            };
+            number
                 .and_then(|number| output.push(py, number))
                 .map_err(|e| {
                     crate::error_context::item(py, e, entry, parameter, i, Some(&value), false)

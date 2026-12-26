@@ -228,7 +228,7 @@ def _prepare_arithmetic(other, entry, subtract, reflected=False, named=False):
         if other.dtype.base_type() is pl.Null:
             return _pldt_operand_column(_arrow_input(other), subtract, named)
         if other.dtype.base_type() is not pl.Object:
-            raise _own_error(TypeError("arithmetic columns require actual date/duration/Delta values"), "other", other)
+            raise _own_error(TypeError("arithmetic columns require actual date/duration/Delta values"), "delta" if named else "other", other)
     return _pldt_operand_objects(other, column, subtract, reflected, named, entry)
 
 def _callback_arithmetic_result(result, entry):
@@ -249,10 +249,10 @@ def _binary_operand(actual, other, entry, subtract, reflected, named):
             return NotImplemented
         result = _pldt_scalar_callback(operand, actual)
         if result is NotImplemented:
-            raise TypeError("the actual arithmetic callback returned NotImplemented")
+            raise _own_error(TypeError("the actual arithmetic callback returned NotImplemented"), "delta", other)
         operand = _prepare_arithmetic(result, entry, True)
         if operand is None or operand.kind != _op.OPERAND_DATE or operand.dynamic:
-            raise TypeError("a named arithmetic callback must return an equal-length date collection")
+            raise _own_error(TypeError("a named arithmetic callback must return an equal-length date collection"), "delta", other)
         result_only = True
     return operand, result_only
 
@@ -271,7 +271,7 @@ def _binary_eager(owner, other, subtract=False, reflected=False, named=False):
         return _pldt_binary_eager(actual, other, entry, (subtract, reflected, named),
                                   _binary_operand, _callback_arithmetic_result)
     except Exception as error:
-        _raise_argument_context(error, entry, "other", other)
+        _raise_argument_context(error, entry, "delta" if named else "other", other)
 
 def _delta_expression(source, delta, subtract):
     """Snapshot concrete plain Delta fields; never execute Python in a worker."""

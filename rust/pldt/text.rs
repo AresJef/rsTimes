@@ -115,7 +115,7 @@ fn _pldt_text_source(source: PySeries) -> PyResult<TextSource> {
     clippy::too_many_arguments,
     reason = "Prepared text roles and late output metadata use one final SDK export"
 )]
-#[pyo3(signature=(source,target,prepared,format,unit,tz,policy,name=None))]
+#[pyo3(signature=(source,target,prepared,format,unit,tz,policy,name=None,series_receiver=false))]
 fn _pldt_text<'py>(
     source: &Bound<'py, PyAny>,
     target: &Bound<'py, PyAny>,
@@ -125,6 +125,7 @@ fn _pldt_text<'py>(
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,
     name: Option<&Bound<'py, PyString>>,
+    series_receiver: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let (source, prefix) = if let Ok(owner) = source.cast::<TextSource>() {
@@ -175,7 +176,13 @@ fn _pldt_text<'py>(
                 },
             )
         })
-        .map_err(|error| error.python(py, entry))?;
+        .map_err(|error| {
+            error.python_parameter(
+                py,
+                entry,
+                (format.is_some() && !series_receiver).then_some("dtstr"),
+            )
+        })?;
     // Name conversion stays after parsing/unit/localization validation, as in
     // the former post-export rename, without cloning a second Pldt wrapper.
     if let Some(name) = name {

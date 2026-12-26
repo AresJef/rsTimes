@@ -10,7 +10,9 @@ ValueError
     The shape, unit, precision or localization policy is invalid, a name
     contains an unpaired surrogate, or Polars cannot represent a timezone.
 OverflowError
-    A date exceeds the storage unit or timezone range.'''
+    A date exceeds the storage unit or timezone range.
+RuntimeError
+    A concurrent edit prevents access to the parser configuration.'''
 date-errors = '''
 TypeError
     An argument has an unsupported type, or a numeric argument received a boolean.
@@ -110,6 +112,15 @@ ValueError
 OverflowError
     A date falls outside the supported range of its named time zone or
     formatter year bounds.'''
+strftime-errors = '''
+TypeError
+    The format or source dtype has an unsupported type.
+ValueError
+    A formatting directive or option is invalid.
+UnicodeEncodeError
+    An unpaired surrogate in the format cannot be encoded as Arrow UTF-8 output.
+OverflowError
+    A date exceeds the supported timezone or formatter year range.'''
 expr-calendar-errors = '''
 TypeError
     Creating the expression rejects an unsupported Python option type,

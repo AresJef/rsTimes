@@ -148,7 +148,7 @@ mod tests {
             panic!("expected an unknown region");
         };
         assert_eq!(length, (1 << 20) + 5);
-        assert_eq!(prefix.len(), 120);
+        assert_eq!(prefix.len(), 96);
         assert_eq!(prefix[0], u32::from('A'));
         assert!(scratch.tokens.is_empty());
 

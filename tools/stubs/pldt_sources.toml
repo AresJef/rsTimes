@@ -281,6 +281,8 @@ ValueError
     Invalid or conflicting format directives fail before reading any rows.
 OverflowError
     The true final result exceeds the current unit/target capacity.
+RuntimeError
+    The parser configuration is busy or LC_TIME changes during format compilation.
 
 Examples
 --------
@@ -1090,6 +1092,8 @@ OverflowError
     The range exceeds the chosen unit or supported timezone range.
 ImportError
     The frequency requires a special pandas rule and pandas is unavailable.
+RuntimeError
+    A concurrent edit prevents access to the parser configuration.
 
 Examples
 --------
@@ -2252,6 +2256,8 @@ ValueError
     A field, shape, precision reduction or localization rule is invalid.
 OverflowError
     The true final result exceeds the current unit/target capacity.
+RuntimeError
+    A concurrent edit prevents access to the parser configuration.
 
 Examples
 --------
@@ -2310,6 +2316,8 @@ ValueError
     A field, shape, precision reduction or localization rule is invalid.
 OverflowError
     The true final result exceeds the current unit/target capacity.
+RuntimeError
+    The parser configuration is busy or LC_TIME changes during format compilation.
 
 Examples
 --------
@@ -4547,7 +4555,7 @@ pl.Series | pl.Expr
 
 Raises
 ------
-[[format-output-errors]]
+[[strftime-errors]]
 
 Notes
 -----

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import zoneinfo
+import numpy as np
 from datetime import timedelta, timezone, tzinfo
 from functools import lru_cache
 from typing import TYPE_CHECKING, cast, overload
@@ -28,7 +29,7 @@ from .._native import (
     _zoneinfo_is_named, _TIMEZONE_KEY_MAX_BYTES, _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
     _pldt_policies, _pldt_timezone, _pldt_timezone_eager, _pldt_zone_context,
 )
-from ..errors import _own_error, _raise_argument_context
+from ..errors import _location_error, _own_error, _raise_argument_context
 
 def _timedelta_us(delta: timedelta) -> int:
     return (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
@@ -56,13 +57,18 @@ def _read_key(key: str) -> _PldtZoneContext:
 
 
 @lru_cache(maxsize=128)
-def _cached(zone: zoneinfo.ZoneInfo) -> _PldtZoneContext:
-    return _read_key(zone.key)
+def _cached(key: str) -> _PldtZoneContext:
+    return _read_key(key)
 
 
 def prepare_source_timezone(value: zoneinfo.ZoneInfo) -> _PldtZoneContext | None:
     """Read standard rules or defer to the source's actual timezone callbacks."""
-    return _cached(value) if type(value) is zoneinfo.ZoneInfo and _zoneinfo_is_named(value) else None
+    if type(value) is not zoneinfo.ZoneInfo or not _zoneinfo_is_named(value):
+        return None
+    key = value.key
+    if key is None:
+        return None
+    return _cached(key if type(key) is str else str.__str__(key))
 
 
 @lru_cache(maxsize=128)
@@ -119,11 +125,6 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
     # Only the concrete Pldt guarantees Datetime at construction and extraction.
     exact = kind is _bindings.public
     try:
-        if not exact and source.dtype.base_type() not in (pl.Date, pl.Datetime):
-            raise _own_error(TypeError("as_unit requires a Date/Datetime source"), "data", source)
-    except Exception as error:
-        _raise_argument_context(error, entry, "data", source)
-    try:
         unit = _unit(unit)
     except Exception as error:
         _raise_argument_context(error, entry, "unit", unit)
@@ -131,6 +132,11 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
         round_ok = _bool_option(round_ok, entry, "round_ok")
     except Exception as error:
         _raise_argument_context(error, entry, "round_ok", round_ok)
+    try:
+        if not exact and source.dtype.base_type() not in (pl.Date, pl.Datetime):
+            raise _own_error(TypeError("as_unit requires a Date/Datetime source"), "data", source)
+    except Exception as error:
+        _raise_argument_context(error, entry, "data", source)
     target = _bindings.public
     native_target = target
     try:
@@ -145,15 +151,15 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
                 target = kind
                 native_target = pl.Series
         result = _pldt_as_unit(carrier, native_target, unit, round_ok, entry=entry)
+        if carrier is not receiver:
+            result = _arrow_result(receiver, carrier, result)
+        return cast(_SeriesT, result if target is _bindings.public else _construct_series(target, result))
     except Exception as error:
         _raise_argument_context(error, entry, "data", source)
-    if carrier is not receiver:
-        result = _arrow_result(receiver, carrier, result)
-    return cast(_SeriesT, result if target is _bindings.public else _construct_series(target, result))
 
 def _check_policy(ambiguous, nonexistent):
     """Reject invalid scalar policies before touching masks, zones or size protocols."""
-    if type(nonexistent) is str and nonexistent == "raise" and type(ambiguous) is str and ambiguous == "raise":
+    if type(nonexistent) is str and nonexistent == "raise" and (type(ambiguous) is bool or (type(ambiguous) is str and ambiguous == "raise")):
         return
     # Delegate diagnostics (including surrogate causes) to the native decoder
     # only on failure. Never pass a live mask to this preliminary check.
@@ -164,6 +170,12 @@ def _check_policy(ambiguous, nonexistent):
         _pldt_policies("raise", nonexistent)
     if is_text(ambiguous) and str.__str__(ambiguous) not in ("raise", "NaT", "infer"):
         _pldt_policies(ambiguous, "raise")
+    kind = type(ambiguous)
+    if (ambiguous is None or kind is int or kind is float or kind is complex
+            or kind is bytes or kind is bytearray or kind is memoryview
+            or kind is dict or kind is set or kind is frozenset
+            or issubclass(kind, (np.integer, np.floating, np.complexfloating))):
+        raise _own_error(TypeError("expected a boolean mask"), "ambiguous", ambiguous)
 
 
 def _timezone_policy(ambiguous: _ExprAmbiguous, nonexistent: _Nonexistent, *, expression):
@@ -281,6 +293,12 @@ class _TimezoneMetadata:
         """Compare encoded metadata with the cached process-local zone."""
         try:
             key = self._timezone_key()
-            return key is not None and prepare_timezone(key).key == prepare_timezone(_local_zone()).key
+            if key is None:
+                return False
+            source = prepare_timezone(key, None)
         except Exception as error:
-            _raise_argument_context(error, _entry(self, 'is_local'), 'metadata', None)
+            raise _location_error(error, _entry(self, 'is_local'), 'metadata')
+        try:
+            return source.key == prepare_timezone(_local_zone(), None).key
+        except Exception as error:
+            raise _location_error(error, _entry(self, 'is_local'), 'local')

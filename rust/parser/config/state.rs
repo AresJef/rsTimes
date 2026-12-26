@@ -79,7 +79,7 @@ impl Configs {
                     "an exact int",
                 ));
             }
-            if tag.extract::<String>()? != STATE_TAG {
+            if crate::error_context::argument_text(tag.cast::<PyString>()?, "state.tag")? != STATE_TAG {
                 return Err(crate::error_context::argument(
                     slf.py(),
                     crate::error_context::value_error("unsupported configuration state tag"),

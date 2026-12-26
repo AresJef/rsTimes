@@ -148,6 +148,11 @@ class Configs:
         Configs
             A new Configs with the same ordering flags, token tables, and
             registered timezones.
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -163,6 +168,11 @@ class Configs:
         -------
         Configs
             A new independently editable Configs recorded in memo.
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -178,6 +188,11 @@ class Configs:
         -----
         Use pickle rather than editing this tuple manually. Only unpickle
         data from trusted sources.
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -198,6 +213,11 @@ class Configs:
         -----
         Use pickle rather than editing this tuple manually. Only unpickle
         data from trusted sources.
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -228,6 +248,8 @@ class Configs:
             state contains an invalid token, offset, or cross-table conflict.
         OverflowError
             A numeric offset or code exceeds the supported integer range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
 
         Notes
         -----
@@ -301,6 +323,11 @@ class Configs:
         -------
         bool
             True if a leading year is preferred; False otherwise.
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -316,6 +343,11 @@ class Configs:
         -------
         bool
             True if day precedes month; False otherwise.
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -332,6 +364,11 @@ class Configs:
         >>> from rstimes import Configs
         >>> Configs(yearfirst=False, dayfirst=True).order_hint()
         'D/M/Y'
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -346,6 +383,11 @@ class Configs:
         -------
         set[str]
             Lowercase skip words (for example, "at" or ",").
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -371,6 +413,8 @@ class Configs:
             token is not a str.
         ConfigError
             token is empty or cannot be read as a single recognizable word.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -393,6 +437,8 @@ class Configs:
             token is not a str.
         ConfigError
             token is empty.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -418,6 +464,8 @@ class Configs:
             tokens is neither None nor a set of str.
         ConfigError
             A token is empty or cannot be read as a single recognizable word.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -432,6 +480,11 @@ class Configs:
         -------
         set[str]
             Lowercase joining words.
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -458,6 +511,8 @@ class Configs:
         ConfigError
             token is empty, cannot be read as a single recognizable word, or
             conflicts between two non-jump tables.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -480,6 +535,8 @@ class Configs:
             token is not a str.
         ConfigError
             token is empty.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -506,6 +563,8 @@ class Configs:
         ConfigError
             A token is empty, cannot be read as a single recognizable word, or
             conflicts between two non-jump tables.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -520,6 +579,11 @@ class Configs:
         -------
         set[str]
             Lowercase UTC alias tokens (for example, "utc", "gmt", "z").
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -546,6 +610,8 @@ class Configs:
         ConfigError
             token is empty, cannot be read as a single recognizable word, or
             conflicts between two non-jump tables.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -568,6 +634,8 @@ class Configs:
             token is not a str.
         ConfigError
             token is empty.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -594,6 +662,8 @@ class Configs:
         ConfigError
             A token is empty, cannot be read as a single recognizable word, or
             conflicts between two non-jump tables.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -609,6 +679,11 @@ class Configs:
         dict[str, int]
             Lowercase alias names mapped to signed UTC offsets in seconds
             (-86399..86399).
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -645,6 +720,8 @@ class Configs:
             outside -86399..86399 seconds.
         OverflowError
             An offset integer exceeds the supported range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -667,6 +744,8 @@ class Configs:
             token is not a str.
         ConfigError
             token is empty.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -698,6 +777,8 @@ class Configs:
             -86399..86399 seconds.
         OverflowError
             An offset integer exceeds the supported range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -714,6 +795,11 @@ class Configs:
         -------
         set[str]
             Exact case-sensitive ZoneInfo keys (for example, "Asia/Shanghai").
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -742,6 +828,8 @@ class Configs:
             key is empty, invalid, or unavailable in the system timezone
             database (chains zoneinfo.ZoneInfoNotFoundError as __cause__ when
             the key is not found).
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -762,6 +850,8 @@ class Configs:
         ------
         TypeError
             key is not a str.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -790,6 +880,8 @@ class Configs:
             A key is empty, invalid, or unavailable in the system timezone
             database (chains zoneinfo.ZoneInfoNotFoundError as __cause__ when
             a key is not found).
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -805,6 +897,11 @@ class Configs:
         dict[str, int]
             Lowercase month aliases mapped to integers from 1 (January)
             through 12 (December).
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -836,6 +933,8 @@ class Configs:
             conflicts between two non-jump tables, or month is out of range.
         OverflowError
             month exceeds the supported integer range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -858,6 +957,8 @@ class Configs:
             token is not a str.
         ConfigError
             token is empty.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -889,6 +990,8 @@ class Configs:
             1..12.
         OverflowError
             A month integer exceeds the supported range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -903,6 +1006,11 @@ class Configs:
         -------
         dict[str, int]
             Lowercase weekday aliases mapped to 0 (Monday) through 6 (Sunday).
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -935,6 +1043,8 @@ class Configs:
             conflicts between two non-jump tables, or weekday is out of range.
         OverflowError
             weekday exceeds the supported integer range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -957,6 +1067,8 @@ class Configs:
             token is not a str.
         ConfigError
             token is empty.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -988,6 +1100,8 @@ class Configs:
             outside 0..6.
         OverflowError
             A weekday integer exceeds the supported range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1003,6 +1117,11 @@ class Configs:
         dict[str, int]
             Lowercase clock-unit aliases mapped to 0 (hours), 1 (minutes), or
             2 (seconds).
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1034,6 +1153,8 @@ class Configs:
             conflicts between two non-jump tables, or flag is out of range.
         OverflowError
             flag exceeds the supported integer range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1056,6 +1177,8 @@ class Configs:
             token is not a str.
         ConfigError
             token is empty.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1086,6 +1209,8 @@ class Configs:
             conflicts between two non-jump tables, or a code is not 0, 1, or 2.
         OverflowError
             A code integer exceeds the supported range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1100,6 +1225,11 @@ class Configs:
         -------
         dict[str, int]
             Lowercase AM/PM aliases mapped to 0 (AM) or 1 (PM).
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1130,6 +1260,8 @@ class Configs:
             conflicts between two non-jump tables, or flag is out of range.
         OverflowError
             flag exceeds the supported integer range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1152,6 +1284,8 @@ class Configs:
             token is not a str.
         ConfigError
             token is empty.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1182,6 +1316,8 @@ class Configs:
             conflicts between two non-jump tables, or a code is not 0 or 1.
         OverflowError
             A code integer exceeds the supported range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1194,6 +1330,11 @@ class Configs:
         -------
         bool
             True after all tables are cleared.
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1206,6 +1347,11 @@ class Configs:
         -------
         bool
             True after default rules are restored.
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1217,6 +1363,11 @@ class Configs:
         str
             Readable representation showing the order hint, yearfirst/dayfirst
             flags, and entry count of each word table.
+
+        Raises
+        ------
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
         """
         ...
 
@@ -1280,6 +1431,8 @@ def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool
     OverflowError
         An integer field overflows, or the year is outside 1..9999 for
         datetime.datetime or Pydt. Custom subclasses receive the parsed year.
+    RuntimeError
+        A concurrent edit prevents access to the parser configuration.
 
     Notes
     -----
@@ -1378,6 +1531,8 @@ def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool
     OverflowError
         An integer field overflows, or the year is outside 1..9999 for
         datetime.datetime or Pydt. Custom subclasses receive the parsed year.
+    RuntimeError
+        A concurrent edit prevents access to the parser configuration.
 
     Notes
     -----
@@ -1455,6 +1610,8 @@ def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool
         raised by dtclass propagate unchanged.
     OverflowError
         An integer field exceeds the supported conversion range.
+    RuntimeError
+        A concurrent edit prevents access to the parser configuration.
 
     Notes
     -----
@@ -1534,6 +1691,8 @@ def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfi
     OverflowError
         The year is outside 1..9999, or an epoch value or intermediate
         integer exceeds the supported range.
+    RuntimeError
+        A concurrent edit prevents access to the parser configuration.
 
     Notes
     -----
@@ -1635,6 +1794,8 @@ def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfi
     OverflowError
         An epoch value overflows, or the year is outside 1..9999 for
         datetime.datetime or Pydt. Custom subclasses receive the parsed year.
+    RuntimeError
+        A concurrent edit prevents access to the parser configuration.
 
     Notes
     -----
@@ -1716,6 +1877,8 @@ def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfi
         completed fields. Errors raised by dtclass propagate unchanged.
     OverflowError
         A numeric epoch value overflows the supported conversion range.
+    RuntimeError
+        A concurrent edit prevents access to the parser configuration.
 
     Notes
     -----
@@ -1773,7 +1936,7 @@ def parse_to_epoch(dtobj: _EpochInput, unit: _Unit='us', default: _EpochDateScal
         fields without carrying. Validated on both text and non-text inputs.
     cfg : Configs | None, default None
         Optional vocabulary, timezone-name, and date-order rules for text.
-        Validated on text inputs and ignored on non-text inputs.
+        Validated on both text and non-text inputs.
     input_unit : str, default 's'
         Resolution of numeric dtobj inputs only: 's', 'ms', 'us', or 'ns'.
         Temporal objects (datetime, datetime64, Series) keep their own unit.
@@ -1798,6 +1961,8 @@ def parse_to_epoch(dtobj: _EpochInput, unit: _Unit='us', default: _EpochDateScal
     OverflowError
         The epoch coordinate or an intermediate calculation exceeds the
         supported range.
+    RuntimeError
+        A concurrent edit prevents access to the parser configuration.
 
     Notes
     -----

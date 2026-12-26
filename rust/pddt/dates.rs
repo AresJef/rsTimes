@@ -159,6 +159,7 @@ fn _pddt_date_objects<'py>(
             let (packed, unit, zone) = finish(py, rows, requested, target, entry, &policy)?;
             return Ok((broadcast_tick(py, &packed, count)?, unit, zone));
         }
+        policy.check_len(count)?;
         rows.reserve(count.saturating_sub(1))?;
         rows.values.resize(count, rows.values[0]);
         rows.sources.resize(count, rows.sources[0]);
@@ -430,17 +431,27 @@ fn _pddt_calendar<'py>(
         ],
         size,
     )?;
-    let repeat = length > 1
-        && first.0.len().is_none()
+    let scalar = first.0.len().is_none()
         && second.is_none_or(|c| c.0.len().is_none())
-        && third.is_none_or(|c| c.0.len().is_none())
+        && third.is_none_or(|c| c.0.len().is_none());
+    let repeat = length > 1
+        && scalar
         && target.is_none_or(super::common::standard_zone)
         && policy.is_scalar();
-    let count = if repeat { 1 } else { length };
     let mut rows = Rows::new(Unit::Microsecond);
-    if repeat {
-        Rows::check_capacity(length)?;
-    }
+    Rows::check_capacity(length)?;
+    // Resolve one scalar before reporting a mask mismatch, without
+    // allocating the entire requested column on the failure path.
+    let mask = if scalar {
+        policy.check_len(length)
+    } else {
+        Ok(())
+    };
+    let count = if repeat || mask.is_err() {
+        length.min(1)
+    } else {
+        length
+    };
     rows.reserve(count)?;
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     for (component, label) in [
@@ -492,6 +503,7 @@ fn _pddt_calendar<'py>(
             false,
         )?;
     }
+    mask?;
     let (packed, unit, zone) = finish(py, rows, requested, target, entry, &policy)?;
     let packed = if repeat {
         broadcast_tick(py, &packed, length)?

@@ -65,7 +65,7 @@ def _period_operation(owner, kind, token, value, mode, query, method):
             else:
                 try:
                     plan = _pldt_frequency(value)
-                except ValueError as error:
+                except Exception as error:
                     _raise_argument_context(error, entry, "freq", value)
             step = None if plan is None else plan.rounding_step
             if step is None or step <= 0:

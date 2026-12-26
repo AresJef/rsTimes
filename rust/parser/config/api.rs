@@ -140,6 +140,7 @@ config_methods! {
                 let error = pyo3::exceptions::PyImportError::new_err(
                     "dateutil integration requires python-dateutil; install rstimes[dateutil]",
                 );
+                error.set_cause(py, None);
                 return Err(error_context::argument(py, error_context::own(error), "", "info", info));
             };
             if !info.get_type().is_subclass(parserinfo.as_any())? {

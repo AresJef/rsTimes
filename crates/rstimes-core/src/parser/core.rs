@@ -93,7 +93,7 @@ fn suffix<T: CharacterRead, R: Recognition>(
         }
         if !ignore {
             let zone = registered.ok_or_else(|| ParseError::UnknownRegion {
-                prefix: input.range(first, first + length.min(120)),
+                prefix: input.range(first, first + length.min(96)),
                 length,
             })?;
             if let Some(previous) = &selected {

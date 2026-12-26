@@ -333,8 +333,7 @@ pub(super) fn _pydt_copy_datetime<'py>(
                     .get(value.py())
                     .ok_or_else(|| crate::error_context::runtime("timezone resolver unavailable"))?
                     .bind(value.py())
-                    .call1((&stored,))
-                    .map_err(crate::error_context::external)?;
+                    .call1((&stored,))?;
                 preserve_instant |= !resolved.is(&stored);
                 resolved
             }
@@ -427,10 +426,7 @@ pub(crate) fn try_pytz_copy<'py>(
     let resolve = REPLACE_TIMEZONE
         .get(value.py())
         .ok_or_else(|| crate::error_context::runtime("timezone resolver is unavailable"))?;
-    let target_zone = resolve
-        .bind(value.py())
-        .call1((&zone,))
-        .map_err(crate::error_context::external)?;
+    let target_zone = resolve.bind(value.py()).call1((&zone,))?;
     _pydt_copy_datetime(target, value, Some(&target_zone), true).map(Some)
 }
 
@@ -493,7 +489,8 @@ pub(super) fn _pydt_copy_date<'py>(
                     names.bind(py).as_ptr(),
                 ),
             )
-        };
+        }
+        .map_err(crate::error_context::external);
     }
     build(class, [year, month, day, 0, 0, 0, 0], tz, 0)
 }
@@ -655,9 +652,7 @@ pub(super) fn _pydt_replace<'py>(
                 })?
                 .bind(py),
         };
-        resolve_timezone
-            .call1((zone, "tzinfo"))
-            .map_err(crate::error_context::external)?
+        resolve_timezone.call1((zone, "tzinfo"))?
     };
 
     let previous_fold = i32::from(value.get_fold());

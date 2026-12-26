@@ -45,16 +45,20 @@ fn _pldt_calendar<'py>(
     super::export(py, &result, target)
 }
 #[pyfunction]
-#[pyo3(signature=(data,column,entry,parameter,eager))]
+#[pyo3(signature=(data,column,entry,parameter,eager,float_column=false))]
 fn _pldt_integer_objects<'py>(
     data: &Bound<'py, PyAny>,
     column: bool,
     entry: &str,
     parameter: &str,
     eager: bool,
+    float_column: bool,
 ) -> PyResult<(Bound<'py, PyAny>, bool)> {
     let py = data.py();
     let integer = |value: &Bound<'_, PyAny>| -> PyResult<Option<i64>> {
+        if float_column {
+            return crate::date_input::floating_missing(value);
+        }
         if crate::date_input::date_missing(value)? {
             Ok(None)
         } else {

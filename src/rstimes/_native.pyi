@@ -210,7 +210,7 @@ def _pddt_now(count: int, unit: str, zone: object | None, naive: bool) -> bytes:
 def _pddt_number_buffer(data: _InputBytes, storage: str, mask: bytes | None, policy: _PddtPolicies, kind: str, unit: str | None = None, target: object | None = None, local: object | None = None, entry: str = 'Pddt', parameter: str = 'data') -> tuple[bytes, _Unit, tzinfo | None]:
     ...
 
-def _pddt_numbers(data: object, policy: _PddtPolicies, kind: str, size: int | None = None, column: bool = False, unit: str | None = None, target: object | None = None, local: object | None = None, entry: str = 'Pddt', parameter: str = 'data') -> tuple[bytes, _Unit, tzinfo | None]:
+def _pddt_numbers(data: object, policy: _PddtPolicies, kind: str, size: int | None = None, column: bool = False, unit: str | None = None, target: object | None = None, local: object | None = None, entry: str = 'Pddt', parameter: str = 'data', float_column: bool = False) -> tuple[bytes, _Unit, tzinfo | None]:
     ...
 
 def _pddt_objects(data: _InputBytes, unit: str, zone: object | None, kind: int, entry: str, cls: object | None = None, /, option: object | None = None, timespec: object | None = None) -> list[object]:
@@ -228,7 +228,7 @@ def _pddt_period(data: _InputBytes, unit: str, zone: object | None, token: str, 
 
 def _pddt_policies(ambiguous: object, nonexistent: object) -> _PddtPolicies: ...
 
-def _pddt_prepare(data: object, policy: _PddtPolicies, unit: str | None = None, base_unit: str | None = None, default: object | None = None, yearfirst: bool | None = None, dayfirst: bool | None = None, isoformat: bool = True, strict: bool = False, cfg: object | None = None, target: object | None = None, entry: str = 'Pddt') -> tuple[bytes, _Unit, tzinfo | None]:
+def _pddt_prepare(data: object, policy: _PddtPolicies, unit: str | None = None, base_unit: str | None = None, default: object | None = None, yearfirst: bool | None = None, dayfirst: bool | None = None, isoformat: bool = True, strict: bool = False, cfg: object | None = None, target: object | None = None, entry: str = 'Pddt', float_column: bool = False) -> tuple[bytes, _Unit, tzinfo | None]:
     ...
 
 def _pddt_query(data: _InputBytes, unit: str, zone: object | None, query: int, entry: str, target: _PddtIntegers | None = None) -> tuple[bytes | bytearray | tuple[bytearray, str], bytes | bytearray | None]:
@@ -332,9 +332,9 @@ def _pldt_frequency(value: object) -> _RangeFrequency | None: ...
 
 def _pldt_integer_column(source: pl.Series, entry: str, parameter: str, eager: bool) -> pl.Series | _PldtInteger: ...
 
-def _pldt_integer_objects(data: object, column: bool, entry: str, parameter: str, eager: bool) -> tuple[pl.Series | _PldtInteger | int | None, bool]: ...
+def _pldt_integer_objects(data: object, column: bool, entry: str, parameter: str, eager: bool, float_column: bool = False) -> tuple[pl.Series | _PldtInteger | int | None, bool]: ...
 
-def _pldt_iso_column(source: pl.Series, target: type[_SeriesT], unit: str | None, tz: _PldtZoneContext | None, policy: _PldtPolicyContext) -> _SeriesT:
+def _pldt_iso_column(source: pl.Series, target: type[_SeriesT], unit: str | None, tz: _PldtZoneContext | None, policy: _PldtPolicyContext, series_receiver: bool = False) -> _SeriesT:
     ...
 
 def _pldt_iso_objects(data: object, target: type[_SeriesT], unit: str | None, tz: _PldtZoneContext | None, policy: _PldtPolicyContext, size: int | None, name: str, column: bool) -> _SeriesT:
@@ -356,10 +356,10 @@ def _pldt_now(target: type[_SeriesT], count: int, unit: str, name: str, zone: _P
 def _pldt_number_column(source: pl.Series, target: type[_SeriesT], kind: str, unit: str | None, tz: _PldtZoneContext | None, policy: _PldtPolicyContext, local: object | None = None) -> _SeriesT:
     ...
 
-def _pldt_number_objects(data: object, target: type[_SeriesT], kind: str, unit: str | None, tz: _PldtZoneContext | None, policy: _PldtPolicyContext, size: int | None = None, name: str = '', local: object | None = None, column: bool = False) -> _SeriesT:
+def _pldt_number_objects(data: object, target: type[_SeriesT], kind: str, unit: str | None, tz: _PldtZoneContext | None, policy: _PldtPolicyContext, size: int | None = None, name: str = '', local: object | None = None, column: bool = False, float_column: bool = False) -> _SeriesT:
     ...
 
-def _pldt_objects(data: object, target: type[_SeriesT], unit: str | None = None, base_unit: str | None = None, name: str = '', default: object | None = None, yearfirst: bool | np.bool_ | None = None, dayfirst: bool | np.bool_ | None = None, isoformat: bool | np.bool_ = ..., strict: bool | np.bool_ = ..., cfg: object | None = None, tz: _PldtZoneContext | None = None, policy: _PldtPolicyContext | None = None) -> _SeriesT:
+def _pldt_objects(data: object, target: type[_SeriesT], unit: str | None = None, base_unit: str | None = None, name: str = '', default: object | None = None, yearfirst: bool | np.bool_ | None = None, dayfirst: bool | np.bool_ | None = None, isoformat: bool | np.bool_ = ..., strict: bool | np.bool_ = ..., cfg: object | None = None, tz: _PldtZoneContext | None = None, policy: _PldtPolicyContext | None = None, float_column: bool = False) -> _SeriesT:
     ...
 
 def _pldt_operand_column(source: pl.Series, subtract: bool = False, named: bool = False) -> _PldtOperand: ...
@@ -413,7 +413,7 @@ def _pldt_restore_core(data: bytes, validity: bytes, unit: str, zone: str | None
 
 def _pldt_scalar_callback(operand: _PldtOperand, source: object) -> object: ...
 
-def _pldt_text(source: pl.Series | _PldtTextSource, target: type[_SeriesT], prepared: _PldtTextContext | None, format: _PldtFormatContext | None, unit: str | None, tz: _PldtZoneContext | None, policy: _PldtPolicyContext, name: str | None=None) -> _SeriesT:
+def _pldt_text(source: pl.Series | _PldtTextSource, target: type[_SeriesT], prepared: _PldtTextContext | None, format: _PldtFormatContext | None, unit: str | None, tz: _PldtZoneContext | None, policy: _PldtPolicyContext, name: str | None=None, series_receiver: bool = False) -> _SeriesT:
     ...
 
 class _PldtTextSource:

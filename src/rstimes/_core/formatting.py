@@ -103,4 +103,7 @@ def _public_locale_templates():
 @lru_cache(maxsize=128)
 def _with_locale(fmt, current):
     templates, words = _locale_data(current)
-    return _strptime_compile(fmt, templates, words)
+    try:
+        return _strptime_compile(fmt, templates, words)
+    except Exception as error:
+        _raise_argument_context(error, "", "fmt", fmt)

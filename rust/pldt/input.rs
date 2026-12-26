@@ -233,7 +233,7 @@ fn plain_strings(data: &Bound<'_, PyAny>) -> PyResult<bool> {
     clippy::too_many_arguments,
     reason = "One host input preparation boundary"
 )]
-#[pyo3(signature=(data,target,unit=None,base_unit=None,name=None,default=None,yearfirst=None,dayfirst=None,isoformat=Truth(true),strict=Truth(false),cfg=None,tz=None,policy=None), text_signature="(data,target,unit=None,base_unit=None,name='',default=None,yearfirst=None,dayfirst=None,isoformat=...,strict=...,cfg=None,tz=None,policy=None)")]
+#[pyo3(signature=(data,target,unit=None,base_unit=None,name=None,default=None,yearfirst=None,dayfirst=None,isoformat=Truth(true),strict=Truth(false),cfg=None,tz=None,policy=None,float_column=false), text_signature="(data,target,unit=None,base_unit=None,name='',default=None,yearfirst=None,dayfirst=None,isoformat=...,strict=...,cfg=None,tz=None,policy=None,float_column=False)")]
 fn _pldt_objects<'py>(
     py: Python<'py>,
     data: &Bound<'py, PyAny>,
@@ -249,6 +249,7 @@ fn _pldt_objects<'py>(
     cfg: Option<&Bound<'py, PyAny>>,
     tz: Option<PyRef<'_, Context>>,
     policy: Option<PyRef<'_, PolicyContext>>,
+    float_column: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let requested = selected(unit)?;
     crate::date_input::reject_binary_buffer(data)?;
@@ -296,6 +297,9 @@ fn _pldt_objects<'py>(
     }
     let mut prepared = None;
     let mut read_item = |item: &Bound<'py, PyAny>| -> PyResult<_> {
+        if float_column {
+            return crate::date_input::floating_missing(item);
+        }
         let text = if plain && let Ok(text) = item.cast_exact::<PyString>() {
             text
         } else {

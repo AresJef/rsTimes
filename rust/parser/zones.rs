@@ -135,7 +135,9 @@ impl ZoneRegistry {
 
 /// Validate serialized keys even when the receiving machine lacks zoneinfo.
 fn key_text(value: &Bound<'_, PyAny>, restoring: bool) -> PyResult<String> {
-    let text = value.cast::<PyString>()?;
+    let text = value
+        .cast::<PyString>()
+        .map_err(|_| crate::error_context::expected_type(value, "", "key", "a str"))?;
     if !restoring && TextView::new(text).len() > MAX_KEY_BYTES {
         return Err(crate::error_context::domain(
             value.py(),
@@ -249,7 +251,9 @@ pub(super) fn from_set(
 ) -> PyResult<ZoneRegistry> {
     let mut result = ZoneRegistry::default();
     if let Some(value) = value.filter(|v| !v.is_none()) {
-        let values = value.cast::<PySet>()?;
+        let values = value
+            .cast::<PySet>()
+            .map_err(|_| crate::error_context::expected_type(value, "", "keys", "a set"))?;
         // Validate all names before ZoneInfo can re-enter Python and mutate
         // the original set. The completed map is committed by the caller once.
         let mut keys = Vec::new();

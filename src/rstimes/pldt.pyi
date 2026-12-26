@@ -21,6 +21,8 @@ from .parser import Configs
 
 if TYPE_CHECKING:
     import pandas as pd
+    from pandas._libs.missing import NAType as _NAType
+    from pandas._libs.tslibs.nattype import NaTType as _NaTType
     from pandas.tseries.offsets import Day, Hour, Micro, Milli, Minute, Nano, Second
 
 _Unit: TypeAlias = Literal["ms", "us", "ns"]
@@ -35,19 +37,20 @@ _Timespec: TypeAlias = Literal[
     "milliseconds", "ms", "microseconds", "us", "nanoseconds", "ns",
 ]
 _BinaryNumber: TypeAlias = SupportsIndex | float | np.float16 | np.float32 | np.float64
-_DateTickScalar: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | None
-_RangeEndpoint: TypeAlias = _DateTickScalar
+_RangeEndpoint: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | None
+type _Missing = None | _NAType | _NaTType
+type _DateTickScalar = str | _dt.date | np.datetime64 | SupportsIndex | _Missing
 _EpochDateScalar: TypeAlias = str | _dt.date | np.datetime64 | _BinaryNumber
-_DiffScalar: TypeAlias = _EpochDateScalar | None
+type _DiffScalar = _EpochDateScalar | _Missing
 type _RangeFrequency = str | _dt.timedelta | pd.DateOffset | None
 type _Column = np.ndarray | pl.Series | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
 type _DateCollection = Iterable[_DateTickScalar] | _Column
 type _DiffInput = _DiffScalar | Iterable[_DiffScalar] | _Column
-type _CombineDate = _EpochDateScalar | None | Iterable[_EpochDateScalar | None] | _Column
-type _TimeScalar = _dt.time | _EpochDateScalar | None
+type _CombineDate = _EpochDateScalar | _Missing | Iterable[_EpochDateScalar | _Missing] | _Column
+type _TimeScalar = _dt.time | _EpochDateScalar | _Missing
 type _CombineTime = _TimeScalar | Iterable[_TimeScalar] | _Column
 _IntegerInput: TypeAlias = SupportsIndex | Iterable[SupportsIndex] | np.ndarray | pl.Series
-type _CalendarInput = SupportsIndex | None | Iterable[SupportsIndex | None] | _Column
+type _CalendarInput = SupportsIndex | _Missing | Iterable[SupportsIndex | _Missing] | _Column
 _OptionalField: TypeAlias = SupportsIndex | None | Iterable[SupportsIndex | None] | np.ndarray | pl.Series
 _Selection: TypeAlias = SupportsIndex | str | None | Iterable[SupportsIndex | str | None] | np.ndarray | pl.Series
 _QuerySelection: TypeAlias = SupportsIndex | str | Iterable[SupportsIndex | str] | np.ndarray | pl.Series
@@ -56,11 +59,11 @@ _ExprCalendarInput: TypeAlias = _CalendarInput | pl.Expr
 _ExprOptionalField: TypeAlias = _OptionalField | pl.Expr
 _ExprSelection: TypeAlias = _Selection | pl.Expr
 _ExprQuerySelection: TypeAlias = _QuerySelection | pl.Expr
-type _NumericInput = _BinaryNumber | None | Iterable[_BinaryNumber | None] | _Column
-type _ActualDateInput = _dt.date | None | Iterable[_dt.date | None] | _Column
-type _DatetimeInput = _dt.datetime | None | Iterable[_dt.datetime | None] | _Column
-_NumpyDateInput: TypeAlias = np.datetime64 | None | Iterable[np.datetime64 | None] | np.ndarray
-type _IsoInput = str | None | Iterable[str | None] | _Column
+type _NumericInput = _BinaryNumber | _Missing | Iterable[_BinaryNumber | _Missing] | _Column
+type _ActualDateInput = _dt.date | _Missing | Iterable[_dt.date | _Missing] | _Column
+type _DatetimeInput = _dt.datetime | _Missing | Iterable[_dt.datetime | _Missing] | _Column
+type _NumpyDateInput = np.datetime64 | _Missing | Iterable[np.datetime64 | _Missing] | np.ndarray
+type _IsoInput = str | _Missing | Iterable[str | _Missing] | _Column
 type _BooleanMask = Iterable[_Boolean] | _Column
 _Ambiguous: TypeAlias = Literal["raise", "NaT", "infer"] | _Boolean | _BooleanMask
 _ExprAmbiguous: TypeAlias = _Ambiguous | pl.Expr
@@ -139,6 +142,8 @@ class Pldt(pl.Series):
         contains an unpaired surrogate, or Polars cannot represent a timezone.
     OverflowError
         A date exceeds the storage unit or timezone range.
+    RuntimeError
+        A concurrent edit prevents access to the parser configuration.
 
     Notes
     -----
@@ -2640,12 +2645,13 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            A formatting option or source dtype has an unsupported type.
+            The format or source dtype has an unsupported type.
         ValueError
-            A formatting option is invalid, unsupported or contains an unpaired surrogate.
+            A formatting directive or option is invalid.
+        UnicodeEncodeError
+            An unpaired surrogate in the format cannot be encoded as Arrow UTF-8 output.
         OverflowError
-            A date falls outside the supported range of its named time zone or
-            formatter year bounds.
+            A date exceeds the supported timezone or formatter year range.
 
         Examples
         --------
@@ -2934,6 +2940,8 @@ class Pldt(pl.Series):
             contains an unpaired surrogate, or Polars cannot represent a timezone.
         OverflowError
             A date exceeds the storage unit or timezone range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
 
         Examples
         --------
@@ -3020,6 +3028,8 @@ class Pldt(pl.Series):
             contains an unpaired surrogate, or Polars cannot represent a timezone.
         OverflowError
             A date exceeds the storage unit or timezone range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
 
         Examples
         --------
@@ -3087,6 +3097,8 @@ class Pldt(pl.Series):
             Invalid or conflicting format directives fail before reading any rows.
         OverflowError
             The true final result exceeds the current unit/target capacity.
+        RuntimeError
+            The parser configuration is busy or LC_TIME changes during format compilation.
 
         Examples
         --------
@@ -3944,6 +3956,8 @@ class Pldt(pl.Series):
             The range exceeds the chosen unit or supported timezone range.
         ImportError
             The frequency requires a special pandas rule and pandas is unavailable.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
 
         Examples
         --------
@@ -7160,12 +7174,13 @@ class _SeriesNamespace(Generic[_PldtT]):
         Raises
         ------
         TypeError
-            A formatting option or source dtype has an unsupported type.
+            The format or source dtype has an unsupported type.
         ValueError
-            A formatting option is invalid, unsupported or contains an unpaired surrogate.
+            A formatting directive or option is invalid.
+        UnicodeEncodeError
+            An unpaired surrogate in the format cannot be encoded as Arrow UTF-8 output.
         OverflowError
-            A date falls outside the supported range of its named time zone or
-            formatter year bounds.
+            A date exceeds the supported timezone or formatter year range.
 
         Examples
         --------
@@ -8029,6 +8044,8 @@ class _SeriesNamespace(Generic[_PldtT]):
             contains an unpaired surrogate, or Polars cannot represent a timezone.
         OverflowError
             A date exceeds the storage unit or timezone range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
 
         Examples
         --------
@@ -8092,6 +8109,8 @@ class _SeriesNamespace(Generic[_PldtT]):
             Invalid or conflicting format directives fail before reading any rows.
         OverflowError
             The true final result exceeds the current unit/target capacity.
+        RuntimeError
+            The parser configuration is busy or LC_TIME changes during format compilation.
 
         Examples
         --------

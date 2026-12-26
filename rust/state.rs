@@ -339,8 +339,16 @@ pub fn restore(slf: &Bound<'_, Delta>, state: &Bound<'_, PyAny>) -> PyResult<()>
         ));
     }
     let marker = state.get_item(0)?;
-    if !marker.is_exact_instance_of::<PyString>()
-        || marker.cast::<PyString>()?.to_str()? != "rstimes.delta"
+    if !marker.is_exact_instance_of::<PyString>() {
+        return Err(crate::error_context::expected_type(
+            &marker,
+            "",
+            "state.tag",
+            "an exact str",
+        ));
+    }
+    if crate::error_context::argument_text(marker.cast::<PyString>()?, "state.tag")?
+        != "rstimes.delta"
         || integer(&state.get_item(1)?)? != 2
     {
         return Err(crate::error_context::value_error(

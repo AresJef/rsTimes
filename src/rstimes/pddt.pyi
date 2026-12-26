@@ -130,6 +130,8 @@ class Pddt(pd.DatetimeIndex):
     OverflowError
         The result exceeds the storage unit's capacity or the supported timezone
         range.
+    RuntimeError
+        A concurrent edit prevents access to the parser configuration.
     """
 
     _data: _PandasDateTicks
@@ -228,6 +230,8 @@ class Pddt(pd.DatetimeIndex):
             A unit, precision conversion, timezone, or DST policy is invalid.
         OverflowError
             A value exceeds the target unit's capacity or supported timezone range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
 
         Examples
         --------
@@ -318,6 +322,8 @@ class Pddt(pd.DatetimeIndex):
             A unit, precision conversion, timezone, or DST policy is invalid.
         OverflowError
             A value exceeds the target unit's capacity or supported timezone range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
 
         Examples
         --------
@@ -1413,6 +1419,8 @@ class Pddt(pd.DatetimeIndex):
         OverflowError
             The result exceeds the storage unit's capacity or the supported timezone
             range.
+        RuntimeError
+            The parser configuration is busy or LC_TIME changes during format compilation.
 
         Examples
         --------
@@ -1496,6 +1504,8 @@ class Pddt(pd.DatetimeIndex):
         OverflowError
             The result exceeds the storage unit's capacity or the supported timezone
             range.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
 
         Examples
         --------

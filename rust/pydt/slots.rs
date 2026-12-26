@@ -837,8 +837,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             class,
             string(required(dtstr)?, "dtstr")?
         )?,
-        "arguments",
-        None
+        "dtstr",
+        dtstr
     ),
     method!(
         fromisocalendar,
@@ -1374,8 +1374,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             false,
             false
         )?,
-        "arguments",
-        None
+        "unit",
+        unit
     ),
     method!(
         is_first_of,
@@ -1388,8 +1388,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             false,
             false
         )?,
-        "arguments",
-        None
+        "unit",
+        unit
     ),
     method!(
         to_last_of,
@@ -1402,8 +1402,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             true,
             false
         )?,
-        "arguments",
-        None
+        "unit",
+        unit
     ),
     method!(
         is_last_of,
@@ -1416,8 +1416,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             true,
             false
         )?,
-        "arguments",
-        None
+        "unit",
+        unit
     ),
     method!(
         to_start_of,
@@ -1430,8 +1430,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             false,
             true
         )?,
-        "arguments",
-        None
+        "unit",
+        unit
     ),
     method!(
         is_start_of,
@@ -1444,8 +1444,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             false,
             true
         )?,
-        "arguments",
-        None
+        "unit",
+        unit
     ),
     method!(
         to_end_of,
@@ -1458,8 +1458,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             true,
             true
         )?,
-        "arguments",
-        None
+        "unit",
+        unit
     ),
     method!(
         is_end_of,
@@ -1472,8 +1472,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             true,
             true
         )?,
-        "arguments",
-        None
+        "unit",
+        unit
     ),
     method!(
         round,
@@ -1485,8 +1485,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             string(required(freq)?, "freq")?,
             RoundingMode::Nearest
         )?,
-        "arguments",
-        None
+        "freq",
+        freq
     ),
     method!(
         ceil,
@@ -1498,8 +1498,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             string(required(freq)?, "freq")?,
             RoundingMode::Ceil
         )?,
-        "arguments",
-        None
+        "freq",
+        freq
     ),
     method!(
         floor,
@@ -1511,8 +1511,8 @@ static mut METHODS: [ffi::PyMethodDef; 96] = [
             string(required(freq)?, "freq")?,
             RoundingMode::Floor
         )?,
-        "arguments",
-        None
+        "freq",
+        freq
     ),
     method!(
         snap,

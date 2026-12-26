@@ -1556,6 +1556,7 @@ pub(crate) fn relativedelta_fields(
             let error = pyo3::exceptions::PyImportError::new_err(
                 "dateutil integration requires python-dateutil; install rstimes[dateutil]",
             );
+            error.set_cause(value.py(), None);
             return Err(crate::error_context::own(error));
         }
         return Err(crate::error_context::type_error(

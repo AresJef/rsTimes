@@ -88,6 +88,7 @@ fn _pddt_strptime<'py>(
                 zone,
             ));
         }
+        policy.check_len(size)?;
         rows.reserve(size.saturating_sub(1))?;
         rows.empty_zone = rows.sources[0].zone;
         rows.values.resize(size, rows.values[0]);

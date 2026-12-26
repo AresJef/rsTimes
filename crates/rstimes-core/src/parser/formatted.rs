@@ -1139,8 +1139,13 @@ fn read<T: Copy + Into<u32>, R>(
     }
     if pos != len {
         let mut rest = String::new();
-        let mut remaining = 120;
-        for index in pos..len {
+        let suffix = if len - pos > 96 {
+            format!("... (length {})", len - pos)
+        } else {
+            String::new()
+        };
+        let mut remaining = 120 - suffix.len();
+        for index in (pos..len).take(96) {
             let ch = char::from_u32(point(index).into()).unwrap_or('\u{fffd}');
             if ch.is_control() {
                 let escaped = ch.escape_default();
@@ -1157,7 +1162,9 @@ fn read<T: Copy + Into<u32>, R>(
                 break;
             }
         }
-        return Err(parse_error(format!("unconverted data remains: {rest}")));
+        return Err(parse_error(format!(
+            "unconverted data remains: {rest}{suffix}"
+        )));
     }
     finished(state)
 }
@@ -1690,7 +1697,10 @@ mod native_tests {
         let reader = FormatReader::new(&format, UNICODE);
         for (tail, expected) in [
             ("\0\n\r\t\u{85}".to_owned(), r"\u{0}\n\r\t\u{85}".to_owned()),
-            (format!("{}\n", "界".repeat(119)), "界".repeat(119)),
+            (
+                format!("{}\n", "界".repeat(119)),
+                format!("{}... (length 120)", "界".repeat(96)),
+            ),
         ] {
             let result = reader.read(&rules, &format!("2024{tail}"), &mut Vec::new());
             assert!(

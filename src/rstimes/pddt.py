@@ -791,10 +791,10 @@ class Pddt(pd.DatetimeIndex):
             selected = _unit(unit, optional=True)
             if cfg is not None and not issubclass(type(cfg), Configs):
                 raise _own_error(TypeError("must be Configs or None"), "cfg", cfg)
+            compiled = _prepare_format(fmt)
             policy = _policies(ambiguous, nonexistent)
             count = None if size is None else _size(size, "Pddt.strptime")
             target = None if tz is None else _timezone(tz, "tz")
-            compiled = _prepare_format(fmt)
             known = issubclass(type(dtstr), (list, tuple, dict, set, frozenset, np.ndarray,
                 pd.Series, pd.Index, pd.api.extensions.ExtensionArray))
             pl = loaded_polars()
@@ -1431,7 +1431,7 @@ class Pddt(pd.DatetimeIndex):
         try:
             _apply_state(self, state)
         except Exception as error:
-            _raise_argument_context(error, "Pddt.__setstate__", "state", state)
+            _raise_argument_context(error, "Pddt.__setstate__", "arguments", None)
 
     def __reduce__(self) -> tuple[object, ...]:
         """Return the versioned Pddt pickle recipe and subclass state."""

@@ -9,12 +9,14 @@ use pyo3::types::PyString;
 use pyo3_polars::PySeries;
 use rstimes_polars::iso::*;
 #[pyfunction]
+#[pyo3(signature=(source,target,unit,tz,policy,series_receiver=false))]
 fn _pldt_iso_column<'py>(
     source: PySeries,
     target: &Bound<'py, PyAny>,
     unit: Option<&str>,
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,
+    series_receiver: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let requested = super::input::selected(unit)?;
@@ -31,7 +33,13 @@ fn _pldt_iso_column<'py>(
                 crate::parser::text::UNICODE,
             )
         })
-        .map_err(|error| error.python(py, "Pldt.fromisoformat"))?;
+        .map_err(|error| {
+            error.python_parameter(
+                py,
+                "Pldt.fromisoformat",
+                (!series_receiver).then_some("dtstr"),
+            )
+        })?;
     super::export(py, &result, target)
 }
 #[pyfunction]

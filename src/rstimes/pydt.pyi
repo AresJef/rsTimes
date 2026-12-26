@@ -589,6 +589,8 @@ class Pydt(datetime):
             regional local time does not exist.
         OverflowError
             The year falls outside 1..9999 or a numeric epoch value overflows.
+        RuntimeError
+            A concurrent edit prevents access to the parser configuration.
 
         Examples
         --------
@@ -1203,6 +1205,8 @@ class Pydt(datetime):
             local time does not exist.
         OverflowError
             The parsed year falls outside 1..9999.
+        RuntimeError
+            The parser configuration is busy or LC_TIME changes during format compilation.
 
         Examples
         --------
@@ -2997,6 +3001,8 @@ class Pydt(datetime):
         TypeError
             In a subtraction expression, other is unsupported or an
             unrecognizable string, or aware and naive datetimes are mixed.
+        ParseError
+            A recognized date string fails during parsing.
         ValueError
             other is NaT, or a recognized date string has invalid date fields.
         OverflowError

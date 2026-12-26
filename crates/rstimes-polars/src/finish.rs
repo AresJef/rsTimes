@@ -399,6 +399,7 @@ impl Rows {
         truncated: bool,
     ) -> Result<Series, Failure> {
         let unit = requested.unwrap_or(self.unit.max(Unit::Millisecond));
+        policy.check_len(self.broadcast.unwrap_or(self.values.len()))?;
         let mut count = None;
         if let Some(size) = self.broadcast {
             if policy.is_scalar() {
@@ -407,7 +408,6 @@ impl Rows {
                 self.expand(size)?;
             }
         }
-        policy.check_len(self.values.len())?;
         let output_zone = if let Some(target) = target {
             Some(target.key().to_owned())
         } else {

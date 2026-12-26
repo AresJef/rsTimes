@@ -155,16 +155,7 @@ fn format_error(
         FormatError::Parse(message) => {
             let description = || -> PyResult<String> {
                 let value = preview()?;
-                let label = format.native.label();
-                let points = &label[..label.len().min(120)];
-                let ordinary: Option<String> =
-                    points.iter().map(|&point| char::from_u32(point)).collect();
-                let label = match ordinary {
-                    Some(label) => format!("{label:?}"),
-                    None => crate::error_context::preview(
-                        crate::parser::text::unicode(py, points)?.as_any(),
-                    )?,
-                };
+                let label = crate::error_context::preview_codepoints(py, format.native.label())?;
                 Ok(format!(
                     "time data {value} does not match format {label}: {message}"
                 ))

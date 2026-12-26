@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, available_timezones
 import numpy as np
 
 from ._native import (
+    Configs,
     _PydtBase, parse as _parse,
     _pydt_compare_now, _pydt_create, _pydt_replace,
     _pydt_calendar_date, _pydt_clock, _pydt_combine, _pydt_copy_date, _pydt_copy_fold,
@@ -120,12 +121,17 @@ class Pydt(_PydtBase):
 
     def __replace__(self, **changes):
         """Support `copy.replace(value, **changes)` using the same rules as replace()."""
-        return self.replace(**changes)
+        try:
+            return self.replace(**changes)
+        except Exception as error:
+            _raise_argument_context(error, 'Pydt.__replace__', 'arguments', None)
 
     @classmethod
     def strptime(cls, dtstr, fmt, *, cfg=None):
         """Parse text using an explicit strptime format string into this Pydt class."""
         try:
+            if cfg is not None and not issubclass(type(cfg), Configs):
+                raise _own_error(TypeError("must be a Configs instance or None"), "cfg", cfg)
             return _pydt_strptime(cls, dtstr, _prepare_format(fmt), cfg)
         except Exception as error:
             _raise_argument_context(error, 'Pydt.strptime', 'arguments', None)

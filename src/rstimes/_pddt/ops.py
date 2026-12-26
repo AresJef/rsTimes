@@ -94,9 +94,9 @@ def _from_numeric(cls: type[_PddtT], value, size, tz, unit, name, ambiguous, non
     policy = _policies(ambiguous, nonexistent)
     count = None if size is None else _size(size, entry)
     if type(value) is int or type(value) is float:
-        source, column, source_name, native = value, False, None, None
+        source, column, source_name, native, floating = value, False, None, None, False
     else:
-        source, column, source_name, native = _numeric_source(value, parameter)
+        source, column, source_name, native, floating = _numeric_source(value, parameter)
     if column and count is not None:
         raise _own_error(ValueError("omit size for a collection; it is used only with a scalar"), "size", size)
     local = None
@@ -111,7 +111,7 @@ def _from_numeric(cls: type[_PddtT], value, size, tz, unit, name, ambiguous, non
         )
     else:
         packed, selected, zone = _pddt_numbers(source, policy, kind, count,
-            column, unit, target, local, entry, parameter)
+            column, unit, target, local, entry, parameter, floating)
     return _new_factory_index(cls, packed, selected, zone, source_name if name is None else name)
 
 def _from_dates(cls: type[_PddtT], data, size, tz, unit, name, ambiguous, nonexistent, kind, entry) -> _PddtT:
@@ -380,7 +380,7 @@ def _difference(self,dtobj,unit,absolute,inclusive):
                 values=values.astype(values.dtype.newbyteorder("="))
             metadata={"buffer":_snapshot_ticks(values),"storage":"M","date_unit":date_unit,"multiplier":multiplier,"target_zone":zone,"target_mask":validity}
         else:
-            values,_,_,native=_numeric_values(prepared,dtobj,"dtobj")
+            values,_,_,native,_=_numeric_values(prepared,dtobj,"dtobj")
             if native is not None:
                 buffer,storage,mask=native
                 metadata={"buffer":buffer,"storage":storage,"target_mask":mask}

@@ -126,26 +126,31 @@ fn prepare(
         if !column
             && (data.is_none()
                 || data.is_instance_of::<pyo3::types::PyString>()
-                || data.is_instance_of::<pyo3::types::PyBytes>()
-                || data.is_instance_of::<pyo3::types::PyByteArray>())
+                || crate::numeric::is_binary_buffer(data))
         {
             return Ok(None);
         }
         if !column && !temporal_operand::has_row_protocol(data) {
             return Ok(None);
         }
+        let parameter = if named { "delta" } else { "other" };
         for (row, item) in data
             .try_iter()
             .map_err(crate::error_context::external)?
             .enumerate()
         {
-            let item = item
-                .map_err(crate::error_context::external)
-                .map_err(|e| crate::error_context::item(py, e, entry, "other", row, None, true))?;
-            let value=temporal_operand::read(&item,&mut unit).map_err(|e|crate::error_context::item(py,e,entry,"other",row,Some(&item),false))?.ok_or_else(||crate::error_context::item(py,crate::error_context::type_error("requires actual Delta, fixed-duration or date values; strings and numeric guesses are not operands"),entry,"other",row,Some(&item),false))?;
-            push(row, &item, value, false).map_err(|e| {
-                crate::error_context::item(py, e, entry, "other", row, Some(&item), false)
+            let item = item.map_err(crate::error_context::external).map_err(|e| {
+                crate::error_context::item(py, e, entry, parameter, row, None, true)
             })?;
+            let row_error = |error| {
+                crate::error_context::item(py, error, entry, parameter, row, Some(&item), false)
+            };
+            let value = temporal_operand::read(&item, &mut unit)
+                .map_err(row_error)?
+                .ok_or_else(|| row_error(crate::error_context::type_error(
+                    "requires actual Delta, fixed-duration or date values; strings and numeric guesses are not operands",
+                )))?;
+            push(row, &item, value, false).map_err(row_error)?;
         }
     }
     let selected = operand_kind(selected, scalar, subtract, named, &values)?;
@@ -305,7 +310,7 @@ fn dynamic<'py>(
     py: Python<'py>,
     source: &Series,
     operand: &Operand,
-    subtract: bool,
+    (subtract, named): (bool, bool),
     entry: &str,
     carrier: &Bound<'py, PyAny>,
     reader: &Bound<'py, PyAny>,
@@ -362,8 +367,11 @@ fn dynamic<'py>(
                     .map_err(super::eager_error)?;
             }
             let single = super::export(py, &single, carrier)?;
-            let returned = crate::protocol::call_special(object.bind(py), name, &single)
-                .map_err(|e| crate::error_context::item(py, e, entry, "other", row, None, true))?;
+            let parameter = if named { "delta" } else { "other" };
+            let returned =
+                crate::protocol::call_special(object.bind(py), name, &single).map_err(|e| {
+                    crate::error_context::item(py, e, entry, parameter, row, None, true)
+                })?;
             if returned.is(py.NotImplemented()) {
                 if *name != "__add__" {
                     return Err(crate::error_context::location(
@@ -372,7 +380,7 @@ fn dynamic<'py>(
                             "the actual reflected arithmetic callback returned NotImplemented",
                         ),
                         entry,
-                        &format!("other[{row}]"),
+                        &format!("{parameter}[{row}]"),
                     ));
                 }
             } else if crate::date_input::missing(&returned) {
@@ -390,6 +398,7 @@ fn dynamic<'py>(
                     })?
                     .borrow();
                 let returned = match &prepared.data.physical {
+                    Some(Physical::Null(1)) => Some(Value::Missing(op::OPERAND_DATE)),
                     Some(Physical::Days(days)) if days.len() == 1 => {
                         Some(days.get(0).map_or(Value::Missing(op::OPERAND_DATE), |day| {
                             Value::Date(i128::from(day) * DAY, false)
@@ -450,7 +459,7 @@ fn dynamic<'py>(
 fn binary_result(
     source: &Series,
     operand: &PyRef<'_, Operand>,
-    subtract: bool,
+    (subtract, named): (bool, bool),
     entry: &str,
     return_only: bool,
     carrier: Option<&Bound<'_, PyAny>>,
@@ -476,7 +485,7 @@ fn binary_result(
             py,
             source,
             operand,
-            subtract,
+            (subtract, named),
             entry,
             carrier.ok_or_else(|| {
                 crate::error_context::runtime("missing actual Series callback carrier")
@@ -546,7 +555,7 @@ fn _pldt_binary_eager<'py>(
     let result = binary_result(
         &input.0,
         &operand.borrow(),
-        subtract,
+        (subtract, named),
         entry,
         return_only,
         Some(base),

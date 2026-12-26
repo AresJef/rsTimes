@@ -1,5 +1,5 @@
 //! Shared nanosecond parser result, before Python datetime/array construction.
-use crate::parser::Truth;
+use crate::parser::Flag;
 use crate::parser::fields::{Fields, Lenient, Nano, Policy, Strict};
 
 use crate::error_context::{argument, external, type_error, value_error};
@@ -35,14 +35,32 @@ pub(crate) fn parse_unit(value: &str) -> PyResult<Unit> {
 #[derive(Clone, Copy)]
 enum EpochUnit<'a, 'py> {
     Known(Unit),
-    Deferred(Borrowed<'a, 'py, PyString>),
+    Supplied(Borrowed<'a, 'py, PyAny>),
 }
 
 impl<'a, 'py> FromPyObject<'a, 'py> for EpochUnit<'a, 'py> {
     type Error = PyErr;
 
     fn extract(value: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
-        let text = value.cast::<PyString>()?;
+        Ok(Self::Supplied(value))
+    }
+}
+
+enum CheckedUnit<'a, 'py> {
+    Known(Unit),
+    Deferred(Borrowed<'a, 'py, PyString>),
+}
+
+impl<'a, 'py> EpochUnit<'a, 'py> {
+    #[inline]
+    fn checked(self, parameter: &str) -> PyResult<CheckedUnit<'a, 'py>> {
+        let value = match self {
+            Self::Known(unit) => return Ok(CheckedUnit::Known(unit)),
+            Self::Supplied(value) => value,
+        };
+        let text = value.cast::<PyString>().map_err(|_| {
+            crate::error_context::expected_type(&value, "parse_to_epoch", parameter, "a str")
+        })?;
         let view = crate::parser::text::TextView::new(&text);
         if view.len() <= 2 {
             let unit = match view.as_ascii_str() {
@@ -53,14 +71,14 @@ impl<'a, 'py> FromPyObject<'a, 'py> for EpochUnit<'a, 'py> {
                 _ => None,
             };
             if let Some(unit) = unit {
-                return Ok(Self::Known(unit));
+                return Ok(CheckedUnit::Known(unit));
             }
         }
-        Ok(Self::Deferred(text))
+        Ok(CheckedUnit::Deferred(text))
     }
 }
 
-impl EpochUnit<'_, '_> {
+impl CheckedUnit<'_, '_> {
     #[inline]
     fn resolve(self, parameter: &str) -> PyResult<Unit> {
         match self {
@@ -581,28 +599,39 @@ impl<'py> IntoPyObject<'py> for EpochInteger {
     clippy::too_many_arguments,
     reason = "PyO3 binds each public parse_to_epoch option to a separate argument"
 )]
-#[pyo3(signature=(dtobj,unit=EpochUnit::Known(Unit::Microsecond),default=None,yearfirst=None,dayfirst=None,ignoretz=Truth(false),isoformat=Truth(true),strict=Truth(false),cfg=None,*,input_unit=EpochUnit::Known(Unit::Second)), text_signature="(dtobj, unit='us', default=None, yearfirst=None, dayfirst=None, ignoretz=False, isoformat=True, strict=False, cfg=None, *, input_unit='s')")]
+#[pyo3(signature=(dtobj,unit=EpochUnit::Known(Unit::Microsecond),default=None,yearfirst=None,dayfirst=None,ignoretz=Flag::Default(false),isoformat=Flag::Default(true),strict=Flag::Default(false),cfg=None,*,input_unit=EpochUnit::Known(Unit::Second)), text_signature="(dtobj, unit='us', default=None, yearfirst=None, dayfirst=None, ignoretz=False, isoformat=True, strict=False, cfg=None, *, input_unit='s')")]
 fn parse_to_epoch(
     dtobj: &Bound<'_, PyAny>,
     unit: EpochUnit<'_, '_>,
     default: Option<&Bound<'_, PyAny>>,
-    yearfirst: Option<Truth>,
-    dayfirst: Option<Truth>,
-    ignoretz: Truth,
-    isoformat: Truth,
-    strict: Truth,
+    yearfirst: Option<Flag<'_, '_>>,
+    dayfirst: Option<Flag<'_, '_>>,
+    ignoretz: Flag<'_, '_>,
+    isoformat: Flag<'_, '_>,
+    strict: Flag<'_, '_>,
     cfg: Option<&Bound<'_, PyAny>>,
     input_unit: EpochUnit<'_, '_>,
 ) -> PyResult<EpochInteger> {
+    let unit = unit.checked("unit")?;
+    let yearfirst = yearfirst
+        .map(|flag| flag.resolve("parse_to_epoch", "yearfirst"))
+        .transpose()?;
+    let dayfirst = dayfirst
+        .map(|flag| flag.resolve("parse_to_epoch", "dayfirst"))
+        .transpose()?;
+    let ignoretz = ignoretz.resolve("parse_to_epoch", "ignoretz")?;
+    let isoformat = isoformat.resolve("parse_to_epoch", "isoformat")?;
+    let strict = strict.resolve("parse_to_epoch", "strict")?;
+    let input_unit = input_unit.checked("input_unit")?;
     crate::parser::ConfigArg::Pending(cfg).resolve("parse_to_epoch")?;
     let unit = unit.resolve("unit")?;
     let opts = Options {
         default,
-        yearfirst: yearfirst.map(|flag| flag.0),
-        dayfirst: dayfirst.map(|flag| flag.0),
-        ignoretz: ignoretz.0,
-        isoformat: isoformat.0,
-        strict: strict.0,
+        yearfirst,
+        dayfirst,
+        ignoretz,
+        isoformat,
+        strict,
         cfg,
         input_unit: input_unit.resolve("input_unit")?,
     };

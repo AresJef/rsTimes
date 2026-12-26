@@ -240,8 +240,10 @@ pub(crate) fn finish_text<P: Policy>(
         Zone::Naive
     } else if let Some(region) = parsed.region {
         let object = region.object.as_ref().ok_or_else(|| {
-            crate::error_context::value_error(
-                "the registered region is unavailable in this environment",
+            crate::error_context::domain(
+                py,
+                "ParseError",
+                "the registered region is unavailable in this environment".to_owned(),
             )
         })?;
         Zone::Object(object.clone_ref(py))
@@ -308,6 +310,18 @@ pub(crate) fn date_missing(value: &Bound<'_, PyAny>) -> PyResult<bool> {
         return Ok(ticks == i64::MIN);
     }
     Ok(false)
+}
+
+/// A floating extension column can yield integer fill values. Its physical
+/// dtype still excludes every non-missing value from integer-only roles.
+pub(crate) fn floating_missing<T>(value: &Bound<'_, PyAny>) -> PyResult<Option<T>> {
+    if date_missing(value)? {
+        Ok(None)
+    } else {
+        Err(crate::error_context::type_error(
+            "requires integer index values, not floats",
+        ))
+    }
 }
 
 /// Named source roles share ordinary field reading, not public constructors.

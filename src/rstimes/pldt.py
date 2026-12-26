@@ -32,6 +32,7 @@ from types import MethodType, NotImplementedType
 
 from ._pldt import (
     _ActualDateInput,
+    _BaseSeries,
     _Ambiguous,
     _Boolean,
     _CalendarInput,
@@ -100,7 +101,7 @@ def _restore_pldt(cls, marker, version, data, validity, unit, zone, name, sorted
         _raise_argument_context(error, "Pldt.__setstate__", "arguments", None)
 
 
-class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _PythonOutputMethods, _TimezoneMetadata, pl.Series):
+class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _PythonOutputMethods, _TimezoneMetadata, _BaseSeries):
     """A Polars Series of dates with calendar operations and nanosecond support."""
 
     def __init__(self, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, tz: _Zone=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> None:
@@ -135,7 +136,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         # One mature result boundary: only Datetime columns remain Pldt.
         # Integer/String/Date/etc. outputs keep ordinary Series protocols.
         if pyseries.dtype().base_type() is not pl.Datetime:
-            return pl.Series._from_pyseries(pyseries)
+            return _BaseSeries._from_pyseries(pyseries)
         return super()._from_pyseries(pyseries)
 
     @classmethod
@@ -303,7 +304,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         try:
             _apply_state(self, state)
         except Exception as error:
-            _raise_argument_context(error, "Pldt.__setstate__", "state", state)
+            _raise_argument_context(error, "Pldt.__setstate__", "arguments", None)
 
     def __reduce__(self) -> str | tuple[object, ...]:
         """Return the versioned native core and separate subclass state recipe."""

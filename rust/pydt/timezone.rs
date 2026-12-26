@@ -37,11 +37,7 @@ pub(super) fn _pydt_is_local(
     if zone.is_none() {
         return Ok(false);
     }
-    Ok(local
-        .call0()
-        .map_err(crate::error_context::external)?
-        .as_ptr()
-        == zone.as_ptr())
+    Ok(local.call0()?.as_ptr() == zone.as_ptr())
 }
 
 /// Read a validated complete offset before flooring to whole seconds.

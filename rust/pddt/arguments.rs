@@ -91,7 +91,12 @@ fn _pddt_integers(
             .map_err(crate::error_context::external)
             .map_err(|e| crate::error_context::item(py, e, entry, parameter, i, None, true))?;
         super::common::reserve_next(&mut values)?;
-        values.push(integer(&item).map_err(|e| {
+        let number = if kind == Some("f") {
+            crate::date_input::floating_missing(&item)
+        } else {
+            integer(&item)
+        };
+        values.push(number.map_err(|e| {
             crate::error_context::item(py, e, entry, parameter, i, Some(&item), false)
         })?);
     }

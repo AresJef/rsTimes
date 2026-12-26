@@ -477,6 +477,13 @@ def type_aliases(tree: ast.Module) -> dict[str, ast.expr | None]:
 def check_aliases(stub: ast.Module, runtime: ast.Module) -> None:
     aliases = type_aliases(stub)
     runtime_aliases = type_aliases(runtime)
+    # Missing pandas scalars belong to collection roles only. Keep the
+    # range endpoint independent even when both declarations change together.
+    for name in ("_RangeEndpoint", "_DateTickScalar", "_Missing"):
+        if name not in aliases:
+            raise ValueError(f"pldt.pyi: missing {name} alias")
+    if "_Missing" in annotation(aliases["_RangeEndpoint"]) or "_Missing" not in annotation(aliases["_DateTickScalar"]):
+        raise ValueError("pldt.pyi: pandas missing markers require a separate date tick role")
     expr_names = set(EXPR_ALIASES.values())
     for eager, expr in EXPR_ALIASES.items():
         expected = f"{eager} | pl.Expr"

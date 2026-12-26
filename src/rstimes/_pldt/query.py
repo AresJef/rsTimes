@@ -18,8 +18,8 @@ from .._native import (
     _pldt_diff, _pldt_diff_numpy, _pldt_diff_objects,
     _pldt_diff_objects_eager, _pldt_query_eager, _pldt_query_clock,
 )
-from ..errors import _own_error, _raise_argument_context
-from .input import _NUMPY_DATE_CODES, _NUMPY_FLOAT_TYPES, _base_array, _pandas_timestamp_column
+from ..errors import _external_error, _own_error, _raise_argument_context
+from .input import _column_array, _validated_numeric_kind, _NUMPY_DATE_CODES, _NUMPY_FLOAT_TYPES, _base_array, _pandas_timestamp_column
 from .pandas_interop import pandas_types as _pandas_types
 from .transform import _component, _eager_component
 
@@ -34,20 +34,39 @@ def _diff_target(value, expression: bool) -> tuple[object, bool, int, tuple[int,
     if issubclass(source_type, (bytes, bytearray, memoryview, Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame) + pandas.table):
         raise _own_error(TypeError("requires a scalar or a one-dimensional target collection"), "dtobj", value)
     column = issubclass(source_type, pandas.column)
-    if column and getattr(value.dtype, "kind", None) == "M":
-        array = value.array if issubclass(source_type, pandas.indexed) else value
-        arrow = _pandas_timestamp_column(array)
-        if arrow is not None:
-            return arrow, False, _op.STORAGE_NATIVE, None, False
-        unit = array.unit
-        if unit not in _NUMPY_DATE_CODES:
-            raise _own_error(ValueError("unsupported datetime target unit"), "dtobj", value)
-        ticks = _base_array(array.asi8, own=expression)
-        target = pl.Series("", ticks) if expression else ticks.tobytes()
-        return target, True, _op.STORAGE_NUMPY, (_NUMPY_DATE_CODES[unit], 1), getattr(value.dtype, "tz", None) is not None
+    if column:
+        try:
+            dtype = value.dtype
+        except Exception as error:
+            raise _external_error(error)
+        kind = _validated_numeric_kind(value, "dtobj", dtype=dtype)
+        array, array_type = _column_array(value, source_type, pandas)
+        array_dtype = dtype
+        if array is not value:
+            try:
+                array_dtype = array.dtype
+            except Exception as error:
+                raise _external_error(error)
+            _validated_numeric_kind(array, "dtobj", dtype=array_dtype)
+        value, source_type = array, array_type
+        if kind == "M":
+            arrow = _pandas_timestamp_column(array, array_dtype)
+            if arrow is not None:
+                return arrow, False, _op.STORAGE_NATIVE, None, False
+            try:
+                unit = array.unit
+                aware = getattr(dtype, "tz", None) is not None
+                raw_ticks = array.asi8
+            except Exception as error:
+                raise _external_error(error)
+            if unit not in _NUMPY_DATE_CODES:
+                raise _own_error(ValueError("unsupported datetime target unit"), "dtobj", value)
+            ticks = _base_array(raw_ticks, own=expression)
+            target = pl.Series("", ticks) if expression else ticks.tobytes()
+            return target, True, _op.STORAGE_NUMPY, (_NUMPY_DATE_CODES[unit], 1), aware
     if issubclass(source_type, np.ndarray):
         value = np.asarray(value)
-        value = _base_array(value, own=expression or value.dtype.kind != "M")
+        value = _base_array(value, own=expression or value.dtype.kind != "M", parameter="dtobj")
         column = True
         if value.dtype.kind == "M":
             unit, multiplier = np.datetime_data(value.dtype)

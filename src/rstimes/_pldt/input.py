@@ -99,29 +99,38 @@ def _factory_result(cls: type[_SeriesT], result: pl.Series, name: str) -> _Serie
         result = _rename(result, name)
     return cast(_SeriesT, result) if cls is _bindings.public else _construct_series(cls, result)
 
-def _base_array(value, *, own=False):
+def _base_array(value, *, own=False, parameter="data"):
     """Normalize only layout/byte order; keep date unit and numeric roles."""
     value = np.asarray(value)
     if value.ndim != 1:
         raise _own_error(ValueError("must be one-dimensional; zero/two-dimensional arrays are not flattened"), "data", value)
     original = value
     if not value.dtype.isnative:
+        _validated_numeric_kind(value, parameter)
         value = value.astype(value.dtype.newbyteorder("="))
     value = np.ascontiguousarray(value)
     return value.copy() if own and value is original else value
 
-def _pandas_timestamp_column(value) -> pl.Series | None:
+def _pandas_timestamp_column(value, dtype=None) -> pl.Series | None:
     """Borrow a real Arrow timestamp through its public, validity-aware export."""
     pandas = _pandas_types()
     if not issubclass(type(value), pandas.arrow_array):
         return None
-    dtype = value.dtype
-    if (issubclass(type(dtype), pandas.arrow_dtype) and dtype.kind == "M"
-            and dtype.type in pandas.timestamp_scalars):
+    try:
+        if dtype is None:
+            dtype = value.dtype
+        timestamp = (issubclass(type(dtype), pandas.arrow_dtype) and dtype.kind == "M"
+                     and dtype.type in pandas.timestamp_scalars)
+    except Exception as error:
+        raise _external_error(error)
+    if timestamp:
         # Arrow date32/date64 are also kind M; their scalar role is date,
         # not datetime. Do not route unrelated extension dtypes here.
-        arrow_type = dtype.pyarrow_dtype
-        exported = value.__arrow_array__()
+        try:
+            arrow_type = dtype.pyarrow_dtype
+            exported = value.__arrow_array__()
+        except Exception as error:
+            raise _external_error(error)
         if exported.type != arrow_type:
             raise _own_error(TypeError("a pandas timestamp export must preserve its declared dtype"), "data", value)
         if arrow_type.unit == "s":
@@ -141,9 +150,19 @@ def _pandas_timestamp_column(value) -> pl.Series | None:
         return result
     return None
 
+def _column_name(value):
+    try:
+        return getattr(value, "name", None)
+    except Exception as error:
+        raise _external_error(error)
+
+
 def _column_array(value, source_type, pandas):
     if issubclass(source_type, pandas.indexed):
-        value = value.array
+        try:
+            value = value.array
+        except Exception as error:
+            raise _external_error(error)
         return value, type(value)
     return value, source_type
 
@@ -195,23 +214,35 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
         raise _own_error(TypeError("data must be a one-dimensional date collection; use [value] for one date"), "data", data)
     source_name = None
     base_unit = None
+    floating = False
     if issubclass(source_type, pandas.column):
-        source_name = getattr(data, "name", None)
+        source_name = _column_name(data)
         selected_name = name if name is not None else _name(source_name) or ""
+        if issubclass(source_type, pandas.indexed):
+            floating = _validated_numeric_kind(data) == "f"
         data, source_type = _column_array(data, source_type, pandas)
         if issubclass(source_type, pandas.datetime_array):
-            source_zone = ("UTC" if tz is not None else _zone_key(data.tz)) if data.tz is not None else None
-            array = _base_array(data.asi8)
-            code = _NUMPY_DATE_CODES[data.unit]
+            try:
+                source_tz, ticks, source_unit = data.tz, data.asi8, data.unit
+            except Exception as error:
+                raise _external_error(error)
+            source_zone = ("UTC" if tz is not None else _zone_key(source_tz)) if source_tz is not None else None
+            array = _base_array(ticks)
+            code = _NUMPY_DATE_CODES[source_unit]
             carrier = _arrow_input(pl.Series("", array))
             result = _pldt_native(carrier, pl.Series, unit, copy, False, (code, 1), source_zone, tz, policy)
             return result if selected_name == carrier.name else _rename(result, selected_name)
-        arrow = _pandas_timestamp_column(data)
+        try:
+            dtype = data.dtype
+        except Exception as error:
+            raise _external_error(error)
+        arrow = _pandas_timestamp_column(data, dtype)
         if arrow is not None:
             data = arrow
             name = selected_name
-        elif (kind := _validated_numeric_kind(data)) in ("i", "u", "f"):
+        elif (kind := _validated_numeric_kind(data, dtype=dtype)) in ("i", "u", "f"):
             base_unit = "ns"
+            floating = floating or kind == "f"
         elif kind in ("b", "m", "V", "c", "S"):
             raise _own_error(TypeError("this declared pandas dtype does not contain dates or supported numeric ticks"), "data", original)
         source_type = type(data)
@@ -256,7 +287,7 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
         if kind is not pl.Object:
             raise _own_error(TypeError("unsupported date dtype; Time/Duration/List/Struct/Boolean are not dates"), "data", original)
     # Rust obtains the iterator exactly once and preserves user protocol failures.
-    return _pldt_objects(data, pl.Series, unit, base_unit, name if name is not None else _name(source_name) or "", default, yearfirst, dayfirst, isoformat, strict, cfg, tz, policy)
+    return _pldt_objects(data, pl.Series, unit, base_unit, name if name is not None else _name(source_name) or "", default, yearfirst, dayfirst, isoformat, strict, cfg, tz, policy, floating)
 
 def _text_eager(source, unit, tz, policy, default=None, yearfirst: _Boolean | None=None,
                 dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg=None):
@@ -338,7 +369,7 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
         name = _name(name)
         source_type = type(data)
         if name is None and issubclass(source_type, pandas.named_column):
-            name = _name(getattr(data, "name", None))
+            name = _name(_column_name(data))
         compiled = _prepare_format(fmt)
         target = _prepare_zone(tz)
         policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
@@ -360,7 +391,8 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
             carrier = _arrow_input(source)
             if carrier is not source and name is None:
                 name = source.name
-            result = _pldt_text(carrier, output, None, context, unit, target, policy, name)
+            result = _pldt_text(carrier, output, None, context, unit, target, policy, name,
+                                entry == "Series.pldt.strptime")
             return cast(_SeriesT, result) if cls is _bindings.public else _construct_series(cls, result)
         if issubclass(source_type, pandas.rejected_collection):
             raise _own_error(TypeError("strptime requires text or a one-dimensional text collection"), "dtstr", data)
@@ -369,7 +401,7 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
                 raise _own_error(TypeError("strptime requires a String or text Object column"), "dtstr", data)
             if name is None:
                 name = source.name
-        if issubclass(source_type, pandas.column) and getattr(getattr(data, "dtype"), "kind", None) not in ("O", "U"):
+        if issubclass(source_type, pandas.column) and _validated_numeric_kind(data, "dtstr") not in ("O", "U"):
             raise _own_error(TypeError("strptime requires text values, not a numeric/date dtype"), "dtstr", data)
         if issubclass(source_type, np.ndarray):
             data = _base_array(data)
@@ -395,15 +427,16 @@ def _clock_factory(cls: type[_SeriesT], size, tz, unit, name, entry, naive: bool
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
-def _validated_numeric_kind(data):
+def _validated_numeric_kind(data, parameter="data", *, dtype=None):
     try:
-        dtype = np.ndarray.view(data, np.ndarray).dtype if issubclass(type(data), np.ndarray) else data.dtype
+        if dtype is None:
+            dtype = np.asarray(data).dtype if issubclass(type(data), np.ndarray) else data.dtype
         kind = getattr(dtype, "kind", None)
         scalar = dtype.type if kind == "f" else None
     except Exception as error:
         raise _external_error(error)
-    if kind == "f" and not any(scalar is allowed for allowed in (float, *_NUMPY_FLOAT_TYPES)):
-        raise _own_error(TypeError("extended floating types are not supported"), "data", data)
+    if kind == "f" and scalar is not float and all(scalar is not allowed for allowed in _NUMPY_FLOAT_TYPES):
+        raise _own_error(TypeError("extended floating types are not supported"), parameter, data)
     return kind
 
 
@@ -422,14 +455,17 @@ def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=
             raise _own_error(TypeError("requires a numeric scalar or one-dimensional numeric collection"), "data", data)
         column = False
         source_name = None
+        floating = False
         if issubclass(source_type, pandas.column):
-            source_name = getattr(data, "name", None)
+            source_name = _column_name(data)
             column = True
-            if _validated_numeric_kind(data) in ("M", "m", "b", "c", "S", "V"):
+            declared = _validated_numeric_kind(data)
+            floating = declared == "f"
+            if declared in ("M", "m", "b", "c", "S", "V"):
                 raise _own_error(TypeError("this declared dtype is not numeric epoch input"), "data", data)
             if issubclass(source_type, pandas.indexed):
                 data, source_type = _column_array(data, source_type, pandas)
-                _validated_numeric_kind(data)
+                floating = _validated_numeric_kind(data) == "f" or floating
         if issubclass(source_type, np.ndarray):
             _validated_numeric_kind(data)
             data = _base_array(data, own=True)
@@ -457,7 +493,7 @@ def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=
             column = True
         name = _name(source_name) if name is None else name
         result = _pldt_number_objects(data, target, kind, unit, target_zone, policy,
-                                       size, name or "", local, column)
+                                       size, name or "", local, column, floating)
         return cast(_SeriesT, result) if cls is _bindings.public else _construct_series(cls, result)
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
@@ -524,7 +560,7 @@ def _range_factory(cls: type[_SeriesT], start=None, *, end=None, periods=None, f
             delegated = plan is None
             if delegated:
                 if pd is None:
-                    raise _own_error(ImportError("this special date_range rule requires optional pandas; install rstimes[pandas]"))
+                    raise _own_error(ImportError("this special date_range rule requires optional pandas; install rstimes[pandas]")) from None
                 plan, metadata, delegated = pandas.frequency(freq)
         if delegated and sum(value is not None for value in (start, end, periods)) != 2:
             raise _own_error(ValueError("exactly two of start, end and periods are required with a frequency"), "arguments", None)
@@ -535,7 +571,7 @@ def _range_factory(cls: type[_SeriesT], start=None, *, end=None, periods=None, f
             result = _pldt_range(output, inputs, periods, plan, policy, inclusive, name or "")
         else:
             if pd is None:
-                raise _own_error(ImportError("this special date_range rule requires optional pandas; install rstimes[pandas]"))
+                raise _own_error(ImportError("this special date_range rule requires optional pandas; install rstimes[pandas]")) from None
             first, last, carrier_unit = inputs.carrier()
             first = None if first is None else pd.Timestamp(np.datetime64(first, carrier_unit))
             last = None if last is None else pd.Timestamp(np.datetime64(last, carrier_unit))
@@ -567,7 +603,7 @@ def _iso_factory(cls: type[_SeriesT], data, *, size=None, tz=None, unit=None, na
             raise _own_error(TypeError("requires ISO text or a one-dimensional text collection"), "dtstr", data)
         output = _bindings.public if cls is _bindings.public else pl.Series
         column = issubclass(source_type, pandas.column)
-        source_name = _name(getattr(data, "name", None)) if column else None
+        source_name = _name(_column_name(data)) if column else None
         if issubclass(source_type, np.ndarray):
             data = _base_array(data)
             column = True
@@ -583,7 +619,8 @@ def _iso_factory(cls: type[_SeriesT], data, *, size=None, tz=None, unit=None, na
                     raise _own_error(TypeError(
                         "fromisoformat requires ISO String or Null input; it does not convert dates or numbers to text"
                     ))
-                result = _pldt_iso_column(_arrow_input(data), output, unit, target, policy)
+                result = _pldt_iso_column(_arrow_input(data), output, unit, target, policy,
+                                          entry == "Series.pldt.fromisoformat")
                 return _factory_result(cls, result, data.name if name is None else name)
         result = _pldt_iso_objects(data, output, unit, target, policy, size,
                                    name if name is not None else source_name or "", column)
@@ -626,7 +663,7 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
         if issubclass(source_type, pandas.column):
             if kind == "numpy":
                 raise _own_error(TypeError("fromdatetime64 requires real NumPy datetime64 sources"), "dt64", data)
-            source_name = getattr(data, "name", None)
+            source_name = _column_name(data)
             column = True
             data, source_type = _column_array(data, source_type, pandas)
             if issubclass(source_type, pandas.datetime_array):
@@ -745,9 +782,16 @@ def _part_source(value, clock, keep_zone):
     column = False
     name = None
     if issubclass(source_type, pandas.column):
-        name = getattr(value, "name", None)
+        name = _column_name(value)
         column = True
+        if issubclass(source_type, pandas.indexed):
+            _validated_numeric_kind(value, parameter)
         value, source_type = _column_array(value, source_type, pandas)
+        try:
+            dtype = value.dtype
+        except Exception as error:
+            raise _external_error(error)
+        _validated_numeric_kind(value, parameter, dtype=dtype)
         if issubclass(source_type, pandas.datetime_array):
             prepared = _pandas_datetime_timezone(value.tz)
             if prepared is not None:
@@ -770,12 +814,12 @@ def _part_source(value, clock, keep_zone):
                                                   None, offset, True), _name(name)
                     _prepare_zone(source_zone, parameter)
                 value = _real_pandas_source(value, source_zone)
-        arrow = _pandas_timestamp_column(value)
+        arrow = _pandas_timestamp_column(value, dtype)
         if arrow is not None:
             value = _rename(arrow, _name(name) or "")
         source_type = type(value)
     if issubclass(source_type, np.ndarray):
-        value = _base_array(value, own=True)
+        value = _base_array(value, own=True, parameter=parameter)
         column = True
         if value.dtype.kind == "M":
             source, multiplier = np.datetime_data(value.dtype)
@@ -861,11 +905,16 @@ def _integer_operand(value, entry, parameter, *, eager=False):
         raise _own_error(TypeError("requires an integer scalar or one-dimensional integer collection"), parameter, value)
     column = False
     source_name = None
+    floating = False
     if issubclass(source_type, pandas.column):
-        source_name = _name(getattr(value, "name", None))
+        source_name = _name(_column_name(value))
         column = True
+        if issubclass(source_type, pandas.indexed):
+            floating = _validated_numeric_kind(value, parameter) == "f"
+            value, source_type = _column_array(value, source_type, pandas)
+        floating = _validated_numeric_kind(value, parameter) == "f" or floating
     if issubclass(source_type, np.ndarray):
-        value = _base_array(value)
+        value = _base_array(value, parameter=parameter)
         column = True
         if value.dtype.kind in "iufb":
             if value.dtype.kind == "f" and value.dtype.type not in _NUMPY_FLOAT_TYPES:
@@ -882,7 +931,7 @@ def _integer_operand(value, entry, parameter, *, eager=False):
             carrier = _arrow_input(value)
             source = _pldt_integer_column(carrier, entry, parameter, eager)
             return source, False, value.name
-    source, scalar = _pldt_integer_objects(value, column, entry, parameter, eager)
+    source, scalar = _pldt_integer_objects(value, column, entry, parameter, eager, floating)
     return source, scalar, source_name or ""
 
 def _calendar_factory(cls: type[_SeriesT], kind, components, *, size=None, tz=None, unit: object="us", name=None,

@@ -407,7 +407,7 @@ pub(crate) fn apply_delta_date<'py>(
         let year = i64::try_from(year).map_err(|_| {
             crate::error_context::overflow("integer overflow in Delta date arithmetic")
         })?;
-        let year = i32::try_from(year).map_err(|_| overflow())?;
+        let year = result_year(year)?;
         return PyDate::new(py, year, month, day).map(Bound::into_any);
     }
     if civil.clock_ns == 0 {
@@ -546,12 +546,22 @@ pub(crate) fn datetime_microseconds(value: &Bound<'_, PyAny>) -> PyResult<Option
         .transpose()
 }
 
+fn result_year(year: i64) -> PyResult<i32> {
+    let year = i32::try_from(year).map_err(|_| overflow())?;
+    if !(1..=9999).contains(&year) {
+        return Err(crate::error_context::overflow(
+            "result is outside years 1 through 9999",
+        ));
+    }
+    Ok(year)
+}
+
 /// Construct the same builtin datetime through the initialized public C API.
 /// # Errors
 /// Retains Python's date bounds and allocation errors.
 #[inline(always)]
 fn native_datetime<'py>(py: Python<'py>, parts: [i64; 7]) -> PyResult<Bound<'py, PyDateTime>> {
-    i32::try_from(parts[0]).map_err(|_| overflow())?;
+    result_year(parts[0])?;
     crate::interop::new_datetime_with_fold(py, parts.map(|field| field as i32), None, 0)?
         .cast_into::<PyDateTime>()
         .map_err(Into::into)

@@ -54,7 +54,7 @@ impl std::fmt::Display for ParseError {
             Self::Value(message) | Self::Overflow(message) | Self::Assertion(message) => {
                 f.write_str(message)
             }
-            Self::UnknownRegion { prefix, .. } => {
+            Self::UnknownRegion { prefix, length } => {
                 f.write_str("time zone '")?;
                 for &code in prefix {
                     if let Some(value) = char::from_u32(code) {
@@ -63,7 +63,11 @@ impl std::fmt::Display for ParseError {
                         write!(f, "\\u{code:04x}")?;
                     }
                 }
-                f.write_str("' is not registered; register it with cfg.add_tzone()")
+                f.write_str("'")?;
+                if *length > prefix.len() {
+                    write!(f, "... (length {length})")?;
+                }
+                f.write_str(" is not registered; register it with cfg.add_tzone()")
             }
             Self::ConflictingRegions(key, previous) => {
                 write!(f, "conflicting time zones: {key:?} and {previous:?}")

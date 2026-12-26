@@ -20,7 +20,7 @@ from .._native import (
     _pldt_strftime_eager,
     _strftime_prepare,
 )
-from ..errors import _own_error, _raise_argument_context
+from ..errors import _location_error, _own_error, _raise_argument_context
 from ..pydt import Pydt
 
 
@@ -33,7 +33,7 @@ def _numpy_export(source: pl.Series, writable: _Boolean, allow_copy: _Boolean,
     if not allow_nat_collision:
         row = _pldt_nat_collision(_arrow_input(source))
         if row is not None:
-            raise _own_error(OverflowError("valid date collides with the NumPy NaT reserved tick; use Arrow or to_physical with validity, or explicitly set allow_nat_collision=True"), f"data[{row}]", None)
+            raise _location_error(_own_error(OverflowError("valid date collides with the NumPy NaT reserved tick; use Arrow or to_physical with validity, or explicitly set allow_nat_collision=True")), "", f"data[{row}]")
     return result
 
 def _output_operation(owner, code, method, utc: _Boolean=False, sep="T", timespec="auto", locale=None):

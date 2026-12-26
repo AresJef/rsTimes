@@ -310,8 +310,7 @@ fn parse_into<P: Policy>(
                     FormattedZone::Region(value) => region(rows, &value)?,
                 };
                 Ok((
-                    fields_nanos(parsed.fields, parsed.tail)
-                        .map_err(|error| Failure::new(Kind::Parse, error.message))?,
+                    fields_nanos(parsed.fields, parsed.tail)?,
                     zone,
                     if parsed.tail == 0 {
                         Unit::Microsecond
@@ -336,7 +335,7 @@ fn parse_into<P: Policy>(
                 };
                 let (nanos, unit) =
                     rstimes_core::civil::text_coordinates(parsed.completed, &parsed.fields)
-                        .map_err(|message| Failure::new(Kind::Parse, message))?;
+                        .map_err(|message| Failure::new(Kind::Capacity, message))?;
                 Ok((nanos, zone, unit))
             }
         };

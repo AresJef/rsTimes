@@ -52,6 +52,32 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Truth {
     }
 }
 
+// Defer public parser option checks until we know the entry and parameter.
+// Unlike Option, an explicit None is not a default for required booleans.
+pub(crate) enum Flag<'a, 'py> {
+    Default(bool),
+    Supplied(Borrowed<'a, 'py, PyAny>),
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Flag<'a, 'py> {
+    type Error = std::convert::Infallible;
+    fn extract(value: Borrowed<'a, 'py, PyAny>) -> Result<Self, Self::Error> {
+        Ok(Self::Supplied(value))
+    }
+}
+
+impl Flag<'_, '_> {
+    #[inline]
+    pub(crate) fn resolve(self, entry: &str, parameter: &str) -> PyResult<bool> {
+        match self {
+            Self::Default(value) => Ok(value),
+            Self::Supplied(value) => truth(&value).map_err(|error| {
+                crate::error_context::argument(value.py(), error, entry, parameter, &value)
+            }),
+        }
+    }
+}
+
 #[cold]
 #[inline(never)]
 pub(crate) fn native_error(error: ParseError) -> PyErr {
@@ -257,22 +283,29 @@ fn construct<'py>(
     reason = "Preserve the public Python parser signature"
 )]
 #[pyfunction]
-#[pyo3(signature=(dtstr,default=None,yearfirst=None,dayfirst=None,ignoretz=Truth(true),isoformat=Truth(true),strict=Truth(false),cfg=None,dtclass=None),
+#[pyo3(signature=(dtstr,default=None,yearfirst=None,dayfirst=None,ignoretz=Flag::Default(true),isoformat=Flag::Default(true),strict=Flag::Default(false),cfg=None,dtclass=None),
 text_signature="(dtstr, default=None, yearfirst=None, dayfirst=None, ignoretz=True, isoformat=True, strict=False, cfg=None, dtclass=None)")]
 fn parse_str<'py>(
     py: Python<'py>,
     dtstr: &Bound<'py, PyAny>,
     default: Option<&Bound<'py, PyAny>>,
-    yearfirst: Option<Truth>,
-    dayfirst: Option<Truth>,
-    ignoretz: Truth,
-    isoformat: Truth,
-    strict: Truth,
+    yearfirst: Option<Flag<'_, '_>>,
+    dayfirst: Option<Flag<'_, '_>>,
+    ignoretz: Flag<'_, '_>,
+    isoformat: Flag<'_, '_>,
+    strict: Flag<'_, '_>,
     cfg: Option<&Bound<'py, PyAny>>,
     dtclass: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    let yearfirst = yearfirst.map(|flag| flag.0);
-    let dayfirst = dayfirst.map(|flag| flag.0);
+    let yearfirst = yearfirst
+        .map(|flag| flag.resolve("parse_str", "yearfirst"))
+        .transpose()?;
+    let dayfirst = dayfirst
+        .map(|flag| flag.resolve("parse_str", "dayfirst"))
+        .transpose()?;
+    let ignoretz = ignoretz.resolve("parse_str", "ignoretz")?;
+    let isoformat = isoformat.resolve("parse_str", "isoformat")?;
+    let strict = strict.resolve("parse_str", "strict")?;
     let cfg = ConfigArg::Checked(ConfigArg::Pending(cfg).resolve("parse_str")?);
     let input = dtstr
         .cast::<PyString>()
@@ -283,11 +316,11 @@ fn parse_str<'py>(
         ParseOptions {
             yearfirst,
             dayfirst,
-            ignoretz: ignoretz.0,
-            isoformat: isoformat.0,
+            ignoretz,
+            isoformat,
             cfg,
         },
-        strict.0,
+        strict,
         dtclass,
     )
     .map_err(|error| entry_error(py, "parse_str", "dtstr", dtstr, error))
@@ -367,22 +400,29 @@ fn parse_string<'py>(
     reason = "Preserve the public Python parser signature"
 )]
 #[pyfunction]
-#[pyo3(signature=(dtobj,default=None,yearfirst=None,dayfirst=None,ignoretz=Truth(true),isoformat=Truth(true),strict=Truth(false),cfg=None,dtclass=None),
+#[pyo3(signature=(dtobj,default=None,yearfirst=None,dayfirst=None,ignoretz=Flag::Default(true),isoformat=Flag::Default(true),strict=Flag::Default(false),cfg=None,dtclass=None),
 text_signature="(dtobj, default=None, yearfirst=None, dayfirst=None, ignoretz=True, isoformat=True, strict=False, cfg=None, dtclass=None)")]
 fn parse<'py>(
     py: Python<'py>,
     dtobj: &Bound<'py, PyAny>,
     default: Option<&Bound<'py, PyAny>>,
-    yearfirst: Option<Truth>,
-    dayfirst: Option<Truth>,
-    ignoretz: Truth,
-    isoformat: Truth,
-    strict: Truth,
+    yearfirst: Option<Flag<'_, '_>>,
+    dayfirst: Option<Flag<'_, '_>>,
+    ignoretz: Flag<'_, '_>,
+    isoformat: Flag<'_, '_>,
+    strict: Flag<'_, '_>,
     cfg: Option<&Bound<'py, PyAny>>,
     dtclass: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    let yearfirst = yearfirst.map(|flag| flag.0);
-    let dayfirst = dayfirst.map(|flag| flag.0);
+    let yearfirst = yearfirst
+        .map(|flag| flag.resolve("parse", "yearfirst"))
+        .transpose()?;
+    let dayfirst = dayfirst
+        .map(|flag| flag.resolve("parse", "dayfirst"))
+        .transpose()?;
+    let ignoretz = ignoretz.resolve("parse", "ignoretz")?;
+    let isoformat = isoformat.resolve("parse", "isoformat")?;
+    let strict = strict.resolve("parse", "strict")?;
     let cfg = ConfigArg::Checked(ConfigArg::Pending(cfg).resolve("parse")?);
     if let Ok(input) = dtobj.cast::<PyString>() {
         return parse_string(
@@ -391,11 +431,11 @@ fn parse<'py>(
             ParseOptions {
                 yearfirst,
                 dayfirst,
-                ignoretz: ignoretz.0,
-                isoformat: isoformat.0,
+                ignoretz,
+                isoformat,
                 cfg,
             },
-            strict.0,
+            strict,
             dtclass,
         )
         .map_err(|error| entry_error(py, "parse", "dtobj", dtobj, error));
@@ -415,9 +455,9 @@ pub(crate) fn pydt_diff_input<'py>(
         None,
         None,
         None,
-        Truth(false),
-        Truth(true),
-        Truth(false),
+        Flag::Default(false),
+        Flag::Default(true),
+        Flag::Default(false),
         None,
         None,
     )

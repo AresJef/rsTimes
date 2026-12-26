@@ -40,7 +40,7 @@ fn read_object(item: &Bound<'_, PyAny>) -> PyResult<Epoch> {
 fn read_object_column(
     value: &Bound<'_, PyAny>,
     count: Option<usize>,
-    mut push: impl FnMut(Epoch),
+    mut push: impl FnMut(Epoch) -> PyResult<()>,
 ) -> PyResult<()> {
     let length_error =
         || crate::error_context::value_error("target length must equal source length");
@@ -60,7 +60,7 @@ fn read_object_column(
         }
         push(read_object(&item).map_err(|error| {
             crate::error_context::item(value.py(), error, ENTRY, "dtobj", row, Some(&item), false)
-        })?);
+        })?)?;
         seen = row + 1;
     }
     if count.is_some_and(|count| count != seen) {
@@ -91,6 +91,7 @@ fn _pldt_diff_objects<'py>(
         } else {
             builder.append_null();
         }
+        Ok(())
     })?;
     let target = PySeries(builder.finish().into_series());
     Ok((target.into_pyobject(py)?.into_any(), false))
@@ -114,8 +115,14 @@ fn _pldt_diff_objects_eager(
                 crate::error_context::argument(py, error, ENTRY, "dtobj", value)
             })?)
         } else {
-            let mut epochs = super::finish::column_buffer(source.len())?;
-            read_object_column(value, Some(source.len()), |value| epochs.push(value))?;
+            let capacity = super::input::builtin_len(value)
+                .map_or(source.len().min(16), |n| n.min(source.len()));
+            let mut epochs = super::finish::column_buffer(capacity)?;
+            read_object_column(value, Some(source.len()), |value| {
+                super::finish::reserve_item(&mut epochs)?;
+                epochs.push(value);
+                Ok(())
+            })?;
             values = epochs;
             EpochTargets::Slice(&values)
         };

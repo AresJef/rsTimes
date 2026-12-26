@@ -399,7 +399,7 @@ fn _pddt_strings<'py>(
     clippy::too_many_arguments,
     reason = "One prepared collection boundary"
 )]
-#[pyo3(signature=(data,policy,unit=None,base_unit=None,default=None,yearfirst=None,dayfirst=None,isoformat=true,strict=false,cfg=None,target=None,entry="Pddt"))]
+#[pyo3(signature=(data,policy,unit=None,base_unit=None,default=None,yearfirst=None,dayfirst=None,isoformat=true,strict=false,cfg=None,target=None,entry="Pddt",float_column=false))]
 fn _pddt_prepare<'py>(
     py: Python<'py>,
     data: &Bound<'py, PyAny>,
@@ -414,6 +414,7 @@ fn _pddt_prepare<'py>(
     cfg: Option<&Bound<'py, PyAny>>,
     target: Option<&Bound<'py, PyAny>>,
     entry: &str,
+    float_column: bool,
 ) -> PyResult<(Bound<'py, PyBytes>, &'static str, Py<PyAny>)> {
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     if let Some(cfg) = cfg.filter(|c| !c.is_none()) {
@@ -443,7 +444,7 @@ fn _pddt_prepare<'py>(
     reader.has_target = rows.has_target;
     crate::date_input::reject_binary_buffer(data)?;
     let list = data.is_exact_instance_of::<PyList>();
-    if list || data.is_exact_instance_of::<PyTuple>() {
+    if !float_column && (list || data.is_exact_instance_of::<PyTuple>()) {
         rows.reserve(data.len()?)?;
         // Explicit configuration stays live for callback-bearing collections.
         if crate::date_input::stable_default(default)
@@ -474,7 +475,14 @@ fn _pddt_prepare<'py>(
         let item = item
             .map_err(crate::error_context::external)
             .map_err(|e| crate::error_context::item(py, e, entry, "data", i, None, true))?;
-        live_row(py, &item, &mut rows, &mut reader, entry, i)?;
+        if float_column {
+            crate::date_input::floating_missing::<()>(&item).map_err(|error| {
+                crate::error_context::item(py, error, entry, "data", i, Some(&item), false)
+            })?;
+            rows.missing()?;
+        } else {
+            live_row(py, &item, &mut rows, &mut reader, entry, i)?;
+        }
     }
     finish(py, rows, requested, target, entry, &policy)
 }
