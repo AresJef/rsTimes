@@ -8,7 +8,7 @@ import datetime as _dt
 from datetime import timezone
 from types import NotImplementedType
 from typing import (
-    TYPE_CHECKING, Generic, Literal, Self, SupportsFloat, SupportsIndex, TypeVar,
+    TYPE_CHECKING, Generic, Literal, Self, SupportsIndex, TypeVar,
     cast,
 )
 
@@ -108,34 +108,38 @@ from ._pddt.ops import (
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
+    from polars import Series as _PolarsSeries
     from pandas._libs.missing import NAType as _NAType
     from pandas._libs.tslibs.nattype import NaTType as _NaTType
 
-type _DateValue = (
-    str | _dt.date | _dt.datetime | np.datetime64 | SupportsIndex | float
-    | np.float16 | np.float32 | np.float64 | None
-)
-type _DateCollection = Iterable[_DateValue] | np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _Unit = Literal["s", "ms", "us", "ns"]
+type _DiffUnit = Literal["Y", "Q", "M", "W", "D", "h", "m", "min", "s", "ms", "us", "ns"]
+type _Timespec = Literal[
+    "auto", "hours", "h", "minutes", "m", "min", "seconds", "s",
+    "milliseconds", "ms", "microseconds", "us", "nanoseconds", "ns",
+]
+type _BinaryNumber = SupportsIndex | float | np.float16 | np.float32 | np.float64
+type _DateTickScalar = str | _dt.date | np.datetime64 | SupportsIndex | _Missing
+type _RangeEndpoint = str | _dt.date | np.datetime64 | SupportsIndex | None
+type _DateCollection = Iterable[_DateTickScalar] | _Column
+type _EpochDateScalar = str | _dt.date | np.datetime64 | _BinaryNumber
+type _DiffScalar = _EpochDateScalar | _Missing
+type _DiffInput = _DiffScalar | Iterable[_DiffScalar] | _Column
 type _Boolean = bool | np.bool_
-type _BoolCollection = Iterable[_Boolean] | np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _BoolCollection = Iterable[_Boolean] | _Column
 type _Ambiguous = Literal["raise", "NaT", "infer"] | _Boolean | _BoolCollection
 type _Nonexistent = Literal["raise", "NaT", "shift_forward", "shift_backward"] | _dt.timedelta
 type _Missing = None | _NAType | _NaTType
-type _Column = np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _Column = np.ndarray | pd.Series | pd.Index | pd.api.extensions.ExtensionArray | _PolarsSeries
 type _IntegerInput = SupportsIndex | _Missing | Iterable[SupportsIndex | _Missing] | _Column
-type _NumericInput = SupportsIndex | SupportsFloat | _Missing | Iterable[SupportsIndex | SupportsFloat | _Missing] | _Column
+type _NumericInput = _BinaryNumber | _Missing | Iterable[_BinaryNumber | _Missing] | _Column
 type _ActualDateInput = _dt.date | _Missing | Iterable[_dt.date | _Missing] | _Column
 type _DatetimeInput = _dt.datetime | _Missing | Iterable[_dt.datetime | _Missing] | _Column
 type _NumpyInput = np.datetime64 | _Missing | Iterable[np.datetime64 | _Missing] | _Column
 type _IsoInput = str | _Missing | Iterable[str | _Missing] | _Column
-type _CombineDate = (
-    str | _dt.date | np.datetime64 | int | float | _Missing
-    | Iterable[str | _dt.date | np.datetime64 | int | float | _Missing] | _Column
-)
-type _CombineTime = (
-    str | _dt.time | _dt.datetime | np.datetime64 | int | float | _Missing
-    | Iterable[str | _dt.time | _dt.datetime | np.datetime64 | int | float | _Missing] | _Column
-)
+type _CombineDate = _EpochDateScalar | _Missing | Iterable[_EpochDateScalar | _Missing] | _Column
+type _TimeScalar = _dt.time | _EpochDateScalar | _Missing
+type _CombineTime = _TimeScalar | Iterable[_TimeScalar] | _Column
 type _IntegerArgument = SupportsIndex | Iterable[SupportsIndex] | _Column
 type _OptionalField = SupportsIndex | None | Iterable[SupportsIndex | None] | _Column
 type _StoredSelection = SupportsIndex | str | None | Iterable[SupportsIndex | str | None] | _Column
@@ -206,12 +210,12 @@ class Pddt(pd.DatetimeIndex):
         cls,
         data: _DateCollection,
         *,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         copy: _Boolean=False,
         freq: object=None,
         tz: _dt.tzinfo | str | None=None,
-        default: str | _dt.date | _dt.datetime | int | float | np.datetime64 | None=None,
+        default: _EpochDateScalar | None=None,
         yearfirst: _Boolean | None=None,
         dayfirst: _Boolean | None=None,
         isoformat: _Boolean=True,
@@ -290,12 +294,12 @@ class Pddt(pd.DatetimeIndex):
         cls,
         data: _DateCollection,
         *,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         copy: _Boolean=False,
         freq: object=None,
         tz: _dt.tzinfo | str | None=None,
-        default: str | _dt.date | _dt.datetime | int | float | np.datetime64 | None=None,
+        default: _EpochDateScalar | None=None,
         yearfirst: _Boolean | None=None,
         dayfirst: _Boolean | None=None,
         isoformat: _Boolean=True,
@@ -322,7 +326,7 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.parse", "arguments", None)
 
 
-    def as_unit(self, unit: str, round_ok: _Boolean=True) -> Self:
+    def as_unit(self, unit: _Unit, round_ok: _Boolean=True) -> Self:
         """Return dates at another storage resolution."""
         try:
             if type(unit) is not str or unit not in _UNITS:
@@ -506,7 +510,7 @@ class Pddt(pd.DatetimeIndex):
         size: SupportsIndex,
         *,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
     ) -> Self:
         """Repeat one current system time in this column's chosen resolution."""
@@ -516,7 +520,7 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.now", "arguments", None)
 
     @classmethod
-    def today(cls, size: SupportsIndex, *, unit: str | None=None, name: Hashable | None=None) -> Self:
+    def today(cls, size: SupportsIndex, *, unit: _Unit | None=None, name: Hashable | None=None) -> Self:
         """Repeat the complete current local time, as datetime.today does."""
         try:
             return _now(cls, size, None, unit, name, "today")
@@ -524,7 +528,7 @@ class Pddt(pd.DatetimeIndex):
             _raise_argument_context(error, "Pddt.today", "arguments", None)
 
     @classmethod
-    def utcnow(cls, size: SupportsIndex, *, unit: str | None=None, name: Hashable | None=None) -> Self:
+    def utcnow(cls, size: SupportsIndex, *, unit: _Unit | None=None, name: Hashable | None=None) -> Self:
         """Repeat one current actual time with datetime.timezone.utc."""
         try:
             return _now(cls, size, timezone.utc, unit, name, "utcnow")
@@ -539,7 +543,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -558,7 +562,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -577,7 +581,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
     ) -> Self:
         """Build from real UTC epoch seconds, converting to a zone or local naive time."""
@@ -593,7 +597,7 @@ class Pddt(pd.DatetimeIndex):
         ts: _NumericInput,
         *,
         size: SupportsIndex | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
     ) -> Self:
         """Build aware UTC dates from real POSIX seconds."""
@@ -610,7 +614,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -629,7 +633,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -648,7 +652,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -667,7 +671,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -688,7 +692,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -708,7 +712,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -727,7 +731,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -747,7 +751,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
@@ -776,7 +780,7 @@ class Pddt(pd.DatetimeIndex):
         *,
         size: SupportsIndex | None=None,
         tz: _dt.tzinfo | str | None=None,
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
         cfg: Configs | None=None,
         ambiguous: _Ambiguous='raise',
@@ -814,17 +818,17 @@ class Pddt(pd.DatetimeIndex):
     @classmethod
     def date_range(
         cls,
-        start: _DateValue=None,
+        start: _RangeEndpoint=None,
         *,
-        end: _DateValue=None,
+        end: _RangeEndpoint=None,
         periods: SupportsIndex | None=None,
-        freq: object=None,
+        freq: str | _dt.timedelta | pd.DateOffset | None=None,
         tz: _dt.tzinfo | str | None=None,
         normalize: _Boolean=False,
         inclusive: Literal['both', 'left', 'right', 'neither']='both',
-        unit: str | None=None,
+        unit: _Unit | None=None,
         name: Hashable | None=None,
-        default: _DateValue=None,
+        default: _EpochDateScalar | None=None,
         yearfirst: _Boolean | None=None,
         dayfirst: _Boolean | None=None,
         isoformat: _Boolean=True,
@@ -1302,7 +1306,7 @@ class Pddt(pd.DatetimeIndex):
         """Test whether dates follow one current clock reading."""
         return _calendar_query(self, _op.QUERY_IS_FUTURE, 'Pddt.is_future', error_parameter="data")
 
-    def diff(self, dtobj: _DateValue | _DateCollection, unit: str, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY009; see tests/typing/pyright_exceptions.json.
+    def diff(self, dtobj: _DiffInput, unit: _DiffUnit, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY009; see tests/typing/pyright_exceptions.json.
         """Count unit boundaries between dates and scalar or positional targets."""
         try:
             return _difference(self,dtobj,unit,absolute,inclusive)
@@ -1350,7 +1354,7 @@ class Pddt(pd.DatetimeIndex):
         """Return nine UTC calendar/clock fields, with tm_isdst equal to zero."""
         return _numeric_export(self, _NUMERIC_UTC_TIMEDF, 'Pddt.utctimedf')
 
-    def isoformat(self, sep: str='T', timespec: str='auto') -> pd.Index:
+    def isoformat(self, sep: str='T', timespec: _Timespec='auto') -> pd.Index:
         """Return ISO date strings with chosen display precision."""
         try:
             for name,value in (("sep",sep),("timespec",timespec)):

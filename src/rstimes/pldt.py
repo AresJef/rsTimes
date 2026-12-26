@@ -37,8 +37,11 @@ from ._pldt import (
     _CalendarInput,
     _CombineTime,
     _DateCollection,
-    _DateInput,
-    _DateValue,
+    _CombineDate,
+    _RangeEndpoint,
+    _RangeFrequency,
+    _RangeInclusive,
+    _EpochDateScalar,
     _DatetimeInput,
     _IsoInput,
     _Nonexistent,
@@ -100,7 +103,7 @@ def _restore_pldt(cls, marker, version, data, validity, unit, zone, name, sorted
 class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _PythonOutputMethods, _TimezoneMetadata, pl.Series):
     """A Polars Series of dates with calendar operations and nanosecond support."""
 
-    def __init__(self, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, tz: _Zone=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> None:
+    def __init__(self, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, tz: _Zone=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> None:
         """Initialize this Pldt datetime Series from a one-dimensional collection."""
         try:
             unit = _unit(unit, optional=True)
@@ -136,7 +139,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
         return super()._from_pyseries(pyseries)
 
     @classmethod
-    def parse(cls, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
+    def parse(cls, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
         """Construct a date column through the same shared native input rules."""
         try:
             return _construct_series(cls, data, unit=unit, name=name, copy=copy, tz=tz, default=default,
@@ -228,7 +231,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
                                   name=name, ambiguous=ambiguous, nonexistent=nonexistent)
 
     @classmethod
-    def combine(cls, date: _DateInput=None, time: _CombineTime=None, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
+    def combine(cls, date: _CombineDate=None, time: _CombineTime=None, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
         """Combine local YMD and clock fields; only the final result is a Pldt."""
         return _combine_factory(cls, date, time, size=size, tz=tz, unit=unit, name=name,
                                  ambiguous=ambiguous, nonexistent=nonexistent)
@@ -240,7 +243,7 @@ class Pldt(_TransformMethods, _PeriodMethods, _QueryMethods, _OutputMethods, _Py
                              ambiguous=ambiguous, nonexistent=nonexistent)
 
     @classmethod
-    def date_range(cls, start: _DateInput=None, *, end: _DateInput=None, periods: SupportsIndex | None=None, freq: object=None, tz: _Zone=None, normalize: _Boolean=False, inclusive: str='both', unit: _Unit | None=None, name: str | None=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
+    def date_range(cls, start: _RangeEndpoint=None, *, end: _RangeEndpoint=None, periods: SupportsIndex | None=None, freq: _RangeFrequency=None, tz: _Zone=None, normalize: _Boolean=False, inclusive: _RangeInclusive='both', unit: _Unit | None=None, name: str | None=None, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
         """Generate native calendar/elapsed dates; only special rules use optional pandas."""
         return _range_factory(cls, start, end=end, periods=periods, freq=freq, tz=tz,
                               normalize=normalize, inclusive=inclusive, unit=unit, name=name,

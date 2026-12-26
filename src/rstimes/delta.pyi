@@ -288,7 +288,8 @@ class Delta:
             start is neither None nor a date/datetime instance, or custom
             arithmetic on start does not return a timedelta.
         OverflowError
-            The resulting span exceeds datetime.timedelta's supported range.
+            The adjusted year exceeds the target date range, or the resulting
+            span exceeds datetime.timedelta's supported range.
 
         Notes
         -----
@@ -339,7 +340,8 @@ class Delta:
         Raises
         ------
         TypeError
-            values is not iterable, or an item does not support value + self.
+            values is a string, bytes, bytearray or a non-iterable, or an item
+            does not support value + self.
         ValueError
             An item fails date or NaT validation during value + self.
         OverflowError
@@ -607,10 +609,10 @@ class Delta:
         Raises
         ------
         ValueError
-            o is pandas NaT, or the adjusted date is invalid or outside the
-            target type's year range (such as year 10000 on date/datetime).
+            o is pandas NaT or the adjusted date is invalid.
         OverflowError
-            Internal 64-bit arithmetic overflows before constructing the result.
+            The adjusted year exceeds the target date range, or an intermediate
+            calculation overflows.
 
         Examples
         --------
@@ -644,9 +646,8 @@ class Delta:
 
         Raises
         ------
-        TypeError
-            o uses an unsupported NumPy timedelta64 unit (ps, fs, or as).
         ValueError
+            The NumPy timedelta64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT, or a relativedelta sets weekday or nonzero leapdays.
         OverflowError
             The combined relative total exceeds the supported 64-bit range.
@@ -683,9 +684,8 @@ class Delta:
 
         Raises
         ------
-        TypeError
-            o uses an unsupported NumPy datetime64 unit (ps, fs, or as).
         ValueError
+            The NumPy datetime64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT or falls outside Python's 1..9999 year range.
         OverflowError
             The intermediate or final date calculation overflows.
@@ -723,10 +723,10 @@ class Delta:
         Raises
         ------
         ValueError
-            o is pandas NaT, or the adjusted date is invalid or outside the
-            target type's year range (such as year 10000 on date/datetime).
+            o is pandas NaT or the adjusted date is invalid.
         OverflowError
-            Internal 64-bit arithmetic overflows before constructing the result.
+            The adjusted year exceeds the target date range, or an intermediate
+            calculation overflows.
 
         Examples
         --------
@@ -763,9 +763,9 @@ class Delta:
         Raises
         ------
         TypeError
-            o uses an unsupported NumPy timedelta64 unit (ps, fs, or as), or
             NumPy rejects Y/M timedelta64 on the left of a + expression.
         ValueError
+            The NumPy timedelta64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT, or a relativedelta sets weekday or nonzero leapdays.
         OverflowError
             The combined relative total exceeds the supported 64-bit range.
@@ -804,9 +804,8 @@ class Delta:
 
         Raises
         ------
-        TypeError
-            o uses an unsupported NumPy datetime64 unit (ps, fs, or as).
         ValueError
+            The NumPy datetime64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT or falls outside Python's 1..9999 year range.
         OverflowError
             The intermediate or final date calculation overflows.
@@ -842,9 +841,9 @@ class Delta:
         Raises
         ------
         TypeError
-            o uses an unsupported NumPy timedelta64 unit (ps, fs, or as), or
-            the - expression fails after NotImplemented.
+            The - expression fails after NotImplemented.
         ValueError
+            The NumPy timedelta64 unit is unsupported (ps, fs, or as).
             o is NaT, or a relativedelta sets weekday or nonzero leapdays.
         OverflowError
             Subtraction or normalization exceeds the supported 64-bit range.
@@ -882,10 +881,10 @@ class Delta:
         Raises
         ------
         ValueError
-            o is pandas NaT, or the adjusted date is invalid or outside the
-            target type's year range (such as year 10000 on date/datetime).
+            o is pandas NaT or the adjusted date is invalid.
         OverflowError
-            Negating relative fields or internal 64-bit arithmetic overflows.
+            The adjusted year exceeds the target date range, or negation or
+            an intermediate calculation overflows.
 
         Examples
         --------
@@ -919,9 +918,9 @@ class Delta:
         Raises
         ------
         TypeError
-            o uses an unsupported NumPy timedelta64 unit (ps, fs, or as), or
             NumPy rejects Y/M timedelta64 on the left of a - expression.
         ValueError
+            The NumPy timedelta64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT, or a relativedelta sets weekday or nonzero leapdays.
         OverflowError
             Subtraction or normalization exceeds the supported 64-bit range.
@@ -960,9 +959,8 @@ class Delta:
 
         Raises
         ------
-        TypeError
-            o uses an unsupported NumPy datetime64 unit (ps, fs, or as).
         ValueError
+            The NumPy datetime64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT or falls outside Python's 1..9999 year range.
         OverflowError
             Negation or date calculation overflows.

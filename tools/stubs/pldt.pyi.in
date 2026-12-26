@@ -4,28 +4,48 @@ Use Pldt for concrete eager date columns, or import rstimes.pldt to enable the
 Series.pldt and Expr.pldt accessors on Polars Series and Expr objects.
 """
 from __future__ import annotations
-from typing import Any, Generic, Literal, Self, SupportsFloat, SupportsIndex, TypeAlias, TypeVar, overload
+
+import datetime as _dt
+from collections.abc import Iterable
 from types import NotImplementedType
+from typing import TYPE_CHECKING, Any, Generic, Literal, Self, SupportsIndex, TypeAlias, TypeVar, overload
+from zoneinfo import ZoneInfo
+
 import numpy as np
 import polars as pl
-import pandas as pd
-from pandas.tseries.offsets import Day, Hour, Micro, Milli, Minute, Nano, Second
+
 from .delta import Delta
 from .parser import Configs
-from collections.abc import Iterable
-import datetime as _dt
+
+if TYPE_CHECKING:
+    import pandas as pd
+    from pandas.tseries.offsets import Day, Hour, Micro, Milli, Minute, Nano, Second
 
 _Unit: TypeAlias = Literal["ms", "us", "ns"]
 _FixedFrequency: TypeAlias = str | _dt.timedelta | Nano | Micro | Milli | Second | Minute | Hour | Day
 _Boolean: TypeAlias = bool | np.bool_
-_Zone: TypeAlias = str | _dt.tzinfo | None
-_DateValue: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | float | np.float16 | np.float32 | np.float64 | None
-_DateCollection: TypeAlias = Iterable[_DateValue] | np.ndarray | pl.Series
-_DateInput: TypeAlias = _DateValue | _DateCollection
-_DiffValue: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | float
-_DiffInput: TypeAlias = _DiffValue | Iterable[_DiffValue] | np.ndarray | pl.Series
+_Zone: TypeAlias = str | _dt.timezone | ZoneInfo | None
+_DiffUnit: TypeAlias = Literal["Y", "Q", "M", "W", "D", "h", "m", "min", "s", "ms", "us", "ns"]
+_DiffInclusive: TypeAlias = Literal["one", "both", "neither"]
+_RangeInclusive: TypeAlias = Literal["both", "left", "right", "neither"]
+_Timespec: TypeAlias = Literal[
+    "auto", "hours", "h", "minutes", "m", "min", "seconds", "s",
+    "milliseconds", "ms", "microseconds", "us", "nanoseconds", "ns",
+]
+_BinaryNumber: TypeAlias = SupportsIndex | float | np.float16 | np.float32 | np.float64
+_DateTickScalar: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | None
+_RangeEndpoint: TypeAlias = _DateTickScalar
+_EpochDateScalar: TypeAlias = str | _dt.date | np.datetime64 | _BinaryNumber
+_DiffScalar: TypeAlias = _EpochDateScalar | None
+type _RangeFrequency = str | _dt.timedelta | pd.DateOffset | None
+type _Column = np.ndarray | pl.Series | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _DateCollection = Iterable[_DateTickScalar] | _Column
+type _DiffInput = _DiffScalar | Iterable[_DiffScalar] | _Column
+type _CombineDate = _EpochDateScalar | None | Iterable[_EpochDateScalar | None] | _Column
+type _TimeScalar = _dt.time | _EpochDateScalar | None
+type _CombineTime = _TimeScalar | Iterable[_TimeScalar] | _Column
 _IntegerInput: TypeAlias = SupportsIndex | Iterable[SupportsIndex] | np.ndarray | pl.Series
-_CalendarInput: TypeAlias = SupportsIndex | None | Iterable[SupportsIndex | None] | np.ndarray | pl.Series
+type _CalendarInput = SupportsIndex | None | Iterable[SupportsIndex | None] | _Column
 _OptionalField: TypeAlias = SupportsIndex | None | Iterable[SupportsIndex | None] | np.ndarray | pl.Series
 _Selection: TypeAlias = SupportsIndex | str | None | Iterable[SupportsIndex | str | None] | np.ndarray | pl.Series
 _QuerySelection: TypeAlias = SupportsIndex | str | Iterable[SupportsIndex | str] | np.ndarray | pl.Series
@@ -34,13 +54,12 @@ _ExprCalendarInput: TypeAlias = _CalendarInput | pl.Expr
 _ExprOptionalField: TypeAlias = _OptionalField | pl.Expr
 _ExprSelection: TypeAlias = _Selection | pl.Expr
 _ExprQuerySelection: TypeAlias = _QuerySelection | pl.Expr
-_NumericInput: TypeAlias = SupportsIndex | SupportsFloat | None | Iterable[SupportsIndex | SupportsFloat | None] | np.ndarray | pl.Series
-_ActualDateInput: TypeAlias = _dt.date | None | Iterable[_dt.date | None] | np.ndarray | pl.Series
-_DatetimeInput: TypeAlias = _dt.datetime | None | Iterable[_dt.datetime | None] | np.ndarray | pl.Series
+type _NumericInput = _BinaryNumber | None | Iterable[_BinaryNumber | None] | _Column
+type _ActualDateInput = _dt.date | None | Iterable[_dt.date | None] | _Column
+type _DatetimeInput = _dt.datetime | None | Iterable[_dt.datetime | None] | _Column
 _NumpyDateInput: TypeAlias = np.datetime64 | None | Iterable[np.datetime64 | None] | np.ndarray
-_IsoInput: TypeAlias = str | None | Iterable[str | None] | np.ndarray | pl.Series
-_CombineTime: TypeAlias = _dt.time | _DateInput | Iterable[_dt.time]
-_BooleanMask: TypeAlias = Iterable[_Boolean] | np.ndarray | pl.Series
+type _IsoInput = str | None | Iterable[str | None] | _Column
+type _BooleanMask = Iterable[_Boolean] | _Column
 _Ambiguous: TypeAlias = Literal["raise", "NaT", "infer"] | _Boolean | _BooleanMask
 _ExprAmbiguous: TypeAlias = _Ambiguous | pl.Expr
 _Nonexistent: TypeAlias = Literal["raise", "NaT", "shift_forward", "shift_backward"] | _dt.timedelta
@@ -328,7 +347,7 @@ class Pldt(pl.Series):
     def time(self) -> pl.Series:
         ...
 
-    def isoformat(self, sep: str='T', timespec: str='auto') -> pl.Series:
+    def isoformat(self, sep: str='T', timespec: _Timespec='auto') -> pl.Series:
         ...
 
     def strftime(self, format: str) -> pl.Series:
@@ -367,11 +386,11 @@ class Pldt(pl.Series):
     def is_local(self) -> bool:
         ...
 
-    def __init__(self, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, tz: _Zone=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> None:
+    def __init__(self, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, tz: _Zone=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> None:
         ...
 
     @classmethod
-    def parse(cls, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
+    def parse(cls, data: _DateCollection, *, unit: _Unit | None=None, name: str | None=None, copy: _Boolean=False, tz: _Zone=None, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
         ...
 
     @classmethod
@@ -431,7 +450,7 @@ class Pldt(pl.Series):
         ...
 
     @classmethod
-    def combine(cls, date: _DateInput=None, time: _CombineTime=None, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
+    def combine(cls, date: _CombineDate=None, time: _CombineTime=None, *, size: SupportsIndex | None=None, tz: _Zone=None, unit: _Unit | None=None, name: str | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
         ...
 
     @classmethod
@@ -439,7 +458,7 @@ class Pldt(pl.Series):
         ...
 
     @classmethod
-    def date_range(cls, start: _DateInput=None, *, end: _DateInput=None, periods: SupportsIndex | None=None, freq: object=None, tz: _Zone=None, normalize: _Boolean=False, inclusive: str='both', unit: _Unit | None=None, name: str | None=None, default: _DateValue=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
+    def date_range(cls, start: _RangeEndpoint=None, *, end: _RangeEndpoint=None, periods: SupportsIndex | None=None, freq: _RangeFrequency=None, tz: _Zone=None, normalize: _Boolean=False, inclusive: _RangeInclusive='both', unit: _Unit | None=None, name: str | None=None, default: _EpochDateScalar | None=None, yearfirst: _Boolean | None=None, dayfirst: _Boolean | None=None, isoformat: _Boolean=True, strict: _Boolean=False, cfg: Configs | None=None, ambiguous: _Ambiguous='raise', nonexistent: _Nonexistent='raise') -> Self:
         ...
 
     def as_unit(self, unit: _Unit, round_ok: _Boolean=True) -> Self:
@@ -528,7 +547,7 @@ class Pldt(pl.Series):
 
 class _SeriesNamespace(Generic[_PldtT]):
 
-    def diff(self, dtobj: _DiffInput, unit: str, absolute: _Boolean=False, inclusive: str='one') -> pl.Series:
+    def diff(self, dtobj: _DiffInput, unit: _DiffUnit, absolute: _Boolean=False, inclusive: _DiffInclusive='one') -> pl.Series:
         ...
 
     def round(self, freq: _FixedFrequency='s') -> _PldtT:

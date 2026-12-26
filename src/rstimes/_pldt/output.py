@@ -8,7 +8,7 @@ import numpy as np
 from .._core import opcodes as _op
 from polars.plugins import register_plugin_function
 from typing import cast
-from . import _Boolean, _PLUGIN_PATH, _bindings, pl
+from . import _Boolean, _Timespec, _PLUGIN_PATH, _bindings, pl
 from .._core.localization import resolve_timezone as _resolve_zone
 from .._core.polars_interop import plain_series as _plain_series
 from .state import _arrow_input, _date_input
@@ -123,7 +123,7 @@ class _OutputMethods:
         """Return a native Time column retaining the full time-of-day nanoseconds."""
         return _output_operation(self, _op.OUTPUT_TIME, "time")
 
-    def isoformat(self, sep: str='T', timespec: str='auto') -> pl.Series | pl.Expr:
+    def isoformat(self, sep: str='T', timespec: _Timespec='auto') -> pl.Series | pl.Expr:
         """Return ISO strings with explicit precision and colon-separated offsets."""
         return _output_operation(self, _op.OUTPUT_ISOFORMAT, "isoformat", sep=sep, timespec=timespec)
 

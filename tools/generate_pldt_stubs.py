@@ -198,13 +198,11 @@ def namespace_doc(args: ast.arguments, role: str,
     return result
 
 
-def render_doc(sections: dict[str, str], *, raises_last: bool = False) -> str:
+def render_doc(sections: dict[str, str]) -> str:
     # NumPy section order also places any newly inserted Notes before Examples.
     order = ("Summary", "Parameters", "Returns", "Raises", "Notes", "Examples")
     if sections.keys() - set(order):
         raise ValueError(f"unsupported Pldt doc sections: {sections.keys() - set(order)}")
-    if raises_last:
-        order = ("Summary", "Parameters", "Returns", "Notes", "Examples", "Raises")
     return "\n\n".join(
         text if name == "Summary" else f"{name}\n{'-' * len(name)}\n{text}"
         for name in order if (text := sections.get(name))
@@ -281,17 +279,6 @@ def eager_sections(node: ast.FunctionDef, source: str, fragments: dict[str, str]
         sections["Returns"] = fragments["series-result"]
     elif result.startswith("object\n") and returns == "pd.Series":
         sections["Returns"] = "pd.Series" + result.removeprefix("object")
-    if "Raises" in sections:
-        raises = sections["Raises"]
-        if "polars.exceptions.ComputeError" in raises:
-            # The shared methods also describe query evaluation errors.
-            # The eager surface uses the corresponding native exception family.
-            key = "date-errors"
-            if returns == "Self":
-                key = "type-errors"
-            elif "regional" in raises or "named time zone" in raises:
-                key = "value-errors"
-            sections["Raises"] = fragments[key]
     examples_for(sections, "Pldt")
     if node.name == "isocalendar" and (example := sections.get("Examples")):
         example, separator, link = example.partition("\n\nRead the example at ")
@@ -343,9 +330,7 @@ def render_member(lines: list[str], node: ast.FunctionDef, sections: dict[str, s
     prefix = lines[start:node.body[0].lineno - 1]
     if signature is not None:
         prefix = [line for line in prefix[:-1] if line != "    @classmethod"] + [signature]
-    # The Series add_delta Raises follow its worked examples in the public stub.
-    body = render_doc(sections, raises_last=node.name == "add_delta"
-                      and signature is not None and signature.endswith(" -> _PldtT:"))
+    body = render_doc(sections)
     # Keep the original triple-quoted convention. Escape source-level backslashes.
     body = body.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
     return "\n".join(prefix) + '\n        """' + indent(body, "        ")[8:] + '\n        """\n        ...'
@@ -420,7 +405,6 @@ def render_stub(modules: dict[Path, ast.Module] | None = None) -> str:
     for role, owner in (("series", series), ("expr", expr)):
         result.append(class_docs[role])
         overrides = config.get(role, {}).copy()
-        compute = set(config["expr_compute_methods"]) if role == "expr" else set()
         constructor, = (node for node in methods(owner) if node.name == "__init__")
         for node in members:
             if role == "expr" and node.name in SERIES_ONLY:
@@ -447,19 +431,21 @@ def render_stub(modules: dict[Path, ast.Module] | None = None) -> str:
                     docs.pop("Examples", None)
                 docs = namespace_doc(args, role, docs, fragments,
                                      config.get("expr_guide_pages", DEFAULT_EXPR_GUIDE_PAGES))
-                if node.name in compute:
-                    docs.update(Raises=fragments["expr-compute-errors"], Notes=fragments["expr-planning"])
-                    compute.remove(node.name)
+                # Eager exceptions do not describe validation of expression literals.
+                # Require one explicit Expr contract, including the evaluation stage.
+                docs.pop("Raises", None)
+                if "Raises" in expr_keys and "Raises" in overrides.get(node.name, {}):
+                    raise ValueError(f"{node.name}: conflicting Expr Raises declarations")
                 apply_owner_sections(docs, node.name, sources[expr_methods[node.name]], expr_keys, "expr")
                 apply_overrides(docs, overrides.pop(node.name, {}), fragments)
+                if "polars.exceptions.ComputeError" not in docs.get("Raises", "").splitlines():
+                    raise ValueError(f"{node.name}: missing Expr evaluation errors")
             else:
                 overrides.pop(node.name, None)
             signature = f"    def {node.name}({ast.unparse(args)}) -> {returns}:"
             result.append(render_member(lines, node, docs, signature))
         if overrides:
             raise ValueError(f"unused {role} documentation overrides: {sorted(overrides)}")
-        if compute:
-            raise ValueError(f"unknown Expr evaluation methods: {sorted(compute)}")
     return GENERATED + "\n\n".join(result) + "\n"
 
 
@@ -478,9 +464,14 @@ def accepts_expr(node: ast.expr | None) -> bool:
 
 
 def type_aliases(tree: ast.Module) -> dict[str, ast.expr | None]:
-    return {node.target.id: node.value for node in ast.walk(tree)
-            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
-            and annotation(node.annotation) == "TypeAlias"}
+    aliases: dict[str, ast.expr | None] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.TypeAlias):
+            aliases[node.name.id] = node.value
+        elif (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+              and annotation(node.annotation) == "TypeAlias"):
+            aliases[node.target.id] = node.value
+    return aliases
 
 
 def check_aliases(stub: ast.Module, runtime: ast.Module) -> None:

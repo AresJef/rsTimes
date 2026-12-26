@@ -7,7 +7,8 @@ import datetime as _dt
 import numpy as np
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Literal, SupportsFloat, SupportsIndex, TypeAlias, TypeVar
+from zoneinfo import ZoneInfo
+from typing import Literal, SupportsIndex, TypeAlias, TypeVar
 from ..delta import Delta
 from .. import _native
 from .._core.types import validate_unit
@@ -16,6 +17,7 @@ from ..errors import _external_error
 from typing import TYPE_CHECKING, cast, overload
 
 if TYPE_CHECKING:
+    import pandas as pd
     import polars as pl
     from ..pldt import Pldt
     from .namespaces import _ExprNamespace, _SeriesNamespace
@@ -31,14 +33,28 @@ else:
 
 _Unit: TypeAlias = Literal["ms", "us", "ns"]
 _Boolean: TypeAlias = bool | np.bool_
-_Zone: TypeAlias = str | _dt.tzinfo | None
-_DateValue: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | float | np.float16 | np.float32 | np.float64 | None
-_DateCollection: TypeAlias = Iterable[_DateValue] | np.ndarray | pl.Series
-_DateInput: TypeAlias = _DateValue | _DateCollection
-_DiffValue: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | float
-_DiffInput: TypeAlias = _DiffValue | Iterable[_DiffValue] | np.ndarray | pl.Series
+_Zone: TypeAlias = str | _dt.timezone | ZoneInfo | None
+_DiffUnit: TypeAlias = Literal["Y", "Q", "M", "W", "D", "h", "m", "min", "s", "ms", "us", "ns"]
+_DiffInclusive: TypeAlias = Literal["one", "both", "neither"]
+_RangeInclusive: TypeAlias = Literal["both", "left", "right", "neither"]
+_Timespec: TypeAlias = Literal[
+    "auto", "hours", "h", "minutes", "m", "min", "seconds", "s",
+    "milliseconds", "ms", "microseconds", "us", "nanoseconds", "ns",
+]
+_BinaryNumber: TypeAlias = SupportsIndex | float | np.float16 | np.float32 | np.float64
+_DateTickScalar: TypeAlias = str | _dt.date | np.datetime64 | SupportsIndex | None
+_RangeEndpoint: TypeAlias = _DateTickScalar
+_EpochDateScalar: TypeAlias = str | _dt.date | np.datetime64 | _BinaryNumber
+_DiffScalar: TypeAlias = _EpochDateScalar | None
+type _RangeFrequency = str | _dt.timedelta | pd.DateOffset | None
+type _Column = np.ndarray | pl.Series | pd.Series | pd.Index | pd.api.extensions.ExtensionArray
+type _DateCollection = Iterable[_DateTickScalar] | _Column
+type _DiffInput = _DiffScalar | Iterable[_DiffScalar] | _Column
+type _CombineDate = _EpochDateScalar | None | Iterable[_EpochDateScalar | None] | _Column
+type _TimeScalar = _dt.time | _EpochDateScalar | None
+type _CombineTime = _TimeScalar | Iterable[_TimeScalar] | _Column
 _IntegerInput: TypeAlias = SupportsIndex | Iterable[SupportsIndex] | np.ndarray | pl.Series
-_CalendarInput: TypeAlias = SupportsIndex | None | Iterable[SupportsIndex | None] | np.ndarray | pl.Series
+type _CalendarInput = SupportsIndex | None | Iterable[SupportsIndex | None] | _Column
 _OptionalField: TypeAlias = SupportsIndex | None | Iterable[SupportsIndex | None] | np.ndarray | pl.Series
 _Selection: TypeAlias = SupportsIndex | str | None | Iterable[SupportsIndex | str | None] | np.ndarray | pl.Series
 _QuerySelection: TypeAlias = SupportsIndex | str | Iterable[SupportsIndex | str] | np.ndarray | pl.Series
@@ -47,13 +63,12 @@ _ExprCalendarInput: TypeAlias = _CalendarInput | pl.Expr
 _ExprOptionalField: TypeAlias = _OptionalField | pl.Expr
 _ExprSelection: TypeAlias = _Selection | pl.Expr
 _ExprQuerySelection: TypeAlias = _QuerySelection | pl.Expr
-_NumericInput: TypeAlias = SupportsIndex | SupportsFloat | None | Iterable[SupportsIndex | SupportsFloat | None] | np.ndarray | pl.Series
-_ActualDateInput: TypeAlias = _dt.date | None | Iterable[_dt.date | None] | np.ndarray | pl.Series
-_DatetimeInput: TypeAlias = _dt.datetime | None | Iterable[_dt.datetime | None] | np.ndarray | pl.Series
+type _NumericInput = _BinaryNumber | None | Iterable[_BinaryNumber | None] | _Column
+type _ActualDateInput = _dt.date | None | Iterable[_dt.date | None] | _Column
+type _DatetimeInput = _dt.datetime | None | Iterable[_dt.datetime | None] | _Column
 _NumpyDateInput: TypeAlias = np.datetime64 | None | Iterable[np.datetime64 | None] | np.ndarray
-_IsoInput: TypeAlias = str | None | Iterable[str | None] | np.ndarray | pl.Series
-_CombineTime: TypeAlias = _dt.time | _DateInput | Iterable[_dt.time]
-_BooleanMask: TypeAlias = Iterable[_Boolean] | np.ndarray | pl.Series
+type _IsoInput = str | None | Iterable[str | None] | _Column
+type _BooleanMask = Iterable[_Boolean] | _Column
 _Ambiguous: TypeAlias = Literal["raise", "NaT", "infer"] | _Boolean | _BooleanMask
 _ExprAmbiguous: TypeAlias = _Ambiguous | pl.Expr
 _Nonexistent: TypeAlias = Literal["raise", "NaT", "shift_forward", "shift_backward"] | _dt.timedelta
