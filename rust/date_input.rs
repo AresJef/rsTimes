@@ -92,10 +92,12 @@ pub(crate) fn lookup_selector_py(text: &Bound<'_, PyString>, weekday: bool) -> P
     match text.to_str() {
         Ok(token) => lookup_selector(text.py(), token, weekday),
         Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(text.py()) => {
-            Err(crate::error_context::value_error(format!(
+            let translated = crate::error_context::value_error(format!(
                 "name {} contains an unpaired surrogate",
                 crate::error_context::unicode_preview(text)?,
-            )))
+            ));
+            translated.set_cause(text.py(), Some(error));
+            Err(translated)
         }
         Err(error) => Err(error),
     }
@@ -172,10 +174,10 @@ pub(crate) fn iso_output_options<'a>(
     invalid_timespec: &'static str,
 ) -> PyResult<(&'a str, u8)> {
     let separator = if let Some(value) = separator {
-        value
+        let text = value
             .cast::<PyString>()
-            .map_err(|_| crate::error_context::type_error("sep must be one Unicode character"))?
-            .to_str()?
+            .map_err(|_| crate::error_context::type_error("sep must be one Unicode character"))?;
+        crate::error_context::argument_text(text, "sep")?
     } else {
         "T"
     };
@@ -185,10 +187,10 @@ pub(crate) fn iso_output_options<'a>(
         ));
     }
     let timespec = if let Some(value) = timespec {
-        value
+        let text = value
             .cast::<PyString>()
-            .map_err(|_| crate::error_context::type_error("timespec must be a string"))?
-            .to_str()?
+            .map_err(|_| crate::error_context::type_error("timespec must be a string"))?;
+        crate::error_context::argument_text(text, "timespec")?
     } else {
         "auto"
     };

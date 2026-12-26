@@ -37,9 +37,7 @@ pub(crate) fn span_scale(code: i32, multiplier: i32) -> PyResult<i128> {
             "invalid temporal unit multiplier",
         ));
     }
-    let scale = crate::numpy_scalar::duration_scale(code).ok_or_else(|| {
-        crate::error_context::type_error("fixed durations support W, D, h, m, s, ms, us and ns")
-    })?;
+    let scale = crate::numpy_scalar::fixed_duration_scale(code)?;
     Ok(i128::from(multiplier) * scale)
 }
 

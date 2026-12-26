@@ -465,6 +465,14 @@ pub(crate) fn duration_scale(code: i32) -> Option<i128> {
     NumpyUnit::from_code(code)?.fixed_scale()
 }
 
+/// Decode an operand unit before checking whether its duration is fixed.
+pub(crate) fn fixed_duration_scale(code: i32) -> PyResult<i128> {
+    let unit = NumpyUnit::from_code(code).ok_or_else(|| unsupported_unit(code, false))?;
+    unit.fixed_scale().ok_or_else(|| {
+        crate::error_context::type_error("fixed durations support W, D, h, m, s, ms, us and ns")
+    })
+}
+
 /// Decode a genuine timedelta64 exported by pandas without narrowing to i64.
 pub(crate) fn duration_nanoseconds(value: &Bound<'_, PyAny>) -> PyResult<Option<i128>> {
     let Some(raw) = ExactTypes::prepare(value.py())?.read(value, false, true, true) else {
