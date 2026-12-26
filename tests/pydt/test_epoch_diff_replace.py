@@ -35,19 +35,20 @@ def test_timestamp_index_boundary(factory):
     for value in (1, np.int64(1), Index(1)):
         assert convert(value) == datetime(1970, 1, 1, 0, 0, 1, tzinfo=UTC)
     for value in (True, np.bool_(True)):
-        with pytest.raises(TypeError, match="excluding booleans"):
+        with pytest.raises(TypeError, match="boolean values"):
             convert(value)
     for value in (2**200, Index(2**200), 253402300800):
-        with pytest.raises(OverflowError, match="years 1 through 9999"):
+        diagnostic = r"\b1\b.*\b9999\b" if value == 253402300800 else "ts=.*range"
+        with pytest.raises(OverflowError, match=diagnostic):
             convert(value)
     with pytest.raises(OverflowError) as caught:
         convert(Index(failure))
     assert caught.value is failure
-    assert failure.__notes__ == [f"Pydt.{factory.__name__}(): processing arguments failed"]
+    assert failure.__notes__ == [f"Pydt.{factory.__name__}(): ts=<Index> failed"]
     assert calls == ["index"] * 3
 
 
-def test_fromseconds_still_prefers_float_and_projects_down():
+def test_fromseconds_prefers_index_and_projects_down():
     calls = []
 
     class Both:
@@ -59,18 +60,19 @@ def test_fromseconds_still_prefers_float_and_projects_down():
             calls.append("index")
             return 1
 
-    assert Pydt.fromseconds(Both()) == datetime(1969, 12, 31, 23, 59, 59, 999999)
+    assert Pydt.fromseconds(-0.0000006) == datetime(1969, 12, 31, 23, 59, 59, 999999)
+    assert Pydt.fromseconds(Both()).second == 1
     assert Pydt.utcfromtimestamp(Both()).second == 1
-    assert calls == ["float", "index"]
+    assert calls == ["index", "index"]
 
 
-def test_diff_parses_before_boolean_and_reads_text_before_offsets():
+def test_diff_checks_options_before_parsing_and_offsets():
     events = []
 
-    class Seconds(int):
-        def __float__(self):
-            events.append("parse")
-            return 0.0
+    class Seconds:
+        def __index__(self):
+            events.append("index")
+            return 0
 
     class Invalid:
         def __bool__(self):
@@ -91,28 +93,40 @@ def test_diff_parses_before_boolean_and_reads_text_before_offsets():
     right = Pydt(1970, 1, 1, tzinfo=Zone())
     events.clear()
     bad = Invalid()
-    for dtobj, field in ((bad, "dtobj"), (Seconds(0), "absolute")):
-        with pytest.raises(TypeError, match=field) as caught:
-            left.diff(dtobj, bad, bad, bad)
-        assert type(caught.value) is TypeError
-        assert not getattr(caught.value, "__notes__", ())
-    assert events == ["parse"]
+    with pytest.raises(TypeError, match="unit") as caught:
+        left.diff(bad, bad, bad, "both")
+    assert type(caught.value) is TypeError
+    assert not getattr(caught.value, "__notes__", ())
+    assert events == []
+
+    seconds = Seconds()
+    naive = Pydt(1970, 1, 2)
+    assert naive.diff(seconds, "D", False, "both") == 2
+    assert events == ["index"]
     events.clear()
-    for unit, parameter in ((bad, "unit"), ("invalid", "inclusive")):
+    for unit, absolute, inclusive, field in (
+        (bad, False, "both", "unit"),
+        ("D", bad, "both", "absolute"),
+        ("D", False, bad, "inclusive"),
+    ):
+        with pytest.raises(TypeError) as caught:
+            naive.diff(seconds, unit, absolute, inclusive)
+        assert type(caught.value) is TypeError
+        assert str(caught.value).startswith(f"Pydt.diff(): {field}=")
+        assert not getattr(caught.value, "__notes__", ())
+        assert events == []
+    for unit, parameter in ((bad, "unit"), ("D", "inclusive")):
         with pytest.raises(TypeError) as caught:
             left.diff(right, unit, False, bad)
         assert type(caught.value) is TypeError
-        assert caught.value.__notes__ == [
-            f"while processing '{parameter}'", "Pydt.diff(): processing arguments failed"
-        ]
+        assert str(caught.value).startswith(f"Pydt.diff(): {parameter}=")
         assert events == []
     for unit, parameter in (("invalid", "unit"), ("D", "inclusive")):
         with pytest.raises(ValueError, match=parameter) as caught:
             left.diff(right, unit, False, "invalid")
         assert type(caught.value) is ValueError
         assert not getattr(caught.value, "__notes__", ())
-        assert events == [(2, Pydt), (1, datetime)]
-        events.clear()
+        assert events == []
     for other in (right, datetime(1970, 1, 1, tzinfo=Zone())):
         assert left.diff(other, "D", np.bool_(True)) == 1
         assert events == [(2, Pydt), (1, datetime)]
@@ -125,19 +139,19 @@ def test_diff_parser_callback_failure_keeps_identity_and_note():
     failure = OverflowError("seconds callback")
     calls = []
 
-    class Seconds(int):
-        def __float__(self):
-            calls.append("float")
+    class Seconds:
+        def __index__(self):
+            calls.append("index")
             raise failure
 
     with pytest.raises(OverflowError) as caught:
-        Pydt(2024, 1, 1).diff(Seconds(1), None, None, None)
-    assert calls == ["float"]
+        Pydt(2024, 1, 1).diff(Seconds(), "D")
+    assert calls == ["index"]
     assert caught.value is failure
     assert failure.__notes__ == ["Pydt.diff(): dtobj=<Seconds> failed"]
 
 
-def test_diff_offset_failure_precedes_unit_semantics():
+def test_diff_unit_semantics_precede_offset_failure():
     failure = RuntimeError("offset")
     calls = []
 
@@ -152,8 +166,12 @@ def test_diff_offset_failure_precedes_unit_semantics():
     left = Pydt(2024, 1, 2, tzinfo=Zone())
     right = datetime(2024, 1, 1, tzinfo=Zone())
     calls.clear()
-    with pytest.raises(RuntimeError) as caught:
+    with pytest.raises(ValueError, match="unit") as invalid:
         left.diff(right, "invalid", False, "invalid")
+    assert type(invalid.value) is ValueError
+    assert calls == []
+    with pytest.raises(RuntimeError) as caught:
+        left.diff(right, "D")
     assert calls == [2]
     assert caught.value is failure
     assert failure.__notes__ == ["Pydt.diff(): processing arguments failed"]

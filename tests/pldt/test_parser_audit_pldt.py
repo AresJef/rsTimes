@@ -9,6 +9,7 @@ import polars as pl
 import pytest
 
 from rstimes import Pldt
+from rstimes.errors import ParseError
 
 pytestmark = pytest.mark.polars
 
@@ -197,8 +198,13 @@ def _check_errors():
             messages.append((type(caught.value), str(caught.value)))
             assert data.name == name and data.to_list() == values
         assert messages[0] == messages[1]
-    with pytest.raises(UnicodeEncodeError):
+    with pytest.raises(ParseError, match=r"Pldt\.fromisoformat.*data\[0\]") as malformed:
         Pldt.fromisoformat(pl.Series("x", ["bad"]), name="\udc80")
+    assert type(malformed.value) is ParseError
+    with pytest.raises(ValueError, match=r"Pldt\.fromisoformat.*name=") as invalid:
+        Pldt.fromisoformat(pl.Series("x", ["2024-02-29"]), name="\udc80")
+    assert type(invalid.value) is ValueError
+    assert type(invalid.value.__cause__) is UnicodeEncodeError
 
 
 def _check_nested():

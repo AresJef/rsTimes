@@ -191,11 +191,11 @@ def test_g06_timestamp_beyond_i64_microseconds():
 
 def test_g07_numeric_callback_runs_once():
  calls=[]
- class Number(int):
-  def __float__(self):
+ class Number:
+  def __index__(self):
    calls.append(1)
    raise OverflowError('user numeric conversion failed')
- with pytest.raises(OverflowError,match='user numeric conversion failed'):parse(Number(1))
+ with pytest.raises(OverflowError,match='user numeric conversion failed'):parse(Number())
  assert len(calls)==1
 
 

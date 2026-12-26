@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone, tzinfo, date
 from decimal import Decimal
 from fractions import Fraction
 from rstimes import Pydt
+from rstimes.errors import ParseError
 
 pytestmark = pytest.mark.core
 
@@ -48,15 +49,19 @@ def test_native_iso(text, expected):
 
 
 @pytest.mark.parametrize("text", [
-    "0000-01-01", "10000-01-01", "-0001-01-01", "9999-W52-6",
+    "02024-02-29", "0000-02-30", "0000-01-01", "10000-01-01", "-0001-01-01", "9999-W52-6",
     "9999-12-31T24", "0000-12-31T24:00", "2024-02-29T24.0",
     "2024-02-29T24:00.0", "2024-01-01T00:00+24",
     "9999-12-31T24:00", "2024-02-29T24:01", "2024-02-29T24:00:00.0000000001",
     "2024-01-01T00:00+24:00", "2024-01-01T00:00-24:00", "2024-01-01T00:00+01:60",
 ])
 def test_iso_range(text):
-    with pytest.raises(ValueError):
+    wide = {"0000-01-01", "10000-01-01", "9999-W52-6", "9999-12-31T24",
+            "0000-12-31T24:00", "9999-12-31T24:00"}
+    error = OverflowError if text in wide else ParseError
+    with pytest.raises(error) as caught:
         Pydt.fromisoformat(text)
+    assert type(caught.value) is error
 
 
 def test_iso_offset_and_input_type():
@@ -80,7 +85,8 @@ def test_timestamp_integer_capacity(factory, number):
         with pytest.raises(OverflowError) as observed:
             factory(value)
         message = str(observed.value)
-        assert f"Pydt.{factory.__name__}(): timestamp outside years 1 through 9999" in message
+        assert message.startswith(f"Pydt.{factory.__name__}(): ts=")
+        assert "range" in message
         assert "128 bits" not in message
     assert calls == [indexed]
 
@@ -137,10 +143,12 @@ def test_numeric_admission(factory):
             events.append("index")
             return 3
 
-    for number in (Number(), Decimal("1.25"), Fraction(5, 4), np.float32(1.25)):
-        assert factory(number).tomicroseconds() == 1_250_000
+    for number in (Number(), Decimal("1.25"), Fraction(5, 4)):
+        with pytest.raises(TypeError):
+            factory(number)
+    assert factory(np.float32(1.25)).tomicroseconds() == 1_250_000
     assert factory(Both()).tomicroseconds() == 3_000_000
-    assert events == ["float", "index"]
+    assert events == ["index"]
     for value in (True, np.bool_(True), None, "1", b"1", bytearray(b"1"), memoryview(b"123.5")):
         with pytest.raises(TypeError):
             factory(value)
@@ -324,16 +332,19 @@ def _check_first_local_use():
             Pydt.fromtimestamp(value)
         assert _native._local_timezone_identity() is None
     assert not calls
-    for value in (BadIndex(), BadFloat()):
-        with pytest.raises(LookupError) as caught:
-            Pydt.fromtimestamp(value)
-        assert caught.value is failure
-        assert _native._local_timezone_identity() is None
-    assert calls == ["index", "float"]
+    with pytest.raises(LookupError) as caught:
+        Pydt.fromtimestamp(BadIndex())
+    assert caught.value is failure
+    assert _native._local_timezone_identity() is None
+    with pytest.raises(TypeError):
+        Pydt.fromtimestamp(BadFloat())
+    assert _native._local_timezone_identity() is None
+    assert calls == ["index"]
 
     if os.environ["TZ"] == "rsTimes/AbsentLocal":
-        with pytest.raises(ValueError, match="AbsentLocal"):
+        with pytest.raises(ValueError, match="Pydt.fromtimestamp.*AbsentLocal") as missing:
             Pydt.fromtimestamp(0)
+        assert type(missing.value) is ValueError
         assert calls.pop() == "local"
         assert _native._local_timezone_identity() is None
 
@@ -349,7 +360,7 @@ def _check_first_local_use():
             return 0
 
     assert Pydt.fromtimestamp(Epoch()) == datetime(1970, 1, 1, 8)
-    assert calls == ["index", "float", "epoch", "local"]
+    assert calls == ["index", "epoch", "local"]
 
 
 def _constructor(name):

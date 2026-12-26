@@ -91,9 +91,14 @@ def test_seconds_and_output_unit_are_independent(source):
 def test_scalar_size_collection_and_once_read_protocols():
     class Number:
         reads=0
-        def __float__(self):self.reads+=1;return 1.5
+        def __index__(self):
+            self.reads += 1
+            return 2
+
+        def __float__(self):
+            raise AssertionError("index takes precedence")
     number=Number()
-    assert Pddt.fromseconds(number,size=4).asi8.tolist()==[1500000]*4
+    assert Pddt.fromseconds(number,size=4).asi8.tolist()==[2000000]*4
     assert number.reads==1
     with pytest.raises(ValueError):Pddt.fromseconds(1)
     with pytest.raises(ValueError):Pddt.fromseconds([1],size=1)
@@ -151,3 +156,36 @@ def test_unused_local_zone_is_not_loaded_for_empty_or_all_missing_timestamps(mon
     monkeypatch.setattr(module,"_local_timezone",forbidden)
     assert Pddt.fromtimestamp([]).empty
     assert Pddt.fromtimestamp([None,np.nan]).isna().all()
+
+
+def test_mismatched_operands_do_not_reserve_the_advertised_length():
+    from rstimes_test_support.subproc import run_isolated_python
+
+    run_isolated_python("-c", """
+import sys
+from datetime import timedelta
+from rstimes import Delta, Pddt
+
+class Huge(Pddt):
+    def __len__(self):
+        return sys.maxsize
+
+class Short(list):
+    def __len__(self):
+        return sys.maxsize
+
+source = Huge(["2024-01-01"])
+for elements, operation in (
+    ([2024], lambda values: source.to_datetime(year=values)),
+    ([Delta(days=1)], lambda values: source + values),
+    ([timedelta(days=1)], lambda values: source + values),
+):
+    for data in ([], elements, tuple(elements), iter(elements), Short(elements)):
+        try:
+            operation(data)
+        except ValueError as error:
+            assert type(error) is ValueError and "length" in str(error)
+        else:
+            raise AssertionError("length mismatch must fail")
+assert Pddt.fromseconds(Short([1, 2])).asi8.tolist() == [1000000, 2000000]
+""", check=True)

@@ -168,7 +168,7 @@ def test_constructor_frame_order_and_reentry(construct):
     assert calls == [1, 2, 3]
     with pytest.raises(TypeError, match="unexpected keyword"):
         construct(**{Key("days\0"): 1})
-    with pytest.raises(UnicodeEncodeError):
+    with pytest.raises(TypeError, match="unexpected keyword"):
         construct(**{Key("days\ud800"): 1})
     with pytest.raises(ValueError):
         construct(b"rstDlt\0\x02")

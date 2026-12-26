@@ -5,7 +5,7 @@ import pickle
 import polars as pl
 import pytest
 from rstimes import Configs, Pddt, Pldt, Pydt, _native
-from rstimes.errors import ConfigError
+from rstimes.errors import ConfigError, ParseError
 
 pytestmark = [pytest.mark.pandas, pytest.mark.polars]
 
@@ -221,7 +221,7 @@ def test_formatted_multichunk_first_bad_row_preserves_bounded_control_preview():
     query = frame.lazy().select(expr)
     assert query.collect_schema()["text"] == pl.Datetime("ns", "UTC")
     for error_type, execute in (
-        (ValueError, lambda: Pldt.strptime(source, fmt, unit="ns")),
+        (ParseError, lambda: Pldt.strptime(source, fmt, unit="ns")),
         (pl.exceptions.ComputeError, lambda: frame.select(expr)),
         (pl.exceptions.ComputeError, query.collect),
         (pl.exceptions.ComputeError, lambda: query.collect(engine="streaming")),
@@ -229,8 +229,80 @@ def test_formatted_multichunk_first_bad_row_preserves_bounded_control_preview():
         with pytest.raises(error_type) as caught:
             execute()
         message = str(caught.value)
-        assert "row 2" in message
-        assert r'input "2024\0AAAA' in message
+        assert type(caught.value) is error_type
+        prefix = 'Pldt.strptime(): data[2]=' if error_type is ParseError else 'Expr.pldt.strptime: batch item 2 (input '
+        assert prefix + r'"2024\0AAAA' in message
+        assert "row 2" not in message
         assert f"(length {len(first)})" in message
         assert "\x00" not in message and "2024-02-30" not in message
     assert frame["text"].to_list() == ["1970-01-01", None, first, "2024-02-30"]
+
+
+@pytest.mark.parametrize("length", [256, 257])
+@pytest.mark.parametrize("directive", ["%Y", "%c"])
+def test_format_cache_admission_counts_native_code_points(length, directive):
+    from rstimes._core import formatting
+
+    class Label(str):
+        def __len__(self):
+            raise AssertionError("use the stored code points")
+
+        def __hash__(self):
+            raise AssertionError("cache only exact strings")
+
+    prefix = "🌐" * (length - len(directive))
+    fmt = Label(prefix + directive)
+    first = formatting.prepare_format(fmt)
+    before = [cache.cache_info() for cache in (formatting._compile, formatting._with_locale)]
+    second = formatting.prepare_format(fmt)
+    after = [cache.cache_info() for cache in (formatting._compile, formatting._with_locale)]
+    assert (first is second) == (length == 256)
+    assert after[0].hits - before[0].hits == int(length == 256)
+    assert after[1].hits - before[1].hits == int(length == 256 and directive == "%c")
+    if length > 256:
+        assert before == after
+    if directive == "%Y":
+        assert Pydt.strptime(prefix + "2024", fmt) == datetime(2024, 1, 1)
+
+
+def test_invalid_long_option_does_not_copy_stored_unicode():
+    from rstimes_test_support.subproc import run_isolated_python
+
+    run_isolated_python("-c", """
+import tracemalloc
+from rstimes import parse_to_epoch
+
+class Unit(str):
+    def __str__(self):
+        raise AssertionError("avoid displaying user text")
+    __repr__ = __str__
+
+value = Unit("x" * 4_000_000)
+parse_to_epoch(0, unit="us")
+tracemalloc.start()
+try:
+    parse_to_epoch(0, unit=value)
+except ValueError as error:
+    assert type(error) is ValueError and "length 4000000" in str(error)
+    assert len(str(error)) < 400
+else:
+    raise AssertionError("accepted invalid unit")
+assert tracemalloc.get_traced_memory()[1] < 1_000_000
+""", check=True)
+
+
+def test_long_zone_and_config_errors_preserve_bounded_escaped_previews():
+    from rstimes import parse_str
+
+    region = "Asia/" + "a" * 500_000
+    with pytest.raises(ParseError) as unknown:
+        parse_str("2024-01-01 " + region, ignoretz=False)
+    assert "length 500005" in str(unknown.value) and len(str(unknown.value)) < 500
+    for prefix in ("a", "a\ud800"):
+        key = prefix + "a" * 500_000 + " b"
+        with pytest.raises(ConfigError) as invalid:
+            Configs().add_month(key, 3)
+        message = str(invalid.value)
+        assert f"length {len(key)}" in message and len(message) < 500
+        if "\ud800" in prefix:
+            assert r"\ud800" in message

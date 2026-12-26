@@ -58,8 +58,8 @@ def test_product_ready_factory_gate_does_not_read_displayed_class(entry,kind):
     class Protocol(Index):
         def __float__(self):events.append("float");return 2.5
     value = Float(1.25) if kind=="float" else Index() if kind=="index" else Protocol()
-    seconds = 1.25 if kind=="float" else 2.5 if kind=="protocol" and entry=="fromseconds" else 3
-    expected_events = [] if kind=="float" else ["float"] if kind=="protocol" and entry=="fromseconds" else ["index"]
+    seconds = 1.25 if kind == "float" else 3
+    expected_events = [] if kind == "float" else ["index"]
     actual = Pydt.fromtimestamp(value,timezone.utc) if entry=="fromtimestamp" else getattr(Pydt,entry)(value)
     expected = datetime(1970,1,1)+timedelta(seconds=seconds)
     if entry!="fromseconds":expected=expected.replace(tzinfo=timezone.utc)
@@ -74,11 +74,11 @@ def test_product_ready_real_boolean_is_still_not_epoch_seconds(entry,value):
 
 
 @pytest.mark.parametrize("value", (Decimal("1.5"),Fraction(3,2)))
-def test_numeric_factories_accept_real_seconds_protocols(value):
-    expected = datetime(1970, 1, 1, 0, 0, 1, 500000)
-    assert Pydt.fromseconds(value) == expected
-    assert Pydt.fromtimestamp(value, timezone.utc) == expected.replace(tzinfo=timezone.utc)
-    assert Pydt.utcfromtimestamp(value) == expected.replace(tzinfo=timezone.utc)
+def test_numeric_factories_reject_float_only_protocols(value):
+    for factory in (Pydt.fromseconds, Pydt.utcfromtimestamp,
+                    lambda number: Pydt.fromtimestamp(number, timezone.utc)):
+        with pytest.raises(TypeError):
+            factory(value)
 
 
 @pytest.mark.parametrize("entry", ("fromseconds","fromtimestamp","utcfromtimestamp"))
@@ -117,8 +117,8 @@ def test_product_ready_query_signed32_endpoints_keep_legal_nonmatch(value):
 
 
 @pytest.mark.parametrize("value", (-2**31-1,2**31))
-def test_product_ready_query_signed32_neighbors_keep_overflow(value):
-    with pytest.raises(OverflowError):Pydt(2024,1,2).is_year(value)
+def test_product_ready_query_signed32_neighbors_are_nonmatches(value):
+    assert Pydt(2024, 1, 2).is_year(value) is False
 
 
 @pytest.mark.parametrize("kind", (int,"passive","rewrite","raise"))
@@ -144,23 +144,58 @@ def test_product_ready_unix_milliseconds_use_stored_integer_before_arithmetic(ki
 
 
 @pytest.mark.parametrize("value", (np.bool_(True), np.int8(1), np.int64(1), np.uint64(1)))
-def test_product_ready_unix_milliseconds_do_not_expand_to_other_numeric_roles(value):
-    with pytest.raises(TypeError):from_unix_ms(value)
+def test_unix_milliseconds_accept_numpy_integers_except_bool(value):
+    if type(value) is np.bool_:
+        with pytest.raises(TypeError):
+            from_unix_ms(value)
+    else:
+        assert from_unix_ms(value) == datetime(1970, 1, 1, microsecond=1000, tzinfo=timezone.utc)
 
 
 @pytest.mark.parametrize("method", ("__index__","__int__"))
-def test_product_ready_unix_milliseconds_reject_protocol_only_without_running_it(method):
+def test_product_ready_unix_milliseconds_accept_only_index_protocol(method):
     events=[]
     class Number:pass
     def convert(self):events.append(method);return 1
     setattr(Number,method,convert)
-    with pytest.raises(TypeError):from_unix_ms(Number())
-    assert events==[]
+    if method == "__index__":
+        assert from_unix_ms(Number()) == datetime(1970, 1, 1, microsecond=1000, tzinfo=timezone.utc)
+        assert events == [method]
+    else:
+        with pytest.raises(TypeError):
+            from_unix_ms(Number())
+        assert events == []
 
 
 def test_product_ready_unix_milliseconds_error_keeps_original_input_context():
     class Large(int):pass
     value=Large(10**100)
     with pytest.raises(OverflowError) as caught:from_unix_ms(value)
-    note=caught.value.__notes__[-1]
-    assert note.field=="value" and note.preview=="<Large>"
+    assert str(caught.value).startswith("from_unix_ms(): value=<Large>:")
+
+
+def test_dual_protocol_runs_index_once_for_each_numeric_role():
+    from rstimes import Delta, parse, parse_str, parse_to_epoch
+
+    class Dual:
+        def __init__(self):
+            self.calls = 0
+
+        def __index__(self):
+            self.calls += 1
+            return 86400
+
+        def __float__(self):
+            raise AssertionError("must not convert an index to floating point")
+
+    for convert, expected in (
+        (parse, datetime(1970, 1, 2)),
+        (parse_to_epoch, 86_400_000_000),
+        (lambda value: parse_str("12:30", default=value), datetime(1970, 1, 2, 12, 30)),
+        (lambda value: Delta(seconds=value), Delta(days=1)),
+        (lambda value: Pydt(1970).add(seconds=value), datetime(1970, 1, 2)),
+        (lambda value: Pydt(1970).diff(value, "s"), -86400),
+    ):
+        value = Dual()
+        assert convert(value) == expected
+        assert value.calls == 1

@@ -178,9 +178,11 @@ def test_relative_mixed_operators_and_batch_reuse_source_adapter():
     assert zero.apply_many([rd])==[expected]
 
 @pytest.mark.parametrize('method',['is_year','is_quarter','is_day','is_month','is_weekday'])
-def test_query_integer_width_remains_the_existing_checked_width(method):
+def test_query_integer_width_is_checked_at_signed_64_bits(method):
+    query = getattr(BASE, method)
+    assert query(2**40) is False
     with pytest.raises(OverflowError):
-        getattr(BASE,method)(2**40)
+        query(2**63)
 
 def test_wide_optional_replacements_report_the_calendar_bound():
     with pytest.raises(ValueError,match='year'):
@@ -214,4 +216,4 @@ def test_delta_error_reports_one_entry_and_the_failed_field():
         with pytest.raises(TypeError) as observed:Delta(**options)
         message=str(observed.value)
         assert message.count('Delta():')==1
-        assert 'hour must be an integer or None' in message
+        assert 'hour=9.0: unsupported floating-point' in message

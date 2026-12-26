@@ -241,7 +241,7 @@ def test_concrete_delta_vectors_follow_full_domains_slices_chunks_and_streaming(
     expr=pl.col("time").pldt.add_delta([Delta(nanoseconds=i) for i in [1,2,3,4]])
     q=pl.DataFrame(raw).lazy().select(expr).slice(1,2)
     assert ticks(q.collect(engine="streaming")["time"])==[1002,2003]
-    with pytest.raises((ValueError,pl.exceptions.PolarsError)):
+    with pytest.raises(pl.exceptions.ComputeError):
         pl.DataFrame(raw).lazy().filter(pl.col("time")>0).select(expr).collect()
     scalar=pl.col("time").pldt.add_delta(Delta(nanoseconds=1)).over("g")
     frame=pl.DataFrame({"time":raw,"g":["A","B","A","B"]})
@@ -252,7 +252,7 @@ def assert_delta_error_in_all_engines(frame, expr, row, reason):
     query = frame.lazy().select(expr)
     assert query.collect_schema()["stamp"] == pl.Datetime("us", "America/New_York")
     original = frame.clone()
-    prefix = f"Pldt.add_delta: batch item {row}: {reason}"
+    prefix = f"Expr.pldt.add_delta: batch item {row}: {reason}"
     for phase, execute in (
         ("select", lambda: frame.select(expr)),
         ("collect", query.collect),
@@ -420,7 +420,7 @@ def test_concrete_delta_companion_uses_logical_group_length_and_order():
     deltas=[Delta(nanoseconds=1),Delta(nanoseconds=2)]
     expr=pl.col("time").pldt.add_delta(deltas).over("g")
     assert ticks(frame.lazy().select(expr).collect()["time"])==[1,1001,2002,None]
-    with pytest.raises((ValueError,pl.exceptions.PolarsError)):
+    with pytest.raises(pl.exceptions.ComputeError):
         frame.select(pl.col("time").pldt.add_delta([Delta()]*4).over("g"))
 
 
@@ -460,3 +460,19 @@ def test_scalar_month_preserves_valid_minimum_and_independent_nulls():
         assert result.name == "t" and result.dtype == source.dtype
         assert ticks(result) == expected
     assert ticks(source) == [None, minimum, 0]
+
+
+@pytest.mark.parametrize("unit", ["ms", "us", "ns"])
+@pytest.mark.parametrize("method", ["add_delta", "sub_delta"])
+def test_empty_null_delta_preserves_datetime_schema(unit, method):
+    source = pl.Series("stamp", [], dtype=pl.Datetime(unit, "UTC"))
+    frame = source.to_frame()
+    operand = pl.Series("delta", [], dtype=pl.Null)
+    expr = getattr(pl.col("stamp").pldt, method)(operand)
+    query = frame.lazy().select(expr)
+    assert query.collect_schema() == frame.schema
+    eager = getattr(source.pldt, method)(operand)
+    for actual in (eager, frame.select(expr)["stamp"], query.collect()["stamp"],
+                   query.collect(engine="streaming")["stamp"]):
+        assert actual.name == "stamp" and actual.dtype == source.dtype
+        assert actual.to_physical().to_list() == [] and actual.null_count() == 0

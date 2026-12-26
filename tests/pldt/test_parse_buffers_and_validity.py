@@ -78,11 +78,12 @@ def check_parse_failure(source, expr, tz, row, reason, *, preview=None):
         with pytest.raises(pl.exceptions.ComputeError) as info:
             run()
         message = str(info.value)
-        assert "Pldt.parse" in message
-        assert f"batch item {row}:" in message
+        assert f"Expr.pldt.parse: batch item {row}" in message
+        assert message.count("batch item ") == 1
+        assert f"row {row}" not in message
         assert reason in message
         if preview is not None:
-            assert f'row {row}, input "{preview}":' in message
+            assert f'batch item {row} (input "{preview}"):' in message
             assert "explicit output tz" not in message and "capacity" not in message
         if reason == "explicit output tz":
             assert "bad text" not in message
@@ -152,7 +153,7 @@ def test_text_plugin_elementwise_policy(method, args, monkeypatch):
 
 
 @pytest.mark.parametrize("first,second,error,reason", [
-    (BAD_OFFSET, "bad text", ValueError, OFFSET_REASON),
+    (BAD_OFFSET, "bad text", ParseError, OFFSET_REASON),
     ("bad text", BAD_OFFSET, ParseError, TEXT_REASON),
 ])
 def test_eager_parse_first_read_failure(first, second, error, reason, offset_config):
@@ -163,7 +164,7 @@ def test_eager_parse_first_read_failure(first, second, error, reason, offset_con
             parse()
         assert type(info.value) is error
         message = str(info.value)
-        assert "data[2]" in message and f'row 2, input "{first}"' in message
+        assert f'data[2]="{first}"' in message and "row 2" not in message
         assert reason in message and "capacity" not in message
         assert source.to_list() == [OVERFLOW, None, first, second]
 
@@ -183,7 +184,7 @@ def test_eager_strptime_read_failure_precedes_packing():
     fmt = "%Y-%m-%d"
     for parse in (lambda: Pldt.strptime(source, fmt, unit="ns"),
                   lambda: source.pldt.strptime(fmt, unit="ns")):
-        with pytest.raises(ParseError, match=r'data\[2\].*row 2, input "bad text"') as info:
+        with pytest.raises(ParseError, match=r'data\[2\]="bad text"') as info:
             parse()
         assert type(info.value) is ParseError
         assert source.to_list() == [OVERFLOW, None, "bad text"]
@@ -302,7 +303,7 @@ def test_unavailable_region_keeps_preview_before_delayed_capacity(tz, monkeypatc
     text = "1970-01-01 00:00 Asia/Shanghai"
     source = chunked_text(OVERFLOW, text)
     expr = pl.col("d").pldt.parse(unit="ns", cfg=cfg, tz=tz, ambiguous=[False, False])
-    reason = f'row 1, input "{text}": the registered region is unavailable'
+    reason = "the registered region is unavailable"
     check_parse_failure(source, expr, tz, 1, reason, preview=text)
 
 
@@ -313,3 +314,20 @@ def test_object_surrogate_format_preserves_native_storage_and_preview():
     with pytest.raises(ValueError) as info:
         Pldt.strptime([value, "xx"], fmt)
     assert r"dtstr[1]='xx': time data 'xx' does not match format '%Y\udcff%m%d'" in str(info.value)
+
+
+@pytest.mark.parametrize("dtype", [pl.Float16, pl.Float32, pl.Float64])
+def test_float_tick_schema_preserves_missing_only_and_seconds_remain_fractional(dtype):
+    source = pl.Series("ticks", [None, float("nan")], dtype=dtype)
+    ticks = pl.col("ticks").pldt.parse(unit="ns")
+    check_expression(source, ticks, pl.Datetime("ns"), [None, None])
+    seconds = pl.Series("ticks", [1.5, None], dtype=dtype)
+    check_expression(seconds, pl.col("ticks").pldt.fromseconds(unit="us"),
+                     pl.Datetime("us"), [1_500_000, None])
+    for number in (1.0, 1.5, float("inf"), -float("inf")):
+        frame = pl.Series("ticks", [number], dtype=dtype).to_frame()
+        query = frame.lazy().select(ticks)
+        assert query.collect_schema() == pl.Schema({"ticks": pl.Datetime("ns")})
+        for run in (lambda: frame.select(ticks), query.collect, lambda: query.collect(engine="streaming")):
+            with pytest.raises(pl.exceptions.ComputeError, match="Expr.pldt.parse: batch item 0.*integer tick"):
+                run()

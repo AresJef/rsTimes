@@ -1,5 +1,5 @@
 """P10: explicit localization consumes actual candidates, not DST labels."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
 import json
@@ -158,8 +158,12 @@ def test_timezone_methods_preserve_instants_or_local_clocks_as_named():
     switched=base.tz_switch("UTC",base_tz="Asia/Shanghai",naive=True)
     assert switched.tzinfo is None and switched.asi8.tolist()==source.asi8.tolist()
     assert source.as_unit("us").unit=="us" and source.as_unit("us").tzinfo is source.tzinfo
-    with pytest.raises(TypeError):base.tz_convert("UTC")
-    with pytest.raises(TypeError):source.tz_localize("UTC")
+    with pytest.raises(ValueError, match="Pddt.tz_convert") as naive:
+        base.tz_convert("UTC")
+    assert type(naive.value) is ValueError
+    with pytest.raises(ValueError, match="Pddt.tz_localize") as aware:
+        source.tz_localize("UTC")
+    assert type(aware.value) is ValueError
     with pytest.raises(ValueError,match="base_tz"):base.tz_switch("UTC")
 
 
@@ -434,6 +438,14 @@ def test_pytz_lookup_once_per_source(counted_pytz, target, fail_at):
     assert result.asi8.tolist() == [1735686000000000] * 52
     assert str(result.tz) == (target or "Europe/Paris")
     assert first.calls == second.calls == 1
+
+
+def test_combine_resolves_each_distinct_clock_zone_once(counted_pytz):
+    zones = [counted_pytz(fail_at=2) for _ in range(3)]
+    clocks = [time(12, tzinfo=zone) for zone in zones] * 2
+    result = Pddt.combine(date(1970, 1, 1), clocks, tz="UTC", unit="s")
+    assert result.asi8.tolist() == [43200] * len(clocks)
+    assert all(zone.calls == 1 for zone in zones)
 
 
 def test_pytz_first_lookup_failure_with_target(counted_pytz):

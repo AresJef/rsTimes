@@ -119,7 +119,7 @@ def test_wide_date_queries_work_until_a_python_object_is_requested():
     assert x.time[0].hour==0
     assert x.ctime().tolist()==['Sat Jan  1 00:00:00 0000']
     for name in ['datetime','date']:
-        with pytest.raises(ValueError):
+        with pytest.raises(OverflowError):
             value=getattr(x,name)
             if callable(value):value()
 

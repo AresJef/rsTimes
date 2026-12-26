@@ -47,7 +47,7 @@ class ObjectParse(unittest.TestCase):
         class Floating(float):
             def __float__(self):
                 return 3.5
-        self.assertEqual(parse(Integer(1)), dt.datetime(1970, 1, 1, 0, 0, 2, 500000))
+        self.assertEqual(parse(Integer(1)), dt.datetime(1970, 1, 1, 0, 0, 1))
         self.assertEqual(parse(Floating(1)), dt.datetime(1970, 1, 1, 0, 0, 1))
 
     def test_float_rounding_boundaries(self):

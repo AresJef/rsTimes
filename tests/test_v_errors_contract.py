@@ -145,7 +145,7 @@ def test_absolute_index_error_is_not_stringified():
 def test_unsupported_absolute_values_identify_the_field(field, value):
     with pytest.raises(TypeError) as caught:
         Delta(**{field: value})
-    assert field in str(caught.value) and 'integer' in str(caught.value)
+    assert field in str(caught.value) and ('floating-point' if type(value) is float else 'integer') in str(caught.value)
 
 
 def test_target_error_is_not_formatted_or_reconstructed():

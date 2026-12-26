@@ -16,7 +16,7 @@ CALLS = (
     ("Pydt.fromordinal", lambda value: Pydt.fromordinal(value), True),
     ("Pddt.fromordinal", lambda value: Pddt.fromordinal(value), True),
     ("Pldt.fromordinal", lambda value: Pldt.fromordinal(value), True),
-    ("parse_to_epoch", parse_to_epoch, False),
+    ("parse_to_epoch", parse_to_epoch, True),
 )
 
 

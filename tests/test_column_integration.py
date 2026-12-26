@@ -73,8 +73,9 @@ def test_fixed_offset_source_range_and_pandas_column(minutes, key):
     if key is None:
         with pytest.raises(ValueError, match="cannot be represented"):
             Pldt.date_range(start, periods=2, freq="h", unit="us")
-        with pytest.raises(TypeError, match="cannot be represented"):
+        with pytest.raises(ValueError, match="cannot be represented") as caught:
             Pldt(index, unit="us")
+        assert type(caught.value) is ValueError
         assert Pldt(index, tz="UTC", unit="us")[0] == start.astimezone(timezone.utc)
     else:
         result = Pldt.date_range(start, periods=2, freq="h", unit="us")

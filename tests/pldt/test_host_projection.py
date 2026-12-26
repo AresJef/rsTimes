@@ -321,7 +321,7 @@ def test_compact_producer_and_round_trip(monkeypatch):
             assert lazy.collect_schema() == {"t": pl.Datetime("us")}
             for output in (frame.select(expr), lazy.collect(), lazy.collect(engine="streaming")):
                 assert output["t"].to_list() == [expected, None]
-    with pytest.raises(pl.exceptions.PolarsError):
+    with pytest.raises(pl.exceptions.ComputeError):
         frame.select(column.add(days=pl.col("n").head(1)))
 
 
@@ -331,7 +331,7 @@ def test_compact_producer_and_round_trip(monkeypatch):
     [
         (16_725_225_600_000, "ms", "ns", OverflowError),
         (1, "ns", "us", ValueError),
-        (0, "us", "us", UnicodeEncodeError),
+        (0, "us", "us", ValueError),
     ],
 )
 def test_explicit_name_after_conversion(factory, entry, ticks, unit, target, error):
@@ -341,9 +341,9 @@ def test_explicit_name_after_conversion(factory, entry, ticks, unit, target, err
         factory(source, unit=target, name=invalid_name)
     exc = caught.value
     assert type(exc) is error
-    if error is UnicodeEncodeError:
-        assert "while processing 'name'" in exc.__notes__
-        assert any(note.startswith(entry) for note in exc.__notes__)
+    if target == unit:
+        assert type(exc.__cause__) is UnicodeEncodeError
+        assert str(exc).startswith(f"{entry}: name=")
     else:
         assert str(exc).startswith(f"{entry}: data[0]:")
     assert source.name == "clk"
@@ -358,3 +358,74 @@ def test_explicit_name_after_conversion(factory, entry, ticks, unit, target, err
 
 if __name__ == "__main__":
     cold_wrapper(*sys.argv[1:])
+
+
+@pytest.mark.parametrize("path,entry", [
+    ("parse", "Pldt.parse"), ("seconds", "Pldt.fromseconds"),
+    ("zone", "Pldt.tz_localize"), ("namespace", "Series.pldt.parse"),
+])
+def test_inherited_constructor_failure_keeps_external_identity(path, entry):
+    calls = []
+
+    class Business(Pldt):
+        def __init__(self, *args, **kwargs):
+            if armed:
+                calls.append(type(self))
+                raise original
+            super().__init__(*args, **kwargs)
+
+    class Child(Business):
+        pass
+
+    armed = False
+    source = Child([0])
+    armed = True
+    with pytest.raises(TypeError) as saved:
+        Pldt([True])
+    original = saved.value
+    args = original.args
+    cause = RuntimeError("business cause")
+    original.__cause__ = cause
+    original.add_note("business note")
+    operations = {
+        "parse": lambda: Child.parse([1]),
+        "seconds": lambda: Child.fromseconds([1]),
+        "zone": lambda: source.tz_localize("UTC"),
+        "namespace": lambda: source.pldt.parse(),
+    }
+    with pytest.raises(TypeError) as caught:
+        operations[path]()
+    assert calls == [Child]
+    assert caught.value is original and original.args == args and original.__cause__ is cause
+    assert len(original.__notes__) == 2 and original.__notes__[0] == "business note"
+    assert original.__notes__[1].startswith(entry + "():")
+
+
+def test_file_timezone_is_not_retained_as_a_negative_cache_entry():
+    import gc
+    from importlib.resources import files
+    from pathlib import Path
+    import weakref
+
+    path = next((Path(root, "UTC") for root in zoneinfo.TZPATH if Path(root, "UTC").is_file()), None)
+    if path is None:
+        path = files("tzdata.zoneinfo").joinpath("UTC")
+    with path.open("rb") as stream:
+        zone = zoneinfo.ZoneInfo.from_file(stream, key="UTC")
+    reference = weakref.ref(zone)
+    assert tz.prepare_source_timezone(zone) is None
+    with pytest.raises(ValueError) as caught:
+        tz.prepare_timezone(zone)
+    assert type(caught.value) is ValueError
+    del caught
+    del zone
+    gc.collect()
+    assert reference() is None
+
+
+def test_text_target_overflow_keeps_its_role():
+    text = "9" * 5000
+    with pytest.raises(OverflowError, match=r"Pldt\.combine\(\): date\[1\]"):
+        Pldt.combine([None, text], None)
+    with pytest.raises(OverflowError, match=r"Series\.pldt\.diff\(\): dtobj\[1\]"):
+        Pldt([0, 1]).pldt.diff([None, text], "s")

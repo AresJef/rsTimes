@@ -252,7 +252,8 @@ def test_conversion_notes():
     ):
         with pytest.raises(error) as caught:
             call()
-        assert f"while processing '{field}'" in caught.value.__notes__
+        assert str(caught.value).startswith("Pydt.")
+        assert f"(): {field}=" in str(caught.value)
 
 
 @pytest.mark.parametrize("hook", ["__new__", "__init__"])
@@ -664,29 +665,26 @@ def test_critical_argument_failure_preserves_notes(exception, entry):
         def __index__(self):
             raise failure
 
-    class Seconds(int):
-        def __float__(self):
-            raise failure
-
     value = Pydt(2024)
     with pytest.raises(exception) as caught:
         if entry == "diff":
-            value.diff(Seconds(1), "D")
+            value.diff(Index(), "D")
         else:
             getattr(value, entry)(Index())
     assert caught.value is failure and failure.__notes__ == ["original note"]
 
 
 @pytest.mark.parametrize("parameter", ["unit", "inclusive"])
-@pytest.mark.parametrize("invalid, error", [(object(), TypeError), ("\ud800", UnicodeEncodeError)])
+@pytest.mark.parametrize("invalid, error", [(object(), TypeError), ("\ud800", ValueError)])
 def test_diff_text_extraction_notes(parameter, invalid, error):
     unit = invalid if parameter == "unit" else "D"
     inclusive = invalid if parameter == "inclusive" else "both"
     with pytest.raises(error) as caught:
         Pydt(2024).diff(Pydt(2023), unit, False, inclusive)
-    assert caught.value.__notes__ == [
-        f"while processing '{parameter}'", "Pydt.diff(): processing arguments failed"
-    ]
+    assert type(caught.value) is error
+    assert str(caught.value).startswith(f"Pydt.diff(): {parameter}=")
+    if error is ValueError:
+        assert type(caught.value.__cause__) is UnicodeEncodeError
 
 
 @pytest.mark.parametrize("factory, parameter", [(Pydt(2024).to_day, "offset"), (Pydt.fromordinal, "ordinal")])
@@ -763,3 +761,62 @@ def test_zone_lookup_preserves_external_failure(monkeypatch, kind, code, entry):
     else:
         assert error.__notes__ == ["original"]
     assert value.tzinfo is None and value == datetime(2024, 1, 1)
+
+
+def test_calendar_arithmetic_checks_final_year_without_wrapping():
+    start = Pydt(2024, 1, 1)
+    for factory in (Pydt, start.replace, start.__replace__):
+        with pytest.raises(ValueError, match="year") as caught:
+            factory(year=2**32 + 2024)
+        assert type(caught.value) is ValueError
+    with pytest.raises(OverflowError):
+        start.add(years=2**62)
+    for operation in (start.add, start.sub):
+        with pytest.raises(OverflowError):
+            operation(microseconds=-(1 << 63))
+    with pytest.raises(OverflowError):
+        Pydt.frommicroseconds(-(1 << 63))
+
+    def days_before(year):
+        prior = year - 1
+        return 365 * prior + prior // 4 - prior // 100 + prior // 400
+
+    years = 2**40
+    days = days_before(2024) - days_before(2024 + years)
+    assert start.add(years=years, days=days) == datetime(2024, 1, 1)
+
+
+def test_fold_closed_domain_and_text_before_index():
+    class StrWithIndex(str):
+        def __index__(self):
+            raise AssertionError("text cannot supply an integer field")
+
+    start = Pydt(2024)
+    for factory in (Pydt, start.replace, start.__replace__):
+        for good in (False, True, 0, 1, np.bool_(True), np.int64(1)):
+            assert factory(fold=good).fold == int(good)
+        for invalid in (-1, 2, 2**32):
+            with pytest.raises(ValueError, match="fold") as caught:
+                factory(fold=invalid)
+            assert type(caught.value) is ValueError
+        for invalid in (1.0, StrWithIndex("1"), b"1"):
+            with pytest.raises(TypeError):
+                factory(fold=invalid)
+        with pytest.raises(TypeError):
+            factory(year=StrWithIndex("2024"))
+
+
+@pytest.mark.parametrize("state,error", [
+    ((), ValueError), ((None,), ValueError), ((None, None, None), ValueError),
+    (([], None), TypeError), ((None, {1: "x"}), TypeError),
+])
+def test_business_state_shape_and_field_types_are_atomic(state, error):
+    class Child(Pydt):
+        pass
+
+    value = Child(2024)
+    value.label = "original"
+    with pytest.raises(error) as caught:
+        value.__setstate__(state)
+    assert type(caught.value) is error
+    assert value.__dict__ == {"label": "original"}

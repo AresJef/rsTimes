@@ -46,9 +46,9 @@ def test_both_text_paths_deliver_zero_year_to_the_target(text, isoformat, strict
 @pytest.mark.parametrize("isoformat", [True, False])
 def test_zero_year_integer_output_and_target_capacity_are_distinct(isoformat):
     assert parse_to_epoch("0000-01-01", unit="us", isoformat=isoformat) == -62167219200000000
-    with pytest.raises(ValueError):
+    with pytest.raises(OverflowError):
         parse_str("0000-01-01", isoformat=isoformat)
-    with pytest.raises(ValueError):
+    with pytest.raises(OverflowError):
         Pydt.parse("0000-01-01", isoformat=isoformat)
 
 
