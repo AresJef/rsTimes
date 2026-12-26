@@ -1019,6 +1019,15 @@ def test_pldt_stub_check_preserves_bytes(tmp_path):
 
 
 @pytest.mark.parametrize("filename,before,after,location", [
+    ("__init__.pyi", "value: SupportsIndex", "value: SupportsIndex | float", "from_unix_ms.value"),
+    ("__init__.pyi", "value: SupportsIndex", "value: SupportsIndex, extra: int", "from_unix_ms.extra"),
+    ("pydt.pyi", "seconds: _BinaryNumber", "seconds: _BinaryNumber | str", "Pydt.fromseconds.seconds"),
+    ("pddt.pyi", "_DiffScalar | Iterable[_DiffScalar] | _Column",
+     "_DiffScalar | _DateCollection", "Pddt.diff.dtobj"),
+    ("pldt.pyi", "dtobj: _DiffInput | pl.Expr", "dtobj: _DiffInput", "_ExprNamespace.diff.dtobj"),
+    ("pldt.pyi", "data: _DateCollection", "data: _DiffInput", "Pldt.__init__.data"),
+    ("pydt.pyi", "absolute: bool | np.bool_", "absolute: bool", "Pydt.diff.absolute"),
+    ("parser.pyi", "dtobj: _EpochInput", "dtobj: _EpochDateScalar", "parse_to_epoch.dtobj"),
     ("parser.pyi", "input_unit: _Unit", "input_unit: str", "parse_to_epoch.input_unit"),
     ("parser.pyi", "input_unit: _Unit", 'input_unit: _Unit | Literal["minute"]', "parse_to_epoch.input_unit"),
     ("pydt.pyi", "'ms', 'us'],\n        absolute:", "'ms', 'us', 'ns'],\n        absolute:", "Pydt.diff.unit"),
@@ -1068,18 +1077,32 @@ def test_split_overloads_require_both_call_forms(name, change):
         tool["_compare_overloads"](name, getattr(_native, name), variants)
 
 
-@pytest.mark.pandas
-@pytest.mark.parametrize("method,change", [
-    ("date", "missing"), ("diff", "missing"), ("date", "unknown"),
-    ("date", "not_exception"), ("date", "heading"), ("date", "description"),
-])
-def test_raises_gate_checks_active_properties_and_methods(tmp_path, method, change):
+def test_raises_gate_rejects_unknown_module_exception(tmp_path):
     audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
     package = tmp_path / "rstimes"
     shutil.copytree(PACKAGE, package)
-    path = package / "pddt.pyi"
+    path = package / "__init__.pyi"
     text = path.read_text(encoding="utf-8")
-    owner = next(node for node in ast.parse(text).body if isinstance(node, ast.ClassDef) and node.name == "Pddt")
+    assert "ImportError" in ast.get_docstring(ast.parse(text))
+    path.write_text(text.replace("ImportError", "ImaginaryError", 1), encoding="utf-8")
+    result = audit(package, ("__init__",))
+    assert any(name == "__doc__" and "ImaginaryError" in issue for _, name, issue in result["missing"])
+
+
+@pytest.mark.pandas
+@pytest.mark.parametrize("owner_name,method,change", [
+    ("Pddt", "date", "missing"), ("Pddt", "diff", "missing"), ("Pddt", "date", "unknown"),
+    ("Pddt", "date", "not_exception"), ("Pddt", "date", "heading"), ("Pddt", "date", "description"),
+    ("Pydt", "__replace__", "missing"), ("Pydt", "to_tomorrow", "missing"),
+])
+def test_raises_gate_checks_active_properties_and_methods(tmp_path, owner_name, method, change):
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    package = tmp_path / "rstimes"
+    shutil.copytree(PACKAGE, package)
+    module = owner_name.lower()
+    path = package / f"{module}.pyi"
+    text = path.read_text(encoding="utf-8")
+    owner = next(node for node in ast.parse(text).body if isinstance(node, ast.ClassDef) and node.name == owner_name)
     node = next(item for item in owner.body if isinstance(item, ast.FunctionDef) and item.name == method)
     doc = ast.get_docstring(node, clean=False)
     start = doc.index("        Raises\n")
@@ -1094,8 +1117,8 @@ def test_raises_gate_checks_active_properties_and_methods(tmp_path, method, chan
     }[change]
     assert changed != section
     path.write_text(text.replace(doc, doc.replace(section, changed), 1), encoding="utf-8")
-    result = audit(package, ("pddt",))
-    assert any(name == f"Pddt.{method}" and "Raises" in issue for _, name, issue in result["missing"])
+    result = audit(package, (module,))
+    assert any(name == f"{owner_name}.{method}" and "Raises" in issue for _, name, issue in result["missing"])
 
 
 @pytest.mark.parametrize("reported", [0, 2])

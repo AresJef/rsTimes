@@ -37,12 +37,35 @@ def test_boolean_numeric_input_is_an_owned_type_error(entry, call):
 ])
 def test_invalid_text_preview_stops_at_96_code_points(call, error):
     prefix = "界" * 96
-    text = prefix + "不可见" * 10000
+    text = prefix + "锚" + "不可见" * 10000
     with pytest.raises(error) as caught:
         call(text)
     message = str(caught.value)
-    assert prefix in message and "不可见" not in message
+    assert prefix in message and "锚" not in message
     assert str(len(text)) in message and len(message) < 512
+
+
+def test_delta_restores_metadata_only_for_matching_v2_fields():
+    class TaggedDelta(Delta):
+        __slots__ = ("tag",)
+
+    value = TaggedDelta(nanoseconds=1)
+    original_hash = hash(value)
+    marker, version, fields, _ = value.__getstate__()
+    assert (marker, version) == ("rstimes.delta", 2)
+    value.__setstate__((None, {"tag": "pair"}))
+    assert value.tag == "pair"
+    value.__setstate__((marker, 2, fields, (None, {"tag": "snapshot"})))
+    assert value.tag == "snapshot"
+
+    other_fields = Delta(nanoseconds=2).__getstate__()[2]
+    assert other_fields != fields
+    for invalid in (("unknown", 2, fields), (marker, 20, fields), (marker, 2, other_fields)):
+        with pytest.raises(ValueError):
+            value.__setstate__((*invalid, (None, {"tag": "invalid"})))
+        assert value.tag == "snapshot"
+        assert value.nanoseconds == 1 and value.__getstate__()[2] == fields
+        assert hash(value) == original_hash
 
 
 def test_callback_rethrow_preserves_previous_library_error():

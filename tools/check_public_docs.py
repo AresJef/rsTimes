@@ -377,9 +377,15 @@ def _raises_types(doc: str) -> set[str]:
 def _check_raises(path: Path, module: str, tree: ast.Module,
                   missing: list[tuple[str, str, str]]) -> None:
     """Check explicit Python failures and input contracts, including native methods."""
+    try:
+        _raises_types(ast.get_docstring(tree) or "")
+    except ValueError as error:
+        missing.append((path.name, "__doc__", str(error)))
+
     implementation = path.with_suffix(".py")
     active = set()
-    date_exports = set()
+    date_exports = {"Pddt.date", "Pddt.datetime"}
+    active.update(date_exports)
     if implementation.is_file():
         source = ast.parse(implementation.read_text(encoding="utf-8"))
         for name, node in public_definitions(source, module):
@@ -411,7 +417,17 @@ def _check_raises(path: Path, module: str, tree: ast.Module,
             continue
         owner, _, method = name.rpartition(".")
         parameters = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
-        inputs = any(arg.arg not in {"self", "cls"} for arg in parameters)
+        inputs = (node.args.vararg is not None or node.args.kwarg is not None
+                  or any(arg.arg not in {"self", "cls"} for arg in parameters))
+        # The scalar calendar ends on Friday, 9999-12-31. Only the weekend
+        # projections can leave its range within the same ISO week.
+        if (method.startswith(("to_next_", "to_prev_"))
+                or method in {"to_yesterday", "to_tomorrow", "to_saturday", "to_sunday"}
+                or owner != "Pydt" and method in {
+                    "to_monday", "to_tuesday", "to_wednesday", "to_thursday", "to_friday", "normalize",
+                }
+                or owner == "Delta" and method in {"__abs__", "__neg__"}):
+            active.add(name)
         # Namespace wrappers and post-__new__ initializers only bind their receiver.
         constructor = method == "__init__" and not owner.startswith("_") and f"{owner}.__new__" not in names
         validates_inputs = method in {

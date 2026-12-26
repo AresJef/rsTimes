@@ -1321,14 +1321,5 @@ def test_handrolled_build_rs_no_python_subprocess():
     assert not violations, "build.rs launches external Python or a Unicode generator: " + "; ".join(violations)
 
 
-def test_delta_state_envelope_and_inline_errors():
+def test_inline_errors_are_not_shadowed_by_a_stub():
     assert not (ROOT / "src/rstimes/errors.pyi").exists()
-    tokens = _rust_tokens(ROOT / "rust/state.rs")
-    start = tokens.index("restore")
-    opening = tokens.index("{", start)
-    body = "".join(tokens[opening:_rust_groups(tokens)[opening]])
-    # The two-item metadata protocol coexists with the immutable four-item v2 envelope.
-    assert ".len()==2" in body and ".len()!=4" in body
-    assert '"rstimes.delta"' in body and re.search(r"get_item\(1\).*?!=2", body)
-    assert {int(index) for index in re.findall(r"get_item\((\d+)\)", body)} == {0, 1, 2, 3}
-    assert "decode_fields" in body and "native_value()" in body and "apply_metadata" in body
