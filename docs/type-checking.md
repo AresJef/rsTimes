@@ -10,7 +10,13 @@ and [Polars namespaces API](https://aresjef.github.io/rsTimes/1.2.0/api/namespac
 
 ## Scalar compatibility and conceptual types in documentation
 
-Where docstrings and user guides write conceptual scalar types (`int`, `int | float`, `bool`, `str`), rsTimes-owned scalar parameters in the runtime and shipped `.pyi` stubs generally also accept compatible NumPy scalars (`numpy.integer`, `numpy.floating`, `numpy.bool_`), Python index-protocol integers (`SupportsIndex`), and real `str` subclasses (reading native stored string content directly). Numeric parameters always reject `bool` and `numpy.bool_`. Exact acceptance is governed per parameter by the shipped `.pyi` stubs and inline annotations (for example, the NumPy protocol method `Pldt.__array__(copy=...)` accepts only `bool | None`, not `numpy.bool_`).
+Guides use conceptual types such as `int`, `float`, `bool` and `str`. The
+[parameter standard](decisions/param-type-standard-20261226.md) assigns each
+owned parameter a role. Integers accept `SupportsIndex` and exclude booleans
+at runtime. Fractional inputs also accept `float` and NumPy float16, float32
+and float64. Switches accept `bool` and `numpy.bool_`. The `Pydt` fold field
+also accepts integer 0 or 1. Host protocols retain their own contracts, including
+`bool | None` for `Pldt.__array__(copy=...)`.
 
 Install `requirements-typing.txt` in an isolated Python environment, install the
 actual rsTimes wheel to be checked, and use the pinned checker. Orca worktrees
@@ -45,7 +51,21 @@ owner summaries, the full projected stub, version links and doctests. The
 wheel ships the expanded stub and one-line runtime help. Templates stay in
 the development tree.
 
-The installed check runs all 18 Pyright fixtures with 79 exact rejection locations.
+For each owned slot, use the declaring class, method family, parameter and
+eager or Expr projection to find its expected role. In `tools/check_typing.py`,
+expand aliases and unions recursively and compare both ways. Match the seven
+closed vocabularies against the ten tuples exported by the installed `_native`.
+Reject unbound slots, broad `str` alternatives, swapped scalar and column
+`diff` units, collection aliases on range endpoints, `SupportsFloat`, and
+general `tzinfo` on `Pldt` targets. Keep optional pandas types under
+`TYPE_CHECKING`. Locate negative examples by AST and inline expectations.
+
+Follow [exception standard Q8](decisions/exception-standard-20261226.md)
+for `Raises`. The public documentation check covers exception names and
+obsolete claims without a file allowlist. Include fallible properties such as
+`Pddt.date` and retain both creation errors and `ComputeError` in Expr output.
+
+The installed check compares Pyright diagnostics with the marked locations.
 `verifytypes --ignoreexternal` must resolve the package inside the selected
 Python environment and report zero unknown and ambiguous exported types.
 Source-directory resolution is disabled for these checks.
