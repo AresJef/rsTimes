@@ -63,6 +63,7 @@ fn _pddt_frequency(kind: &str, n: i64, props: &Bound<'_, PyDict>) -> PyResult<Pl
         if bytes.len() % 8 != 0 {
             return Err(crate::error_context::runtime("invalid holiday snapshot"));
         }
+        holidays = super::common::vector(bytes.len() / 8)?;
         for bytes in bytes.as_chunks::<8>().0.iter() {
             let raw: [u8; 8] = *bytes;
             let value = i64::from_ne_bytes(raw);
@@ -396,6 +397,7 @@ fn prepare_endpoints<'py>(
     };
     let mut reader = super::prepare::Reader::new(options, Unit::Second);
     let mut rows = Rows::new(Unit::Second);
+    rows.reserve(2)?;
     for (value, name) in [(start, "start"), (end, "end")] {
         if let Some(value) = value {
             let parsed = reader
@@ -414,7 +416,7 @@ fn prepare_endpoints<'py>(
                 })?;
             rows.push(py, parsed.0, parsed.1)?;
         } else {
-            rows.missing();
+            rows.missing()?;
         }
     }
     let selected = if let Some(target) = target {
@@ -670,7 +672,7 @@ fn _pddt_range_external<'py>(
         let raw: [u8; 8] = *bytes;
         let value = i64::from_ne_bytes(raw);
         if value == i64::MIN {
-            rows.missing();
+            rows.missing()?;
             continue;
         }
         let ns = i128::from(value) * source.nanos();

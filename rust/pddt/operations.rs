@@ -139,7 +139,7 @@ fn _pddt_transform_index<'py>(
     let length = index.len()?;
     let roles = date_transform::roles(kind)
         .ok_or_else(|| crate::error_context::runtime("unknown calendar transform"))?;
-    let mut components = Vec::with_capacity(roles.len());
+    let mut components = super::common::vector(roles.len())?;
     // As with zip(values, roles, strict=True), adapt the common prefix first.
     // A field error precedes a length mismatch, which precedes the snapshot.
     for (field, value) in values.iter().take(roles.len()).enumerate() {
@@ -279,7 +279,7 @@ fn _pddt_transform_index<'py>(
         let tick = i64::from_ne_bytes(raw);
         if tick == i64::MIN {
             if strict {
-                rows.missing();
+                rows.missing()?;
             } else {
                 values.push(None);
             }

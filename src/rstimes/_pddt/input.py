@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import numpy as np
 from typing import Literal, cast, overload, TYPE_CHECKING
 from .._core.localization import resolve_timezone as _timezone
 from .._core.optional import loaded_polars
 from .._core.polars_interop import null_bytes as _polars_null_bytes, plain_series as _plain_series
-from .._core.types import is_known_collection, known_length, validate_unit
+from .._core.types import is_known_collection, known_length, validate_ambiguous_mask, validate_unit
 from .._native import (
+    _NONEXISTENT_STRATEGIES,
     _pddt_calendar_inputs,
     _pddt_check_native_dates,
     _pddt_check_policies,
@@ -53,13 +56,13 @@ def _outer(data, parameter="data"):
     kind = type(data)
     if kind is list or kind is tuple:
         return data, None, None, None, None
-    if issubclass(kind, (str, bytes, bytearray)) or data is None:
+    if issubclass(kind, (str, bytes, bytearray, memoryview)) or data is None:
         raise _own_error(TypeError("must be a one-dimensional collection; use [value] for one date"), parameter, data)
     if issubclass(kind, (pd.DataFrame, pd.MultiIndex)):
         raise _own_error(TypeError("must contain one-dimensional date values, not table or tuple records"), parameter, data)
     source_name = None
     source_zone = None
-    hint = None
+    storage_kind = None
     values = data
     if issubclass(kind, (pd.Series, pd.Index)):
         try:
@@ -73,9 +76,13 @@ def _outer(data, parameter="data"):
             source_name = values.name
             dtype = values.dtype
             kind = dtype.base_type()
+            if dtype.is_integer():
+                storage_kind = "i"
+            elif dtype.is_float():
+                storage_kind = "f"
         except Exception as error:
             raise _external_error(error)
-        if kind in (pl.Time, pl.List, pl.Array, pl.Struct):
+        if kind in (pl.Time, pl.List, pl.Array, pl.Struct, pl.Decimal):
             raise _own_error(TypeError("this Polars dtype is not date data"), parameter, data)
         if kind in (pl.Date, pl.Datetime):
             try:
@@ -88,9 +95,7 @@ def _outer(data, parameter="data"):
             except Exception as error:
                 raise _external_error(error)
             source_zone = _timezone(zone) if zone is not None else None
-            return ticks, source_zone, source_name, None, validity
-        if dtype.is_numeric():
-            hint = "ns"
+            return ticks, source_zone, source_name, "M", validity
     elif pl is not None and issubclass(type(values), (pl.DataFrame, pl.LazyFrame)):
         raise _own_error(TypeError("must be a one-dimensional collection, not a Polars table"), parameter, data)
     if issubclass(type(values), pd.arrays.DatetimeArray):
@@ -100,19 +105,23 @@ def _outer(data, parameter="data"):
         except Exception as error:
             raise _external_error(error)
         source_zone = _timezone(zone) if zone is not None else None
+        storage_kind = "M"
     elif issubclass(type(values), (np.ndarray, pd.api.extensions.ExtensionArray)):
         if issubclass(type(values), np.ndarray):
             values = np.asarray(values)
         try:
             ndim = values.ndim
-            kind = getattr(values.dtype, "kind", None)
+            dtype = values.dtype
+            kind = getattr(dtype, "kind", None)
+            physical = dtype.type if kind == "f" else None
         except Exception as error:
             raise _external_error(error)
         if ndim != 1:
             raise _own_error(ValueError("must be one-dimensional"), parameter, data)
-        if kind in ("i", "u", "f"):
-            hint = "ns"
-    return values, source_zone, source_name, hint, None
+        if kind == "f" and not any(physical is allowed for allowed in (float, np.float16, np.float32, np.float64)):
+            raise _own_error(TypeError("date inputs support float16, float32 and float64, not extended floats"), parameter, data)
+        storage_kind = kind
+    return values, source_zone, source_name, storage_kind, None
 
 # The frozen scalar policy has no mask or per-call localization state.
 _DEFAULT_POLICY = _pddt_policies("raise", "raise")
@@ -145,14 +154,27 @@ def _policies(ambiguous, nonexistent):
         return _pddt_policies(ambiguous, nonexistent)
     if kind is bool:
         return _pddt_policies(ambiguous, nonexistent)
-    pl = loaded_polars()
-    if issubclass(kind, (pd.DataFrame, pd.MultiIndex)):
-        raise _own_error(TypeError("must be a boolean scalar, policy string or one-dimensional boolean collection"), "ambiguous", ambiguous)
-    if issubclass(kind, (np.ndarray, pd.api.extensions.ExtensionArray)) and ambiguous.ndim != 1:
-        raise _own_error(ValueError("must be a one-dimensional boolean collection"), "ambiguous", ambiguous)
-    if pl is not None and issubclass(kind, (pl.DataFrame, pl.LazyFrame)):
-        raise _own_error(TypeError("must be one-dimensional, not a Polars table"), "ambiguous", ambiguous)
+    if not issubclass(kind, (str, np.bool_)):
+        # Decode invalid static policies before touching user mask metadata.
+        if not issubclass(type(nonexistent), timedelta):
+            nonexistent = _option(nonexistent, "nonexistent", _NONEXISTENT_STRATEGIES)
+        validate_ambiguous_mask(ambiguous)
     return _pddt_policies(ambiguous, nonexistent)
+
+
+def _option(value, parameter, choices):
+    """Compare stored text without copying a potentially large str subclass."""
+    if not issubclass(type(value), str):
+        raise _own_error(TypeError("must be a string"), parameter, value)
+    if type(value) is str and value in choices:
+        return value
+    for choice in choices:
+        if str.__eq__(value, choice):
+            return choice
+    labels = choices if parameter == "unit" else tuple(map(repr, choices))
+    message = f"{parameter} must be {', '.join(labels[:-1])} or {labels[-1]}"
+    raise _own_error(ValueError(message), parameter, value)
+
 
 def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
              isoformat, strict, cfg, policy, entry):
@@ -164,15 +186,12 @@ def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
     if kind is np.ndarray and data.dtype.kind == "M" and data.ndim == 1:
         # An exact one-dimensional datetime ndarray already has the shape
         # and owner that _outer would return from np.asarray.
-        values, source_zone, name, hint, validity = data, None, None, None, None
+        values, source_zone, name, kind, validity = data, None, None, "M", None
     else:
-        values, source_zone, name, hint, validity = _outer(data)
+        values, source_zone, name, kind, validity = _outer(data)
     if issubclass(type(values), (np.ndarray, pd.api.extensions.ExtensionArray)):
-        kind = getattr(values.dtype, "kind", None)
         if kind not in ("i", "u", "f", "M", "O", "U"):
             raise _own_error(TypeError("this column dtype is not supported date data"), "data", data)
-        if kind == "f" and values.dtype.type not in (float, np.float16, np.float32, np.float64):
-            raise _own_error(TypeError("date ticks support float16, float32 and float64, not extended floats"), "data", data)
     if issubclass(type(values), np.ndarray) and values.dtype.kind == "M":
         if values.ndim != 1:
             raise _own_error(ValueError("data must be one-dimensional"), "data", data)
@@ -199,13 +218,14 @@ def _prepare(data, unit, target, copy, default, yearfirst, dayfirst,
                 native = _pddt_strings(values, policy, unit, default,
                     yearfirst, dayfirst, isoformat, strict, cfg, target, entry)
         if native is None:
+            hint = "ns" if kind in ("i", "u", "f") else None
             packed, selected, zone = _pddt_prepare(values, policy, unit, hint, default,
                 yearfirst, dayfirst, isoformat, strict, cfg, target, entry)
         else:
             packed, selected, zone = native
     return _date_ticks(packed, selected), zone, name
 
-def _numeric_source(value, parameter="data", integer=False) -> tuple[object, bool, object, _NumericLayout | None]:
+def _numeric_source(value, parameter="data") -> tuple[object, bool, object, _NumericLayout | None]:
     if type(value) is list or type(value) is tuple:
         return value, True, None, None
     if (type(value) is np.ndarray and value.ndim == 1 and value.dtype.type in (np.int64, np.uint64, np.float64)
@@ -214,20 +234,19 @@ def _numeric_source(value, parameter="data", integer=False) -> tuple[object, boo
     known = is_known_collection(value)
     if not known:
         return value, False, None, None
-    return _numeric_values(_outer(value, parameter), value, parameter, integer)
+    return _numeric_values(_outer(value, parameter), value, parameter)
 
-def _numeric_values(prepared, value, parameter="data", integer=False) -> tuple[object, bool, object, _NumericLayout | None]:
+def _numeric_values(prepared, value, parameter="data") -> tuple[object, bool, object, _NumericLayout | None]:
     """Consume an existing outer snapshot without rerunning source adaptation."""
     pl = loaded_polars()
-    values, _, name, _, validity = prepared
-    kind = getattr(getattr(values, "dtype", None), "kind", None)
+    values, _, name, kind, validity = prepared
     if validity is not None and kind == "M":
         raise _own_error(TypeError("native date columns do not supply numeric fields or epoch seconds"), parameter, value)
     mask = None
     if kind in ("b", "c", "m", "S", "V"):
         raise _own_error(TypeError("this dtype is not numeric date input"), parameter, value)
     try:
-        if pl is not None and issubclass(type(values), pl.Series) and values.dtype.is_numeric():
+        if pl is not None and issubclass(type(values), pl.Series) and kind in ("i", "f"):
             mask = _pack_validity(values.is_null().to_numpy())
             values = values.fill_null(0).to_numpy()
             kind = values.dtype.kind
@@ -236,8 +255,6 @@ def _numeric_values(prepared, value, parameter="data", integer=False) -> tuple[o
             dtype = {"i":"int64", "u":"uint64", "f":"float64"}[kind]
             values = values.to_numpy(dtype=dtype, na_value=0)
         if issubclass(type(values), np.ndarray) and kind in ("i", "u", "f"):
-            if integer and kind == "f" and values.dtype.type not in (float, np.float16, np.float32, np.float64):
-                raise _own_error(TypeError("integer fields do not accept extended floating types, including their NaN values"), parameter, value)
             dtype = {"i":"int64", "u":"uint64", "f":"float64"}[kind]
             values = np.asarray(values, dtype=dtype)
             return values, True, name, (_snapshot_ticks(values), kind, mask)
@@ -253,8 +270,8 @@ def _calendar_field(value, entry, parameter):
 
 def _calendar_factory(cls, components, kind, size, tz, unit, name, ambiguous, nonexistent, entry):
     selected = _unit(unit, optional=True)
-    count = None if size is None else known_length(size, entry)
     policy = _policies(ambiguous, nonexistent)
+    count = None if size is None else known_length(size, entry)
     target = None if tz is None else _timezone(tz, "tz")
     packed, selected, zone, source_name = _pddt_calendar_inputs(
         components, _calendar_field, policy, kind, count, selected, target, entry
@@ -266,7 +283,7 @@ def _calendar_factory(cls, components, kind, size, tz, unit, name, ambiguous, no
 def _integer_component(value, entry, parameter):
     if type(value) is int:
         return _pddt_integers(value, False, entry, parameter), None
-    source, column, name, native = _numeric_source(value, parameter, True)
+    source, column, name, native = _numeric_source(value, parameter)
     if native is None:
         return _pddt_integers(source, column, entry, parameter), name
     data, kind, mask = native
@@ -284,14 +301,13 @@ def _combine_part(value, clock):
     known = is_known_collection(value)
     if not known:
         return _pddt_parts(value, _timezone, clock, False, entry), None
-    values, zone, name, _, validity = _outer(value, "time" if clock else "date")
+    values, zone, name, kind, validity = _outer(value, "time" if clock else "date")
     if issubclass(type(values), np.ndarray) and values.dtype.kind == "M":
         source, multiplier = np.datetime_data(values.dtype)
         if not values.dtype.isnative:
             values = values.astype(values.dtype.newbyteorder("="))
         return _pddt_parts(None, _timezone, clock, True, entry,
             _snapshot_ticks(values), source, multiplier, zone, False, validity), name
-    kind = getattr(getattr(values, "dtype", None), "kind", None)
     if kind in ("b", "c", "m", "S", "V"):
         raise _own_error(TypeError("this dtype does not supply date or clock fields"), "time" if clock else "date", value)
     return _pddt_parts(values, _timezone, clock, True, entry), name
@@ -299,7 +315,7 @@ def _combine_part(value, clock):
 def _component(value, length, entry, kind, field, parameter):
     if value is None or type(value) is int:
         return _pddt_component(value, False, length, entry, kind, field)
-    data, column, _, native = _numeric_source(value, parameter, True)
+    data, column, _, native = _numeric_source(value, parameter)
     dtype = getattr(data, "dtype", None)
     if column and getattr(dtype, "kind", None) in ("M", "m", "b", "c", "f", "S", "V"):
         raise _own_error(TypeError("requires integer fields or explicitly supported stored names, not this dtype"), parameter, value)

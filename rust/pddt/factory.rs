@@ -3,7 +3,7 @@ use super::common::{Rows, broadcast_tick, finish};
 use crate::clock::system_nanos;
 use crate::epoch::{Unit, Zone};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyTzInfo};
+use pyo3::types::PyBytes;
 use std::time::SystemTime;
 #[cfg(test)]
 use std::time::UNIX_EPOCH;
@@ -126,7 +126,7 @@ impl<'a, 'py> NumericRows<'a, 'py> {
     }
     fn push(&mut self, py: Python<'py>, value: Option<i128>) -> PyResult<()> {
         let Some(mut nanos) = value else {
-            self.rows.missing();
+            self.rows.missing()?;
             return Ok(());
         };
         if matches!(self.kind, Numeric::LocalTimestamp) {
@@ -188,7 +188,10 @@ fn _pddt_numbers<'py>(
     let kind = Numeric::parse(kind)?;
     let requested = unit.map(crate::epoch::parse_unit).transpose()?;
     let mut output = NumericRows::new(kind, local);
-    if !column && numeric_scalar(data)? {
+    if !column
+        && numeric_scalar(data)
+            .map_err(|error| crate::error_context::argument(py, error, entry, parameter, data))?
+    {
         let count = size.ok_or_else(|| {
             crate::error_context::value_error(
                 "a scalar factory input requires size; use [value] for one date",
@@ -196,14 +199,8 @@ fn _pddt_numbers<'py>(
         })?;
         let value = read_number(data, kind)
             .map_err(|e| crate::error_context::argument(py, e, entry, parameter, data))?;
-        // Normalizing one real value suffices in the absence of per-row policy
-        // and regional rules. The UTC identity check does not call user code.
-        let repeat = count > 1
-            && policy.is_scalar()
-            && match target {
-                None => !matches!(kind, Numeric::LocalTimestamp),
-                Some(zone) => kind.instant() && zone.as_ptr() == PyTzInfo::utc(py)?.as_ptr(),
-            };
+        let repeat =
+            count > 1 && policy.is_scalar() && target.is_none_or(super::common::standard_zone);
         if repeat {
             Rows::check_capacity(count)?;
             output.rows.reserve(1)?;
@@ -221,10 +218,28 @@ fn _pddt_numbers<'py>(
             output.rows.sources.resize(count, source);
         }
     } else {
+        // An unsupported scalar (for example an extended NumPy float) is
+        // not a collection just because it lacks an accepted numeric slot.
+        if !column && !crate::temporal_operand::has_row_protocol(data) {
+            return Err(crate::error_context::argument(
+                py,
+                crate::error_context::type_error(
+                    "expected a supported numeric scalar or collection",
+                ),
+                entry,
+                parameter,
+                data,
+            ));
+        }
         if size.is_some() {
             return Err(crate::error_context::value_error(
                 "size must be omitted for a collection input",
             ));
+        }
+        if data.is_exact_instance_of::<pyo3::types::PyList>()
+            || data.is_exact_instance_of::<pyo3::types::PyTuple>()
+        {
+            output.rows.reserve(data.len()?)?;
         }
         let iter = data.try_iter().map_err(crate::error_context::external)?;
         for (i, value) in iter.enumerate() {

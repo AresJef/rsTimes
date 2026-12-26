@@ -97,6 +97,7 @@ pub(crate) fn format_fixed<'py>(
             let tick = i64::from_ne_bytes(*raw);
             if tick == i64::MIN {
                 last_day = None;
+                runs.try_reserve(1).map_err(|_| None)?;
                 runs.push(Run {
                     end: None,
                     count: 1,
@@ -115,7 +116,8 @@ pub(crate) fn format_fixed<'py>(
                 last_day = Some(day);
             }
             plan.render_append(wall, digits, offset, name.as_deref(), &mut text)
-                .map_err(|e| (row, e))?;
+                .map_err(|e| Some((row, e)))?;
+            runs.try_reserve(1).map_err(|_| None)?;
             runs.push(Run {
                 end: Some(text.len()),
                 count: 1,
@@ -123,7 +125,10 @@ pub(crate) fn format_fixed<'py>(
         }
         Ok((text, runs))
     })
-    .map_err(|(row, error)| {
+    .map_err(|failure| {
+        let Some((row, error)) = failure else {
+            return pyo3::exceptions::PyMemoryError::new_err("cannot grow formatted date runs");
+        };
         crate::error_context::location(
             py,
             crate::error_context::calendar_query_error(error),

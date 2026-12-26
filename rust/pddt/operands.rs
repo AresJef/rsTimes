@@ -166,7 +166,7 @@ fn _pddt_operand<'py>(
                 date_domain,
             })));
         }
-        let mut values = Vec::with_capacity(length);
+        let mut values = super::common::vector(length)?;
         for (i, bytes) in bytes.as_chunks::<8>().0.iter().enumerate() {
             let raw: [u8; 8] = *bytes;
             let ticks = i64::from_ne_bytes(raw);
@@ -257,7 +257,7 @@ fn _pddt_operand<'py>(
         }
     }
     let iterator = data.try_iter().map_err(crate::error_context::external)?;
-    let mut values = Vec::with_capacity(length);
+    let mut values = super::common::input_vector(data, length)?;
     let mut selected = op::OPERAND_UNKNOWN;
     let mut callbacks = Vec::new();
     let bases = (
@@ -279,6 +279,7 @@ fn _pddt_operand<'py>(
         let kind = parsed.kind();
         let callback = column_callback(&value, &parsed, subtract, reflected, &bases)?;
         if let Some(name) = callback {
+            super::common::reserve_next(&mut callbacks)?;
             callbacks.push((i, value.clone().unbind(), name));
         }
         if kind != op::OPERAND_UNKNOWN {
@@ -289,6 +290,7 @@ fn _pddt_operand<'py>(
             }
             selected = kind;
         }
+        super::common::reserve_next(&mut values)?;
         values.push(parsed);
     }
     if values.len() != length {
@@ -638,7 +640,7 @@ fn binary<'py, const DYNAMIC: bool>(
             return Ok((packed, selected.name(), true, changed));
         }
     }
-    let mut out = Vec::with_capacity(count);
+    let mut out = super::common::vector(count)?;
     let mut changed = selected != unit;
     let mut callbacks = operand.callbacks.iter().peekable();
     for (i, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
