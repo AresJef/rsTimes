@@ -9,13 +9,22 @@ from .delta import Delta as Delta
 from .parser import Configs as Configs, parse as parse, parse_str as parse_str, parse_to_epoch as parse_to_epoch
 from .parser import parse_to_integer as parse_to_integer, parse_to_float as parse_to_float
 
+_STORAGE_UNITS: tuple[str, ...]
+_POLARS_STORAGE_UNITS: tuple[str, ...]
 _DIFF_UNITS: tuple[str, ...]
+_PYDT_DIFF_UNITS: tuple[str, ...]
 _DIFF_INCLUSIVE: tuple[str, ...]
+_DATE_RANGE_INCLUSIVE: tuple[str, ...]
+_ISO_TIMESPECS: tuple[str, ...]
+_PYDT_ROUND_FREQS: tuple[str, ...]
+_AMBIGUOUS_STRATEGIES: tuple[str, ...]
+_NONEXISTENT_STRATEGIES: tuple[str, ...]
 _DateT = TypeVar("_DateT", bound=datetime)
 _SeriesT = TypeVar("_SeriesT", bound=pl.Series)
 _Unit: TypeAlias = Literal["s", "ms", "us", "ns"]
 _PolarsUnit: TypeAlias = Literal["ms", "us", "ns"]
 
+def _zoneinfo_is_named(zone: object) -> bool: ...
 def _free_threaded_build() -> bool: ...
 
 
