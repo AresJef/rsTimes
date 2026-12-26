@@ -101,28 +101,11 @@ pub(super) fn _pydt_from_seconds<'py>(
     tz: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = class.py();
-    let fields = (|| -> PyResult<_> {
-        let micros = match scalar_number(value).map_err(crate::error_context::param_error)? {
-            MixedNumber::Int(seconds) => {
-                let seconds = i64::try_from(seconds).map_err(|_| {
-                    crate::error_context::overflow("seconds exceed the supported microsecond range")
-                })?;
-                // The parser's integer projection requires an exact PyLong.
-                // Never give it the original subclass or call its protocol again.
-                let normalized;
-                let integer = if value.is_exact_instance_of::<PyInt>() {
-                    value
-                } else {
-                    normalized = PyInt::new(py, seconds);
-                    normalized.as_any()
-                };
-                crate::parser::objects::numeric_microseconds(integer)?
-            }
-            MixedNumber::Float(seconds) => crate::parser::objects::seconds_to_us(seconds)?,
-        };
-        from_us(micros)
-    })()
-    .map_err(|error| crate::parser::entry_error(py, "Pydt.fromseconds", "seconds", value, error))?;
+    let fields = crate::parser::objects::numeric_microseconds(value)
+        .and_then(from_us)
+        .map_err(|error| {
+            crate::parser::entry_error(py, "Pydt.fromseconds", "seconds", value, error)
+        })?;
     factory_result(class, fields, tz)
 }
 

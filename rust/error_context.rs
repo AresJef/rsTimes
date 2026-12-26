@@ -460,7 +460,6 @@ pub(crate) fn param_error(reject: crate::numeric::ParamReject) -> PyErr {
         FloatDisallowed => type_error("unsupported floating-point input"),
         TextOrBufferDisallowed => type_error("text and byte buffers are not numeric inputs"),
         UnsupportedType => type_error("an integer is required for index conversion"),
-        NotANumber => value_error("NaN is not accepted"),
         Overflow => overflow("integer exceeds the supported range"),
         InvalidClosedOption => value_error("expected one of the permitted values"),
         Callback(error) => error,

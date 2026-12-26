@@ -38,11 +38,7 @@ impl<'a, 'py> Reader<'a, 'py> {
         if let Some((_, id)) = self.resolved.get(&identity) {
             return Ok(*id);
         }
-        let zone = self
-            .resolver
-            .call1((&raw,))
-            .map_err(crate::error_context::external)?
-            .unbind();
+        let zone = self.resolver.call1((&raw,))?.unbind();
         let id = self.zones.len();
         self.zones.push(Zone::Object(zone));
         self.resolved.insert(identity, (raw.unbind(), id));

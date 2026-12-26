@@ -118,7 +118,7 @@ fn _resolve_optional_timezone<'py>(
             "pytz input must have a nonempty ZoneInfo name",
         ));
     }
-    named.call1((name,)).map_err(crate::error_context::external)
+    named.call1((name,))
 }
 
 /// Recognize actual loaded pytz types without forcing that optional import.

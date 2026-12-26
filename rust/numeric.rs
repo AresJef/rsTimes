@@ -40,8 +40,6 @@ pub(crate) enum ParamReject {
     FloatDisallowed,
     TextOrBufferDisallowed,
     UnsupportedType,
-    #[expect(dead_code, reason = "wired in W1-INT/W2")]
-    NotANumber,
     Overflow,
     InvalidClosedOption,
     Callback(PyErr),
