@@ -2,6 +2,8 @@
 # Ordinary date kernels reuse only the Arrow name helpers. They do not
 # inspect business dictionaries, slots, reduction hooks or namespace caches.
 
+from __future__ import annotations
+
 from copy import copy, deepcopy
 from typing import TYPE_CHECKING
 
