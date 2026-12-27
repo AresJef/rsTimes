@@ -1,6 +1,7 @@
 """Exercise the installed scalar descriptors, their frames and Python hooks."""
 
 import ast
+import copy
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 import ctypes
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -879,3 +880,83 @@ def test_scalar_error_entry_and_parameter_positions():
                             (value.round, "freq")):
         with pytest.raises(ValueError, match=parameter + "="):
             call("bad")
+
+
+class InheritedReplace(Pydt):
+    pass
+
+
+def _direct_replace(value, **changes):
+    return value.__replace__(**changes)
+
+
+@pytest.mark.parametrize("replace", [copy.replace, _direct_replace])
+@pytest.mark.parametrize("mode", ["override", "instance", "descriptor", "lookup", "attribute"])
+def test_replace_preserves_external_error_and_dispatches_once(replace, mode):
+    with pytest.raises(ValueError) as previous:
+        Pydt(2024, 1, 1).replace(fold=2)
+    error = previous.value
+    args = error.args
+    cause = error.__cause__ = LookupError("original cause")
+    error.add_note("original note")
+    notes = error.__notes__.copy()
+    events = []
+
+    def callback(**changes):
+        events.append(("call", changes))
+        raise error
+
+    class Business(Pydt):
+        def replace(self, **changes):
+            return callback(**changes)
+
+    class Descriptor:
+        def __get__(self, instance, owner):
+            events.append("get")
+            if mode == "lookup":
+                raise error
+            return callback
+
+    class Custom(Pydt):
+        replace = Descriptor()
+
+    class Lookup(Pydt):
+        def __getattribute__(self, name):
+            if name == "replace":
+                events.append("get")
+                raise error
+            return super().__getattribute__(name)
+
+    if mode == "attribute":
+        value = Lookup(2024)
+    elif mode == "override":
+        value = Business(2024)
+    elif mode == "instance":
+        value = InheritedReplace(2024)
+        value.__dict__["replace"] = callback
+    else:
+        value = Custom(2024)
+
+    with pytest.raises(ValueError) as caught:
+        replace(value, day=2)
+    assert caught.value is error and error.args == args and error.__cause__ is cause
+    assert error.__notes__[:-1] == notes and "Pydt.__replace__" in error.__notes__[-1]
+    expected = ["get"] if mode in ("descriptor", "lookup", "attribute") else []
+    if mode not in ("lookup", "attribute"):
+        expected.append(("call", {"day": 2}))
+    assert events == expected
+
+
+@pytest.mark.parametrize("replace", [copy.replace, _direct_replace])
+@pytest.mark.parametrize("cls", [Pydt, InheritedReplace])
+def test_replace_inherited_validation_and_result(replace, cls):
+    value = cls(2024, 1, 1)
+    for changes, error in (({"fold": 2}, ValueError), ({"tzinfo": object()}, TypeError)):
+        with pytest.raises(error) as caught:
+            replace(value, **changes)
+        message = str(caught.value)
+        assert message.startswith("Pydt.__replace__()")
+        assert message.count("Pydt.__replace__()") == 1 and "Pydt.replace()" not in message
+    result = replace(value, day=2, tzinfo=UTC)
+    assert type(result) is cls and result == datetime(2024, 1, 2, tzinfo=UTC)
+    assert result.tzinfo is UTC and value == datetime(2024, 1, 1)

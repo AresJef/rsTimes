@@ -333,8 +333,11 @@ def _assert_bounded_errors(text, scalar, pandas, polars, expr, detail):
             assert hidden not in message and hidden not in str(getattr(caught.value, "__notes__", []))
         if "\0" in text:
             assert r"\0" in message or r"\x00" in message
-        preview = message.split(f"... (length {len(text)})", 1)[0].split("2024-02-29", 1)
-        assert len(preview) == 2 and len(preview[1]) <= 120 - len("2024-02-29")
+        start = message.index("2024-02-29") - 1
+        assert message[start] in ("'", '"')
+        marker = f"... (length {len(text)})"
+        end = message.index(marker, start) + len(marker)
+        assert end - start <= 120
 
 
 @pytest.mark.parametrize("char, consumed", [
@@ -367,3 +370,48 @@ def test_region_details_respect_absolute_preview_position(first, key):
         lambda: Pldt.parse(pl.Series([text]), cfg=cfg, strict=True),
         pl.col("event").pldt.parse(unit="us", cfg=cfg, strict=True), detail,
     )
+
+
+@pytest.mark.parametrize("start", [11, 85, 86, 90, 96, 101])
+@pytest.mark.parametrize("padding, delimiter", [(" ", " "), ("\u2003", " "), ("\u2003", "[")])
+def test_unavailable_zone_detail_stays_inside_original_preview(start, padding, delimiter):
+    from unittest.mock import patch
+    import zoneinfo
+    from rstimes import parse, parse_str, parse_to_epoch
+
+    key = "Area/ABCDEZ"
+    alternate = {86: "Area/ABCDEQ", 90: "Area/AFFFFQ"}.get(start, "Mock/FFFFFQ")
+    prefix = "2024-01-01".ljust(start - 1, padding) + delimiter
+    suffix = "]" if delimiter == "[" else ""
+    text = prefix + key + suffix
+    state = list(Configs().__reduce__()[2])
+    state[5] = {key, alternate}
+    cfg = Configs()
+    with patch.object(zoneinfo, "ZoneInfo", side_effect=zoneinfo.ZoneInfoNotFoundError):
+        with pytest.warns(RuntimeWarning, match="unavailable"):
+            cfg.__setstate__(tuple(state))
+
+    def failure(call, value):
+        with pytest.raises(ParseError) as caught:
+            call(value)
+        error = caught.value
+        return str(error), error.args, getattr(error, "__notes__", [])
+
+    for call in (
+        lambda value: parse_str(value, cfg=cfg, ignoretz=False),
+        lambda value: parse(value, cfg=cfg, ignoretz=False),
+        lambda value: Pydt.parse(value, cfg=cfg, ignoretz=False),
+        lambda value: parse_to_epoch(value, "ns", cfg=cfg),
+    ):
+        actual = failure(call, text)
+        message = actual[0]
+        assert "unavailable" in message and "restore" in message and "register" in message
+        if start + len(key) <= 96:
+            # The detail must identify the region even if it also appears in the preview.
+            assert key in message.rsplit(":", 1)[-1]
+        else:
+            other = prefix + alternate + suffix
+            assert len(text) == len(other) and text[:96] == other[:96]
+            assert actual == failure(call, other)
+            assert "Z" not in repr(actual) and "Q" not in repr(actual)
+            assert f"(length {len(text)})" in message

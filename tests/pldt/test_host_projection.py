@@ -490,3 +490,59 @@ for value, name in ((s.copy(), "event"), (s.copy(name="new"), "new"),
 assert events == [], events
 """, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.heavy
+@pytest.mark.parametrize("mode", ["absent", pytest.param("loaded", marks=pytest.mark.pandas)])
+def test_strptime_releases_temporary_series_alias(mode):
+    from rstimes_test_support.subproc import run_isolated_python
+
+    result = run_isolated_python("-c", """
+from datetime import datetime
+import gc
+import sys
+import weakref
+import polars as pl
+
+loaded = sys.argv[1] == "loaded"
+if loaded:
+    import pandas
+assert ("pandas" in sys.modules) == loaded
+assert "rstimes" not in sys.modules
+base = pl.Series
+events = []
+
+class Meta(type(base)):
+    def __subclasscheck__(cls, other):
+        events.append("subclass")
+        return super().__subclasscheck__(other)
+
+    def __instancecheck__(cls, other):
+        events.append("instance")
+        return super().__instancecheck__(other)
+
+class Traced(base, metaclass=Meta):
+    pass
+
+ref = weakref.ref(Traced)
+pl.Series = Traced
+try:
+    from rstimes import Pldt
+finally:
+    pl.Series = base
+del Traced
+gc.collect()
+assert ref() is None
+values = ["2024-01-01"]
+fmt = "%Y-%m-%d"
+assert Pldt.strptime(values, fmt).to_list() == [datetime(2024, 1, 1)]
+frame = pl.DataFrame({"event": values})
+expr = pl.col("event").pldt.strptime(fmt)
+lazy = frame.lazy().select(expr)
+assert lazy.collect_schema() == pl.Schema({"event": pl.Datetime("us")})
+for output in (frame.select(expr), lazy.collect()):
+    assert output["event"].to_list() == [datetime(2024, 1, 1)]
+assert events == [], events
+assert ("pandas" in sys.modules) == loaded
+""", mode)
+    assert result.returncode == 0, result.stdout + result.stderr

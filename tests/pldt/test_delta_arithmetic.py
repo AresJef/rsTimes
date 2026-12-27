@@ -508,3 +508,54 @@ def test_named_delta_errors_identify_the_operand():
 
     with pytest.raises(TypeError, match="delta="):
         Pldt([0]).pldt.add_delta(Refused())
+
+
+@pytest.mark.pandas
+@pytest.mark.parametrize("field, entry, call", [
+    ("dtype", "Pldt.add", lambda s, v: s.add(days=v)),
+    ("dtype", "Expr.pldt.add", lambda s, v: pl.col("d").pldt.add(days=v)),
+    ("array", "Series.pldt.add_delta", lambda s, v: s.pldt.add_delta(v)),
+    ("array", "Expr.pldt.add_delta", lambda s, v: pl.col("d").pldt.add_delta(v)),
+    ("tz", "Pldt.__sub__", operator.sub),
+    ("asi8", "Pldt.__sub__", operator.sub),
+    ("unit", "Pldt.__sub__", operator.sub),
+    ("asi8", "Pldt.__add__", operator.add),
+    ("unit", "Pldt.__add__", operator.add),
+])
+def test_arithmetic_preserves_external_property_error(field, entry, call):
+    import pandas as pd
+
+    with pytest.raises(ValueError) as previous:
+        Pldt([0], unit="invalid")
+    error = previous.value
+    args = error.args
+    cause = error.__cause__ = LookupError("original cause")
+    error.add_note("original note")
+    reads = []
+
+    def fail(self):
+        reads.append(field)
+        raise error
+
+    if field in ("dtype", "array"):
+        class Operand(pd.Series):
+            pass
+
+        operand = Operand([1, 2])
+    else:
+        duration = call is operator.add
+        base = pd.arrays.TimedeltaArray if duration else pd.arrays.DatetimeArray
+
+        class Operand(base):
+            pass
+
+        data = np.array([0, 1], dtype="timedelta64[ns]" if duration else "datetime64[ns]")
+        operand = Operand._simple_new(data, dtype=data.dtype)
+    setattr(Operand, field, property(fail))
+    source = Pldt([0, 1])
+    with pytest.raises(ValueError) as caught:
+        call(source, operand)
+    assert reads == [field]
+    assert caught.value is error and error.args == args and error.__cause__ is cause
+    assert error.__notes__[:-1] == ["original note"]
+    assert error.__notes__[-1].startswith(entry + "()")

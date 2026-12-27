@@ -75,7 +75,7 @@ def reference_year(short, reference):
     elif year < reference - 50:
         year += 100
     if not 1 <= year <= 9999:
-        raise ValueError("resolved reference-window year is outside 1..9999")
+        raise OverflowError("resolved reference-window year is outside 1..9999")
     return year
 
 

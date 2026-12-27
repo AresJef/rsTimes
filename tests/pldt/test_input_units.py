@@ -647,7 +647,17 @@ def test_empty_still_checks_actual_options(option, value, error):
         Pldt([], **{option: value})
 
 
-@pytest.mark.parametrize("invalid", [1, b"12", None, np.float32(1)])
+class Binary(bytes):
+    pass
+
+
+class MutableBinary(bytearray):
+    pass
+
+
+@pytest.mark.parametrize("invalid", [
+    1, b"12", None, np.float32(1), Binary(b"12"), MutableBinary(b"12"), memoryview(b"12"),
+])
 def test_invalid_policy_precedes_size_periods_and_default(invalid):
     class Count:
         def __index__(self):
@@ -661,17 +671,40 @@ def test_invalid_policy_precedes_size_periods_and_default(invalid):
         pl.col("event").pldt.parse(unit="us", default=Count(), ambiguous=invalid)
 
 
+def test_boolean_policy_iterator_is_accepted():
+    seconds = Pldt.fromseconds(0, size=2, ambiguous=iter([True, False]))
+    assert ticks(seconds) == [0, 0]
+    dates = Pldt.date_range("2024-01-01", periods=2, freq="D", ambiguous=iter([True, False]))
+    assert dates.to_list() == [datetime(2024, 1, 1), datetime(2024, 1, 2)]
+
+
 def test_unit_options_precede_receiver_metadata():
+    with pytest.raises(ValueError) as previous:
+        Pldt([0], unit="invalid")
+    error = previous.value
+    args = error.args
+    cause = error.__cause__ = LookupError("original cause")
+    error.add_note("original note")
+    reads = []
+
     class Business(Pldt):
         @property
         def dtype(self):
-            raise AssertionError("premature dtype")
+            reads.append("dtype")
+            raise error
 
     source = Business([0])
     with pytest.raises(ValueError, match="unit="):
         source.as_unit("invalid")
     with pytest.raises(TypeError, match="round_ok"):
         source.as_unit("ns", round_ok=1)
+    assert reads == []
+    with pytest.raises(ValueError) as caught:
+        source.as_unit("ns")
+    assert reads == ["dtype"]
+    assert caught.value is error and error.args == args and error.__cause__ is cause
+    assert error.__notes__[:-1] == ["original note"]
+    assert error.__notes__[-1].startswith("Pldt.as_unit()")
 
 
 def test_position_without_preview_does_not_claim_null(monkeypatch):

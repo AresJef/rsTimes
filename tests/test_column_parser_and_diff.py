@@ -1,6 +1,6 @@
 """Installed-wheel checks for eager preparation, independent plugins and scalar exits."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, time
 import pickle
 import sys
 import sysconfig
@@ -736,3 +736,198 @@ def test_arithmetic_rejects_buffers_even_when_empty(buffer):
         for apply in (owner.add_delta, owner.sub_delta):
             with pytest.raises(TypeError):
                 apply(buffer)
+
+
+@pytest.mark.parametrize("start", [11, 85, 86, 90, 96, 101])
+@pytest.mark.parametrize("brackets", [False, True])
+def test_unavailable_region_column_preview_uses_code_points(start, brackets):
+    from unittest.mock import patch
+    import zoneinfo
+    from rstimes.errors import ParseError
+
+    prefix = "2024-01-01".ljust(start - 1, "\u2003") + ("[" if brackets else " ")
+    suffix = "]" if brackets else ""
+    key = "Area/ABCDEZ"
+    other = {86: "Area/ABCDEQ", 90: "Area/AFFFFQ"}.get(start, "Mock/FFFFFQ")
+    state = list(Configs().__reduce__()[2])
+    state[5] = {key, other}
+    cfg = Configs()
+    with patch.object(zoneinfo, "ZoneInfo", side_effect=zoneinfo.ZoneInfoNotFoundError):
+        with pytest.warns(RuntimeWarning, match="unavailable"):
+            cfg.__setstate__(tuple(state))
+
+    def failure(cls, carrier, text):
+        with pytest.raises(ParseError) as caught:
+            cls.parse(carrier([None, text]), cfg=cfg)
+        error = caught.value
+        return str(error), error.args, getattr(error, "__notes__", [])
+
+    text = prefix + key + suffix
+    for cls in (Pddt, Pldt):
+        for carrier in (pl.Series, list):
+            actual = failure(cls, carrier, text)
+            message = actual[0]
+            assert "unavailable" in message and "data[1]" in message
+            if cls is Pddt and carrier is pl.Series:
+                assert "restore" in message and "register" in message
+                assert (key in message.rsplit(":", 1)[-1]) == (start + len(key) <= 96)
+            if start + len(key) > 96:
+                alternate = prefix + other + suffix
+                assert len(text) == len(alternate) and text[:96] == alternate[:96]
+                assert actual == failure(cls, carrier, alternate)
+                assert "Z" not in repr(actual) and "Q" not in repr(actual)
+                assert f"(length {len(text)})" in message
+
+
+@pytest.mark.parametrize("field", ["tz", "asi8", "unit"])
+@pytest.mark.parametrize("entry, call", [
+    ("Pldt.fromdate", Pldt.fromdate),
+    ("Pldt.fromdatetime", Pldt.fromdatetime),
+    ("Pldt.combine", lambda v: Pldt.combine(v, time(2))),
+    ("Pldt.combine", lambda v: Pldt.combine(date(2000, 1, 1), v)),
+    ("Expr.pldt.combine", lambda v: pl.col("d").pldt.combine(v)),
+])
+def test_datetime_property_failure_preserves_external_error(field, entry, call):
+    with pytest.raises(ValueError) as previous:
+        Pldt([0], unit="invalid")
+    error = previous.value
+    args = error.args
+    cause = error.__cause__ = LookupError("original cause")
+    error.add_note("original note")
+    reads = []
+
+    class Operand(pd.arrays.DatetimeArray):
+        pass
+
+    def fail(self):
+        reads.append(field)
+        raise error
+
+    data = np.array([0, 1], dtype="datetime64[ns]")
+    operand = Operand._simple_new(data, dtype=data.dtype)
+    setattr(Operand, field, property(fail))
+    with pytest.raises(ValueError) as caught:
+        call(operand)
+    assert reads == [field]
+    assert caught.value is error and error.args == args and error.__cause__ is cause
+    assert error.__notes__[:-1] == ["original note"]
+    assert error.__notes__[-1].startswith(entry + "()")
+
+
+@pytest.mark.dateutil
+@pytest.mark.parametrize("call, expected, unit", [
+    (lambda v: Pldt.fromdate(v, tz="UTC"), "2024-01-01", "ns"),
+    (lambda v: Pldt.fromdatetime(v, tz="UTC"), "2024-01-01T01:01:01.000000123", "ns"),
+    (lambda v: Pldt.combine(v, time(2), tz="UTC"), "2024-01-01T02:00:00", "us"),
+    (lambda v: Pldt.combine(date(2000, 1, 1), v, tz="UTC"), "2000-01-01T01:01:01.000000123", "ns"),
+    (lambda v: pl.col("d").pldt.combine(v, tz="UTC"), "2000-01-01T01:01:01.000000123", "ns"),
+])
+def test_dateutil_offset_fallback_exports_ticks_once(call, expected, unit):
+    from dateutil.tz import tzoffset
+
+    reads = []
+
+    class Traced(pd.arrays.DatetimeArray):
+        @property
+        def asi8(self):
+            reads.append("asi8")
+            return super().asi8
+
+    data = pd.DatetimeIndex([pd.Timestamp("2024-01-01 01:01:01.000000123"), pd.NaT],
+                            tz=tzoffset("office", 3600)).array
+    operand = Traced._simple_new(data._ndarray, dtype=data.dtype)
+    objects = list(operand)
+    assert reads == ["asi8"]
+    reads.clear()
+    physical = int(np.datetime64(expected, unit).astype(np.int64))
+    dtype = pl.Datetime(unit, "UTC")
+    for values in (operand, objects):
+        result = call(values)
+        if isinstance(result, pl.Expr):
+            frame = pl.DataFrame({"d": [date(2000, 1, 1)] * 2})
+            check_expr(frame, result, pl.Series("d", [physical, None], dtype=dtype))
+        else:
+            assert result.dtype == dtype and result.name == ""
+            assert result.to_physical().to_list() == [physical, None]
+    assert reads == ["asi8"]
+
+
+@pytest.mark.parametrize("factory", [Pldt.fromdate, Pldt.fromdatetime, Pldt.fromisoformat])
+@pytest.mark.parametrize("explode", [True, False])
+def test_date_factories_reject_extended_float_before_reading(factory, explode):
+    reads = []
+
+    class ExtendedFloat(float):
+        pass
+
+    class ExtendedDtype(pd.api.extensions.ExtensionDtype):
+        type = ExtendedFloat
+        name = "extended"
+        kind = "f"
+
+        @classmethod
+        def construct_array_type(cls):
+            return Extended
+
+    class Extended(pd.api.extensions.ExtensionArray):
+        dtype = ExtendedDtype()
+
+        def __len__(self):
+            return 2
+
+        def copy(self):
+            return type(self)()
+
+        def __getitem__(self, index):
+            reads.append(index)
+            if explode:
+                raise AssertionError("premature element access")
+            if index >= len(self):
+                raise IndexError(index)
+            return np.nan
+
+    class ObjectSeries(pd.Series):
+        @property
+        def dtype(self):
+            return np.dtype("O")
+
+    data = Extended()
+    for values in (data, pd.Series(data), ObjectSeries(data)):
+        with pytest.raises(TypeError, match="extended"):
+            factory(values)
+        assert reads == []
+
+
+@pytest.mark.parametrize("factory", [Pldt.fromdate, Pldt.fromdatetime, Pldt.fromisoformat])
+def test_date_factory_nan_respects_real_float_type(factory):
+    for kind in (np.float16, np.float32, np.float64):
+        data = np.full(2, np.nan, dtype=kind)
+        for values in (data, pd.Series(data)):
+            assert factory(values).to_list() == [None, None]
+    if np.longdouble is not np.float64:
+        class Unreadable(np.ndarray):
+            def __getitem__(self, index):
+                raise AssertionError("premature element access")
+
+        for order in ("=", "S"):
+            dtype = np.dtype(np.longdouble).newbyteorder(order)
+            data = np.full(2, np.nan, dtype=dtype)
+            for values in (data, data.view(Unreadable)):
+                with pytest.raises(TypeError, match="extended"):
+                    factory(values)
+
+
+@pytest.mark.parametrize("fmt, error", [(23, TypeError), ("%Q", ValueError)])
+def test_strptime_format_precedes_column_name_and_expr_timezone(fmt, error):
+    class Named(pd.Series):
+        pass
+
+    def fail(self):
+        raise AssertionError("premature name access")
+
+    data = Named(["2024-01-01"])
+    Named.name = property(fail)
+    with pytest.raises(error, match="fmt"):
+        Pldt.strptime(data, fmt)
+    with pytest.raises(error, match="fmt"):
+        pl.col("d").pldt.strptime(fmt, tz="Area/Unknown")
