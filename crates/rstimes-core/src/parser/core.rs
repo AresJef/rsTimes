@@ -32,6 +32,8 @@ pub struct Parsed<P: Policy, R> {
     pub fields: Fields<P>,
     /// Recognized named region, if present.
     pub region: Option<R>,
+    /// The selected key lies entirely within the original input preview.
+    pub region_visible: bool,
 }
 
 /// Peel only complete trailing registered region names, preserving the shared
@@ -41,9 +43,10 @@ fn suffix<T: CharacterRead, R: Recognition>(
     rules: &R,
     ignore: bool,
     strict: bool,
-) -> ParseResult<Option<R::Region>> {
+) -> ParseResult<(Option<R::Region>, bool)> {
     let mut end = input.len();
     let mut selected = None;
+    let mut region_visible = false;
     let mut buffer = [0u32; 64];
     loop {
         let mut last = end;
@@ -110,12 +113,13 @@ fn suffix<T: CharacterRead, R: Recognition>(
                 }
             } else {
                 selected = Some(zone);
+                region_visible = key_end <= 96;
             }
         }
         end = first - usize::from(bracket);
     }
     input.truncate(end);
-    Ok(selected)
+    Ok((selected, region_visible))
 }
 
 /// Scan, tokenize and resolve once using the caller's static reader and rules.
@@ -138,6 +142,7 @@ pub fn read<P: Policy, T: CharacterRead, R: Recognition>(
 ) -> ParseResult<Option<Parsed<P, R::Region>>> {
     let mut fields = Fields::<P>::new();
     let mut region = None;
+    let mut region_visible = false;
     // A byte slice has one element per code point. Only specialize the
     // prefix so the tail keeps the original reader and its Unicode tables.
     let start = match input.byte_slice() {
@@ -152,10 +157,14 @@ pub fn read<P: Policy, T: CharacterRead, R: Recognition>(
     if start == input.len() && fields.resolved {
         // A complete ISO prefix has already resolved the date. Ordering flags
         // and the two-digit-year reference cannot change these fields.
-        return Ok(Some(Parsed { fields, region }));
+        return Ok(Some(Parsed {
+            fields,
+            region,
+            region_visible,
+        }));
     }
     if start != input.len() {
-        region = scan_tail(
+        (region, region_visible) = scan_tail(
             input,
             rules,
             &mut fields,
@@ -182,7 +191,11 @@ pub fn read<P: Policy, T: CharacterRead, R: Recognition>(
             dayfirst.unwrap_or(configured_day),
             reference,
         )?;
-    Ok(resolved.then_some(Parsed { fields, region }))
+    Ok(resolved.then_some(Parsed {
+        fields,
+        region,
+        region_visible,
+    }))
 }
 
 // Keep the inline token pool out of the complete ISO path.
@@ -195,8 +208,9 @@ fn scan_tail<P: Policy, T: CharacterRead, R: Recognition>(
     start: usize,
     scratch: Option<&mut text::Tokens>,
     reference_year: Option<i32>,
-) -> ParseResult<Option<R::Region>> {
+) -> ParseResult<(Option<R::Region>, bool)> {
     let mut region = None;
+    let mut region_visible = false;
     // Complete ISO input needs no lexical storage. Batch callers retain
     // their own arena; scalar fallback owns it only for this branch.
     let mut owned;
@@ -214,7 +228,7 @@ fn scan_tail<P: Policy, T: CharacterRead, R: Recognition>(
     }
     if suffix_first || tokens.region_candidate {
         let original_end = input.len();
-        region = suffix(input, rules, ignoretz, fields.strict())?;
+        (region, region_visible) = suffix(input, rules, ignoretz, fields.strict())?;
         if suffix_first || input.len() != original_end {
             text::tokenize_into(input, start, tokens);
         }
@@ -227,5 +241,5 @@ fn scan_tail<P: Policy, T: CharacterRead, R: Recognition>(
         reference_year,
     )?;
 
-    Ok(region)
+    Ok((region, region_visible))
 }

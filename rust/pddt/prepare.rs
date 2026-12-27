@@ -170,7 +170,11 @@ fn native_strings<'py, P: Policy>(
             )
             .map_err(crate::parser::native_error)?;
             let zone = if let Some(region) = parsed.region {
-                Zone::Object(crate::parser::zones::object(py, &region)?.clone().unbind())
+                Zone::Object(
+                    crate::parser::zones::object(py, &region, parsed.region_visible)?
+                        .clone()
+                        .unbind(),
+                )
             } else if parsed.fields.is_tzoffset_set() {
                 let offset = parsed.fields.timezone_microseconds();
                 if !crate::precision::valid_offset_us(offset) {

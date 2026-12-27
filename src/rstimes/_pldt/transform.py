@@ -34,8 +34,8 @@ from .._native import (
     _pldt_scalar_callback,
     _pldt_transform_eager,
 )
-from ..errors import _location_error, _own_error, _raise_argument_context
-from .input import _NUMPY_DATE_CODES, _arrow_input, _base_array, _pandas_timestamp_column
+from ..errors import _external_error, _location_error, _own_error, _raise_argument_context
+from .input import _NUMPY_DATE_CODES, _arrow_input, _base_array, _column_array, _pandas_timestamp_column
 from .pandas_interop import pandas_types as _pandas_types
 from .tz import _check_policy, _timezone_policy, prepare_timezone as _prepare_zone
 
@@ -75,7 +75,10 @@ def _component(value, entry, transform, field, parameter, names, *, eager=False)
             raise _own_error(TypeError("requires integer fields, not Boolean or floating dtype"), parameter, value)
         source_type = type(value)
     if issubclass(source_type, pandas.column):
-        dtype_kind = getattr(value.dtype, "kind", None)
+        try:
+            dtype_kind = getattr(value.dtype, "kind", None)
+        except Exception as error:
+            raise _external_error(error)
         if dtype_kind not in ("i", "u", "O", "U", "T"):
             raise _own_error(TypeError("requires integer fields or supported selector names"), parameter, value)
     if issubclass(source_type, pl.Series):
@@ -187,18 +190,20 @@ def _prepare_arithmetic(other, entry, subtract, reflected=False, named=False):
     column = False
     if issubclass(source_type, pandas.column):
         column = True
-        array = other.array if issubclass(source_type, pandas.indexed) else other
-        array_type = type(array)
+        array, array_type = _column_array(other, source_type, pandas)
         if issubclass(array_type, pandas.datetime_array + pandas.timedelta_array):
             storage = "M" if issubclass(array_type, pandas.datetime_array) else "m"
             if named:
                 raise _own_error(TypeError("requires actual Delta values"), "delta", other)
             # The actual cached class test proves the structural storage API.
             array = cast("_PandasTicks", array)
-            unit = array.unit
-            data = _base_array(array.asi8)
-            return _pldt_operand_ticks(pl.Series("", data), storage, _NUMPY_DATE_CODES[unit], 1,
-                                       storage == "M" and cast("_PandasDateTicks", array).tz is not None, True)
+            try:
+                aware = storage == "M" and cast("_PandasDateTicks", array).tz is not None
+                unit, ticks = array.unit, array.asi8
+            except Exception as error:
+                raise _external_error(error)
+            data = _base_array(ticks)
+            return _pldt_operand_ticks(pl.Series("", data), storage, _NUMPY_DATE_CODES[unit], 1, aware, True)
         arrow = _pandas_timestamp_column(array)
         other = array if arrow is None else arrow
         source_type = type(other)

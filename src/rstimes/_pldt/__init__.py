@@ -62,16 +62,16 @@ type _DiffInput = _DiffScalar | Iterable[_DiffScalar] | _Column
 type _CombineDate = _EpochDateScalar | _Missing | Iterable[_EpochDateScalar | _Missing] | _Column
 type _TimeScalar = _dt.time | _EpochDateScalar | _Missing
 type _CombineTime = _TimeScalar | Iterable[_TimeScalar] | _Column
-_IntegerInput: TypeAlias = SupportsIndex | Iterable[SupportsIndex] | np.ndarray | pl.Series
+type _IntegerInput = SupportsIndex | Iterable[SupportsIndex] | np.ndarray | pl.Series
 type _CalendarInput = SupportsIndex | _Missing | Iterable[SupportsIndex | _Missing] | _Column
-_OptionalField: TypeAlias = SupportsIndex | None | Iterable[SupportsIndex | None] | np.ndarray | pl.Series
-_Selection: TypeAlias = SupportsIndex | str | None | Iterable[SupportsIndex | str | None] | np.ndarray | pl.Series
-_QuerySelection: TypeAlias = SupportsIndex | str | Iterable[SupportsIndex | str] | np.ndarray | pl.Series
-_ExprIntegerInput: TypeAlias = _IntegerInput | pl.Expr
+type _OptionalField = SupportsIndex | None | Iterable[SupportsIndex | None] | np.ndarray | pl.Series
+type _Selection = SupportsIndex | str | None | Iterable[SupportsIndex | str | None] | np.ndarray | pl.Series
+type _QuerySelection = SupportsIndex | str | Iterable[SupportsIndex | str] | np.ndarray | pl.Series
+type _ExprIntegerInput = _IntegerInput | pl.Expr
 _ExprCalendarInput: TypeAlias = _CalendarInput | pl.Expr
-_ExprOptionalField: TypeAlias = _OptionalField | pl.Expr
-_ExprSelection: TypeAlias = _Selection | pl.Expr
-_ExprQuerySelection: TypeAlias = _QuerySelection | pl.Expr
+type _ExprOptionalField = _OptionalField | pl.Expr
+type _ExprSelection = _Selection | pl.Expr
+type _ExprQuerySelection = _QuerySelection | pl.Expr
 type _NumericInput = _BinaryNumber | _Missing | Iterable[_BinaryNumber | _Missing] | _Column
 type _ActualDateInput = _dt.date | _Missing | Iterable[_dt.date | _Missing] | _Column
 type _DatetimeInput = _dt.datetime | _Missing | Iterable[_dt.datetime | _Missing] | _Column
@@ -81,8 +81,8 @@ type _BooleanMask = Iterable[_Boolean] | _Column
 _Ambiguous: TypeAlias = Literal["raise", "NaT", "infer"] | _Boolean | _BooleanMask
 _ExprAmbiguous: TypeAlias = _Ambiguous | pl.Expr
 _Nonexistent: TypeAlias = Literal["raise", "NaT", "shift_forward", "shift_backward"] | _dt.timedelta
-_DeltaInput: TypeAlias = Delta | Iterable[Delta] | np.ndarray | pl.Series
-_SeriesT = TypeVar("_SeriesT", bound=pl.Series)
+type _DeltaInput = Delta | Iterable[Delta] | np.ndarray | pl.Series
+_SeriesT = TypeVar("_SeriesT", bound="pl.Series")
 
 _PldtT = TypeVar("_PldtT", bound="Pldt")
 

@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import Any
 import sys
 
-from . import pl
+from . import _BaseSeries, pl
 from .._core.optional import configure_pandas, loaded_pandas
 from .._native import _pldt_register_missing
 
@@ -18,7 +18,7 @@ class _PandasTypes:
         self.table = (module.DataFrame, module.MultiIndex) if module is not None else ()
         self.rejected_collection = (bytes, bytearray, memoryview, Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr, *self.table)
         self.rejected_constructor = (str, date, *self.rejected_collection)
-        self.named_column = (pl.Series, *self.column)
+        self.named_column = (_BaseSeries, *self.column)
         self.datetime_array = (module.arrays.DatetimeArray,) if module is not None else ()
         self.timedelta_array = (module.arrays.TimedeltaArray,) if module is not None else ()
         self.arrow_array = (module.arrays.ArrowExtensionArray,) if module is not None else ()

@@ -142,7 +142,14 @@ fn from_fields<P: Policy>(
     let f = &parsed.fields;
     let region = parsed.region.as_deref().filter(|_| !ignoretz);
     if let Some(region) = region.filter(|zone| zone.fixed_offset_us.is_none()) {
-        return from_region_fields(py, f, region, default, parsed.default_date);
+        return from_region_fields(
+            py,
+            f,
+            region,
+            parsed.region_visible,
+            default,
+            parsed.default_date,
+        );
     }
     let completed = crate::parser::complete(f, parsed.default_date)?;
     if completed[2] < 1 {
@@ -186,11 +193,12 @@ fn from_region_fields<P: Policy>(
     py: Python<'_>,
     f: &Fields<P>,
     region: &crate::parser::zones::RegisteredZone,
+    region_visible: bool,
     default: Option<&Bound<'_, PyAny>>,
     default_date: Option<[i32; 3]>,
 ) -> PyResult<Parsed> {
     let values = crate::parser::complete(f, default_date)?;
-    let date = crate::parser::zones::resolve(py, region, values, default)?;
+    let date = crate::parser::zones::resolve(py, region, region_visible, values, default)?;
     // resolve creates an exact builtin datetime with these checked fields.
     // Keep that necessary callback receiver and its single real offset read,
     // without reclassifying the freshly constructed date through read().
@@ -203,7 +211,11 @@ fn from_region_fields<P: Policy>(
         crate::civil::text_coordinates(values, f).map_err(crate::error_context::overflow)?;
     let zone = if let Some(offset) = offset {
         nanos -= i128::from(offset) * 1000;
-        Zone::Object(crate::parser::zones::object(py, region)?.clone().unbind())
+        Zone::Object(
+            crate::parser::zones::object(py, region, region_visible)?
+                .clone()
+                .unbind(),
+        )
     } else {
         Zone::Naive
     };

@@ -27,6 +27,7 @@ use text::TextView;
 pub(crate) struct ParsedFields<P: Policy> {
     pub fields: Fields<P>,
     pub region: Option<Arc<zones::RegisteredZone>>,
+    pub region_visible: bool,
     pub default_date: Option<[i32; 3]>,
 }
 impl<P: Policy> std::ops::Deref for ParsedFields<P> {
@@ -155,16 +156,15 @@ pub(crate) fn complete<P: Policy>(f: &Fields<P>, default: Option<[i32; 3]>) -> P
 
 fn build<'py, P: Policy>(
     py: Python<'py>,
-    f: &Fields<P>,
+    parsed: &ParsedFields<P>,
     default: Option<&Bound<'py, PyAny>>,
-    default_date: Option<[i32; 3]>,
     dtclass: Option<&Bound<'py, PyAny>>,
     ignoretz: bool,
-    region: Option<&zones::RegisteredZone>,
 ) -> PyResult<Py<PyAny>> {
-    let values = complete(f, default_date)?;
-    if let Some(region) = region.filter(|_| !ignoretz) {
-        return build_region(py, region, values, default, dtclass);
+    let f = &parsed.fields;
+    let values = complete(f, parsed.default_date)?;
+    if let Some(region) = parsed.region.as_deref().filter(|_| !ignoretz) {
+        return build_region(py, region, parsed.region_visible, values, default, dtclass);
     }
     let [yy, mm, dd, h, m, s, us] = values;
     let tz = if ignoretz || !f.is_tzoffset_set() {
@@ -228,11 +228,12 @@ pub(crate) fn invalid_offset(py: Python<'_>, offset_us: i64) -> PyErr {
 fn build_region<'py>(
     py: Python<'py>,
     region: &zones::RegisteredZone,
+    region_visible: bool,
     values: [i32; 7],
     default: Option<&Bound<'py, PyAny>>,
     dtclass: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    let zone = zones::object(py, region)?;
+    let zone = zones::object(py, region, region_visible)?;
     construct(
         py,
         values,
@@ -468,15 +469,7 @@ fn parse_policy<'py, P: Policy>(
     dtclass: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     let fields = read_fields::<P>(input, default, options)?;
-    build(
-        input.py(),
-        &fields.fields,
-        default,
-        fields.default_date,
-        dtclass,
-        options.ignoretz,
-        fields.region.as_deref(),
-    )
+    build(input.py(), &fields, default, dtclass, options.ignoretz)
 }
 
 #[cold]
@@ -526,16 +519,7 @@ pub(crate) fn arithmetic_date<'py>(operand: &Bound<'py, PyAny>) -> PyResult<Opti
     if !(parsed.is_year_set() && parsed.is_month_set() && parsed.is_day_set()) {
         return Ok(None);
     }
-    build(
-        py,
-        &parsed.fields,
-        None,
-        None,
-        None,
-        false,
-        parsed.region.as_deref(),
-    )
-    .map(Some)
+    build(py, &parsed, None, None, false).map(Some)
 }
 
 /// Shared native scanner/resolver used by datetime and epoch result builders.
@@ -665,6 +649,7 @@ where
     Ok(parsed.map(|parsed| ParsedFields {
         fields: parsed.fields,
         region: parsed.region,
+        region_visible: parsed.region_visible,
         default_date: default,
     }))
 }

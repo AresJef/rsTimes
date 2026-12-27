@@ -29,7 +29,7 @@ from .._native import (
     _zoneinfo_is_named, _TIMEZONE_KEY_MAX_BYTES, _bool_option, _pldt_as_unit, _pldt_available_zones, _pldt_named_zone_context,
     _pldt_policies, _pldt_timezone, _pldt_timezone_eager, _pldt_zone_context,
 )
-from ..errors import _location_error, _own_error, _raise_argument_context
+from ..errors import _external_error, _location_error, _own_error, _raise_argument_context
 
 def _timedelta_us(delta: timedelta) -> int:
     return (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
@@ -132,14 +132,16 @@ def _as_unit(source: _SeriesT, unit, round_ok: _Boolean, *, entry: str) -> _Seri
         round_ok = _bool_option(round_ok, entry, "round_ok")
     except Exception as error:
         _raise_argument_context(error, entry, "round_ok", round_ok)
-    try:
-        if not exact and source.dtype.base_type() not in (pl.Date, pl.Datetime):
-            raise _own_error(TypeError("as_unit requires a Date/Datetime source"), "data", source)
-    except Exception as error:
-        _raise_argument_context(error, entry, "data", source)
     target = _bindings.public
     native_target = target
     try:
+        if not exact:
+            try:
+                dtype = source.dtype
+            except Exception as error:
+                raise _external_error(error)
+            if dtype.base_type() not in (pl.Date, pl.Datetime):
+                raise _own_error(TypeError("as_unit requires a Date/Datetime source"), "data", source)
         if exact or kind is pl.Series:
             receiver = source
             carrier = _arrow_input(receiver)
@@ -172,7 +174,7 @@ def _check_policy(ambiguous, nonexistent):
         _pldt_policies(ambiguous, "raise")
     kind = type(ambiguous)
     if (ambiguous is None or kind is int or kind is float or kind is complex
-            or kind is bytes or kind is bytearray or kind is memoryview
+            or issubclass(kind, (bytes, bytearray, memoryview))
             or kind is dict or kind is set or kind is frozenset
             or issubclass(kind, (np.integer, np.floating, np.complexfloating))):
         raise _own_error(TypeError("expected a boolean mask"), "ambiguous", ambiguous)

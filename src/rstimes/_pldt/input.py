@@ -167,10 +167,35 @@ def _column_array(value, source_type, pandas):
     return value, source_type
 
 
+def _datetime_zone(value):
+    try:
+        return value.tz
+    except Exception as error:
+        raise _external_error(error)
+
+
+def _pandas_ticks(value):
+    try:
+        return value.asi8, value.unit
+    except Exception as error:
+        raise _external_error(error)
+
+
 def _pandas_datetime_timezone(
-    value: object,
+    value, dtype,
 ) -> tuple[timezone | ZoneInfo | None, _PldtZoneContext | None, int | None] | None:
-    source = _resolve_zone(value)
+    # pandas boxes other tzinfo implementations through its own iterator.
+    # Let that iterator own the array's tz and asi8 reads on this path.
+    try:
+        declared = getattr(dtype, "tz", None)
+    except Exception as error:
+        raise _external_error(error)
+    source = _resolve_zone(declared)
+    if source is not None and not isinstance(source, (timezone, ZoneInfo)):
+        return None
+    actual = _datetime_zone(value)
+    if actual is not declared:
+        source = _resolve_zone(actual)
     if isinstance(source, timezone):
         return source, None, _timedelta_us(source.utcoffset(None))
     if isinstance(source, ZoneInfo):
@@ -222,11 +247,9 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
             floating = _validated_numeric_kind(data) == "f"
         data, source_type = _column_array(data, source_type, pandas)
         if issubclass(source_type, pandas.datetime_array):
-            try:
-                source_tz, ticks, source_unit = data.tz, data.asi8, data.unit
-            except Exception as error:
-                raise _external_error(error)
+            source_tz = _datetime_zone(data)
             source_zone = ("UTC" if tz is not None else _zone_key(source_tz)) if source_tz is not None else None
+            ticks, source_unit = _pandas_ticks(data)
             array = _base_array(ticks)
             code = _NUMPY_DATE_CODES[source_unit]
             carrier = _arrow_input(pl.Series("", array))
@@ -331,16 +354,15 @@ def _text_expression(source, *, unit=None, tz=None, default=None, yearfirst: _Bo
                 raise _boolean_error("yearfirst", yearfirst)
             if dayfirst is not None and type(dayfirst) is not bool and type(dayfirst) is not np.bool_:
                 raise _boolean_error("dayfirst", dayfirst)
-        elif not is_text(fmt):
-            raise _own_error(TypeError("must be a strptime format string"), "fmt", fmt)
+        compiled = None if fmt is _NO_FORMAT else _prepare_format(fmt)
         target = _prepare_zone(tz)
-        if fmt is _NO_FORMAT:
+        if compiled is None:
             context = _pldt_prepare_text(cfg=cfg, default=default, yearfirst=yearfirst,
                                          dayfirst=dayfirst, isoformat=isoformat,
                                          strict=strict, expression=True)
             options = {"prepared": context.plugin_kwargs(), "format": None}
         else:
-            context = _pldt_prepare_format(_prepare_format(fmt), cfg)
+            context = _pldt_prepare_format(compiled, cfg)
             if unit is None and context.has_fraction:
                 raise _own_error(ValueError("a format containing %f requires an explicit unit for Expr output"), "unit", unit)
             unit = "us" if unit is None else unit
@@ -367,10 +389,10 @@ def _strptime_eager(cls: type[_SeriesT], data, fmt, *, size=None, tz=None, unit=
         _check_policy(ambiguous, nonexistent)
         _check_config(cfg)
         name = _name(name)
+        compiled = _prepare_format(fmt)
         source_type = type(data)
         if name is None and issubclass(source_type, pandas.named_column):
             name = _name(_column_name(data))
-        compiled = _prepare_format(fmt)
         target = _prepare_zone(tz)
         policy, _, _ = _timezone_policy(ambiguous, nonexistent, expression=False)
         output = _bindings.public if cls is _bindings.public else pl.Series
@@ -438,6 +460,18 @@ def _validated_numeric_kind(data, parameter="data", *, dtype=None):
     if kind == "f" and scalar is not float and all(scalar is not allowed for allowed in _NUMPY_FLOAT_TYPES):
         raise _own_error(TypeError("extended floating types are not supported"), parameter, data)
     return kind
+
+
+def _validated_column_array(value, source_type, pandas, parameter):
+    if issubclass(source_type, pandas.indexed):
+        _validated_numeric_kind(value, parameter)
+    array, array_type = _column_array(value, source_type, pandas)
+    try:
+        dtype = array.dtype
+    except Exception as error:
+        raise _external_error(error)
+    _validated_numeric_kind(array, parameter, dtype=dtype)
+    return array, array_type, dtype
 
 
 def _numeric_eager(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=None, name=None,
@@ -581,8 +615,9 @@ def _range_factory(cls: type[_SeriesT], start=None, *, end=None, periods=None, f
                                          unit=generation_unit, inclusive="both")
             except Exception as error:
                 raise _external_error(error)
-            carrier = pl.Series("", _base_array(external.asi8))
-            result = _pldt_range_external(output, inputs, carrier, external.unit, policy, inclusive,
+            ticks, external_unit = _pandas_ticks(external)
+            carrier = pl.Series("", _base_array(ticks))
+            result = _pldt_range_external(output, inputs, carrier, external_unit, policy, inclusive,
                                          unit or minimum_unit, unit is None and minimum_unit is not None, name or "")
         return cast(_SeriesT, result) if cls is _bindings.public else _construct_series(cls, result)
     except Exception as error:
@@ -604,8 +639,11 @@ def _iso_factory(cls: type[_SeriesT], data, *, size=None, tz=None, unit=None, na
         output = _bindings.public if cls is _bindings.public else pl.Series
         column = issubclass(source_type, pandas.column)
         source_name = _name(_column_name(data)) if column else None
+        if column:
+            _validated_column_array(data, source_type, pandas, "dtstr")
         if issubclass(source_type, np.ndarray):
-            data = _base_array(data)
+            _validated_numeric_kind(data, "dtstr")
+            data = _base_array(data, parameter="dtstr")
             column = True
             source_type = type(data)
         if issubclass(source_type, pl.Series):
@@ -665,28 +703,33 @@ def _date_factory(cls: type[_SeriesT], data, kind, *, size=None, tz=None, unit=N
                 raise _own_error(TypeError("fromdatetime64 requires real NumPy datetime64 sources"), "dt64", data)
             source_name = _column_name(data)
             column = True
-            data, source_type = _column_array(data, source_type, pandas)
+            data, source_type, dtype = _validated_column_array(data, source_type, pandas, "data")
             if issubclass(source_type, pandas.datetime_array):
                 if size is not None:
                     raise _own_error(ValueError("omit size for a collection"), "size", size)
-                prepared = _pandas_datetime_timezone(data.tz)
+                prepared = _pandas_datetime_timezone(data, dtype)
                 if prepared is not None:
                     source_zone, rule, offset = prepared
                     if source_zone is None or offset is not None or rule is not None:
-                        carrier = pl.Series(_encoded_name(name if name is not None else _name(source_name) or ""), _base_array(data.asi8))
-                        result = _pldt_date_buffer(_arrow_input(carrier), target, kind, _NUMPY_DATE_CODES[data.unit], rule,
+                        selected_name = _encoded_name(name if name is not None else _name(source_name) or "")
+                        ticks, source_unit = _pandas_ticks(data)
+                        carrier = pl.Series(selected_name, _base_array(ticks))
+                        result = _pldt_date_buffer(_arrow_input(carrier), target, kind, _NUMPY_DATE_CODES[source_unit], rule,
                                                    offset, unit, zone, policy)
                         return _factory_result(cls, result, carrier.name)
                     if kind == "datetime" and zone is None:
                         _prepare_zone(source_zone, "data")
+                    ticks, source_unit = _pandas_ticks(data)
                     if unit is None:
-                        unit = validate_unit("ms" if data.unit == "s" else data.unit)
-                    data = _real_pandas_source(data, source_zone)
-            arrow = _pandas_timestamp_column(data)
+                        unit = validate_unit("ms" if source_unit == "s" else source_unit)
+                    data = _real_pandas_source(ticks, source_unit, source_zone)
+            arrow = _pandas_timestamp_column(data, dtype)
             if arrow is not None:
                 data = _rename(arrow, name if name is not None else _name(source_name) or "")
             source_type = type(data)
         if issubclass(source_type, np.ndarray):
+            if kind != "numpy":
+                _validated_numeric_kind(data)
             data = _base_array(data)
             column = True
             if data.dtype.kind == "M":
@@ -743,14 +786,14 @@ def _date_expression(source, kind, *, tz=None, unit=None, ambiguous: _ExprAmbigu
     except Exception as error:
         _raise_argument_context(error, entry, "arguments", None)
 
-def _real_pandas_source(data, zone):
+def _real_pandas_source(ticks, unit, zone):
     """Read special aware columns without pandas' key-based scalar rebuilding."""
     # Ordinary native columns never enter this path. Actual timezone.fromutc
     # remains the source authority; nanoseconds and missing positions survive.
     pandas = _pandas_types()
     pd = pandas.module
-    factor = {"s": 1_000_000_000, "ms": 1_000_000, "us": 1_000, "ns": 1}[data.unit]
-    ticks = _base_array(data.asi8)
+    factor = {"s": 1_000_000_000, "ms": 1_000_000, "us": 1_000, "ns": 1}[unit]
+    ticks = _base_array(ticks)
     if ticks.dtype != np.dtype("int64"):
         raise _own_error(TypeError("a pandas datetime source must expose signed int64 ticks"))
     epoch = None
@@ -784,36 +827,28 @@ def _part_source(value, clock, keep_zone):
     if issubclass(source_type, pandas.column):
         name = _column_name(value)
         column = True
-        if issubclass(source_type, pandas.indexed):
-            _validated_numeric_kind(value, parameter)
-        value, source_type = _column_array(value, source_type, pandas)
-        try:
-            dtype = value.dtype
-        except Exception as error:
-            raise _external_error(error)
-        _validated_numeric_kind(value, parameter, dtype=dtype)
+        value, source_type, dtype = _validated_column_array(value, source_type, pandas, parameter)
         if issubclass(source_type, pandas.datetime_array):
-            prepared = _pandas_datetime_timezone(value.tz)
+            prepared = _pandas_datetime_timezone(value, dtype)
             if prepared is not None:
                 source_zone, rule, offset = prepared
-                if source_zone is None or offset is not None or rule is not None:
-                    carrier = pl.Series("", _base_array(value.asi8))
-                    return _pldt_parts_buffer(carrier, clock, _NUMPY_DATE_CODES[value.unit], 1,
-                                              rule, offset, keep_zone), _name(name)
-                if keep_zone:
+                if source_zone is not None and rule is None and offset is None and keep_zone:
                     # A real standard ZoneInfo can itself prove a constant
                     # source offset. Preserve it without trusting its key,
                     # including the metadata of empty/all-missing clocks.
                     fixed = source_zone.utcoffset(None) if type(source_zone) is ZoneInfo else None
-                    if fixed is not None:
+                    if fixed is None:
+                        _prepare_zone(source_zone, parameter)
+                    else:
                         offset = _timedelta_us(fixed)
                         if not -86_400_000_000 < offset < 86_400_000_000:
                             raise _own_error(ValueError("source UTC offset must be strictly within 24 hours"), parameter, value)
-                        carrier = pl.Series("", _base_array(value.asi8))
-                        return _pldt_parts_buffer(carrier, clock, _NUMPY_DATE_CODES[value.unit], 1,
-                                                  None, offset, True), _name(name)
-                    _prepare_zone(source_zone, parameter)
-                value = _real_pandas_source(value, source_zone)
+                ticks, source_unit = _pandas_ticks(value)
+                if source_zone is None or offset is not None or rule is not None:
+                    carrier = pl.Series("", _base_array(ticks))
+                    return _pldt_parts_buffer(carrier, clock, _NUMPY_DATE_CODES[source_unit], 1,
+                                              rule, offset, keep_zone), _name(name)
+                value = _real_pandas_source(ticks, source_unit, source_zone)
         arrow = _pandas_timestamp_column(value, dtype)
         if arrow is not None:
             value = _rename(arrow, _name(name) or "")

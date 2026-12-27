@@ -32,17 +32,20 @@ pub(crate) fn default_fold(default: Option<&Bound<'_, PyAny>>) -> i32 {
 pub(crate) fn object<'a, 'py>(
     py: Python<'py>,
     zone: &'a RegisteredZone,
+    region_visible: bool,
 ) -> PyResult<&'a Bound<'py, PyAny>> {
     match zone.object.as_ref() {
         Some(object) => Ok(object.bind(py)),
-        None => Err(crate::error_context::domain(
-            py,
-            "ParseError",
-            format!(
-                "time zone {} is unavailable on this machine; install timezone data and restore or register the configuration again",
-                crate::error_context::text_preview(py, &zone.key)?,
-            ),
-        )),
+        None => {
+            const UNAVAILABLE: &str = "is unavailable on this machine; install timezone data and restore or register the configuration again";
+            let message = if region_visible {
+                let preview = crate::error_context::text_preview(py, &zone.key)?;
+                format!("time zone {preview} {UNAVAILABLE}")
+            } else {
+                format!("the registered region {UNAVAILABLE}")
+            };
+            Err(crate::error_context::domain(py, "ParseError", message))
+        }
     }
 }
 
@@ -50,10 +53,16 @@ pub(crate) fn object<'a, 'py>(
 pub(crate) fn resolve<'py>(
     py: Python<'py>,
     zone: &RegisteredZone,
+    region_visible: bool,
     values: [i32; 7],
     default: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    datetime(py, values, object(py, zone)?, default_fold(default))
+    datetime(
+        py,
+        values,
+        object(py, zone, region_visible)?,
+        default_fold(default),
+    )
 }
 
 pub(crate) struct RegisteredZone {

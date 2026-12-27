@@ -62,6 +62,8 @@ pub struct Parsed<P: Policy, R = Arc<NativeRegion>> {
     pub fields: Fields<P>,
     /// Optional regional metadata returned by the active recognizer.
     pub region: Option<R>,
+    /// The selected key lies entirely within the original input preview.
+    pub region_visible: bool,
     /// Completed calendar and clock fields through microsecond precision.
     pub completed: [i32; 7],
 }
@@ -104,6 +106,7 @@ pub fn parse_inner<P: Policy, R: core::Recognition>(
     Ok(Parsed {
         fields: parsed.fields,
         region: parsed.region,
+        region_visible: parsed.region_visible,
         completed,
     })
 }

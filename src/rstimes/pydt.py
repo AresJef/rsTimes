@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as _dt
 from datetime import datetime, date as _date, time as _time, timezone
 from time import struct_time as _struct_time
+from types import MethodType as _MethodType
 from typing import Self, SupportsIndex, cast
 from zoneinfo import ZoneInfo, available_timezones
 import numpy as np
@@ -121,9 +122,16 @@ class Pydt(_PydtBase):
 
     def __replace__(self, **changes):
         """Support `copy.replace(value, **changes)` using the same rules as replace()."""
+        replace = None
         try:
-            return self.replace(**changes)
+            replace = self.replace
+            return replace(**changes)
         except Exception as error:
+            # Inspect the actual binding once lookup or invocation has failed.
+            # A business override can re-raise a previously caught library error.
+            if not (type(replace) is _MethodType
+                    and replace.__self__ is self and replace.__func__ is _DEFAULT_PYDT_REPLACE):
+                _external_error(error)
             _raise_argument_context(error, 'Pydt.__replace__', 'arguments', None)
 
     @classmethod
@@ -291,6 +299,7 @@ setattr(Pydt, "combine", classmethod(_combine))
 del _combine
 
 _DEFAULT_PYDT_NEW = Pydt.__new__
+_DEFAULT_PYDT_REPLACE = Pydt.replace
 _DEFAULT_PYDT_REDUCE = Pydt.__reduce__
 _pydt_register(Pydt, _timezone)
 
