@@ -115,3 +115,16 @@ assert parse_str("12:30", default=86399.99999996) == datetime(1970, 1, 1, 12, 30
 
 NaN raises `ValueError`. Infinity, arithmetic overflow, and epochs outside
 the supported output calendar raise `OverflowError`.
+
+`float_epoch_nanos` converts an already accepted floating-point value. Each
+entry decides which inputs qualify. [`Pydt.fromtimestamp` and
+`Pydt.utcfromtimestamp`](../src/rstimes/pydt.pyi) take POSIX seconds and
+round once to the nearest microsecond, with ties to even. For example,
+`Pydt.utcfromtimestamp(-1e-9)` returns midnight UTC on 1970-01-01.
+
+Both factories accept integers, valid `__index__` objects, Python floats and
+NumPy `float16`, `float32` and `float64`. They reject booleans, strings, binary
+buffers, `Decimal`, `Fraction` and objects offering only `__float__`. See the
+[parameter standard](decisions/param-type-standard-20261226.md) for input roles
+and the [exception standard](decisions/exception-standard-20261226.md) for
+failure types and callback errors.
