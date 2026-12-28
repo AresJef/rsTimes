@@ -683,6 +683,29 @@ def test_generator_reads_owner_templates(tmp_path, monkeypatch):
         render()
 
 
+@pytest.mark.parametrize("change,reason", [
+    ("conflict", "conflicting Expr Raises"),
+    ("missing", "missing Expr evaluation"),
+])
+def test_generator_expr_raises(tmp_path, monkeypatch, change, reason):
+    render = runpy.run_path(str(TOOLS / "generate_pldt_stubs.py"))["render_stub"]
+    spec = shutil.copytree(TOOLS / "stubs", tmp_path / "stubs")
+    monkeypatch.setitem(render.__globals__, "SPEC", spec)
+    template = spec / "pldt_docs.toml"
+    text = template.read_text(encoding="utf-8")
+    if change == "conflict":
+        start = text.index("isoyear = [", text.index("[owner.expr]"))
+        text = text[:start] + text[start:].replace("[", '["Raises", ', 1)
+    else:
+        start = text.index("[expr.isoyear]")
+        end = text.index("\n[", start)
+        section = text[start:end].replace("polars.exceptions.ComputeError", "", 1)
+        text = text[:start] + section + text[end:]
+    template.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=reason):
+        render()
+
+
 @pytest.mark.polars
 def test_pldt_owner_summaries_and_projections(monkeypatch):
     import rstimes.pldt as runtime
@@ -1306,7 +1329,11 @@ def test_final_native_vocabulary(tmp_path, wrapper):
     declaration.annotation = ast.parse(f"{wrapper}[tuple[str, ...]]", mode="eval").body
     imports = "import typing\nfrom typing import Final\n"
     path.write_text(imports + ast.unparse(tree) + "\n__PRIVATE: tuple\n", encoding="utf-8")
-    assert check(package, _native)["native"]["_STORAGE_UNITS"] > 0
+    native = ModuleType("native")
+    vars(native).update(vars(_native), __EXTRA__=(), EXTRA_LIMIT=1, _123=())
+    inventory = check(package, native)["native"]
+    assert inventory["_STORAGE_UNITS"] > 0
+    assert all(inventory.values())
 
 
 @pytest.mark.parametrize("filename,site,key,change", [
@@ -1376,7 +1403,31 @@ def test_runtime_vocabulary_drift(tmp_path, filename, site, key, change):
         check(package, _native)
 
 
-@pytest.mark.parametrize("change", ["runtime", "stub", "both", "missing", "wrong_type", "bad_item", "empty", "repeat"])
+@pytest.mark.parametrize("key", ["FUTURE_CHOICES", "_FUTURE_CHOICES"])
+@pytest.mark.parametrize("change,value", [
+    ("runtime", ("new",)),
+    ("stub", None),
+    ("both", ("new",)),
+    ("empty", ()),
+    ("mixed", (1, "new")),
+])
+def test_unclassified_native_vocabulary(tmp_path, key, change, value):
+    from rstimes import _native
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_public_slots"]
+    package = shutil.copytree(PACKAGE, tmp_path / "rstimes")
+    native = ModuleType("native")
+    vars(native).update(vars(_native))
+    if value is not None:
+        setattr(native, key, value)
+    if change in ("stub", "both"):
+        with (package / "_native.pyi").open("a", encoding="utf-8") as stream:
+            stream.write(f"\n{key}: tuple[str, ...]\n")
+    with pytest.raises(ValueError, match=key):
+        check(package, native)
+
+
+@pytest.mark.parametrize("change", ["missing", "wrong_type", "bad_item", "empty", "repeat"])
 def test_native_vocabulary_inventory(tmp_path, change):
     from rstimes import _native
 
@@ -1386,14 +1437,7 @@ def test_native_vocabulary_inventory(tmp_path, change):
     vars(native).update(vars(_native))
     path = package / "_native.pyi"
     key = "_STORAGE_UNITS"
-    if change in ("runtime", "stub", "both"):
-        key = "_FUTURE_CHOICES"
-        if change != "stub":
-            setattr(native, key, ("new",))
-        if change != "runtime":
-            with path.open("a", encoding="utf-8") as stream:
-                stream.write(f"\n{key}: tuple[str, ...]\n")
-    elif change == "missing":
+    if change == "missing":
         source = path.read_text(encoding="utf-8")
         path.write_text(source.replace("_STORAGE_UNITS: tuple[str, ...]", "_STORAGE_UNITS: int", 1), encoding="utf-8")
     else:

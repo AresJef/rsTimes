@@ -1096,7 +1096,7 @@ def check_public_slots(package: Path, native: ModuleType) -> dict[str, object]:
     classified = {"_PYDT_DIFF_UNITS", "_DIFF_UNITS", "_POLARS_STORAGE_UNITS", "_STORAGE_UNITS",
                   "_DATE_RANGE_INCLUSIVE", "_DIFF_INCLUSIVE", "_ISO_TIMESPECS", "_PYDT_ROUND_FREQS",
                   "_NONEXISTENT_STRATEGIES", "_AMBIGUOUS_STRATEGIES"}
-    pattern = re.compile(r"_[A-Z0-9_]+")
+    pattern = re.compile(r"(?:_[0-9_]*)?[A-Z][A-Z0-9_]*")
     runtime = {name for name, value in vars(native).items()
                if pattern.fullmatch(name) and not name.startswith("__") and isinstance(value, tuple)}
     declared = set()
