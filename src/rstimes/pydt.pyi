@@ -812,9 +812,9 @@ class Pydt(datetime):
         ----------
         ts : int | float
             POSIX seconds since 1970-01-01T00:00:00Z, rounded once to the
-            nearest microsecond (ties to even). Also accepts real numeric
-            objects implementing __index__ or __float__ (such as Decimal or
-            Fraction). Booleans and strings are rejected.
+            nearest microsecond (ties to even). Accepts integers, valid index
+            objects, Python floats and NumPy float16/32/64. Rejects booleans,
+            strings, Decimal, Fraction and objects with only __float__.
         tz : datetime.tzinfo | str | None, default None
             Target timezone object or IANA name. None converts through the
             process local timezone (resolved after ts is validated) and returns
@@ -849,9 +849,9 @@ class Pydt(datetime):
         ----------
         ts : int | float
             POSIX seconds since 1970-01-01T00:00:00Z, rounded once to the
-            nearest microsecond (ties to even). Also accepts real numeric
-            objects implementing __index__ or __float__ (such as Decimal or
-            Fraction). Booleans and strings are rejected.
+            nearest microsecond (ties to even). Accepts integers, valid index
+            objects, Python floats and NumPy float16/32/64. Rejects booleans,
+            strings, Decimal, Fraction and objects with only __float__.
 
         Returns
         -------
