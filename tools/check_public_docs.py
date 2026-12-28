@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from datetime import date, datetime, time, timedelta, timezone
 import doctest
 from importlib import import_module
+from importlib.util import resolve_name
 import inspect
 import json
 import os
@@ -475,9 +476,12 @@ def _public_modules(package: Path) -> tuple[str, ...]:
 
     # Walk nested imports too: optional exports are loaded inside __getattr__.
     tree = ast.parse((source / "__init__.py").read_text(encoding="utf-8"))
+    loaders = {"import_module", "importlib.import_module"}
     targets = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
+            if not node.level and node.module == "importlib":
+                loaders.update(alias.asname or alias.name for alias in node.names if alias.name == "import_module")
             if node.level == 1 or node.module == "rstimes":
                 if node.level and node.module:
                     targets.add(node.module.split(".")[0])
@@ -487,6 +491,29 @@ def _public_modules(package: Path) -> tuple[str, ...]:
                 targets.add(node.module.split(".")[1])
         elif isinstance(node, ast.Import):
             targets.update(alias.name.split(".")[1] for alias in node.names if alias.name.startswith("rstimes."))
+            loaders.update(f"{alias.asname}.import_module" for alias in node.names
+                           if alias.name == "importlib" and alias.asname)
+
+    # Collect aliases before calls, including imports inside lazy branches.
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call) or ast.unparse(call.func) not in loaders:
+            continue
+        keywords = {arg.arg: arg.value for arg in call.keywords}
+        name_arg = call.args[0] if call.args else keywords.get("name")
+        if not isinstance(name_arg, ast.Constant) or not isinstance(name_arg.value, str):
+            raise ValueError(f"__init__.py:{call.lineno}: dynamic import_module target")
+        name = name_arg.value
+        if name.startswith("."):
+            anchor = call.args[1] if len(call.args) > 1 else keywords.get("package")
+            if isinstance(anchor, ast.Name) and anchor.id in {"__name__", "__package__"}:
+                base = "rstimes"
+            elif isinstance(anchor, ast.Constant) and isinstance(anchor.value, str):
+                base = anchor.value
+            else:
+                raise ValueError(f"__init__.py:{call.lineno}: dynamic import_module package for {name}")
+            name = resolve_name(name, base)
+        if name.startswith("rstimes."):
+            targets.add(name.split(".")[1])
     uncovered = {name for name in targets if not name.startswith("_")} - set(modules)
     if uncovered:
         raise ValueError(f"uncovered public imports: {sorted(uncovered)}")

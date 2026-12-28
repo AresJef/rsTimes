@@ -1107,7 +1107,10 @@ def check_public_slots(package: Path, native: ModuleType) -> dict[str, object]:
         if not pattern.fullmatch(name) or name.startswith("__"):
             continue
         annotation = node.annotation
-        if isinstance(annotation, ast.Subscript) and ast.unparse(annotation.value) == "tuple":
+        if isinstance(annotation, ast.Subscript) and ast.unparse(annotation.value) in {"Final", "typing.Final"}:
+            annotation = annotation.slice
+        origin = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+        if ast.unparse(origin) in {"tuple", "Tuple", "typing.Tuple"}:
             if ast.unparse(annotation) != "tuple[str, ...]" or name in declared:
                 raise ValueError(f"invalid native vocabulary declaration {name}")
             declared.add(name)

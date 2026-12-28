@@ -1242,27 +1242,136 @@ def test_public_docs_rejects_incomplete_inventory_before_import(tmp_path, monkey
         audit(package)
 
 
-@pytest.mark.parametrize("filename,before,after,key", [
-    ("_pddt/input.py", '("s", "ms", "us", "ns")', '("s", "us", "ns")', "_STORAGE_UNITS"),
-    ("_pddt/ops.py", 'source in ("s",', 'source in ("m", "s",', "_STORAGE_UNITS"),
-    ("_pddt/range.py", '_UNIT_QUANTUM = {"s"', '_UNIT_QUANTUM = {"x"', "_STORAGE_UNITS"),
-    ("_pddt/range.py", 'units = ("s",', 'other = ("s",', "_STORAGE_UNITS"),
-    ("pddt.py", '{"s": 0, "ms": 3', '{"ms": 3, "s": 0', "_STORAGE_UNITS"),
-    ("_pldt/input.py", 'factor = {"s":', 'factor = {"x":', "_STORAGE_UNITS"),
-    ("_pldt/__init__.py", '("ms", "us", "ns")', '("ms", "ms", "ns")', "_POLARS_STORAGE_UNITS"),
-    ("_pldt/input.py", 'inclusive not in ("both",', 'inclusive not in ("other",', "_DATE_RANGE_INCLUSIVE"),
-    ("_pldt/tz.py", '"shift_forward", "shift_backward"', '"shift_forward",', "_NONEXISTENT_STRATEGIES"),
-    ("_pldt/tz.py", '("raise", "NaT", "infer")', '("raise", "NaT", "other")', "_AMBIGUOUS_STRATEGIES"),
+@pytest.mark.parametrize("binding,call", [
+    ("from importlib import import_module", 'import_module(".future", __name__)'),
+    ("import importlib", 'importlib.import_module("rstimes.future")'),
+    ("from importlib import import_module as load", 'load(".future", package=__package__)'),
+    ("import importlib as lib", 'lib.import_module(name=".future", package="rstimes")'),
+    ("import importlib as lib", 'lib.import_module("rstimes.future.child")'),
 ])
-def test_runtime_vocabulary_drift(tmp_path, filename, before, after, key):
+def test_lazy_import_inventory(tmp_path, monkeypatch, binding, call):
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    discover = tool["_public_modules"]
+    monkeypatch.setitem(discover.__globals__, "ROOT", tmp_path)
+    source = shutil.copytree(PACKAGE, tmp_path / "src/rstimes")
+    with (source / "__init__.py").open("a", encoding="utf-8") as stream:
+        stream.write(f"\ndef lazy():\n    {binding}\n    return {call}\n")
+    package = shutil.copytree(source, tmp_path / "installed")
+    with pytest.raises(ValueError, match="future"):
+        discover(package)
+    assert tool["audit_public_docs"](package, ())["files"] == []
+    for directory in (source, package):
+        (directory / "future.py").touch()
+        (directory / "future.pyi").touch()
+    assert "future" in discover(package)
+
+
+@pytest.mark.parametrize("call", ['load(compute_name(), __name__)', 'load(".future", package=compute_package())'])
+def test_dynamic_lazy_import_is_not_executed(tmp_path, monkeypatch, call):
+    discover = runpy.run_path(str(TOOLS / "check_public_docs.py"))["_public_modules"]
+    monkeypatch.setitem(discover.__globals__, "ROOT", tmp_path)
+    source = shutil.copytree(PACKAGE, tmp_path / "src/rstimes")
+    with (source / "__init__.py").open("a", encoding="utf-8") as stream:
+        stream.write(f"\nfrom importlib import import_module as load\n{call}\n")
+    with pytest.raises(ValueError, match="import_module"):
+        discover(source)
+
+
+@pytest.mark.parametrize("annotation", [
+    "Final[tuple[str, ...]]", "typing.Final[tuple[str, ...]]", "tuple", "Tuple", "typing.Tuple",
+    "Tuple[str, ...]", "typing.Tuple[str, ...]", "Final[tuple[int, ...]]", "Final[tuple]",
+    "typing.Final[typing.Tuple[str, ...]]",
+])
+def test_stub_only_tuple_inventory(tmp_path, annotation):
+    from rstimes import _native
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_public_slots"]
+    package = shutil.copytree(PACKAGE, tmp_path / "rstimes")
+    with (package / "_native.pyi").open("a", encoding="utf-8") as stream:
+        stream.write(f"\nimport typing\nfrom typing import Final, Tuple\n_FUTURE_CHOICES: {annotation}\n")
+    with pytest.raises(ValueError, match="_FUTURE_CHOICES"):
+        check(package, _native)
+
+
+@pytest.mark.parametrize("wrapper", ["Final", "typing.Final"])
+def test_final_native_vocabulary(tmp_path, wrapper):
+    from rstimes import _native
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_public_slots"]
+    package = shutil.copytree(PACKAGE, tmp_path / "rstimes")
+    path = package / "_native.pyi"
+    tree = ast.parse(path.read_bytes())
+    declaration, = [node for node in tree.body if isinstance(node, ast.AnnAssign)
+                    and ast.unparse(node.target) == "_STORAGE_UNITS"]
+    declaration.annotation = ast.parse(f"{wrapper}[tuple[str, ...]]", mode="eval").body
+    imports = "import typing\nfrom typing import Final\n"
+    path.write_text(imports + ast.unparse(tree) + "\n__PRIVATE: tuple\n", encoding="utf-8")
+    assert check(package, _native)["native"]["_STORAGE_UNITS"] > 0
+
+
+@pytest.mark.parametrize("filename,site,key,change", [
+    ("_pddt/input.py", "_UNITS", "_STORAGE_UNITS", "delete"),
+    ("_pddt/ops.py", "_from_dates", "_STORAGE_UNITS", "add"),
+    ("_pddt/range.py", "_UNIT_QUANTUM", "_STORAGE_UNITS", "replace"),
+    ("_pddt/range.py", "mature_units", "_STORAGE_UNITS", "remove_site"),
+    ("pddt.py", "_STORAGE_FRACTION_DIGITS", "_STORAGE_UNITS", "reorder"),
+    ("_pldt/input.py", "_real_pandas_source", "_STORAGE_UNITS", "replace"),
+    ("_pldt/__init__.py", "_UNITS", "_POLARS_STORAGE_UNITS", "duplicate"),
+    ("_pldt/input.py", "_range_factory", "_DATE_RANGE_INCLUSIVE", "replace"),
+    ("_pldt/tz.py", "_check_policy", "_NONEXISTENT_STRATEGIES", "delete"),
+    ("_pldt/tz.py", "_check_policy", "_AMBIGUOUS_STRATEGIES", "replace"),
+])
+def test_runtime_vocabulary_drift(tmp_path, filename, site, key, change):
     from rstimes import _native
 
     check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_public_slots"]
     package = shutil.copytree(PACKAGE, tmp_path / "rstimes")
     path = package / filename
-    source = path.read_text(encoding="utf-8")
-    assert source.count(before) == 1
-    path.write_text(source.replace(before, after), encoding="utf-8")
+    tree = ast.parse(path.read_bytes())
+    if filename == "_pddt/input.py":
+        # Exercise the same locator after an equivalent multiline rewrite.
+        units, = [node for node in tree.body if isinstance(node, ast.AnnAssign)
+                  and ast.unparse(node.target) == site]
+        source = path.read_text(encoding="utf-8")
+        literal = ast.get_source_segment(source, units.value)
+        formatted = source.replace(literal, "(\n    " + ", ".join(map(repr, _native._STORAGE_UNITS)) + ",\n)")
+        assert ast.dump(tree) == ast.dump(ast.parse(formatted))
+        path.write_text(formatted, encoding="utf-8")
+        check(package, _native)
+        tree = ast.parse(formatted)
+
+    scopes = []
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == site:
+            scopes.append(node)
+        elif isinstance(node, ast.AnnAssign) and ast.unparse(node.target) == site:
+            scopes.append(node)
+        elif isinstance(node, ast.Assign) and any(ast.unparse(target) == site for target in node.targets):
+            scopes.append(node)
+    scope, = scopes
+    matches = []
+    for node in ast.walk(scope):
+        if isinstance(node, (ast.Tuple, ast.Dict)):
+            items = node.keys if isinstance(node, ast.Dict) else node.elts
+            if all(isinstance(item, ast.Constant) for item in items):
+                if tuple(item.value for item in items) == getattr(_native, key):
+                    matches.append(node)
+    literal_node, = matches
+    items = literal_node.keys if isinstance(literal_node, ast.Dict) else literal_node.elts
+    if change == "delete":
+        items.pop()
+    elif change == "add":
+        items.append(ast.Constant("extra"))
+    elif change == "reorder":
+        items[0], items[1] = items[1], items[0]
+    elif change == "duplicate":
+        items[1] = items[0]
+    elif change == "remove_site":
+        assignment, = [node for node in scope.body if isinstance(node, ast.Assign) and node.value is literal_node]
+        scope.body.remove(assignment)
+    else:
+        items[0] = ast.Constant("other")
+    path.write_text(ast.unparse(tree), encoding="utf-8")
     with pytest.raises(ValueError, match=key):
         check(package, _native)
 
