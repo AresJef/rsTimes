@@ -14,14 +14,14 @@
 自有计算优先由 Rust 原生直出，同阶段集中准备，去掉空转发的 Python 壳与多次跨 FFI 往返。保留真实继承、绑定、子类语义和宿主委托。批量计算直接处理原生缓冲，不逐行调用公开标量类。
 
 - `Pydt` 经不可变的 `_PydtBase` 真继承 `datetime`。基类提供方法、工厂和只读属性，`pydt.py` 保留构造、协议委托与状态恢复。
-- `Pddt` 从不可变快照 `InputBytes` 读取。[固定区格式化](../rust/pddt/strftime.rs)释放 GIL 后写入共享 UTF-8 缓冲，[固定时长与日期相减](../rust/pddt/operands.rs)无 GIL 直写刻度。Polars `Duration` 操作数经 Arrow 直读。
+- `Pddt` 从不可变快照 `InputBytes` 读取。[固定区格式化](../rust/pddt/strftime.rs)写入共享 UTF-8 缓冲，[固定时长与日期相减](../rust/pddt/operands.rs)直写刻度。两条原生路径均由 [`buffer::run_native`](../rust/pddt/buffer.rs) 按输入字节数调度，小批量保持附着，达到阈值才脱离解释器执行。Polars `Duration` 操作数经 Arrow 直读。
 - `Pldt` 即时计算直接消费已校验的目标列、日历分量、时区、标量广播、空列与带 `default` 的单次提取结果。惰性表达式分开处理参数冻结与 SDK 注册。
 
 ## 底座加固与并发安全原语
 
 - 两个独立 Rust 包均禁用 PyO3 并声明 `#![forbid(unsafe_code)]`。宿主新增或实改 `unsafe` 时以 `// SAFETY:` 说明借用、所有者保活等不变量并配单测。手写 `extern "C" fn` 与 C 槽的业务逻辑由 `catch_unwind` 直接或经辅助函数保护，也可走 PyO3 蹦床，禁止 panic 跨 FFI。[Capsule 析构](../rust/pldt/export.rs)须在保护内执行 `drop(owner)`。
 - 批量缓冲用 `try_reserve` 或 `try_reserve_exact`，区分容量越界和分配失败，后者在 Python 即时出口报 `MemoryError`。[Polars 输入](../crates/rstimes-polars/src/input.rs)遇 `DataType::Null` 直接生成目标类型的全空列，逐行中间缓冲零分配。[Rows::numeric](../crates/rstimes-polars/src/finish.rs)接管已有数值向量，另备来源元数据。
-- 外部输入与 Arrow 按定义模块的真实类核身份，校验和使用取同一快照。导出 Arrow C 模式前检查嵌套类型和字段名，拒绝内嵌 NUL。SDK 错误文本由 `wire::sdk_error` 转义 NUL。
+- 外部输入与 Arrow 按定义模块的真实类核身份，校验和使用取同一快照。导出 Arrow C 模式前检查嵌套类型和字段名，阻止内嵌 NUL 进入 C 字符串。顶层列名含 NUL 时，[导出时](../rust/pldt/export.rs)可临时隐藏列名，导入后在新列壳上恢复原名。SDK 错误文本由 `wire::sdk_error` 转义 NUL。
 - [时区来源](../rust/host_zone.rs)按外部对象身份用有界弱引用缓存，替换和淘汰的条目在锁外释放。标准基类和不可变描述符用强引用保活，可变子类的实际绑定仍逐次读取。
 - [get_or_prepare](../rust/python_cache.rs)在初始化锁外完成可重入的 Python 准备，禁止锁内 `import` 和 `PyOnceLock::get_or_try_init`。失败不发布，嵌套调用先成功则复用其结果。[Configs](../rust/parser/config.rs) 并发写入与读写冲突报 `RuntimeError`。
 - 运行期用 `from collections import abc as _abc` 经父包加载，纯静态导入放在 `if TYPE_CHECKING:` 下，避免 CPython 3.13 冷启动时父包尚未注册子模块的[并发竞态](../tests/guards/test_python_guards.py)。[错误上下文](../rust/error_context.rs)的 Rust 测试为每个候选创建独立的匿名模块字典，不共享 `sys.modules` 条目。
@@ -57,7 +57,7 @@
 - **解析**　[准备入口](../rust/parser/prepared.rs) 在即时路径先执行真实 `default` 回调，再读取活配置。
   Expr 先冻结配置，再用该快照解析 `default`，见 [D02](PLDT与Delta纳秒升级最终讨论决定-20261030.md#pldt-d02)。
 - **Delta**　按[核心断言 C22.2](decisions/core-assertions.md)，Python v2 状态四元组第三项要求 17 个精确 Python 整数组成的元组，拒绝 144 字节串。
-  Polars 即时算术直接借用原生 `TemporalOperand` 切片。只有 Expr 出口 `plugin_column`（Binary 伴随列）和 `plugin_data`（标量 Delta Expr）直接调用 `CanonicalRecord::pack_fields`，每条记录为 136 字节小端数据。
+  Polars 即时算术直接借用原生 `TemporalOperand` 切片。Expr 的 `plugin_column`（二进制伴随列）和 `plugin_data`（标量 Delta）均用 `CanonicalRecord::from(*fields).pack()` 序列化，每条记录为 136 字节小端数据。
   pickle 私有重建实参另加 8 字节标记，共 144 字节，业务状态另传。
 
 ### 七组闭集与十个原生元组
