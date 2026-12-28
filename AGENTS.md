@@ -1,66 +1,74 @@
-# rsTimes 开发指引
+# rsTimes
 
-rsTimes 是 Python（`src/rstimes/`）与 Rust（`crates/`、宿主入口 `rust/lib.rs`）混合日期库。日常开发从项目根目录开始。
+## 工作区
 
-## 1. 开工核验与构建验证
+仓根先核 `git status --short --branch`、`git rev-parse HEAD`。未授权不覆盖改动。
+默认 Orca 工作树，`orca.yaml` 五项共享目录只读，禁写主仓 `.local/dev/`。
+计划、审查证据归 Orca Item，构包、试验留本树 `.local/runs/`，`tasks/` 只读归档。
+Orca 外手建独立隔离根登记至主仓 `.local/隔离目录登记.md`。
 
-- **保护现场**：开工先查 `git status --short --branch`、`git rev-parse HEAD`。主工作区常含未提交改动，不得未经授权覆盖或还原。
-- **Orca Worktree 与实物核验**：日常任务默认在 Orca 托管 worktree 中开展（[orca.yaml](orca.yaml) 自动共享只读工具链、离线 Cargo 缓存与锁版 Pyright，各 worktree 独立使用各自的 `.local/cache/target` 与 `.local/runs/`，**严禁覆写主工作区 `.local/dev/`**）。验证任意安装或新构建产物时，一律从源码外用 `-I -B`（勿设 `PYTHONPATH=src`）核实包路径、版本与 native SHA-256；实物缺失直接报错，禁止静默换包。
-- **改源码后必走闭环**：默认环境只加载上次安装的包。改 Python 或 Rust 后，须用 `--locked` 重新构建（锁定工具链与离线命令见 [docs/development.md](docs/development.md)）并装入当前 worktree 的 `.local/runs/` 隔离环境（同任务优先复用，结项列出可清理路径待授权），源码外 `-I -B` 核新 native SHA 后再验证：
-  - 按[测试规范](docs/testing.md)必跑当前树卫生、Rust fmt/clippy 与三包双档实测、分层回归、公开文档和静态类型全检（唯一检查器为锁版 Pyright，详见[类型检查](docs/type-checking.md)）。
-  - Polars Expr：同时核创建、`collect_schema()`、`select`、lazy `collect`（必要时 `streaming`），选回目标列核值、dtype、名称与有效位
-  - 自由线程：`3.14t`/`3.15t` 正常启动，核启动时、导入后、真实计算后三次 GIL 状态（[docs/free-threaded-python.md](docs/free-threaded-python.md)）
-  - 性能／发行：同结果同工作量完整公开调用配对测速；发行按 [docs/RELEASING.md](docs/RELEASING.md) 与 [.github/native-matrix.json](.github/native-matrix.json)
+**先获明确授权**
+- 改公开签名、返回类型/dtype、异常、默认值、缺失/时区语义。
+- 增升依赖、Git 写入、切换/回退采用版、公开发布、清理目录（按精确路径删后读回）。
+- 改独立 Pages 树 `.local/worktrees/pages/`，默认仅列影响项。
 
-## 2. 工作区边界与授权红线
+安全与无 GIL 并发＝已批准公开契约与外部协议＞精简、性能、原生下沉。
+冲突未决停报。删旧前反查正常、拒绝、失败与回退。
 
-- **目录归属**：临时试验放当前 worktree 的 `.local/runs/`，计划与证据放 `tasks/`，历史采用与正式对照工件保留在主工作区 `.local/adopted/` 与 `.local/dev/`。Orca 托管 worktree 由 Orca 自身生命周期追踪与清理，无需手工登记；仅在 Orca 外手工新建独立隔离根时登记至主仓 `.local/隔离目录登记.md`。
-- **必须先获用户明确授权**：清理／删除目录（按精确路径操作并删后读回）、增升依赖、回退采用版、Git 写入（提交／还原／切分支／推送／打 tag）、切换正式采用版、公开发布，以及修改独立 Pages 工作树 `.local/worktrees/pages/`（主仓改动默认只在交付时列出受影响的 Pages 项）。
-- **公开契约变更须先拍板**：涉及公开签名、返回类型/dtype、异常类型、默认参数或缺失/时区语义变化时，先对齐方案获批准再改代码与契约文档。
+## 红线
 
-## 3. 核心架构红线
+**底座**
+- `crates/` 守 `#![forbid(unsafe_code)]`、零 PyO3。宿主新增或实改 `unsafe` 写 `// SAFETY:` 并配单测。
+- 手写 `extern "C" fn`、C 槽及 Capsule 用 `catch_unwind` 防 panic 越界。批量分配 `try_reserve`，失败返 `MemoryError`。Arrow 等外部输入核定义模块真实类，同快照验用。C 字符串防内嵌 NUL。
+- 外部身份缓存用有界弱引用，锁外释放，基类与描述符强引用保活。可重入准备放锁外，禁锁内 `import` 和 `PyOnceLock::get_or_try_init`。运行期禁直接导入 `collections.abc`，用 `from collections import abc as _abc`。仅静态用 `if TYPE_CHECKING:`，保签名求值绑定。
+- Expr 建图冻结配置，工作线程零 Python。插件具名载荷加 `#[serde(deny_unknown_fields)]`。配置并发写冲突报 `RuntimeError`。
 
-- **真容器与原生读取**：`Pydt`/`Pddt`/`Pldt` 分别真继承 `datetime`/`pandas.DatetimeIndex`/`polars.Series`。按真实类身份、dtype/unit/tz 与原生存储（含 `str`/`int` 子类）分流，不按类型名猜；保护外部真实协议、回调与原异常（含 `take`/`repeat` 完整委托宿主）。
-- **Python／Rust 分层与 Expr 隔离**：共同日历、解析与单位走最小共享 Rust 内核，禁 panic 跨 FFI；批量运算保持原生缓冲，不逐行调公开标量类。Polars Expr 创建时固定配置快照，**worker 只处理 Rust 字段与 typed buffers，严禁接触 Python 对象或重新 attach**。
-- **单位、真纳秒与有效位**：已有对象固定 `unit`，不静默升降、截尾或变 NaT。`Pddt` 支持 `s/ms/us/ns`（`i64::MIN` 为 NaT）；`Pldt` 支持 `ms/us/ns`（独立 validity，可保留有效 `i64::MIN`）。保留真实 ns 至各自出口；[数值参数](docs/decisions/param-type-standard-20261226.md)拒 `bool` 混入；失败必须原子，不修改源、不交付半结果。
-- **核心语义与错误契约**：严格区分日历移动、固定经过时长与单位边界计数；区分 naive 本地化与 aware 时刻转换，集中处理 DST 策略。新日期子类构造与浅/深复制/pickle 恢复职责分离。自有错误遵循[异常标准 Q6–Q7](docs/decisions/exception-standard-20261226.md)（真实公开入口、阶段、可靠位置、安全预览，仅在失败冷路构造）。核心仅依赖 `NumPy`/`packaging`（Windows 加 `tzdata`），`pandas`/`Polars`/`dateutil` 按需加载并守版本警告与自由线程无 GIL 资格。
+**输入**
+- 自有参数按 10 角色、真实类、原生存储分流，禁猜类型名。数值槽拒布尔，注解禁宽放 `SupportsFloat`，运行期拒 `Decimal`、`Fraction` 和仅有 `__float__` 者。
+- 真实 `float` 及子类按浮点角色读原生值。其余合法 `__index__`（含双协议）按角色读一次。裸刻度拒非 NaN 浮点。
+- 分流前拒 `bytes/bytearray/memoryview`，转换前查原始物理浮点类型。静态选项先于外部回调，空输入同验。7 组 10 元组闭集源自 `_native`。
+- 已有对象锁单位，真 ns 保至出口。`Pddt` `s/ms/us/ns`、NaT 哨兵，`Pldt` `ms/us/ns`、独立有效位。
 
-## 4. 工程原则与反补丁
+**输出**
+- Q1–Q8 单一异常树，跨端同因同类。失败不改源、不交半成品，除 `Configs`、恢复与真实回调副作用。
+- 自有错误创建点确权，冷路补真实入口、参数、阶段与可靠位置。预览按原始绝对位置限 96 码点，免钩子。
+- 字符串值确需 UTF-8 且编码失败按 D1 转 `ValueError`，保 `__cause__`。合法代理分隔符、非法关键字、解析与配置依 D1。
+- 外部属性/回调窄包，保原对象及原因链。`_EntryNote` 线程隔离，`Pydt.__replace__` 与 `Pldt` MRO 隔离覆写。Polars 规划/执行出无括号 `ComputeError`。宿主完整委托含 `take/repeat` 不包装。
 
-按以下顺序决定实现与验证范围，详见[核心断言 C04/C07/C23/C26](docs/decisions/core-assertions.md)与[本机验证](docs/development.md)。
+**Rust 与存根**
+- 同语义算法入共享核，禁宿主开关，出口优化留薄壳。自有计算去 Python 空壳与同阶段多跳 FFI，批量不逐行调公开标量。保真实继承、绑定与委托，构造与恢复分离。
+- 运行期文档仅留单行摘要，`.pyi` 统管公开签名与文档（`errors.py` 内联）。扩展手工同步 `_native.pyi`。`src/rstimes/pldt.pyi` 禁手改，改模板用 `tools/generate_pldt_stubs.py` 重生并验包。
+- 可选依赖守 C05.2 懒加载、低版告警、升错与重试。核全矩阵环境标记，只删证实不可达的低版分支。
 
-1. **共享优先与双向隔离。** 写新逻辑前先查[共享能力表](docs/architecture.md)与四个根入口
-   `crates/rstimes-core`、`crates/rstimes-polars`、`rust/` 顶层共享桥接和 `src/rstimes/_core/`。
-   同语义能力下沉共享层，禁止各端复制微改。共享内核不引入宿主特化开关，薄壳出口优化留在各端。
-   复用时保留已批准的单位、有效位、回调与失败阶段差异。
-2. **边界强校验，内部靠类型。** Python 参数、R13 独立插件载荷、C22 反序列化各在入口一次校验结构和语义值域。
-   内部用类型承载不变量，消除重复判空和无据防御。删校验前证明同入口同阶段已覆盖，且无外部可变别名或回调重入。
-   优先标准类型与集中编解码、桥接原语。用 `bool`、`Option` 或 `enum` 表达状态，禁用可碰撞哨兵、散落的裸 C-API 胶水和类型名猜测。
-3. **安全边界零妥协。** `crates/` 保持 `#![forbid(unsafe_code)]` 和零 PyO3，Expr worker 零 Python 接触，禁 panic 跨 FFI。
-   Arrow 输入核定义模块中的真实身份，校验与使用取同一快照，防止检查后替换。C 字符串边界防内嵌 NUL。
-   可重入 Python 准备放初始化锁外，禁用 `PyOnceLock::get_or_try_init` 和锁内 `import`。静态守卫不能替代有限重入单测。
-   禁吞涉及用户回调或真实运行故障的 `PyResult` 错误。错误预览有界，避免整串复制大输入。
-   新增或实质修改宿主 `unsafe` 时写明真实 `// SAFETY:` 不变量并配单测。
-4. **精简与根因修复。** 保持控制流直接清晰。未经批准不改公开契约，非公开内部实现不为旧写法背兼容包袱。
-   核全矩阵环境标记，保留 C05.2 的 `DependencyWarning` 告警、升错与重试契约后，删除不可达的低版本兼容分支。
-   矩阵内差异优先能力探针，注明上游原因与退出条件。删除死代码、临时豁免及完整公开调用实测收益未达门槛的复杂快路。
-   在根因层一次修透，禁止调用点堆特判、针对窄基准特判、给共享函数塞模式开关或兜底吞错。
-   根治触及公开契约变更、授权范围或人工审批闸门时停下报告。
-5. **入口原生下沉与单一真相源。** 按[代码地图](docs/architecture.md)与 `C04` 分配公开入口：
-   能由 Rust 直出的自有计算去掉无业务逻辑的 Python 转发壳，同阶段准备集中完成，保留绑定、真实协议、宿主委托与状态边界。
-   原生或动态公开接口以 `.pyi` 为单一静态真相源，入口迁移时同步运行期签名/文档核验与门禁，不为形式统一破坏契约或跳过实测门槛。
+## 验收
 
-## 5. 契约、代码与证据索引
+混改取最高档。改 wheel/sdist 内容、元数据、构包或存疑走完整档，含根 `README.md`、`LICENSE`、`NOTICE*` 与随包资源。
 
-改模块前查现行契约。行为或签名变更同步源码、存根、docstring、文档与 demo。
-改 Polars 接口须重生成并核验 `pldt.pyi`，改扩展接口须手工同步 `_native.pyi` 并核验安装包，步骤见[类型检查](docs/type-checking.md)。
+- **文档/指令快验**限不入包且不影响构包。仓根跑
+  `python -I -B -m pytest -p no:cacheprovider tests/guards/test_packaging_and_docs_guards.py -k active_documentation`。
+  人工核私有路径反引号、页内锚点。指令体检零 FAIL。
+- **测试工具与守卫**加跑仓根 `python -I -B -S tools/check_test_hygiene.py`、相关单测、破坏/合法样例。涉打包、存根或公开面判定升完整档。
+- **完整档·同树仓根** `cp -RH` 备私有 `CARGO_HOME`，跑卫生、`cargo fmt --all -- --check`、
+  `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`。
+  `tools/verify_rust_tests.py` 三包 `debug/release` 非空通过。再以 `.local/toolchains/maturin build --release --locked --offline` 构包并隔离安装。
+- **安装后·源码外** `-I -B` 核路径、版本及包内外原生 SHA-256。禁 `PYTHONPATH=src`、`PYTHON_GIL`、`-O`、`PYTHONOPTIMIZE`。
+  跑 `tools/run_release_tests.py` 对应通道，`tools/_test_receipt.py` 读回。跑 `tools/check_public_docs.py`、`tools/generate_pldt_stubs.py --check` 与锁版 Pyright 3 版本全检。
+  Expr 核建图、`collect_schema()`、`select`、惰性 `collect`。并发核 `3.14t/3.15t` 启动、导入、实算后 `sys._is_gil_enabled() is False`。提速按同结果同工作量完整公开调用配对实测。
 
-| 需要什么 | 去哪里查 |
-| --- | --- |
-| 代码地图与本机环境命令 | [docs/architecture.md](docs/architecture.md) · [docs/development.md](docs/development.md) |
-| 产品要求与逐条核心断言 | [docs/decisions/requirements.md](docs/decisions/requirements.md)（R01–R18）· [docs/decisions/core-assertions.md](docs/decisions/core-assertions.md)（C01–C26）· [docs/decisions/README.md](docs/decisions/README.md) |
-| 现行补充契约 | [NumericParsing.md](docs/NumericParsing.md) · [isocalendar Int64 决定](docs/decisions/isocalendar-year-int64-20261123.md) |
-| 2026-10/11 冻结历史行为契约原件（不作现行代码组织范本） | [Pddt 最终决定](docs/Pddt重写最终讨论决定-20261026.md) · [PLDT/Delta 纳秒决定](docs/PLDT与Delta纳秒升级最终讨论决定-20261030.md) · [依赖与发行](docs/依赖与跨平台发行最终讨论决定-20261028.md) · [原生内核与线程](docs/rsTimes原生内核-Pyright-NoGIL统一项目最终讨论决定-20261102.md) |
-| 依赖、类型、无 GIL 与发行 | [pyproject.toml](pyproject.toml) · [docs/type-checking.md](docs/type-checking.md) · [docs/free-threaded-python.md](docs/free-threaded-python.md) · [docs/RELEASING.md](docs/RELEASING.md) |
+须全过。新错修后重验。环境缺件、既有红灯或生产真缺陷停报未验范围，禁换包、放宽门禁或跳例。
+结论绑定产品树、产物指纹、ABI、依赖视图，区分实跑、源码可证与未验证。
 
-**证据归属**：用独立预期验证结果，区分实跑、源码可证与未验证，不得绕过编译／Pyright 门禁，不得未实跑宣称通过或隐瞒失败；所有功能／性能结论严格绑定确切产物 SHA、ABI 与依赖视图，引用历史报告或 A/B/C 代号时注明产品树与比较基线，不把旧工件或未合入候选成绩套给当前版。
+## 索引
+
+|任务|入口|
+|---|---|
+|裁决|[原则与顺位](docs/decisions/README.md)|
+|行为|[需求](docs/decisions/requirements.md)、[断言](docs/decisions/core-assertions.md)|
+|实现前|[共享表](docs/architecture.md)|
+|输入|[参数](docs/decisions/param-type-standard-20261226.md)|
+|错误|[异常](docs/decisions/exception-standard-20261226.md)|
+|专项|[原生决议](docs/decisions/shared-native-wave-a-20261217.md)、[数值解析](docs/NumericParsing.md)、[周历年](docs/decisions/isocalendar-year-int64-20261123.md)|
+|环境|[本机](docs/development.md)、[自由线程](docs/free-threaded-python.md)|
+|通道|[测试](docs/testing.md)|
+|存根|[类型检查](docs/type-checking.md)|
+|发行|[配置](pyproject.toml)、[矩阵](.github/native-matrix.json)、[发行](docs/RELEASING.md)|
