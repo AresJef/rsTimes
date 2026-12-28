@@ -47,6 +47,8 @@ runs:
         import hashlib
         import json
         import os
+        if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+            raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
         import re
 
         fields = ("PLATFORM_ID", "PYTHON_VERSION", "ABI_TAG", "INTERPRETER", "TARGET",
@@ -78,6 +80,8 @@ runs:
       run: |
         python - <<'PYCODE'
         import os
+        if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+            raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
         from pathlib import Path
         directory = Path(os.environ['RUNNER_TEMP']) / 'rstimes-official-polars-rustup'
         directory.mkdir(exist_ok=True)

@@ -175,17 +175,22 @@ if __name__ == "__main__":
 
 def workflow_blocks():
     directory = TOOLS.parent / ".github"
-    paths = [directory / "workflows" / name for name in
-             ("ci.yml", "build.yml", "publish.yml", "verify-published.yml")]
-    paths.append(directory / "actions/build-verify-gil-abi/action.yml")
+    paths = sorted((directory / "workflows").glob("*.yml"))
+    paths.extend(sorted((directory / "actions").glob("*/action.yml")))
+    runtime = directory / "actions/internal-polars-runtime/action.yml"
+    assert runtime in paths
     for path in paths:
         source = path.read_text(encoding="utf-8")
         blocks = re.findall(r"<<'PYCODE'\n(.*?)^ +PYCODE$", source, re.M | re.S)
         assert len(blocks) == source.count("<<'PYCODE'")
         if path.parent.name == "workflows":
             assert blocks
+        if path == runtime:
+            assert len(blocks) >= 2
+            for output in ("GITHUB_OUTPUT", "GITHUB_ENV"):
+                assert any(output in body for body in blocks)
         for number, body in enumerate(blocks, 1):
-            yield pytest.param(dedent(body), id=f"{path.name}-{number}")
+            yield pytest.param(dedent(body), id=f"{path.relative_to(directory).as_posix()}-{number}")
 
 
 @pytest.fixture(params=list(workflow_blocks()))
