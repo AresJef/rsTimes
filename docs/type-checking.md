@@ -96,9 +96,11 @@ Reject unbound slots, broad `str` alternatives, swapped scalar and column
 general `tzinfo` on `Pldt` targets. Keep optional pandas types under
 `TYPE_CHECKING`. Locate negative examples by AST and inline expectations.
 
-The checker collects all installed `_native` tuples matching `_[A-Z0-9_]+`
-except double-underscore names, before inspecting their contents. Their names
-must match both the top-level tuple declarations in `src/rstimes/_native.pyi`
+The checker collects all installed `_native` tuples with uppercase names before
+inspecting their contents. Names must be identifiers made up of ASCII uppercase
+letters, digits and underscores, with at least one letter and no leading double
+underscore. Both `CHOICES` and `_CHOICES` qualify. The collected names must
+match both the top-level tuple declarations in `src/rstimes/_native.pyi`
 and the classified keys in `check_public_slots`. Every key needs a binding
 and a nonempty tuple of distinct strings. Integer constants are outside this
 inventory. Declare each tuple once as `tuple[str, ...]`, optionally wrapped in
