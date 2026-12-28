@@ -1,20 +1,64 @@
 """Explicit Wave 2 acceptance guards for Python boundaries and optional imports."""
 
 import ast
+from collections import abc
 import importlib.util
+import inspect
 import json
 from pathlib import Path
 import re
 import subprocess
 import sys
+import typing
 
 import numpy as np
 import polars as pl
 import pytest
 
-from rstimes import Pddt, Pldt, Pydt
+from rstimes import Pddt, Pldt, Pydt, errors
 
 pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
+
+def test_runtime_annotations_resolve():
+    methods = {}
+    for name in vars(Pddt):
+        if name.startswith("_") and name != "__new__":
+            continue
+        method = getattr(Pddt, name)
+        if getattr(method, "__annotations__", None):
+            methods[name] = method
+    assert {"__new__", "today", "is_month"} <= methods.keys()
+
+    functions = []
+    for entry in vars(errors).values():
+        if getattr(entry, "__module__", None) != errors.__name__:
+            continue
+        if inspect.isfunction(entry) and entry.__annotations__:
+            functions.append(entry)
+        elif inspect.isclass(entry):
+            typing.get_type_hints(entry)
+            for member in vars(entry).values():
+                if isinstance(member, property):
+                    member = member.fget
+                if inspect.isfunction(member) and member.__annotations__:
+                    functions.append(member)
+    assert functions
+    for entry in [*methods.values(), *functions]:
+        typing.get_type_hints(entry)
+        inspect.signature(entry, eval_str=True)
+
+    assert typing.get_type_hints(Pddt.today)["name"] == abc.Hashable | None
+    month = typing.get_type_hints(Pddt.is_month)["month"]
+    assert abc.Iterable[typing.SupportsIndex | str] in typing.get_args(month)
+
+
+def test_lazy_collection_aliases_resolve():
+    from rstimes import _pldt, pddt
+
+    for module in (pddt, _pldt):
+        members = typing.get_args(module._DateCollection.__value__)
+        assert any(typing.get_origin(member) is abc.Iterable for member in members)
 
 
 def _runtime_abc_imports(node):

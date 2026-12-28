@@ -27,6 +27,9 @@ if TYPE_CHECKING:
 
     _FixedFrequency: TypeAlias = str | _dt.timedelta | Nano | Micro | Milli | Second | Minute | Hour | Day
 else:
+    from collections import abc as _abc
+
+    Iterable = _abc.Iterable
     pl = require_polars()
     _warn_dependency_version("polars", pl.__version__)
     # Preserve the public availability check even if the alias was rebound.

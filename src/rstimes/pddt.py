@@ -21,6 +21,10 @@ if TYPE_CHECKING:
     from collections.abc import Hashable, Iterable
     import pandas as pd
 else:
+    from collections import abc as _abc
+
+    Hashable = _abc.Hashable
+    Iterable = _abc.Iterable
     pd = require_pandas()
 warn_pandas_version(pd)
 configure_pandas(pd)
