@@ -25,20 +25,22 @@ that shared directory, prepare it with
 `npm --prefix tools/typing ci --ignore-scripts --omit=optional`.
 See the [testing guide](testing.md) for the installed and full checks.
 
+## Public declarations and generated stubs
+
 The shipped stubs for `__init__`, `delta`, `parser`, `pydt`, `pddt` and `pldt`
 are the source of truth for public signatures and full documentation.
 Runtime docstrings expose the one-line summaries. The pure Python module
 `errors.py` ships inline annotations and documentation without a stub.
 
 Maintain `pddt.pyi` by hand. Its pandas override exceptions `TY053–TY061`
-mirror the contracts reviewed under `TY005–TY013`. Only `TY005–TY012` remain
-on the implementation because the subtraction overloads live in the stub.
+cover the handwritten declarations, including the subtraction overloads.
+The implementation retains `TY005–TY012`.
 `tests/typing/public_valid.py` checks that subtracting a `date`, `numpy.datetime64`
 or `pandas.DatetimeIndex` yields `pandas.TimedeltaIndex`. Adding or subtracting
 a `Delta` and adding a `timedelta` on the left preserve the `DateIndex` subclass.
 
-Generate `pldt.pyi` from
-the declarations in `tools/stubs/pldt.pyi.in`, full English documentation keyed
+Regenerate `pldt.pyi` with `python -I -B tools/generate_pldt_stubs.py` after
+editing the declarations in `tools/stubs/pldt.pyi.in`, full English documentation keyed
 by declaring class in `tools/stubs/pldt_sources.toml` and receiver-specific
 changes in `tools/stubs/pldt_docs.toml`. Keep runtime docstrings equal to the
 first line of each owner template. Use `{version}` in guide links so the
@@ -51,21 +53,70 @@ owner summaries, the full projected stub, version links and doctests. The
 wheel ships the expanded stub and one-line runtime help. Templates stay in
 the development tree.
 
+## Public documentation and exception coverage
+
+[`check_public_docs.py`](../tools/check_public_docs.py) independently discovers
+top-level public `.py` and `.pyi` modules in the source and installed package,
+including `__init__`. Both inventories must match. Each module needs a pair
+except the inline `errors.py`, which must have no stub. Public subpackages and
+unsupported files fail discovery. The default audit checks the full inventory.
+An explicit subset, including `()`, is available for focused probes.
+
+The checker walks source `__init__.py` imports, including nested lazy exports
+and recognized aliases of `importlib.import_module`. Public package targets
+must be covered. It rejects computed module names and unresolved relative
+package anchors without executing those expressions. The installed audit
+then matches runtime exports to declarations, including root re-exports.
+
+Follow [exception standard Q8](decisions/exception-standard-20261226.md).
+The generator discards eager `Raises` for Expr and requires an explicit Expr owner
+section or override, never both. It requires `polars.exceptions.ComputeError`
+for evaluation. This explicit projection applies to `Raises` only. Other
+sections can use text transformations and example selection rules.
+
+The audit checks heading structure, unique exception names, allowed namespaces,
+real exception classes and indented descriptions. It requires sections for
+recognized Python raises, input-bearing APIs and selected fallible operations.
+Overloads can share a section. These checks do not infer every possible failure.
+[Mutation tests](../tests/guards/test_typing_and_docs_tooling.py) cover missing
+or mismatched modules, uncovered eager and lazy imports, empty or duplicate
+sections, repeated names, unknown namespaces, missing `OverflowError` on
+`Pddt.date` and `Pddt.datetime`, and missing sections on `Delta.__neg__` and
+`Delta.__abs__`. For `Expr.pldt.is_year` they remove each creation error
+(`TypeError`, `ValueError`, `OverflowError`) and the evaluation error in turn.
+Other Expr methods may have no creation errors.
+
+## Native vocabularies and installed checks
+
 For each owned slot, use the declaring class, method family, parameter and
 eager or Expr projection to find its expected role. In `tools/check_typing.py`,
-expand aliases and unions recursively and compare both ways. Match the seven
-closed vocabularies against the ten tuples exported by the installed `_native`.
+expand aliases and unions recursively and compare both ways. Use the [closed vocabulary map](architecture.md) for each slot.
 Reject unbound slots, broad `str` alternatives, swapped scalar and column
 `diff` units, collection aliases on range endpoints, `SupportsFloat`, and
 general `tzinfo` on `Pldt` targets. Keep optional pandas types under
 `TYPE_CHECKING`. Locate negative examples by AST and inline expectations.
 
-Follow [exception standard Q8](decisions/exception-standard-20261226.md)
-for `Raises`. The public documentation check covers exception names and
-obsolete claims without a file allowlist. Include fallible properties such as
-`Pddt.date` and retain both creation errors and `ComputeError` in Expr output.
+The checker collects all installed `_native` tuples matching `_[A-Z0-9_]+`
+except double-underscore names, before inspecting their contents. Their names
+must match both the top-level tuple declarations in `src/rstimes/_native.pyi`
+and the classified keys in `check_public_slots`. Every key needs a binding
+and a nonempty tuple of distinct strings. Integer constants are outside this
+inventory. Declare each tuple once as `tuple[str, ...]`, optionally wrapped in
+`Final` or `typing.Final`. Bare tuples, `Tuple` spellings and other element
+types fail the check.
 
-The installed check compares Pyright diagnostics with the marked locations.
+A read-only AST pass matches ten runtime sites in seven Python files to the
+installed tuples. Each site must occur once and preserve the order of literal
+tuple elements or dictionary keys. The pass never evaluates expressions.
+The open frequency shortcut `_ROUNDING_STEPS` is outside this check.
+
+The checker discovers nonempty, matching sets of `*_valid.py` and
+`*_invalid.py` in `tests/typing`. Only negative fixtures carry `# expect-error`
+comments, each on a statement line. It compares diagnostics by file, line,
+rule and multiplicity, checks optional message fragments and engine exits,
+and records fixture hashes. The tooling regression independently enumerates
+the files and checks the increment after adding a marked statement.
+
 `verifytypes --ignoreexternal` must resolve the package inside the selected
 Python environment and report zero unknown and ambiguous exported types.
 Source-directory resolution is disabled for these checks.
@@ -77,6 +128,8 @@ It checks constructors with explicit declarations and the methods and
 properties owned by exported classes. It also binds direct Python FFI calls
 to their declared shapes. The gate records callable coverage and the exact
 installed native extension's SHA-256 in `native-signatures.json`.
+
+Maintain `_native.pyi` by hand when changing the Rust boundary.
 The immutable `_PydtBase` inherits from `datetime`. Its public descriptors
 are declared only in `pydt.pyi`, alongside the public methods retained in the
 thin `pydt.py` implementation. The native stub declares the base and active
@@ -112,8 +165,9 @@ at runtime.
 
 Complete fixed-frequency type checking requires the matching pandas type
 information. With neither pandas nor its stubs available, Pyright 1.1.414
-can miss invalid `int` and `numpy.timedelta64` arguments to these six
-methods. Both argument types raise `TypeError` at runtime.
+can miss invalid `int` and `numpy.timedelta64` arguments to these three
+methods on all three receivers. Both argument types raise `TypeError` at
+runtime.
 
 To keep pandas absent from the runtime, install just its static stubs into a
 separate directory and point the checker to that directory:
@@ -136,6 +190,8 @@ the consumer against its actual installation. Keep the static directory out
 of the runtime import path. Code that explicitly imports and uses pandas
 classes still needs pandas at runtime. Pyright can report missing module
 sources for those imports when it sees only the stubs.
+
+## Diagnostics and evidence
 
 The demos deliberately include rejected inputs, `NotImplemented` negotiation,
 and real external behavior that a third-party stub cannot express. Their exact
