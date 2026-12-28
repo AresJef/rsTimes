@@ -47,7 +47,7 @@
 
 ### 8. `Pydt.fromtimestamp` / `Pydt.utcfromtimestamp` 脱离 OS CRT 与本地区 UTC 兜底（含 `E-02`）
 
-> **准入已覆盖**　以下历史浮点协议按[参数标准 Q2–Q4](param-type-standard-20261226.md)收窄。拒 `Decimal`、`Fraction` 和仅实现 `__float__` 的对象，合法双协议对象按索引读取。E-02 不变。
+> **准入已覆盖**　时间戳依[参数标准 Q2–Q5](param-type-standard-20261226.md)先按真实类型分流。兼有两种协议时，`float` 及其子类仍读原生浮点值，只有分流后走索引协议的对象才调用一次 `__index__`。拒 `Decimal`、`Fraction` 和仅实现 `__float__` 的对象。E-02 不变。
 
 - 脱离操作系统 C 运行库 `localtime`/`gmtime`，统一走共享 `precision::float_seconds_rounded_us`（按 IEEE-754 真实有理数单次半偶数舍入至微秒）、`numeric_epoch::read_scalar_seconds` 与 `localization::local_timezone()`，消除 Windows MSVC 负时间戳 `OSError` 与三类 `tz=None` 本地区识别割裂。
 - 数值协议对齐：拒绝 `bool`/`np.bool_`/`None`/`str`/`bytes`/`bytearray`/`memoryview`（报 `TypeError`）；兼具 `__index__` 与 `__float__` 的对象仅调用一次 `__index__`；接受 `Decimal`、`Fraction`、`np.float32` 及自定义 `__float__` 对象；`NaN` 报 `ValueError`，`±Inf` 或 UTC/转换后超出 `1..=9999` 年份统一报 `OverflowError`。
