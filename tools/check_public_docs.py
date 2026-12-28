@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from datetime import date, datetime, time, timedelta, timezone
 import doctest
 from importlib import import_module
+from importlib.util import resolve_name
 import inspect
 import json
 import os
@@ -41,7 +42,6 @@ LINK_START = re.compile(
 # ASCII URI characters, with quotes reserved for surrounding markup.
 URI_CHAR = re.compile(r"[A-Za-z0-9._~:/?#@!$&*+,;=%()\[\]-]")
 CLOSING = {"(": ")", "[": "]"}
-PUBLIC_MODULES = ("__init__", "delta", "errors", "parser", "pddt", "pldt", "pydt")
 # Polars and pandas register these class bodies as public accessors.
 NAMESPACES = {"pddt": {"_PddtNamespace"}, "pldt": {"_SeriesNamespace", "_ExprNamespace"}}
 PUBLIC_PROTOCOLS = {
@@ -411,6 +411,10 @@ def _check_raises(path: Path, module: str, tree: ast.Module,
             continue
         if exceptions:
             declared.add(name)
+        if name == "_ExprNamespace.is_year":
+            required = {"TypeError", "ValueError", "OverflowError", "polars.exceptions.ComputeError"}
+            for error_name in sorted(required - exceptions):
+                missing.append((path.name, name, f"Raises must cover {error_name}"))
         if name in date_exports and exceptions and "OverflowError" not in exceptions:
             missing.append((path.name, name, "Raises must cover OverflowError at Python date export"))
         if isinstance(node, ast.ClassDef) or path.suffix != ".pyi":
@@ -442,8 +446,84 @@ def _check_raises(path: Path, module: str, tree: ast.Module,
         missing.append((path.name, name, "missing Raises"))
 
 
-def audit_public_docs(package: Path, modules: tuple[str, ...] = PUBLIC_MODULES) -> dict[str, object]:
+def discover_public_modules(directory: Path) -> tuple[str, ...]:
+    """Require a documented carrier for every top-level public module."""
+    names = set()
+    for path in directory.iterdir():
+        if path.name == "py.typed" or path.name.startswith("_") and path.stem != "__init__":
+            continue
+        if not path.is_file() or path.suffix not in {".py", ".pyi"} or not path.stem.isidentifier():
+            raise ValueError(f"unsupported public carrier: {path}")
+        names.add(path.stem)
+    for name in sorted(names | {"__init__"}):
+        if not (directory / f"{name}.py").is_file():
+            raise ValueError(f"{name}.py: missing public implementation")
+        stub = directory / f"{name}.pyi"
+        if name == "errors":
+            if stub.exists():
+                raise ValueError("errors.pyi must not shadow errors.py")
+        elif not stub.is_file():
+            raise ValueError(f"{stub.name}: missing public stub")
+    return tuple(sorted(names))
+
+
+def _public_modules(package: Path) -> tuple[str, ...]:
+    source = ROOT / "src/rstimes"
+    modules = discover_public_modules(source)
+    installed = discover_public_modules(package)
+    if installed != modules:
+        raise ValueError(f"public modules differ: {sorted(set(modules) ^ set(installed))}")
+
+    # Walk nested imports too: optional exports are loaded inside __getattr__.
+    tree = ast.parse((source / "__init__.py").read_text(encoding="utf-8"))
+    loaders = {"import_module", "importlib.import_module"}
+    targets = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if not node.level and node.module == "importlib":
+                loaders.update(alias.asname or alias.name for alias in node.names if alias.name == "import_module")
+            if node.level == 1 or node.module == "rstimes":
+                if node.level and node.module:
+                    targets.add(node.module.split(".")[0])
+                else:
+                    targets.update(alias.name for alias in node.names)
+            elif node.module and node.module.startswith("rstimes."):
+                targets.add(node.module.split(".")[1])
+        elif isinstance(node, ast.Import):
+            targets.update(alias.name.split(".")[1] for alias in node.names if alias.name.startswith("rstimes."))
+            loaders.update(f"{alias.asname}.import_module" for alias in node.names
+                           if alias.name == "importlib" and alias.asname)
+
+    # Collect aliases before calls, including imports inside lazy branches.
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call) or ast.unparse(call.func) not in loaders:
+            continue
+        keywords = {arg.arg: arg.value for arg in call.keywords}
+        name_arg = call.args[0] if call.args else keywords.get("name")
+        if not isinstance(name_arg, ast.Constant) or not isinstance(name_arg.value, str):
+            raise ValueError(f"__init__.py:{call.lineno}: dynamic import_module target")
+        name = name_arg.value
+        if name.startswith("."):
+            anchor = call.args[1] if len(call.args) > 1 else keywords.get("package")
+            if isinstance(anchor, ast.Name) and anchor.id in {"__name__", "__package__"}:
+                base = "rstimes"
+            elif isinstance(anchor, ast.Constant) and isinstance(anchor.value, str):
+                base = anchor.value
+            else:
+                raise ValueError(f"__init__.py:{call.lineno}: dynamic import_module package for {name}")
+            name = resolve_name(name, base)
+        if name.startswith("rstimes."):
+            targets.add(name.split(".")[1])
+    uncovered = {name for name in targets if not name.startswith("_")} - set(modules)
+    if uncovered:
+        raise ValueError(f"uncovered public imports: {sorted(uncovered)}")
+    return modules
+
+
+def audit_public_docs(package: Path, modules: tuple[str, ...] | None = None) -> dict[str, object]:
     """Check declared public definitions and run examples using the installed package."""
+    if modules is None:
+        modules = _public_modules(package)
     runner = doctest.DocTestRunner()
     doc_parser = doctest.DocTestParser()
     rows = []
@@ -524,11 +604,12 @@ def main() -> int:
     import rstimes
 
     package = Path(str(rstimes.__file__)).resolve().parent
-    result = audit_public_docs(package)
+    modules = _public_modules(package)
+    result = audit_public_docs(package, modules)
     result["native"] = import_module("rstimes._native").__file__
     (args.evidence_dir / "public-docs-audit.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result))
-    check_docs(result, PUBLIC_MODULES)
+    check_docs(result, modules)
     return int(bool(result["missing"] or result["example_failures"] or result["version_link_mismatches"]))
 
 

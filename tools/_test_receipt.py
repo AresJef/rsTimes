@@ -124,9 +124,12 @@ def read(path: Path, lane: str) -> dict:
 
 def check_docs(result: dict, modules: tuple[str, ...]) -> None:
     require_debug()
-    covered = {Path(row["file"]).stem for row in result["files"] if row["definitions"] > 0}
-    if (result["definitions"] <= 0 or result["examples"] <= 0
-            or len(covered) != 7 or covered != set(modules)):
+    rows = result["files"]
+    covered = tuple(Path(row["file"]).stem for row in rows)
+    if (not modules or len(set(modules)) != len(modules) or covered != modules
+            or any(row["definitions"] <= 0 for row in rows)
+            or result["definitions"] != sum(row["definitions"] for row in rows)
+            or result["examples"] <= 0):
         raise ValueError("Expected public definitions in every module and executed doctest examples")
 
 
