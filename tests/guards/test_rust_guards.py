@@ -38,6 +38,12 @@ _RUST_TOKEN = re.compile(
 )
 
 
+class _ExternToken(str):
+    """Keep source positions for FFI diagnostics through test-module filtering."""
+
+    line: int
+
+
 def _rust_tokens(path):
     """Keep string literals intact and remove Rust comments, including nested blocks."""
     source = path.read_text(encoding="utf-8")
@@ -53,6 +59,10 @@ def _rust_tokens(path):
                     cursor += boundary.end()
                     break
             assert depth == 0, f"unterminated Rust comment in {path}"
+        elif match[0] == "extern":
+            token = _ExternToken(match[0])
+            token.line = source.count("\n", 0, match.start()) + 1
+            tokens.append(token)
         elif match["comment"] is None:
             tokens.append(match[0])
     return tokens
@@ -541,6 +551,361 @@ def _rust_module_functions(tokens):
         yield scope, functions
 
     yield from read_module(0, len(tokens), ())
+
+
+def _ffi_definitions(tokens):
+    """Include macro templates and local items, but skip bare function pointer types."""
+    groups = _rust_groups(tokens)
+    modules = [
+        (i + 2, groups[i + 2], tokens[i + 1])
+        for i, token in enumerate(tokens)
+        if token == "mod" and tokens[i + 2:i + 3] == ["{"]
+    ]
+    for i, token in enumerate(tokens):
+        if token != "extern" or tokens[i + 1:i + 3] != ['"C"', "fn"]:
+            continue
+        start = i + 3
+        if tokens[start] == "(":
+            continue
+        end = start + 2 if tokens[start] == "$" else start + 1
+        name = "".join(tokens[start:end])
+        while tokens[end] not in ("{", ";"):
+            end = groups.get(end, end) + 1
+        if tokens[end] == "{":
+            scope = tuple(module for left, right, module in modules if left < i < right)
+            yield token.line, name, scope, tokens[end + 1:groups[end]]
+
+
+def _unwind_calls(body):
+    for i, token in enumerate(body):
+        if token == "catch_unwind" and body[i + 1:i + 2] == ["("]:
+            args, _ = _rust_call_args(body, i + 1)
+            yield from args
+
+
+def _drops_owner(argument):
+    """Inspect the closure passed directly or through AssertUnwindSafe."""
+    if "AssertUnwindSafe" in argument:
+        opening = argument.index("AssertUnwindSafe") + 1
+        if _rust_groups(argument).get(opening) != len(argument) - 1:
+            return False
+        argument = argument[opening + 1:-1]
+    if argument[:1] == ["move"]:
+        argument = argument[1:]
+    if argument[:2] != ["|", "|"]:
+        return False
+    body = argument[2:]
+    if body[:1] == ["{"]:
+        body = body[1:_rust_groups(body)[0]]
+    return any(body[i:i + 4] == ["drop", "(", "owner", ")"] for i in range(len(body)))
+
+
+def _guarded_helper(body, functions, hops):
+    if not hops:
+        return False
+    if hops == 1:
+        # A second hop must wrap the whole operation. A catch in an error
+        # recovery arm cannot protect the computation that precedes it.
+        statements = [part for part in _split_rust(body, ";") if part]
+        if len(statements) == 2:
+            setup = statements[0]
+            if setup[:1] == ["let"] and setup[2:] == [
+                "=", "unsafe", "{", "Python", "::", "assume_attached", "(", ")", "}",
+            ]:
+                statements = statements[1:]
+        if len(statements) != 1:
+            return False
+        body = statements[0]
+        if body[0] == "return":
+            body = body[1:]
+    for i, name in enumerate(body):
+        if name not in functions or (i and body[i - 1] in (".", "::")):
+            continue
+        opening = i + 1
+        if body[opening:opening + 2] == ["::", "<"]:
+            opening = body.index(">", opening) + 1
+        if body[opening:opening + 1] != ["("]:
+            continue
+        if hops == 1:
+            if i != 0 or _rust_groups(body)[opening] != len(body) - 1:
+                continue
+            # Eager arguments execute before the guard. Only forward values
+            # or defer computation in a closure.
+            args, _ = _rust_call_args(body, opening)
+            if any(len(arg) > 1 and arg[0] not in ("|", "move") for arg in args):
+                continue
+        for _, helper in functions[name]:
+            if any(_unwind_calls(helper)) or _guarded_helper(helper, functions, hops - 1):
+                return True
+    return False
+
+
+def _ffi_violations(path):
+    tokens = list(_production_tokens(_rust_tokens(path)))
+    if "extern" not in tokens:
+        return []
+    modules = dict(_rust_module_functions(tokens))
+    violations = []
+    for line, name, scope, body in _ffi_definitions(tokens):
+        catches = list(_unwind_calls(body))
+        if path.parts[-2:] == ("pldt", "export.rs") and name == "release_capsule":
+            protected = any(_drops_owner(arg) for arg in catches)
+        else:
+            trampoline = ["pyo3", "::", "get_trampoline_function", "!", "("]
+            protected = (
+                body == ["0"] or bool(catches)
+                or any(body[i:i + 5] == trampoline for i in range(len(body)))
+                or _guarded_helper(body, modules.get(scope, {}), 2)
+            )
+        if not protected:
+            violations.append(f"{path}:{line} {name}")
+    return violations
+
+
+def test_rust_ffi_unwind_boundaries():
+    paths = sorted((ROOT / "rust").rglob("*.rs"))
+    assert paths
+    assert not [error for path in paths for error in _ffi_violations(path)]
+
+
+def test_ffi_macro_delegation_and_pointer_types(tmp_path):
+    path = tmp_path / "lib.rs"
+    path.write_text(r'''
+        type Callback = unsafe extern "C" fn() -> u32;
+        const TEXT: &str = r#"extern "C" fn fake() { panic!() }"#;
+        #[cfg(test)] mod tests { extern "C" fn probe() {} }
+        fn checked() { std::panic::catch_unwind(|| work()); }
+        fn dispatch<const FLAG: bool>() { checked() }
+        macro_rules! callback { ($name:ident) => {
+            unsafe extern "C" fn $name() { dispatch::<true>() }
+        }; }
+        extern "C" fn zero() -> i32 { 0 }
+        extern "C" fn bind() { pyo3::get_trampoline_function!(fastcall, f); }
+    ''', encoding="utf-8")
+    definitions = _ffi_definitions(list(_production_tokens(_rust_tokens(path))))
+    assert [(line, name) for line, name, _, _ in definitions] == [
+        (8, "$name"), (10, "zero"), (11, "bind"),
+    ]
+    assert not _ffi_violations(path)
+
+
+@pytest.mark.parametrize(("source", "name"), [
+    ('extern "C" fn direct() { /* catch_unwind(work) */ work() }', "direct"),
+    ('macro_rules! m { ($name:ident) => { extern "C" fn $name() { work() } }; }', "$name"),
+    ('fn helper() { work() } extern "C" fn call() { helper() }', "call"),
+    ('fn helper() { catch_unwind(work) } mod inner { extern "C" fn call() { helper() } }', "call"),
+    ('fn a() { b() } fn b() { c() } fn c() { catch_unwind(work) } extern "C" fn call() { a() }', "call"),
+    ('extern "C" fn noop_init() -> i32 { work(); 0 }', "noop_init"),
+    ('extern "C" fn release_capsule() { catch_unwind(|| work()); drop(owner) }', "release_capsule"),
+    ('extern "C" fn release_capsule() { catch_unwind(move || { work(); }) }', "release_capsule"),
+])
+def test_ffi_rejects_unprotected_entries(tmp_path, source, name):
+    path = tmp_path / "pldt" / "export.rs"
+    path.parent.mkdir()
+    path.write_text("\n" + source, encoding="utf-8")
+    assert _ffi_violations(path) == [f"{path}:2 {name}"]
+
+
+@pytest.mark.parametrize("closure", ["|| drop(owner)", "|| { drop(owner); }", "move || { drop(owner); }"])
+def test_capsule_catches_owner_release(tmp_path, closure):
+    path = tmp_path / "pldt" / "export.rs"
+    path.parent.mkdir()
+    path.write_text(f"""
+        extern "C" fn release_capsule() {{
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe({closure}));
+        }}
+    """, encoding="utf-8")
+    assert not _ffi_violations(path)
+
+
+@pytest.mark.parametrize("operation", [
+    "match work() { Ok(value) => value, Err(error) => restore(error) }",
+    "let result = work(); if failed(result) { return restore(result); } result",
+    "let result = work(); restore(result)",
+    "restore(work())",
+])
+def test_ffi_recovery_does_not_guard_the_main_operation(tmp_path, operation):
+    path = tmp_path / "lib.rs"
+    path.write_text(f"""extern "C" fn call() -> i32 {{ compute() }}
+        fn compute() -> i32 {{ {operation} }}
+        fn restore(error: i32) -> i32 {{ catch_unwind(|| handle(error)).unwrap_or(0) }}
+    """, encoding="utf-8")
+    assert _ffi_violations(path) == [f"{path}:1 call"]
+
+
+def _deserialize_items(tokens):
+    """Bind outer attributes to just the following item, across visibility and generics."""
+    groups = _rust_groups(tokens)
+    attributes = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if tokens[index:index + 2] == ["#", "["]:
+            end = groups[index + 1]
+            attributes.append(tokens[index + 2:end])
+            index = end + 1
+            continue
+        if token == "pub":
+            index += 1
+            if tokens[index] == "(":
+                index = groups[index] + 1
+            continue
+        if token in ("struct", "enum") and any(
+            attr[:2] == ["derive", "("] and "Deserialize" in attr for attr in attributes
+        ):
+            serde = {
+                option[0] for attr in attributes if attr[:2] == ["serde", "("]
+                for option in _split_rust(attr[2:-1], ",") if len(option) == 1
+            }
+            name = tokens[index + 1]
+            start = index + 2
+            depth = 0
+            in_where = False
+            while depth or tokens[start] not in ("{", ";"):
+                if tokens[start] == "where":
+                    in_where = True
+                elif tokens[start] == "(" and not depth and not in_where:
+                    break
+                elif tokens[start] == "<":
+                    depth += 1
+                elif tokens[start] == ">" and tokens[start - 1] != "-":
+                    depth -= 1
+                start = groups.get(start, start) + 1
+            if tokens[start] != ";":
+                yield token, name, serde, tokens[start], tokens[start + 1:groups[start]]
+        attributes = []
+        index += 1
+
+
+_SCALAR_PAYLOAD = re.compile(
+    r"(?:(?:std|core)::(?:primitive::)?)?(?:bool|char|str|[iu](?:8|16|32|64|128|size)|f32|f64)"
+    r"|(?:(?:std|alloc)::(?:string::)?)?String"
+)
+
+
+def _payload_violations(paths):
+    """Check records directly and resolve transparent and untagged wire wrappers."""
+    records = set()
+    references = []
+    violations = []
+    for path in paths:
+        tokens = list(_production_tokens(_rust_tokens(path)))
+        if "Deserialize" not in tokens:
+            continue
+        imports = _rust_imports(tokens)
+        for kind, name, serde, opening, fields in _deserialize_items(tokens):
+            location = f"{path} {name}"
+            if kind == "struct" and opening == "{":
+                records.add((path.stem, name))
+                if "deny_unknown_fields" not in serde:
+                    violations.append(location)
+                continue
+            if kind == "struct" and "transparent" in serde:
+                payloads = [fields]
+            elif kind == "enum" and "untagged" in serde:
+                payloads = []
+                for variant in _split_rust(fields, ","):
+                    if variant and variant[-1] == ")":
+                        for opening, end in _rust_groups(variant).items():
+                            if end == len(variant) - 1:
+                                payloads.append(variant[opening + 1:end])
+            else:
+                # Ordinary enums and hand-written byte protocols are not records.
+                continue
+            for payload in payloads:
+                if payload[-1] == ",":
+                    payload = payload[:-1]
+                if kind == "enum":
+                    scalar = "".join(payload).removeprefix("::")
+                    if len(payload) == 1 and scalar in imports:
+                        scalar = "::".join(imports[scalar])
+                    if _SCALAR_PAYLOAD.fullmatch(scalar):
+                        continue
+                if "<" in payload:
+                    payload = payload[:payload.index("<")]
+                inner = payload[-1]
+                if payload[-2:-1] == ["::"]:
+                    target = (payload[-3], inner)
+                else:
+                    target = imports.get(inner, (path.stem, inner))
+                references.append((location, target))
+    for location, target in references:
+        if target[-2:] not in records:
+            violations.append(f"{location} -> {'::'.join(target)}")
+    return violations
+
+
+def test_polars_deserialize_records_deny_unknown_fields():
+    paths = []
+    for crate in ("rstimes-polars", "rstimes-core"):
+        sources = sorted((ROOT / "crates" / crate / "src").rglob("*.rs"))
+        assert sources
+        paths.extend(sources)
+    assert not _payload_violations(paths)
+
+
+@pytest.mark.parametrize("attribute", [
+    "", "// #[serde(deny_unknown_fields)]",
+    "#[serde(deny_unknown_fields)] struct Neighbor { value: u8 }",
+])
+def test_deserialize_requires_own_attribute(tmp_path, attribute):
+    path = tmp_path / "wire.rs"
+    path.write_text(attribute + """
+        #[derive(Clone,
+                 serde::Deserialize)]
+        #[allow(dead_code)]
+        pub(crate) struct BadPayload<T = u8> { value: T }
+    """, encoding="utf-8")
+    assert _payload_violations([path]) == [f"{path} BadPayload"]
+
+
+@pytest.mark.parametrize("bounds", ["(T, U): Copy", "T: Copy, U: Copy", "T: Fn(U) -> (U, U)"])
+def test_deserialize_where_bounds_are_not_tuple_fields(tmp_path, bounds):
+    path = tmp_path / "wire.rs"
+    source = f"""
+        #[derive(serde::Deserialize, Debug)]
+        pub struct BadPayload<T, U> where {bounds}, {{ pub range: (T, U) }}
+    """
+    path.write_text(source, encoding="utf-8")
+    assert _payload_violations([path]) == [f"{path} BadPayload"]
+    path.write_text(source.replace("pub struct", "#[serde(deny_unknown_fields)] pub struct"), encoding="utf-8")
+    assert not _payload_violations([path])
+
+
+@pytest.mark.parametrize("missing", ["", "Policies", "First", "Second"])
+def test_deserialize_wire_wrappers(tmp_path, missing):
+    core = tmp_path / "policies.rs"
+    plugin = tmp_path / "plugin.rs"
+
+    def record(name):
+        deny = "" if name == missing else "#[serde(deny_unknown_fields)]"
+        return f"#[derive(Deserialize)] {deny} pub struct {name} {{ field: u8 }}"
+
+    core.write_text(record("Policies"), encoding="utf-8")
+    plugin.write_text("""
+        use rstimes_core::zone::policies::Policies as CorePolicies;
+        #[derive(Deserialize)] #[serde(transparent)] struct Policies(pub CorePolicies,);
+        #[derive(Deserialize)] #[serde(untagged)] enum Options {
+            A(First), B(Second), Count(u8), Text(String), Flag(bool), Letter(char),
+            Offset(core::primitive::isize), Ratio(std::primitive::f64), Label(alloc::string::String), Empty
+        }
+        #[derive(Deserialize)] enum Unit { Day, Week }
+    """ + record("First") + record("Second"), encoding="utf-8")
+    expected = core if missing == "Policies" else plugin
+    assert _payload_violations([plugin, core]) == ([f"{expected} {missing}"] if missing else [])
+
+
+def test_deserialize_rejects_unresolved_wire_records(tmp_path):
+    path = tmp_path / "wire.rs"
+    path.write_text("""
+        #[derive(Deserialize)] #[serde(transparent)] struct Wrapper(Unknown);
+        #[derive(Deserialize)] #[serde(untagged)] enum Choice { A(Known), B(Other), C(custom::String) }
+        #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Known { field: u8 }
+    """, encoding="utf-8")
+    assert _payload_violations([path]) == [
+        f"{path} Wrapper -> wire::Unknown", f"{path} Choice -> wire::Other",
+        f"{path} Choice -> custom::String",
+    ]
 
 
 def _polars_attributes(attribute, macro_names):
