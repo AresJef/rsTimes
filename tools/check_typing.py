@@ -1031,6 +1031,61 @@ def _public_inputs(owner: str, stub: bool) -> dict[str, list[dict[str, str]]]:
     return entries
 
 
+def _check_runtime_vocabularies(package: Path, native: ModuleType) -> None:
+    """Read only the closed runtime domains, excluding open frequency fast paths."""
+    sites = {
+        "_pddt/input.py": {("", "_UNITS"): "_STORAGE_UNITS"},
+        "_pddt/ops.py": {("_from_dates", "source in"): "_STORAGE_UNITS"},
+        "_pddt/range.py": {
+            ("", "_UNIT_QUANTUM"): "_STORAGE_UNITS",
+            ("mature_units", "units"): "_STORAGE_UNITS",
+        },
+        "pddt.py": {("", "_STORAGE_FRACTION_DIGITS"): "_STORAGE_UNITS"},
+        "_pldt/__init__.py": {("", "_UNITS"): "_POLARS_STORAGE_UNITS"},
+        "_pldt/input.py": {
+            ("_real_pandas_source", "factor"): "_STORAGE_UNITS",
+            ("_range_factory", "inclusive not in"): "_DATE_RANGE_INCLUSIVE",
+        },
+        "_pldt/tz.py": {
+            ("_check_policy", "str.__str__(nonexistent) not in"): "_NONEXISTENT_STRATEGIES",
+            ("_check_policy", "str.__str__(ambiguous) not in"): "_AMBIGUOUS_STRATEGIES",
+        },
+    }
+    for filename, bindings in sites.items():
+        tree = _read_ast(package / filename)
+        for (scope, target), key in bindings.items():
+            nodes: Sequence[ast.AST] = tree.body
+            if scope:
+                nodes = [node for func in tree.body if isinstance(func, ast.FunctionDef) and func.name == scope
+                         for node in ast.walk(func)]
+            matches: list[ast.expr | None] = []
+            for node in nodes:
+                if isinstance(node, ast.Assign) and any(ast.unparse(item) == target for item in node.targets):
+                    matches.append(node.value)
+                elif isinstance(node, ast.AnnAssign) and ast.unparse(node.target) == target:
+                    matches.append(node.value)
+                elif (isinstance(node, ast.Compare) and len(node.ops) == 1
+                      and isinstance(node.ops[0], (ast.In, ast.NotIn))):
+                    operator = "in" if isinstance(node.ops[0], ast.In) else "not in"
+                    if f"{ast.unparse(node.left)} {operator}" == target:
+                        matches.append(node.comparators[0])
+            location = f"{filename}:{scope}.{target} ({key})"
+            if len(matches) != 1:
+                raise ValueError(f"{location}: expected one runtime vocabulary")
+            value = matches[0]
+            if isinstance(value, ast.Subscript) and isinstance(value.value, ast.Dict):
+                value = value.value
+            if isinstance(value, ast.Dict):
+                items = value.keys
+            elif isinstance(value, ast.Tuple):
+                items = value.elts
+            else:
+                raise ValueError(f"{location}: expected literal tuple or dictionary")
+            if (not all(isinstance(item, ast.Constant) and isinstance(item.value, str) for item in items)
+                    or tuple(item.value for item in items if isinstance(item, ast.Constant)) != vars(native)[key]):
+                raise ValueError(f"{location}: runtime vocabulary differs from native")
+
+
 def check_public_slots(package: Path, native: ModuleType) -> dict[str, object]:
     """Audit stubs and their Python implementations, including Polars projections."""
     counts: Counter[str] = Counter()
@@ -1038,13 +1093,32 @@ def check_public_slots(package: Path, native: ModuleType) -> dict[str, object]:
     adapters: set[tuple[str, str, str]] = set()
     checked_stubs: set[tuple[str, str, str]] = set()
     vocabularies: dict[str, set[str]] = {}
-    for key in ("_PYDT_DIFF_UNITS", "_DIFF_UNITS", "_POLARS_STORAGE_UNITS", "_STORAGE_UNITS",
-                "_DATE_RANGE_INCLUSIVE", "_DIFF_INCLUSIVE", "_ISO_TIMESPECS", "_PYDT_ROUND_FREQS",
-                "_NONEXISTENT_STRATEGIES", "_AMBIGUOUS_STRATEGIES"):
-        values = getattr(native, key)
-        if not isinstance(values, tuple) or not values or len(set(values)) != len(values):
+    classified = {"_PYDT_DIFF_UNITS", "_DIFF_UNITS", "_POLARS_STORAGE_UNITS", "_STORAGE_UNITS",
+                  "_DATE_RANGE_INCLUSIVE", "_DIFF_INCLUSIVE", "_ISO_TIMESPECS", "_PYDT_ROUND_FREQS",
+                  "_NONEXISTENT_STRATEGIES", "_AMBIGUOUS_STRATEGIES"}
+    pattern = re.compile(r"_[A-Z0-9_]+")
+    runtime = {name for name, value in vars(native).items()
+               if pattern.fullmatch(name) and not name.startswith("__") and isinstance(value, tuple)}
+    declared = set()
+    for node in _read_ast(package / "_native.pyi").body:
+        if not isinstance(node, ast.AnnAssign) or not isinstance(node.target, ast.Name):
+            continue
+        name = node.target.id
+        if not pattern.fullmatch(name) or name.startswith("__"):
+            continue
+        annotation = node.annotation
+        if isinstance(annotation, ast.Subscript) and ast.unparse(annotation.value) == "tuple":
+            if ast.unparse(annotation) != "tuple[str, ...]" or name in declared:
+                raise ValueError(f"invalid native vocabulary declaration {name}")
+            declared.add(name)
+    for key in sorted(runtime | declared | classified):
+        values = vars(native).get(key)
+        if (key not in runtime or key not in declared or key not in classified
+                or not values or not all(isinstance(value, str) for value in values)
+                or len(set(values)) != len(values)):
             raise ValueError(f"invalid native vocabulary {key}")
         vocabularies[key] = {repr(value) for value in values}
+    _check_runtime_vocabularies(package, native)
     shared = _aliases(_read_ast(package / "_pldt/__init__.py"))
     paths = [*package.glob("*.pyi"), *package.glob("*.py"), *(package / "_pldt").glob("*.py")]
     for path in sorted(paths):
@@ -1148,7 +1222,7 @@ def check_public_slots(package: Path, native: ModuleType) -> dict[str, object]:
         raise ValueError(f"unbound adapter inputs: {sorted(adapters - checked_stubs)}")
     totals["stub_only"] = len(adapters)
     if counts.keys() != vocabularies.keys():
-        raise ValueError(f"incomplete native vocabulary coverage: {sorted(counts)}")
+        raise ValueError(f"incomplete native vocabulary coverage: {sorted(vocabularies.keys() - counts.keys())}")
     return {"native": dict(counts), **totals}
 
 

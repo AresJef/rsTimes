@@ -2,6 +2,7 @@
 
 import ast
 from datetime import date, datetime
+import hashlib
 import inspect
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import runpy
 import shutil
 import subprocess
 import sys
+import tokenize
 from types import (BuiltinFunctionType, MethodDescriptorType, ModuleType, SimpleNamespace,
                    WrapperDescriptorType)
 
@@ -832,7 +834,25 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
     script = TOOLS / "check_typing.py"
     tool = runpy.run_path(str(script))
     main = tool["main"]
-    fixtures = {path.name: tool["_fixture_expectations"](path) for path in tool["_fixtures"]()}
+    directory = tmp_path / "tests/typing"
+    shutil.copytree(ROOT / "tests/typing", directory)
+    positives = sorted(directory.glob("*_valid.py"))
+    negatives = sorted(directory.glob("*_invalid.py"))
+    assert positives and [path.name.removesuffix("_valid.py") for path in positives] == [
+        path.name.removesuffix("_invalid.py") for path in negatives
+    ]
+
+    def markers_for(path):
+        markers = {}
+        with path.open("rb") as stream:
+            for token in tokenize.tokenize(stream.readline):
+                if token.type == tokenize.COMMENT and token.string.startswith("# expect-error "):
+                    rules, _, detail = token.string.removeprefix("# expect-error ").partition(" ")
+                    markers[token.start[0]] = (rules.split(","), detail)
+        assert bool(markers) == path.name.endswith("_invalid.py")
+        return markers
+
+    fixtures = {path.name: markers_for(path) for path in positives + negatives}
 
     def run(command, output, env):
         if "--verifytypes" in command:
@@ -853,7 +873,6 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
     checker = tmp_path / "tools/typing/node_modules/pyright/index.js"
     checker.parent.mkdir(parents=True)
     checker.touch()
-    shutil.copytree(ROOT / "tests/typing", tmp_path / "tests/typing")
     monkeypatch.setitem(main.__globals__, "ROOT", tmp_path)
     monkeypatch.setitem(main.__globals__, "check_public_slots", lambda *args: {})
     monkeypatch.setitem(main.__globals__, "check_native", lambda *args: {
@@ -864,25 +883,39 @@ def test_typing_counts_checked_locations(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
     monkeypatch.setattr(subprocess, "check_output", lambda *args, **kwargs: tool["NODE_VERSION"])
     monkeypatch.setattr(sys, "argv", [str(script), "--evidence-dir", str(tmp_path)])
-    main()
-    installed = json.loads((tmp_path / "typing.json").read_text(encoding="utf-8"))["installed"]
-    counts = {row["file"]: len(row["error_lines"]) for row in installed["fixtures"]}
-    assert len(counts) == 18
-    assert installed["negative_locations_by_fixture"] == counts
-    assert installed["negative_locations_total"] == sum(counts.values()) == 90
-    assert sum(row["diagnostics"] for row in installed["fixtures"]) == 92
-    assert {"original_negative_locations", "new_negative_locations", "repair_negative_locations",
-            "configs_construction_negative_locations"}.isdisjoint(installed)
 
-    # A new checked location must change both totals without editing the report.
-    path = tmp_path / "tests/typing/range_carrier_invalid.py"
+    def checked_report():
+        main()
+        installed = json.loads((tmp_path / "typing.json").read_text(encoding="utf-8"))["installed"]
+        rows = installed["fixtures"]
+        assert sorted(row["file"] for row in rows) == sorted(fixtures)
+        counts = {name: len(markers) for name, markers in fixtures.items()}
+        diagnostics = {name: sum(len(rules) for rules, _ in markers.values())
+                       for name, markers in fixtures.items()}
+        for row in rows:
+            name = row["file"]
+            assert row["source_sha256"] == hashlib.sha256((directory / name).read_bytes()).hexdigest()
+            assert row["error_lines"] == sorted(fixtures[name])
+            assert row["diagnostics"] == diagnostics[name]
+            assert row["engine_exit"] == int(bool(fixtures[name]))
+        assert installed["negative_locations_by_fixture"] == counts
+        assert installed["negative_locations_total"] == sum(counts.values())
+        assert installed["negative_diagnostics_total"] == sum(diagnostics.values())
+        assert {"original_negative_locations", "new_negative_locations", "repair_negative_locations",
+                "configs_construction_negative_locations"}.isdisjoint(installed)
+        return installed
+
+    baseline = checked_report()
+    path = negatives[0]
     with path.open("a", encoding="utf-8") as stream:
-        stream.write("assert_never(0)  # expect-error reportArgumentType\n")
-    fixtures[path.name] = tool["_fixture_expectations"](path)
-    main()
-    updated = json.loads((tmp_path / "typing.json").read_text(encoding="utf-8"))["installed"]
-    assert updated["negative_locations_total"] == 91
-    assert updated["negative_locations_by_fixture"]["range_carrier_invalid.py"] == 2
+        stream.write("\nassert_never(0)  # expect-error reportArgumentType\n")
+    fixtures[path.name] = markers_for(path)
+    updated = checked_report()
+    for key in ("negative_locations_total", "negative_diagnostics_total"):
+        assert updated[key] == baseline[key] + 1
+    assert updated["negative_locations_by_fixture"][path.name] == (
+        baseline["negative_locations_by_fixture"][path.name] + 1
+    )
 
 
 @pytest.mark.dateutil
@@ -1098,6 +1131,10 @@ def test_raises_gate_rejects_unknown_module_exception(tmp_path):
     pytest.param("Pddt", "date", "not_exception", marks=pytest.mark.pandas),
     pytest.param("Pddt", "date", "heading", marks=pytest.mark.pandas),
     pytest.param("Pddt", "date", "description", marks=pytest.mark.pandas),
+    pytest.param("Pddt", "date", "overflow", marks=pytest.mark.pandas),
+    pytest.param("Pddt", "datetime", "overflow", marks=pytest.mark.pandas),
+    pytest.param("Delta", "__neg__", "missing", marks=pytest.mark.dateutil),
+    pytest.param("Delta", "__abs__", "missing", marks=pytest.mark.dateutil),
     ("Pydt", "__replace__", "missing"), ("Pydt", "to_tomorrow", "missing"),
 ])
 def test_raises_gate_checks_active_properties_and_methods(tmp_path, owner_name, method, change):
@@ -1115,6 +1152,7 @@ def test_raises_gate_checks_active_properties_and_methods(tmp_path, owner_name, 
     section = doc[start:] if end < 0 else doc[start:end]
     changed = {
         "missing": "",
+        "overflow": section.replace("OverflowError", "ValueError"),
         "unknown": section.replace("OverflowError", "ImaginaryError"),
         "not_exception": section.replace("OverflowError", "int"),
         "heading": section.replace("------", "---"),
@@ -1138,3 +1176,118 @@ def test_typing_rejects_missing_or_duplicate_diagnostics(tmp_path, monkeypatch, 
     monkeypatch.setitem(installed.__globals__, "_run", lambda *args: (1, {"generalDiagnostics": [issue] * reported}))
     with pytest.raises(AssertionError, match="sample_invalid"):
         installed([], tmp_path, {}, "3.13")
+
+
+@pytest.mark.parametrize("entry", [
+    "ValueError\n    Bad input.\nRaises\n------\nTypeError\n    Bad type.",
+    "ValueError\n    Bad input.\nValueError\n    Repeated.",
+    "",
+    "os.error\n    Unknown namespace.",
+])
+def test_raises_rejects_malformed_sections(entry):
+    parse = runpy.run_path(str(TOOLS / "check_public_docs.py"))["_raises_types"]
+    with pytest.raises(ValueError):
+        parse("Raises\n------\n" + entry)
+
+
+@pytest.mark.polars
+@pytest.mark.parametrize("removed", ["TypeError", "ValueError", "OverflowError", "polars.exceptions.ComputeError"])
+def test_expr_is_year_requires_creation_and_evaluation_errors(tmp_path, removed):
+    tool = runpy.run_path(str(TOOLS / "check_public_docs.py"))
+    tree = ast.parse(tool["pldt_stubs"].render_stub())
+    name = "_ExprNamespace.is_year"
+    method = dict(tool["public_definitions"](tree, "pldt"))[name]
+    doc = ast.get_docstring(method)
+    assert {"TypeError", "ValueError", "OverflowError", "polars.exceptions.ComputeError"} <= set(doc.splitlines())
+    method.body[0] = ast.Expr(ast.Constant(doc.replace("\n" + removed + "\n", "\nRuntimeError\n")))
+    missing = []
+    tool["_check_raises"](tmp_path / "pldt.pyi", "pldt", tree, missing)
+    assert any(member == name and removed in issue for _, member, issue in missing)
+
+
+def test_public_module_discovery_includes_new_pairs(tmp_path):
+    discover = runpy.run_path(str(TOOLS / "check_public_docs.py"))["discover_public_modules"]
+    package = shutil.copytree(PACKAGE, tmp_path / "rstimes")
+    baseline = discover(package)
+    for filename in ("future.py", "future.pyi", "_private.py"):
+        (package / filename).touch()
+    assert discover(package) == tuple(sorted((*baseline, "future")))
+
+
+@pytest.mark.parametrize("change", [
+    "extra_pair", "missing_pair", "future.py", "future.pyi", "errors.pyi", "subpkg", "future.so",
+    "eager", "lazy",
+])
+def test_public_docs_rejects_incomplete_inventory_before_import(tmp_path, monkeypatch, change):
+    audit = runpy.run_path(str(TOOLS / "check_public_docs.py"))["audit_public_docs"]
+    source = shutil.copytree(PACKAGE, tmp_path / "src/rstimes")
+    package = shutil.copytree(PACKAGE, tmp_path / "installed")
+    monkeypatch.setitem(audit.__globals__, "ROOT", tmp_path)
+    if change in ("extra_pair", "missing_pair"):
+        directory = package if change == "extra_pair" else source
+        for suffix in (".py", ".pyi"):
+            (directory / ("future" + suffix)).touch()
+    elif change == "subpkg":
+        (package / "future").mkdir()
+    elif change in ("eager", "lazy"):
+        path = source / "__init__.py"
+        original = path.read_text(encoding="utf-8")
+        target = ".delta" if change == "eager" else ".pldt"
+        assert target in original
+        path.write_text(original.replace(target, ".future"), encoding="utf-8")
+    else:
+        (package / change).touch()
+    monkeypatch.setitem(audit.__globals__, "import_module", lambda name: pytest.fail(name))
+    with pytest.raises(ValueError, match="errors" if change == "errors.pyi" else "future"):
+        audit(package)
+
+
+@pytest.mark.parametrize("filename,before,after,key", [
+    ("_pddt/input.py", '("s", "ms", "us", "ns")', '("s", "us", "ns")', "_STORAGE_UNITS"),
+    ("_pddt/ops.py", 'source in ("s",', 'source in ("m", "s",', "_STORAGE_UNITS"),
+    ("_pddt/range.py", '_UNIT_QUANTUM = {"s"', '_UNIT_QUANTUM = {"x"', "_STORAGE_UNITS"),
+    ("_pddt/range.py", 'units = ("s",', 'other = ("s",', "_STORAGE_UNITS"),
+    ("pddt.py", '{"s": 0, "ms": 3', '{"ms": 3, "s": 0', "_STORAGE_UNITS"),
+    ("_pldt/input.py", 'factor = {"s":', 'factor = {"x":', "_STORAGE_UNITS"),
+    ("_pldt/__init__.py", '("ms", "us", "ns")', '("ms", "ms", "ns")', "_POLARS_STORAGE_UNITS"),
+    ("_pldt/input.py", 'inclusive not in ("both",', 'inclusive not in ("other",', "_DATE_RANGE_INCLUSIVE"),
+    ("_pldt/tz.py", '"shift_forward", "shift_backward"', '"shift_forward",', "_NONEXISTENT_STRATEGIES"),
+    ("_pldt/tz.py", '("raise", "NaT", "infer")', '("raise", "NaT", "other")', "_AMBIGUOUS_STRATEGIES"),
+])
+def test_runtime_vocabulary_drift(tmp_path, filename, before, after, key):
+    from rstimes import _native
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_public_slots"]
+    package = shutil.copytree(PACKAGE, tmp_path / "rstimes")
+    path = package / filename
+    source = path.read_text(encoding="utf-8")
+    assert source.count(before) == 1
+    path.write_text(source.replace(before, after), encoding="utf-8")
+    with pytest.raises(ValueError, match=key):
+        check(package, _native)
+
+
+@pytest.mark.parametrize("change", ["runtime", "stub", "both", "missing", "wrong_type", "bad_item", "empty", "repeat"])
+def test_native_vocabulary_inventory(tmp_path, change):
+    from rstimes import _native
+
+    check = runpy.run_path(str(TOOLS / "check_typing.py"))["check_public_slots"]
+    package = shutil.copytree(PACKAGE, tmp_path / "rstimes")
+    native = ModuleType("native")
+    vars(native).update(vars(_native))
+    path = package / "_native.pyi"
+    key = "_STORAGE_UNITS"
+    if change in ("runtime", "stub", "both"):
+        key = "_FUTURE_CHOICES"
+        if change != "stub":
+            setattr(native, key, ("new",))
+        if change != "runtime":
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(f"\n{key}: tuple[str, ...]\n")
+    elif change == "missing":
+        source = path.read_text(encoding="utf-8")
+        path.write_text(source.replace("_STORAGE_UNITS: tuple[str, ...]", "_STORAGE_UNITS: int", 1), encoding="utf-8")
+    else:
+        setattr(native, key, {"wrong_type": 1, "bad_item": (1,), "empty": (), "repeat": ("s", "s")}[change])
+    with pytest.raises(ValueError, match=key):
+        check(package, native)

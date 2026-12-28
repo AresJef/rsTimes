@@ -228,24 +228,61 @@ def test_required_group_cannot_be_masked_by_another_pass(tmp_path):
     report.write_text('<testsuite tests="2" failures="0" errors="0" skipped="1">'
                       '<testcase/><testcase><skipped/></testcase></testsuite>', encoding="utf-8")
     plugin = receipts["Reports"]()
-    plugin.collected = {"mixed.py::test_main": set(), "mixed.py::test_main[other]": set()}
-    plugin.passed.add("mixed.py::test_main")
+    plugin.collected = {"mixed.py::test_main[first]": set(), "mixed.py::test_main[other]": set()}
+    plugin.passed.add("mixed.py::test_main[first]")
     plugin.skipped = 1
+    assert plugin.verify(report, {"mixed.py"}, set())["modules"] == {"mixed.py": 1}
     for target in ("mixed.py::test_main", "mixed.py::test_absent"):
         with pytest.raises(ValueError):
             plugin.verify(report, {"mixed.py"}, {target})
 
 
-@pytest.mark.parametrize("missing", ["examples", "definitions", "module"])
-def test_docs_must_execute_examples(missing):
-    names = tuple(f"module{i}" for i in range(7))
-    result = {"files": [{"file": name + ".pyi", "definitions": 1} for name in names],
-              "definitions": 7, "examples": 1}
+def test_required_group_rejects_xfail_even_when_it_passes(tmp_path):
+    report = tmp_path / "mixed.xml"
+    report.write_text('<testsuite tests="2" failures="0" errors="0" skipped="1">'
+                      '<testcase/><testcase><skipped/></testcase></testsuite>', encoding="utf-8")
+    plugin = receipts["Reports"]()
+    group = "mixed.py::test_main"
+    node = group + "[first]"
+    plugin.collected = {node: set(), "mixed.py::test_optional": set()}
+    plugin.passed.add(node)
+    plugin.skipped = 1
+    assert plugin.verify(report, {"mixed.py"}, {group})["required"] == {group: 1}
+    plugin.collected[node].add("xfail")
+    with pytest.raises(ValueError):
+        plugin.verify(report, {"mixed.py"}, {group})
+
+
+@pytest.mark.parametrize("change", [
+    "examples", "definitions", "zero_total", "zero_row", "empty", "duplicate_expected",
+    "missing", "extra", "duplicate", "reordered",
+])
+def test_docs_must_execute_examples(change):
+    names = tuple(f"module{i}" for i in range(8))
+    rows = [{"file": name + ".pyi", "definitions": 1} for name in names]
+    result = {"files": rows, "definitions": len(rows), "examples": 1}
     receipts["check_docs"](result, names)
-    if missing == "module":
-        result["files"][-1]["definitions"] = 0
-    else:
-        result[missing] = 0
+    if change == "empty":
+        names = ()
+        rows.clear()
+    elif change == "zero_row":
+        rows[-1]["definitions"] = 0
+    elif change == "duplicate_expected":
+        names += names[:1]
+        rows.append(rows[0])
+    elif change == "missing":
+        rows.pop()
+    elif change == "extra":
+        rows.append({"file": "extra.pyi", "definitions": 1})
+    elif change == "duplicate":
+        rows.append(rows[0])
+    elif change == "reordered":
+        rows.reverse()
+    elif change == "examples":
+        result["examples"] = 0
+    result["definitions"] = sum(row["definitions"] for row in rows) + int(change == "definitions")
+    if change == "zero_total":
+        result["definitions"] = 0
     with pytest.raises(ValueError):
         receipts["check_docs"](result, names)
 
