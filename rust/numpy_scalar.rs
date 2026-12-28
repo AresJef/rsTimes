@@ -577,9 +577,10 @@ mod tests {
         Python::attach(|py| {
             for code in [11, 12, 13, NUMPY_GENERIC_CODE] {
                 for datetime in [true, false] {
+                    let error = unsupported_unit(code, datetime);
                     assert!(
-                        unsupported_unit(code, datetime)
-                            .is_instance_of::<pyo3::exceptions::PyValueError>(py)
+                        error.is_instance_of::<pyo3::exceptions::PyValueError>(py),
+                        "code={code}, datetime={datetime}, error={error:?}"
                     );
                 }
             }

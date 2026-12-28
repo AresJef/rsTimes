@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import numpy as np
-from collections.abc import Mapping
+from collections import abc as _abc
 from datetime import date, timedelta, timezone
 from polars.plugins import register_plugin_function
 from sys import modules as _SYS_MODULES
@@ -224,7 +224,7 @@ def _construct(data, *, unit, name, copy: _Boolean, default, yearfirst: _Boolean
     if issubclass(source_type, (bytes, bytearray, memoryview)):
         raise _own_error(TypeError("byte buffers are not date inputs"), "data", data)
     # Built-in sequences can also be registered as virtual Mapping subclasses.
-    if (source_type is list or source_type is tuple) and not issubclass(source_type, Mapping):
+    if (source_type is list or source_type is tuple) and not issubclass(source_type, _abc.Mapping):
         # A sequence can carry pandas missing markers before the first column
         # conversion. After publication, its native reader has the real markers.
         cached = pandas_interop._pandas

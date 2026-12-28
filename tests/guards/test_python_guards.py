@@ -17,8 +17,110 @@ from rstimes import Pddt, Pldt, Pydt
 pytestmark = [pytest.mark.pandas, pytest.mark.polars]
 
 
+def _runtime_abc_imports(node):
+    # Only the positive branch is type-only. Keep checking the else suite.
+    if isinstance(node, ast.If) and isinstance(node.test, ast.Name) and node.test.id == "TYPE_CHECKING":
+        children = node.orelse
+    else:
+        children = ast.iter_child_nodes(node)
+    if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "collections.abc":
+        yield node.lineno
+    if isinstance(node, ast.Import) and any(alias.name == "collections.abc" for alias in node.names):
+        yield node.lineno
+    for child in children:
+        yield from _runtime_abc_imports(child)
+
+
+def test_collections_import_syntax():
+    allowed = """
+from collections import abc as _abc
+if TYPE_CHECKING:
+    from collections.abc import Sized
+    import collections.abc
+"""
+    assert not list(_runtime_abc_imports(ast.parse(allowed)))
+    rejected = """from collections.abc import Mapping
+import os, collections.abc as abc
+def load():
+    from collections.abc import Sized
+    import collections.abc
+if TYPE_CHECKING:
+    pass
+else:
+    import collections.abc
+"""
+    assert list(_runtime_abc_imports(ast.parse(rejected))) == [1, 2, 4, 5, 9]
+
+
+_COLD_IMPORT = """
+import builtins
+from importlib.machinery import SourceFileLoader
+import sys
+import threading
+
+assert 'collections' not in sys.modules and 'rstimes' not in sys.modules
+paused = threading.Event()
+resume = threading.Event()
+original_exec = SourceFileLoader.exec_module
+original_import = builtins.__import__
+
+
+def controlled_exec(loader, module):
+    if module.__name__ == 'collections':
+        paused.set()
+        assert resume.wait(15), 'parent import was never requested'
+    original_exec(loader, module)
+
+
+def controlled_import(name, *args, **kwargs):
+    # Release the loader only when the main thread requests the parent.
+    # A direct child lookup on 3.13 must encounter the unregistered alias.
+    if name == 'collections' and threading.current_thread() is threading.main_thread():
+        resume.set()
+    return original_import(name, *args, **kwargs)
+
+
+worker = threading.Thread(target=original_import, args=('collections',))
+try:
+    SourceFileLoader.exec_module = controlled_exec
+    builtins.__import__ = controlled_import
+    worker.start()
+    assert paused.wait(15)
+    parent = sys.modules['collections']
+    assert parent.__spec__._initializing and 'collections.abc' not in sys.modules
+    import rstimes
+    assert resume.is_set()
+finally:
+    resume.set()
+    builtins.__import__ = original_import
+    SourceFileLoader.exec_module = original_exec
+    if worker.ident is not None:
+        worker.join(15)
+        assert not worker.is_alive()
+
+assert sys.modules['collections'] is parent and parent.abc is sys.modules['collections.abc']
+import rstimes._core.types
+import numpy as np
+try:
+    rstimes.Pydt.fromdatetime64(np.datetime64(1, 'ps'))
+except ValueError as error:
+    assert type(error) is ValueError
+else:
+    raise AssertionError('unsupported unit accepted')
+"""
+
+
+@pytest.mark.heavy
+def test_cold_import_during_collections_initialization():
+    script = _COLD_IMPORT + "\nimport rstimes.pddt\nimport rstimes.pldt"
+    subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True, timeout=60)
+
+
 def _python_violations(source):
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    for line in _runtime_abc_imports(tree):
+        yield line, "collections.abc"
+    for node in ast.walk(tree):
         match node:
             case ast.Assert():
                 yield node.lineno, "assert"

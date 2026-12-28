@@ -5,7 +5,6 @@ from .._native import _configure_optional
 
 import datetime as _dt
 import numpy as np
-from collections.abc import Iterable
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from typing import Literal, SupportsIndex, TypeAlias, TypeVar
@@ -17,6 +16,7 @@ from ..errors import _external_error
 from typing import TYPE_CHECKING, cast, overload
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     import pandas as pd
     from pandas._libs.missing import NAType as _NAType
     from pandas._libs.tslibs.nattype import NaTType as _NaTType

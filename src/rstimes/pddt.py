@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from ._core import opcodes as _op
-from collections.abc import Hashable, Iterable
 import datetime as _dt
 from datetime import timezone
 from types import NotImplementedType
@@ -19,6 +18,7 @@ from ._core.optional import require_pandas, loaded_polars, configure_pandas, war
 from .errors import _own_error, _external_error, _raise_argument_context
 
 if TYPE_CHECKING:
+    from collections.abc import Hashable, Iterable
     import pandas as pd
 else:
     pd = require_pandas()

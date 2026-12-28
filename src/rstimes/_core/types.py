@@ -1,6 +1,6 @@
 """Checks that use the stored type and content of Python values."""
 
-from collections.abc import Mapping
+from collections import abc as _abc
 from types import FunctionType
 from typing import TypeGuard, TypeVar, cast
 
@@ -84,7 +84,7 @@ def validate_ambiguous_mask(ambiguous, *, allow_expr=False, reject_mapping_set=F
     if issubclass(kind, (str, bool, np.bool_)):
         return
     if issubclass(kind, (bytes, bytearray, memoryview)) or (
-        reject_mapping_set and issubclass(kind, (Mapping, set, frozenset))
+        reject_mapping_set and issubclass(kind, (_abc.Mapping, set, frozenset))
     ):
         raise _param_error(TypeError("expected a boolean mask"), "ambiguous", ambiguous)
 

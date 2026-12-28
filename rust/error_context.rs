@@ -15,6 +15,18 @@ use pyo3::types::PyString;
 
 static HELPERS: PyOnceLock<[Py<PyAny>; 7]> = PyOnceLock::new();
 
+#[cfg(test)]
+fn test_module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
+    // Concurrent cache candidates must never share a sys.modules dictionary.
+    let module = PyModule::new(py, "_rstimes_error_tests")?;
+    py.run(
+        pyo3::ffi::c_str!(include_str!("../src/rstimes/errors.py")),
+        Some(&module.dict()),
+        None,
+    )?;
+    Ok(module)
+}
+
 /// Prepare callback-capable helper lookups before publishing the shared cache.
 fn helper<'py>(py: Python<'py>, index: usize) -> PyResult<&'py Bound<'py, PyAny>> {
     let helpers = crate::python_cache::get_or_prepare(&HELPERS, py, || {
@@ -23,12 +35,7 @@ fn helper<'py>(py: Python<'py>, index: usize) -> PyResult<&'py Bound<'py, PyAny>
         // The Rust-only CI job runs before building a wheel. Exercise the
         // actual inline helpers without importing a stale installed extension.
         #[cfg(test)]
-        let module = PyModule::from_code(
-            py,
-            pyo3::ffi::c_str!(include_str!("../src/rstimes/errors.py")),
-            c"errors.py",
-            c"_rstimes_error_tests",
-        )?;
+        let module = test_module(py)?;
         Ok::<_, PyErr>([
             module.getattr("_own_error")?.unbind(),
             module.getattr("_external_error")?.unbind(),
@@ -492,6 +499,54 @@ pub(crate) fn preview_codepoints(py: Python<'_>, points: &[u32]) -> PyResult<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_helpers_keep_one_ownership_token() -> PyResult<()> {
+        Python::initialize();
+        let start = std::sync::Barrier::new(4);
+        let results = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        Python::attach(|py| {
+                            // Exercise preparation even when another test warmed HELPERS.
+                            let candidate = test_module(py)?;
+                            let error = value_error("invalid unit");
+                            assert!(error.get_type(py).is(py.get_type::<PyValueError>()));
+                            let globals = helper(py, 0)?.getattr("__globals__")?;
+                            let token = globals.get_item("_OWN_TOKEN")?;
+                            let origin = error
+                                .value(py)
+                                .getattr(globals.get_item("_ORIGIN_KEY")?.cast::<PyString>()?)?;
+                            assert!(origin.get_item(0)?.is(&token));
+                            assert!(
+                                !py.import("sys")?
+                                    .getattr("modules")?
+                                    .contains("_rstimes_error_tests")?
+                            );
+                            Ok((candidate.unbind(), globals.unbind(), token.unbind()))
+                        })
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap())
+                .collect::<PyResult<Vec<_>>>()
+        })?;
+        Python::attach(|py| {
+            for (i, (candidate, globals, token)) in results.iter().enumerate() {
+                for (other, _, _) in &results[..i] {
+                    assert!(!candidate.is(other));
+                }
+                assert!(globals.is(&results[0].1));
+                assert!(token.is(&results[0].2));
+                assert!(globals.bind(py).get_item("_OWN_TOKEN")?.is(token));
+            }
+            Ok(())
+        })
+    }
 
     #[test]
     fn preview_bounds_before_unicode_construction() -> PyResult<()> {

@@ -10,11 +10,13 @@ from __future__ import annotations
 
 __all__: list[str]
 
-from collections.abc import Sized
 from concurrent.futures import CancelledError as _CancelledError
 from threading import local
 from weakref import ref
-from typing import NoReturn, TypeVar, cast
+from typing import TYPE_CHECKING, NoReturn, TypeVar, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Sized
 
 _Error = TypeVar("_Error", bound=BaseException)
 
@@ -121,7 +123,7 @@ def _preview(value: object, original_length: int | None=None) -> str:
     if kind is float or kind is bool or kind is type(None):
         return repr(value)
     if any(kind is builtin for builtin in (list, tuple, dict, set, frozenset, bytes, bytearray)):
-        return f"<{name}, length {len(cast(Sized, value))}>"
+        return f"<{name}, length {len(cast("Sized", value))}>"
     # A real type name may itself be a str subclass. Read only a bounded
     # prefix through str's builtin implementation before using string methods.
     if type(name) is not str:

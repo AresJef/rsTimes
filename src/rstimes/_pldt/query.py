@@ -6,7 +6,7 @@ from . import _entry
 
 import numpy as np
 from .._core import opcodes as _op
-from collections.abc import Mapping
+from collections import abc as _abc
 from polars.plugins import register_plugin_function
 from typing import cast
 from . import _ExprIntegerInput, _ExprQuerySelection, _PLUGIN_PATH, _WIRE_VERSION, _bindings, pl
@@ -31,7 +31,7 @@ def _diff_target(value, expression: bool) -> tuple[object, bool, int, tuple[int,
     """Classify targets, snapshotting native ticks with their dtype metadata."""
     pandas = _pandas_types()
     source_type = type(value)
-    if issubclass(source_type, (bytes, bytearray, memoryview, Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame) + pandas.table):
+    if issubclass(source_type, (bytes, bytearray, memoryview, _abc.Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame) + pandas.table):
         raise _own_error(TypeError("requires a scalar or a one-dimensional target collection"), "dtobj", value)
     column = issubclass(source_type, pandas.column)
     if column:

@@ -1,6 +1,6 @@
 """Admit only real pandas column and scalar types already loaded by the user."""
 
-from collections.abc import Mapping
+from collections import abc as _abc
 from datetime import date, datetime
 from typing import Any
 import sys
@@ -16,7 +16,7 @@ class _PandasTypes:
         self.indexed = (module.Series, module.Index) if module is not None else ()
         self.column = (*self.indexed, module.api.extensions.ExtensionArray) if module is not None else ()
         self.table = (module.DataFrame, module.MultiIndex) if module is not None else ()
-        self.rejected_collection = (bytes, bytearray, memoryview, Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr, *self.table)
+        self.rejected_collection = (bytes, bytearray, memoryview, _abc.Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr, *self.table)
         self.rejected_constructor = (str, date, *self.rejected_collection)
         self.named_column = (_BaseSeries, *self.column)
         self.datetime_array = (module.arrays.DatetimeArray,) if module is not None else ()

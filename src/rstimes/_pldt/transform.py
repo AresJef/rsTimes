@@ -6,7 +6,7 @@ from . import _entry
 
 import numpy as np
 from .._core import opcodes as _op
-from collections.abc import Mapping
+from collections import abc as _abc
 from polars.plugins import register_plugin_function
 from types import NotImplementedType
 from typing import TYPE_CHECKING, Literal, cast, overload
@@ -62,7 +62,7 @@ def _component(value, entry, transform, field, parameter, names, *, eager=False)
     """Read a modification parameter once, preserving None and owning literals."""
     pandas = _pandas_types()
     source_type = type(value)
-    if issubclass(source_type, (Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
+    if issubclass(source_type, (_abc.Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame, pl.Expr) + pandas.table):
         raise _own_error(TypeError("requires a scalar or one-dimensional field collection"), parameter, value)
     column = issubclass(source_type, pandas.column)
     if issubclass(source_type, np.ndarray):
@@ -183,7 +183,7 @@ def _prepare_arithmetic(other, entry, subtract, reflected=False, named=False):
     """Read real temporal metadata without extracting Python date scalars."""
     pandas = _pandas_types()
     source_type = type(other)
-    if issubclass(source_type, (pl.Expr, Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame) + pandas.table):
+    if issubclass(source_type, (pl.Expr, _abc.Mapping, set, frozenset, pl.DataFrame, pl.LazyFrame) + pandas.table):
         if named:
             raise _own_error(TypeError("requires actual Delta values or a one-dimensional Delta collection; dynamic Expr operands are unsupported"), "delta", other)
         return None
