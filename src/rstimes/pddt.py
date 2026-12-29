@@ -918,7 +918,7 @@ class Pddt(pd.DatetimeIndex):
 
     @property
     def pddt(self) -> _PddtNamespace[Self]:
-        """Access Pddt-only date-field operations, returning the same Pddt subclass."""
+        """Return the Pddt-only date-field accessor whose replace() preserves the Pddt subclass."""
         return _PddtNamespace(self)
 
     def to_datetime(

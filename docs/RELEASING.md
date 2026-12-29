@@ -213,8 +213,9 @@ Before tagging a release with Pages, run the reviewed Pages checkout's packaged-
 check on the downloaded PR preview. Use the original worker artifacts for that
 documentation run and the distribution manifest from the successful product CI
 run. Save the site check output (which records lowercase `pass`) separately from
-the standalone R16 preview qualification receipt (which records uppercase `PASS`
-with `recorded_at` strictly earlier than tagging per `tools/release_records.py`).
+the standalone R16 preview qualification receipt (which records uppercase `PASS`;
+by release-process requirement, record `recorded_at` strictly earlier than
+tagging, while `tools/release_records.py` rejects `recorded_at > tagger.date`).
 
 After publication and public readback, roll out Pages in two stages:
 

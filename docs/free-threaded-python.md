@@ -138,7 +138,7 @@ pool, so application threads and Polars worker threads can overlap; report both
 configurations when comparing throughput.
 
 Free-threaded support does not imply that every call is faster or scales
-linearly with thread count. Ordinary-build regression checks, t single-thread
-cost, and t multithread throughput are measured separately on the exact
-released artifacts; historical 1.2.0 records apply only to 1.2.0 and are not
-carried forward to 2.0.0.
+linearly with thread count. When performance evidence is attached to a release,
+ordinary-build regression checks, t single-thread cost, and t multithread
+throughput are measured separately on the exact released artifacts; historical
+1.2.0 records apply only to 1.2.0 and are not carried forward to 2.0.0.

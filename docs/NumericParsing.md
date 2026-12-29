@@ -4,10 +4,10 @@ Choose the right parser for what your text or number actually contains:
 
 | What you have | Entry point | Result |
 |---|---|---|
-| Plain numeric text (`"1.234,56"`, `"quantity -123 items"`) | `parse_to_integer` / `parse_to_float` | Python `int` or `float` (never dates) |
-| Date or datetime text (`"2024-01-31"`, `"Jan 2, 2024"`) | `parse_str` / `parse` / `Pydt.fromisoformat` / `Pddt.parse` / `Pldt.parse` | `datetime`, `Pydt`, `Pddt`, or `Pldt` |
-| Integer Unix milliseconds (`1704067200000`) | `from_unix_ms` (or `to_unix_ms` in reverse) | `Pydt` (UTC) or `int` |
-| Epoch seconds (int or float, e.g. `1.5`) | `parse` / `Pydt.fromseconds` / `Pydt.fromtimestamp` / `Pddt.fromseconds` / `Pldt.fromseconds` | `datetime`, `Pydt`, `Pddt`, or `Pldt` |
+| Plain numeric text (`"1.234,56"` with `allow_grouping=True`; `"quantity -123 items"` with `strict=False`) | `parse_to_integer` / `parse_to_float` | Python `int` or `float` (never dates) |
+| General date or datetime text (`"2024-01-31"`, `"Jan 2, 2024"`) | Scalar: `parse_str` / `parse`; strict ISO only: `Pydt.fromisoformat("2024-01-31")` (non-ISO text raises `ParseError`); columns: `Pddt.parse(["Jan 2, 2024"])` / `Pldt.parse(["Jan 2, 2024"])` | `datetime.datetime`, `Pydt`, `Pddt`, or `Pldt` |
+| Integer Unix milliseconds (`1704067200000`) | `from_unix_ms(1704067200000)` (or `to_unix_ms(...)` in reverse) | UTC-aware `datetime.datetime` (not `Pydt`), or Python `int` in reverse |
+| Epoch seconds (int or float, e.g. `1.5`) | Scalar: `parse(1.5)` / `Pydt.fromseconds(1.5)` / `Pydt.fromtimestamp(1.5)`; columns: `Pddt.fromseconds([1.5])` or `Pddt.fromseconds(1.5, size=1)` / `Pldt.fromseconds([1.5])` or `Pldt.fromseconds(1.5, size=1)` | `datetime.datetime`, `Pydt`, `Pddt`, or `Pldt` |
 
 `parse_to_integer` and `parse_to_float` are independent Rust utilities for
 plain numbers. They do not parse dates, use `Configs`, select a locale, or

@@ -60,9 +60,19 @@ TypeError
 ValueError
     A field value or selector is invalid; a 1D collection length does not match
     the source column (align collections to the exact source length or pass a
-    scalar to broadcast); or a result requires finer precision than the
-    column's locked unit (call as_unit() first to move to a finer unit, noting
-    that finer units narrow the supported year range).
+    scalar to broadcast); or, for operations with sub-second fields or
+    increments, a result requires finer precision than the column's locked unit
+    (call as_unit() first to move to a finer unit, noting that finer units
+    narrow the supported year range).
+OverflowError
+    A date falls outside the supported range of its named time zone,
+    or the result exceeds its unit's capacity.'''
+fsp-errors = '''
+TypeError
+    The precision argument is not a single integer (booleans, floats, and
+    collections raise TypeError) or the source dtype is unsupported.
+ValueError
+    The precision is negative.
 OverflowError
     A date falls outside the supported range of its named time zone,
     or the result exceeds its unit's capacity.'''
@@ -128,8 +138,10 @@ ValueError
 UnicodeEncodeError
     An unpaired surrogate in the format (such as "\ud800") cannot be encoded
     as Arrow UTF-8 output; raised directly at call time on eager Pldt.strftime
-    and Series.pldt.strftime (with __cause__ as None). Replace or remove the
-    unpaired surrogate to use a valid UTF-8 format string.
+    and Series.pldt.strftime (with __cause__ as None) when formatting produces
+    at least one non-null string (empty or all-null inputs return [] or [None]
+    without validating that literal). Replace or remove the unpaired surrogate
+    to use a valid UTF-8 format string.
 OverflowError
     A date exceeds the supported timezone or formatter year range.'''
 expr-move-regional-errors = '''
@@ -548,10 +560,11 @@ TypeError
 ValueError
     Creating the expression rejects an invalid formatting option, an
     eager-only locale/platform directive, or an unpaired surrogate in format
-    (such as "\ud800", raised at creation with __cause__ as None; note that
-    eager Pldt.strftime and Series.pldt.strftime also reject unpaired
-    surrogates with UnicodeEncodeError at call time, so recover by using a
-    valid UTF-8 format string rather than switching to eager strftime).
+    (such as "\ud800", raised at creation with __cause__ as None regardless of
+    row contents; note that eager Pldt.strftime and Series.pldt.strftime also
+    raise UnicodeEncodeError at call time whenever formatting produces a
+    non-null string, so recover by using a valid UTF-8 format string rather
+    than switching to eager strftime).
 polars.exceptions.ComputeError
     Unsupported input dtypes fail during planning; regional range or
     formatting errors fail during select or collect.'''
@@ -663,8 +676,12 @@ series : pl.Series
 Returns = '''
 Series.pldt accessor
     Import rstimes.pldt to register this accessor. Date operations run
-    immediately and return a concrete Pldt (retaining a Pldt subclass receiver);
-    queries and exports return native Polars Series or DataFrame objects.'''
+    immediately and return a concrete Pldt (retaining a Pldt subclass
+    receiver); per-row queries and text/numeric outputs return a native Polars
+    Series (or DataFrame for timedf() / utctimedf()); Python object exports
+    (datetime(), timetz) return a NumPy ndarray; and column-level timezone
+    metadata returns Python values (tzinfo, tz_available set, is_utc()/is_local()
+    bool).'''
 Examples = '''
 See the complete example at
 https://aresjef.github.io/rsTimes/{version}/guides/pldt.html#pldt-parse-event-series'''
@@ -678,9 +695,11 @@ Returns = '''
 Expr.pldt accessor
     Import rstimes.pldt to register this accessor. Operations return a native
     pl.Expr query plan without collecting data: Python option and format errors
-    raise immediately at creation, schema mismatches fail during planning
-    (collect_schema(), select, or collect), and row errors fail during select
-    or collect as polars.exceptions.ComputeError.'''
+    raise immediately at creation; unsupported input dtypes such as Boolean
+    fail during planning (collect_schema(), select, or collect), while certain
+    dtype mismatches (for example String input to fromseconds() or float input
+    to frommicroseconds()) and row errors fail during select or collect as
+    polars.exceptions.ComputeError.'''
 Examples = '''
 See the complete example at
 https://aresjef.github.io/rsTimes/{version}/guides/expressions.html#getting-started-polars-parse-null'''

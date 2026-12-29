@@ -26,11 +26,16 @@ runtime input roles that static Python typing alone cannot always enforce:
   `weeks` through `nanoseconds`): accepts integers (`__index__`), Python
   `float`, and supported binary floating-point scalars; rejects `bool`,
   `Decimal`, `Fraction`, binary buffers, and `__float__`-only objects.
-- **Bare date ticks** (`Pddt([...], unit=...)`, `Pldt([...], unit=...)`,
-  `date_range` endpoints): accepts integers (`__index__`) and `float("nan")`
-  (preserved as missing `NaT` in `Pddt` or `null` in `Pldt`), while rejecting
-  non-`NaN` floats such as `1.0` or infinities with `TypeError`. Use
-  `fromseconds()` for floating-point seconds.
+- **Bare date ticks in collections** (`Pddt([...], unit=...)`,
+  `Pldt([...], unit=...)`, `Pddt.parse(...)`, `Pldt.parse(...)`): accepts
+  integers (`__index__`) and `float("nan")` (preserved as missing `NaT` in
+  `Pddt` or `null` in `Pldt`), while rejecting non-`NaN` floats such as `1.0`
+  or infinities with `TypeError`. Use `fromseconds()` for floating-point
+  seconds.
+- **Range endpoints** (`date_range` `start` / `end`): accepts a single
+  date-like scalar or `None` to omit that boundary; integers (`__index__`) are
+  ticks, non-`NaN` floats such as `1.0` raise `TypeError`, and missing values
+  such as `float("nan")`, `NaT`, or `pd.NA` raise `ValueError`.
 - **Boolean switches and `fold`**: switches accept real `bool` and
   `numpy.bool_`; `Pydt` `fold` also accepts integer `0` or `1`. Host protocols
   keep their own contracts, such as `bool | None` for `Pldt.__array__(copy=...)`.

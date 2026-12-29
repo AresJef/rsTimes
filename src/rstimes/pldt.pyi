@@ -101,11 +101,12 @@ class Pldt(pl.Series):
         nested/two-dimensional sources and binary buffers (bytes, bytearray,
         memoryview) are rejected.
     unit : {"ms", "us", "ns"} or None
-        Initial source-driven resolution (Polars has no Datetime(s)). Text selects
-        its actual declared fraction; bare integer ticks default to ns; native
-        dates retain a supported unit. Empty or untyped missing-only data defaults
-        to ms. Explicit construction is lossless; use as_unit() to convert an
-        existing Pldt to another unit.
+        Initial source-driven resolution (Polars has no Datetime(s)). Without a
+        unit, text uses us for up to six fractional digits and ns for seven through
+        nine (even if trailing digits are zero); bare integer ticks default to ns;
+        native dates retain a supported unit. Empty or untyped missing-only data
+        defaults to ms. Explicit construction is lossless; use as_unit() to convert
+        an existing Pldt to another unit.
     name : str or None
         Column name; None retains a usable source name.
     copy : bool, default False
@@ -222,9 +223,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -275,9 +277,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -323,9 +326,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -366,9 +370,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -410,9 +415,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -451,9 +457,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -492,9 +499,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -532,9 +540,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -571,9 +580,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -611,9 +621,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -651,9 +662,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -692,9 +704,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -733,9 +746,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -774,9 +788,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -812,9 +827,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -850,9 +866,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -888,9 +905,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -931,9 +949,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -963,9 +982,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -995,9 +1015,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -1264,9 +1285,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -1342,9 +1364,10 @@ class Pldt(pl.Series):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -1700,14 +1723,10 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An argument or source dtype has an unsupported type, or a numeric argument
-            received a boolean.
+            The precision argument is not a single integer (booleans, floats, and
+            collections raise TypeError) or the source dtype is unsupported.
         ValueError
-            A field value or selector is invalid; a 1D collection length does not match
-            the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            The precision is negative.
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -2768,8 +2787,10 @@ class Pldt(pl.Series):
         UnicodeEncodeError
             An unpaired surrogate in the format (such as "\\ud800") cannot be encoded
             as Arrow UTF-8 output; raised directly at call time on eager Pldt.strftime
-            and Series.pldt.strftime (with __cause__ as None). Replace or remove the
-            unpaired surrogate to use a valid UTF-8 format string.
+            and Series.pldt.strftime (with __cause__ as None) when formatting produces
+            at least one non-null string (empty or all-null inputs return [] or [None]
+            without validating that literal). Replace or remove the unpaired surrogate
+            to use a valid UTF-8 format string.
         OverflowError
             A date exceeds the supported timezone or formatter year range.
 
@@ -2777,14 +2798,11 @@ class Pldt(pl.Series):
         -----
         On eager Pldt.strftime and Series.pldt.strftime, an unpaired surrogate in
         format (such as "\\ud800") raises UnicodeEncodeError directly at call time
-        (with __cause__ as None). On Expr.pldt.strftime, an unpaired surrogate in
-        format raises ValueError at expression creation (with __cause__ as None);
-        switching to eager strftime will not accept an unpaired surrogate—use a valid
-        UTF-8 format string instead.
-
-        In a Polars query, invalid Python options can fail when the expression is created.
-        Polars checks its input types when planning and evaluates values in select or collect.
-        An execution error can report a position within its input batch.
+        (with __cause__ as None) when formatting produces at least one non-null string;
+        empty or all-null inputs return [] or [None] without validating that literal.
+        On Expr.pldt.strftime, an unpaired surrogate raises ValueError at expression
+        creation (with __cause__ as None) regardless of row contents. Recover by using
+        a valid UTF-8 format string rather than switching to eager strftime.
 
         Examples
         --------
@@ -4023,12 +4041,14 @@ class Pldt(pl.Series):
         ----------
         start : date-like scalar or None
             First boundary of the range. Supply a scalar date or a value the parser can read. A
-            bare integer is a tick of the specified unit, or of ns by default. None leaves the
-            boundary unspecified.
+            bare integer (or __index__ object) is a tick of the specified unit, or of ns by
+            default; non-NaN floats such as 1.0 raise TypeError. None leaves the boundary
+            unspecified; missing values such as float("nan"), NaT, or pd.NA raise ValueError.
         end : date-like scalar or None
             Last boundary of the range. Supply a scalar date or a value the parser can read. A
-            bare integer is a tick of the specified unit, or of ns by default. None leaves the
-            boundary unspecified.
+            bare integer (or __index__ object) is a tick of the specified unit, or of ns by
+            default; non-NaN floats such as 1.0 raise TypeError. None leaves the boundary
+            unspecified; missing values such as float("nan"), NaT, or pd.NA raise ValueError.
         periods : int or None
             Number of periods as a nonnegative integer.
         freq : str, timedelta, pandas DateOffset or None
@@ -4088,13 +4108,14 @@ class Pldt(pl.Series):
         Raises
         ------
         TypeError
-            An endpoint is a collection or a floating-point tick, or an option
-            has an unsupported type.
+            An endpoint is a collection or a non-NaN floating-point tick (such as 1.0),
+            or an option has an unsupported type.
         ParseError
             An endpoint string cannot be parsed.
         ValueError
-            The endpoint combination, frequency, period count, inclusion rule,
-            storage precision or timezone policy is invalid.
+            An endpoint is a missing value (such as float("nan"), NaT, or pd.NA), or
+            the endpoint combination, frequency, period count, inclusion rule,
+            storage precision, or timezone policy is invalid.
         OverflowError
             The range exceeds the chosen unit or supported timezone range.
         ImportError
@@ -4811,8 +4832,12 @@ class _SeriesNamespace(Generic[_PldtT]):
     -------
     Series.pldt accessor
         Import rstimes.pldt to register this accessor. Date operations run
-        immediately and return a concrete Pldt (retaining a Pldt subclass receiver);
-        queries and exports return native Polars Series or DataFrame objects.
+        immediately and return a concrete Pldt (retaining a Pldt subclass
+        receiver); per-row queries and text/numeric outputs return a native Polars
+        Series (or DataFrame for timedf() / utctimedf()); Python object exports
+        (datetime(), timetz) return a NumPy ndarray; and column-level timezone
+        metadata returns Python values (tzinfo, tz_available set, is_utc()/is_local()
+        bool).
 
     Notes
     -----
@@ -4866,9 +4891,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -4921,9 +4947,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -4969,9 +4996,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5012,9 +5040,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5056,9 +5085,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5097,9 +5127,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5138,9 +5169,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5178,9 +5210,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5217,9 +5250,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5257,9 +5291,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5297,9 +5332,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5338,9 +5374,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5379,9 +5416,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5420,9 +5458,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5458,9 +5497,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5496,9 +5536,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5534,9 +5575,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5577,9 +5619,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5609,9 +5652,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5641,9 +5685,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5910,9 +5955,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -5992,9 +6038,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         ValueError
             A field value or selector is invalid; a 1D collection length does not match
             the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            scalar to broadcast); or, for operations with sub-second fields or
+            increments, a result requires finer precision than the column's locked unit
+            (call as_unit() first to move to a finer unit, noting that finer units
+            narrow the supported year range).
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -6352,14 +6399,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         Raises
         ------
         TypeError
-            An argument or source dtype has an unsupported type, or a numeric argument
-            received a boolean.
+            The precision argument is not a single integer (booleans, floats, and
+            collections raise TypeError) or the source dtype is unsupported.
         ValueError
-            A field value or selector is invalid; a 1D collection length does not match
-            the source column (align collections to the exact source length or pass a
-            scalar to broadcast); or a result requires finer precision than the
-            column's locked unit (call as_unit() first to move to a finer unit, noting
-            that finer units narrow the supported year range).
+            The precision is negative.
         OverflowError
             A date falls outside the supported range of its named time zone,
             or the result exceeds its unit's capacity.
@@ -7427,8 +7470,10 @@ class _SeriesNamespace(Generic[_PldtT]):
         UnicodeEncodeError
             An unpaired surrogate in the format (such as "\\ud800") cannot be encoded
             as Arrow UTF-8 output; raised directly at call time on eager Pldt.strftime
-            and Series.pldt.strftime (with __cause__ as None). Replace or remove the
-            unpaired surrogate to use a valid UTF-8 format string.
+            and Series.pldt.strftime (with __cause__ as None) when formatting produces
+            at least one non-null string (empty or all-null inputs return [] or [None]
+            without validating that literal). Replace or remove the unpaired surrogate
+            to use a valid UTF-8 format string.
         OverflowError
             A date exceeds the supported timezone or formatter year range.
 
@@ -7436,14 +7481,11 @@ class _SeriesNamespace(Generic[_PldtT]):
         -----
         On eager Pldt.strftime and Series.pldt.strftime, an unpaired surrogate in
         format (such as "\\ud800") raises UnicodeEncodeError directly at call time
-        (with __cause__ as None). On Expr.pldt.strftime, an unpaired surrogate in
-        format raises ValueError at expression creation (with __cause__ as None);
-        switching to eager strftime will not accept an unpaired surrogate—use a valid
-        UTF-8 format string instead.
-
-        In a Polars query, invalid Python options can fail when the expression is created.
-        Polars checks its input types when planning and evaluates values in select or collect.
-        An execution error can report a position within its input batch.
+        (with __cause__ as None) when formatting produces at least one non-null string;
+        empty or all-null inputs return [] or [None] without validating that literal.
+        On Expr.pldt.strftime, an unpaired surrogate raises ValueError at expression
+        creation (with __cause__ as None) regardless of row contents. Recover by using
+        a valid UTF-8 format string rather than switching to eager strftime.
 
         Examples
         --------
@@ -8882,9 +8924,11 @@ class _ExprNamespace:
     Expr.pldt accessor
         Import rstimes.pldt to register this accessor. Operations return a native
         pl.Expr query plan without collecting data: Python option and format errors
-        raise immediately at creation, schema mismatches fail during planning
-        (collect_schema(), select, or collect), and row errors fail during select
-        or collect as polars.exceptions.ComputeError.
+        raise immediately at creation; unsupported input dtypes such as Boolean
+        fail during planning (collect_schema(), select, or collect), while certain
+        dtype mismatches (for example String input to fromseconds() or float input
+        to frommicroseconds()) and row errors fail during select or collect as
+        polars.exceptions.ComputeError.
 
     Notes
     -----
@@ -11783,10 +11827,11 @@ class _ExprNamespace:
         ValueError
             Creating the expression rejects an invalid formatting option, an
             eager-only locale/platform directive, or an unpaired surrogate in format
-            (such as "\\ud800", raised at creation with __cause__ as None; note that
-            eager Pldt.strftime and Series.pldt.strftime also reject unpaired
-            surrogates with UnicodeEncodeError at call time, so recover by using a
-            valid UTF-8 format string rather than switching to eager strftime).
+            (such as "\\ud800", raised at creation with __cause__ as None regardless of
+            row contents; note that eager Pldt.strftime and Series.pldt.strftime also
+            raise UnicodeEncodeError at call time whenever formatting produces a
+            non-null string, so recover by using a valid UTF-8 format string rather
+            than switching to eager strftime).
         polars.exceptions.ComputeError
             Unsupported input dtypes fail during planning; regional range or
             formatting errors fail during select or collect.
@@ -11799,14 +11844,11 @@ class _ExprNamespace:
 
         On eager Pldt.strftime and Series.pldt.strftime, an unpaired surrogate in
         format (such as "\\ud800") raises UnicodeEncodeError directly at call time
-        (with __cause__ as None). On Expr.pldt.strftime, an unpaired surrogate in
-        format raises ValueError at expression creation (with __cause__ as None);
-        switching to eager strftime will not accept an unpaired surrogate—use a valid
-        UTF-8 format string instead.
-
-        In a Polars query, invalid Python options can fail when the expression is created.
-        Polars checks its input types when planning and evaluates values in select or collect.
-        An execution error can report a position within its input batch.
+        (with __cause__ as None) when formatting produces at least one non-null string;
+        empty or all-null inputs return [] or [None] without validating that literal.
+        On Expr.pldt.strftime, an unpaired surrogate raises ValueError at expression
+        creation (with __cause__ as None) regardless of row contents. Recover by using
+        a valid UTF-8 format string rather than switching to eager strftime.
 
         Examples
         --------

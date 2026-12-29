@@ -1513,8 +1513,11 @@ class Pddt(pd.DatetimeIndex):
         Parameters
         ----------
         start, end : date-like scalar, optional
-            Range endpoints. Text uses Configs and the shared parser. Bare
-            integers are ticks at unit, or nanoseconds when unit is omitted.
+            Single range endpoints. None omits that boundary; missing values
+            such as float("nan"), NaT, or pd.NA raise ValueError. Text uses
+            Configs and the shared parser. Bare integers (or __index__ objects)
+            are ticks at unit, or nanoseconds when unit is omitted; non-NaN
+            floats such as 1.0 raise TypeError.
         periods : integer, optional
             Nonnegative requested number of dates. Omit when both endpoints
             and a frequency are given.
@@ -1545,13 +1548,14 @@ class Pddt(pd.DatetimeIndex):
         Raises
         ------
         TypeError
-            An endpoint is a collection or a floating-point tick, or an option has
-            an unsupported type.
+            An endpoint is a collection or a non-NaN floating-point tick (such
+            as 1.0), or an option has an unsupported type.
         ParseError
             An endpoint string cannot be parsed.
         ValueError
-            The endpoint combination, frequency, period count, inclusion rule,
-            precision or timezone policy is invalid.
+            An endpoint is a missing value (such as float("nan"), NaT, or
+            pd.NA), or the endpoint combination, frequency, period count,
+            inclusion rule, precision, or timezone policy is invalid.
         OverflowError
             The result exceeds the storage unit's capacity or the supported timezone
             range.
@@ -1569,13 +1573,14 @@ class Pddt(pd.DatetimeIndex):
 
     @property
     def pddt(self) -> _PddtNamespace[Self]:
-        """Access Pddt-only date-field operations, returning the same Pddt subclass.
+        """Return the Pddt-only date-field accessor whose replace() preserves the Pddt subclass.
 
-        Use index.pddt.replace(...) to set date and clock fields while keeping
-        this Pddt subclass, locked unit, name, and NaT positions. Direct
-        index.replace, when pandas provides it, uses pandas' whole-value
-        replacement rules. Mature pandas index methods such as take and repeat
-        remain on Pddt itself and delegate directly to pandas.DatetimeIndex.
+        Use index.pddt.replace(...) to set date and clock fields; replace()
+        returns the same Pddt subclass with the locked unit, name, and NaT
+        positions preserved. Direct index.replace, when pandas provides it,
+        uses pandas' whole-value replacement rules. Mature pandas index methods
+        such as take and repeat remain on Pddt itself and delegate directly to
+        pandas.DatetimeIndex.
 
         Examples
         --------

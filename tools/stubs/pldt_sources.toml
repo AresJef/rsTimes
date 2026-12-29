@@ -35,11 +35,12 @@ data : one-dimensional date collection
     nested/two-dimensional sources and binary buffers (bytes, bytearray,
     memoryview) are rejected.
 unit : {"ms", "us", "ns"} or None
-    Initial source-driven resolution (Polars has no Datetime(s)). Text selects
-    its actual declared fraction; bare integer ticks default to ns; native
-    dates retain a supported unit. Empty or untyped missing-only data defaults
-    to ms. Explicit construction is lossless; use as_unit() to convert an
-    existing Pldt to another unit.
+    Initial source-driven resolution (Polars has no Datetime(s)). Without a
+    unit, text uses us for up to six fractional digits and ns for seven through
+    nine (even if trailing digits are zero); bare integer ticks default to ns;
+    native dates retain a supported unit. Empty or untyped missing-only data
+    defaults to ms. Explicit construction is lossless; use as_unit() to convert
+    an existing Pldt to another unit.
 name : str or None
     Column name; None retains a usable source name.
 copy : bool, default False
@@ -1039,12 +1040,14 @@ Parameters
 ----------
 start : date-like scalar or None
     First boundary of the range. Supply a scalar date or a value the parser can read. A
-    bare integer is a tick of the specified unit, or of ns by default. None leaves the
-    boundary unspecified.
+    bare integer (or __index__ object) is a tick of the specified unit, or of ns by
+    default; non-NaN floats such as 1.0 raise TypeError. None leaves the boundary
+    unspecified; missing values such as float("nan"), NaT, or pd.NA raise ValueError.
 end : date-like scalar or None
     Last boundary of the range. Supply a scalar date or a value the parser can read. A
-    bare integer is a tick of the specified unit, or of ns by default. None leaves the
-    boundary unspecified.
+    bare integer (or __index__ object) is a tick of the specified unit, or of ns by
+    default; non-NaN floats such as 1.0 raise TypeError. None leaves the boundary
+    unspecified; missing values such as float("nan"), NaT, or pd.NA raise ValueError.
 periods : int or None
     Number of periods as a nonnegative integer.
 freq : str, timedelta, pandas DateOffset or None
@@ -1104,13 +1107,14 @@ Self
 Raises
 ------
 TypeError
-    An endpoint is a collection or a floating-point tick, or an option
-    has an unsupported type.
+    An endpoint is a collection or a non-NaN floating-point tick (such as 1.0),
+    or an option has an unsupported type.
 ParseError
     An endpoint string cannot be parsed.
 ValueError
-    The endpoint combination, frequency, period count, inclusion rule,
-    storage precision or timezone policy is invalid.
+    An endpoint is a missing value (such as float("nan"), NaT, or pd.NA), or
+    the endpoint combination, frequency, period count, inclusion rule,
+    storage precision, or timezone policy is invalid.
 OverflowError
     The range exceeds the chosen unit or supported timezone range.
 ImportError
@@ -4587,16 +4591,17 @@ Raises
 
 Notes
 -----
-On eager Pldt.strftime and Series.pldt.strftime, an unpaired surrogate in
-format (such as "\ud800") raises UnicodeEncodeError directly at call time
-(with __cause__ as None). On Expr.pldt.strftime, an unpaired surrogate in
-format raises ValueError at expression creation (with __cause__ as None);
-switching to eager strftime will not accept an unpaired surrogate—use a valid
-UTF-8 format string instead.
-
 In a Polars query, invalid Python options can fail when the expression is created.
 Polars checks its input types when planning and evaluates values in select or collect.
 An execution error can report a position within its input batch.
+
+On eager Pldt.strftime and Series.pldt.strftime, an unpaired surrogate in
+format (such as "\ud800") raises UnicodeEncodeError directly at call time
+(with __cause__ as None) when formatting produces at least one non-null string;
+empty or all-null inputs return [] or [None] without validating that literal.
+On Expr.pldt.strftime, an unpaired surrogate raises ValueError at expression
+creation (with __cause__ as None) regardless of row contents. Recover by using
+a valid UTF-8 format string rather than switching to eager strftime.
 
 Examples
 --------
@@ -5089,7 +5094,7 @@ Pldt | pl.Expr
 
 Raises
 ------
-[[type-errors]]
+[[fsp-errors]]
 
 Notes
 -----
