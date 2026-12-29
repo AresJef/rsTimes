@@ -285,6 +285,66 @@ class Broken(datetime):
             audit.binary(start, object(), "Add", 2)
         self.assertFalse(any(e["effect"] == "operator" and e["line"] == 2 for e in audit.observations()))
 
+    def test_numpy_delta_operator_results(self):
+        from datetime import date, datetime
+
+        import numpy as np
+        from rstimes import Delta
+
+        day = np.datetime64("2024-01-01", "D")
+        shift = Delta(days=1)
+        observer = tool("observe_receivers")["Observer"]
+        paths = ["rstimes.Delta.__radd__", "rstimes.Delta.__add__", "rstimes.Delta.__rsub__"]
+        for left, right, kind, expected, winner in [
+            (day, shift, "Add", date(2024, 1, 2), paths[0]),
+            (shift, day, "Add", datetime(2024, 1, 2), paths[1]),
+            (np.datetime64(0, "D"), shift, "Sub", date(1969, 12, 31), paths[2]),
+        ]:
+            with self.subTest(winner=winner):
+                audit = observer(paths)
+                result = audit.binary(left, right, kind, 1)
+                self.assertIs(type(result), type(expected))
+                self.assertEqual(result, expected)
+                self.assertEqual([event["entry"] for event in audit.observations()
+                                  if event["effect"] == "operator"], [winner])
+
+    def test_operator_probe_preserves_dispatch(self):
+        import numpy as np
+        import pandas as pd
+        from rstimes import Delta, Pydt
+
+        observer = tool("observe_receivers")["Observer"]
+        start = Pydt(2024, 1, 1)
+        stamp = pd.Timestamp("2024-01-02")
+        audit = observer(["rstimes.Pydt.__rsub__"])
+        result = audit.binary(stamp, start, "Sub", 1)
+        self.assertIs(type(result), pd.Timedelta)
+        self.assertEqual(result, stamp - start)
+        self.assertFalse(any(event["effect"] == "operator" for event in audit.observations()))
+
+        path = "rstimes.Delta.__add__"
+        audit = observer([path])
+        with self.assertRaises(ValueError):
+            audit.binary(Delta(), np.datetime64("NaT", "D"), "Add", 1)
+        self.assertEqual([event["entry"] for event in audit.observations()
+                          if event["effect"] == "operator"], [path])
+
+        calls = []
+        original = OverflowError()
+
+        class Reflected(Pydt):
+            def __rsub__(self, other):
+                calls.append(other)
+                raise original
+
+        audit = observer(["rstimes.Pydt.__sub__", "rstimes.Pydt.__rsub__"])
+        with self.assertRaises(OverflowError) as raised:
+            audit.binary(start, Reflected(2024, 1, 2), "Sub", 1)
+        self.assertIs(raised.exception, original)
+        self.assertEqual(calls, [start])
+        self.assertEqual([event["entry"] for event in audit.observations()
+                          if event["effect"] == "operator"], ["rstimes.Pydt.__rsub__"])
+
     def test_link_slots_distinguish_two_urls_in_one_declaration(self):
         links = tool("deeplinks")
         with TemporaryDirectory() as directory:

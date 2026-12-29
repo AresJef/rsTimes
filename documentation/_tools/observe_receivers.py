@@ -363,52 +363,64 @@ class Observer:
         reverse = "__r" + name[2:]
         watched = []
         native = False
-        for receiver, operation in ((left, name), (right, reverse)):
+        candidates = []
+        for receiver, other, operation in ((left, right, name), (right, left, reverse)):
             path, actor = self.member(receiver, operation)
+            slot = inspect.getattr_static(type(receiver), operation, None)
             if path in self.inventory:
                 self.record(path, actor, "operator-candidate", line)
-                target = inspect.getattr_static(type(receiver), operation, None)
-                if isinstance(target, (MethodDescriptorType, WrapperDescriptorType)):
+                if isinstance(slot, (MethodDescriptorType, WrapperDescriptorType)):
                     native = True
-                if isinstance(target, FunctionType):
-                    watched.append((target.__code__, path, actor, receiver))
+            if isinstance(slot, FunctionType) and slot.__code__.co_argcount:
+                watched.append((slot.__code__, path, actor, receiver))
+            if operation == reverse and type(left) is type(right):
+                continue
+            candidates.append((slot, receiver, other, path, actor))
+
+        python_hit = False
 
         def called(frame, event, arg):
-            if event == "call":
-                for code, path, actor, receiver in watched:
-                    if frame.f_code is code and frame.f_locals.get(code.co_varnames[0]) is receiver:
-                        self.record(path, actor, "operator", line)
-
-        if native:
-            left_type, right_type = type(left), type(right)
-            forward = inspect.getattr_static(left_type, name, None)
-            reflected = inspect.getattr_static(right_type, reverse, None)
-            candidates = [(forward, left, right, name)]
-            if right_type is not left_type and reflected is not None:
-                candidates.append((reflected, right, left, reverse))
-                if (left_type in right_type.__mro__[1:]
-                        and reflected is not inspect.getattr_static(left_type, reverse, None)):
-                    candidates.reverse()
-            for slot, receiver, other, operation in candidates:
-                if slot is None:
-                    continue
-                bound = slot.__get__(receiver, type(receiver)) if hasattr(slot, "__get__") else slot
-                result = bound(other)
-                if result is not NotImplemented:
-                    path, actor = self.member(receiver, operation)
+            nonlocal python_hit
+            if event != "return" or arg is NotImplemented:
+                return
+            for code, path, actor, receiver in watched:
+                if frame.f_code is code and frame.f_locals.get(code.co_varnames[0]) is receiver:
+                    python_hit = True
                     self.record(path, actor, "operator", line)
-                    break
-            else:
-                result = execute(left, right)
-        elif watched:
+
+        def probe_native(failed):
+            # Exposed descriptors can differ from the numeric slots used by
+            # CPython. Probe only for attribution, never for the actual result.
+            if (type(left) in type(right).__mro__[1:]
+                    and candidates[-1][0] is not inspect.getattr_static(type(left), reverse, None)):
+                candidates.reverse()
+            for slot, receiver, other, path, actor in candidates:
+                if not isinstance(slot, (MethodDescriptorType, WrapperDescriptorType)):
+                    continue
+                try:
+                    probe = slot.__get__(receiver, type(receiver))(other)
+                except BaseException:
+                    accepted = failed
+                else:
+                    if probe is NotImplemented:
+                        continue
+                    accepted = not failed
+                if accepted and path in self.inventory:
+                    self.record(path, actor, "operator", line)
+                break
+
+        failed = True
+        if watched:
             previous = sys.getprofile()
             sys.setprofile(called)
-            try:
-                result = execute(left, right)
-            finally:
-                sys.setprofile(previous)
-        else:
+        try:
             result = execute(left, right)
+            failed = False
+        finally:
+            if watched:
+                sys.setprofile(previous)
+            if native and not python_hit:
+                probe_native(failed)
         self.register_output(result, self.flow((left, right)))
         return result
 
