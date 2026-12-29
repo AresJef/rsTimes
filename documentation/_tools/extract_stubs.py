@@ -25,6 +25,17 @@ public_functions = {"parse", "parse_str", "parse_to_epoch", "parse_to_integer", 
 
 sections = []
 
+def short_parser_overload(node):
+    args = node.args
+    first = "dtstr" if node.name == "parse_str" else "dtobj"
+    expected = [first, "default", "yearfirst", "dayfirst", "ignoretz", "isoformat", "strict", "cfg", "dtclass"]
+    return (node.name in {"parse", "parse_str"} and overloaded(node)
+            and [arg.arg for arg in args.posonlyargs] == expected and not args.args and not args.kwonlyargs
+            and not args.defaults and not args.vararg and not args.kwarg
+            and ast.unparse(node.returns) == "_DT"
+            and ast.unparse(args.posonlyargs[-1].annotation) == "type[_DT]")
+
+
 def for_website(node, module):
     """Use the shipped description with links to standalone website examples."""
     doc = ast.get_docstring(node)
@@ -37,7 +48,9 @@ def for_website(node, module):
         if lines[start] not in {"Example", "Examples", "Additional examples"}:
             continue
         end = starts[position + 1] if position + 1 < len(starts) else len(lines)
-        sections.append(dict(module=module, owner=getattr(node, "name", "module"), line=node.lineno, title=lines[start], text="\n".join(lines[start+2:end])))
+        line = node.body[0].lineno if isinstance(node, ast.Module) else node.lineno
+        sections.append(dict(module=module, owner=getattr(node, "name", "module"),
+                             line=line, title=lines[start], text="\n".join(lines[start+2:end])))
         del lines[start:end]
     content = "\n".join(lines).strip()
     if re.search(r"(?m)^\s*(?:>>> |\.\. (?:code|code-block|sourcecode|literalinclude)::|\x60\x60\x60(?:python|pycon))", content):
@@ -50,17 +63,32 @@ def for_website(node, module):
         else:
             rendered.append(re.sub(r"(?<![`\w])numpy\.bool_(?![`\w])", "``numpy.bool_``", line))
     content = "\n".join(rendered)
+    # reStructuredText requires a blank line before a bullet list.
+    content = re.sub(r"(?m):\n(?=- )", ":\n\n", content)
+    content = content.replace("copy.replace(value, **changes)", "``copy.replace(value, **changes)``")
     if module == "parser" and getattr(node, "name", None) in ("parse", "parse_str", "parse_to_epoch"):
+        if short_parser_overload(node):
+            node.positional_dtclass = True
+            node.body[0].value.value = content
+            return
         headings = list(re.finditer(r"(?m)^Notes\n-----$", content))
         boolean = content.find("Boolean options accept")
-        if len(headings) != 1 or boolean < headings[0].end():
+        if len(headings) != 1 or content.count("Boolean options accept") != 1 or boolean < headings[0].end():
             raise ValueError(f"Place Boolean options in one Notes section for {node.name}.")
     node.body[0].value.value = content
 
 
 def parser_description(group):
     # Share the option descriptions and Notes once across all three constructors.
-    default = ast.get_docstring(group[0])
+    full = [ast.get_docstring(node) for node in group if not getattr(node, "positional_dtclass", False)]
+    if len(full) != 3 or len(group) != 4:
+        raise ValueError("Expected one positional dtclass overload")
+    default = full[0]
+    notes = [doc.split("Boolean options accept", 1)[1].split("\n\n", 1)[0] for doc in full]
+    if len(set(notes)) != 1:
+        raise ValueError("Inconsistent Boolean options across parser overloads")
+    if any(doc.count("dtclass : ") != 1 or doc.count("\nParseError\n") != 1 for doc in full):
+        raise ValueError("Missing parser parameter or exception boundary")
     anchor = group[0].name.replace("_", "-")
     options = default.split("Parameters\n----------\n", 1)[1].split("dtclass : ", 1)[0]
     errors = default.split("Raises\n------\n", 1)[1]

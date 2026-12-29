@@ -75,12 +75,40 @@ class Pipeline(unittest.TestCase):
                             for source in original[key]:
                                 extractor["for_website"](source, path.stem)
                                 self.assertIn(ast.get_docstring(source), body)
-            self.assertEqual((len(sizes), sum(sizes)), (12, 31))
+            self.assertEqual((len(sizes), sum(sizes)), (12, 33))
+
+    def test_parser_overload_guards(self):
+        with TemporaryDirectory() as work, patch.object(sys, "argv", ["extract_stubs.py", "--output", work]):
+            extractor = tool("extract_stubs")
+        tree = ast.parse((PACKAGE / "parser.pyi").read_bytes())
+        for name in ("parse_str", "parse"):
+            group = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name]
+            for node in group:
+                extractor["for_website"](node, "parser")
+            extractor["parser_description"](group)
+            for node in group:
+                if node.args.posonlyargs:
+                    node.args.posonlyargs.pop(0)
+                    with self.assertRaisesRegex(ValueError, "Boolean options"):
+                        extractor["for_website"](node, "parser")
+                    continue
+                doc = node.body[0].value
+                for original, replacement in [("Boolean options accept", "Boolean options accept only"),
+                                              ("dtclass : ", "other : "), ("\nParseError\n", "\nOtherError\n")]:
+                    with self.subTest(name=name, branch=node.lineno, original=original):
+                        changed = doc.value.replace(original, replacement)
+                        self.assertNotEqual(changed, doc.value)
+                        with patch.object(doc, "value", changed), self.assertRaises(ValueError):
+                            extractor["parser_description"](group)
+        epoch, = [node for node in tree.body if getattr(node, "name", "") == "parse_to_epoch"]
+        epoch.body[0].value.value = ast.get_docstring(epoch).replace("Boolean options accept", "Options accept")
+        with self.assertRaisesRegex(ValueError, "Boolean options"):
+            extractor["for_website"](epoch, "parser")
 
     def test_declarations(self):
         read = tool("_wheel_ast")["declarations"]
         aliases = tool("public_types")["declarations"]
-        for module, owner, count in [("pydt", "Pydt", 1), ("pddt", "Pddt", 19)]:
+        for module, owner, count in [("pydt", "Pydt", 2), ("pddt", "Pddt", 28)]:
             tree = read(PACKAGE / (module + ".pyi"))
             names = {n.name.id for n in tree.body if isinstance(n, ast.TypeAlias)}
             self.assertEqual(len(names), count)
@@ -94,9 +122,13 @@ class Pipeline(unittest.TestCase):
             self.assertIn("=...", ast.unparse(replace))
             if module == "pydt":
                 self.assertIn("DatetimeLike", names)
-                parent = ast.parse((PACKAGE / "_core/pydt_calendar.py").read_bytes())
-                methods = {n.name for n in ast.walk(parent) if isinstance(n, ast.FunctionDef)
-                           and not n.name.startswith("_")}
+                self.assertEqual(ast.unparse(cls.bases[0]), "datetime.datetime")
+                methods = set("""
+                    day_of_month day_of_quarter days_bf_month days_bf_quarter days_bf_year
+                    days_in_quarter days_in_year is_day is_long_year is_month is_quarter
+                    is_weekday is_year isoweek isoyear leap_bt_year millisecond month_name
+                    quarter weekday_name
+                """.split())
                 self.assertEqual(len(methods), 20)
                 self.assertTrue(methods <= {n.name for n in members})
             required = ["__sub__"] if module == "pydt" else ["__add__", "__sub__", "__radd__"]
@@ -116,6 +148,8 @@ class Pipeline(unittest.TestCase):
             sections = {s["title"] for s in extractor["sections"]
                         if s["module"] == "pddt" and s["owner"] == "strftime"}
             self.assertEqual(sections, {"Examples", "Additional examples"})
+            self.assertTrue(any(s["module"] == "delta" and s["owner"] == "module"
+                                and s["title"] == "Examples" and s["line"] > 0 for s in extractor["sections"]))
             unknown = ast.parse('"""Unknown\n-------\n>>> 1"""')
             with self.assertRaises(ValueError):
                 extractor["for_website"](unknown, "unknown")
@@ -224,6 +258,59 @@ class Broken(datetime):
                 event, = audit.observations()
                 self.assertEqual((event["effect"], event["exception"]), ("raises", "RuntimeError"))
 
+    def test_native_operator_dispatch(self):
+        import pandas as pd
+        from rstimes import Delta, Pydt
+
+        start = Pydt(2024, 1, 2)
+        paths = ["rstimes.Pydt.__sub__", "rstimes.Pydt.__add__", "rstimes.Delta.__radd__"]
+        observer = tool("observe_receivers")["Observer"]
+        for kind, other, expected, winner in [
+            ("Sub", pd.Timestamp("2024-01-01"), pd.Timedelta(days=1), paths[0]),
+            ("Add", Delta(days=1), Pydt(2024, 1, 3), paths[2]),
+        ]:
+            with self.subTest(kind=kind):
+                audit = observer(paths)
+                self.assertEqual(audit.binary(start, other, kind, 1), expected)
+                winners = [e["entry"] for e in audit.observations() if e["effect"] == "operator"]
+                self.assertEqual(winners, [winner])
+
+        class Reflected(Pydt):
+            def __rsub__(self, other):
+                return "reflected"
+
+        audit = observer(paths + ["rstimes.Pydt.__rsub__"])
+        self.assertEqual(audit.binary(start, Reflected(2024, 1, 1), "Sub", 1), "reflected")
+        with self.assertRaises(TypeError):
+            audit.binary(start, object(), "Add", 2)
+        self.assertFalse(any(e["effect"] == "operator" and e["line"] == 2 for e in audit.observations()))
+
+    def test_link_slots_distinguish_two_urls_in_one_declaration(self):
+        links = tool("deeplinks")
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            file = root / "example.pyi"
+            base = "https://aresjef.github.io/rsTimes/2.0.0/example.html#"
+            file.write_text(f'def example():\n    """{base}one\n    {base}two"""\n')
+            identity = dict(product_version="2.0.0", wheel_sha256="fixture", native={},
+                            payload={file.name: hashlib.sha256(file.read_bytes()).hexdigest()})
+            manifest = links["scan"](root, identity)
+            first, second = manifest["occurrences"]
+            self.assertEqual((first["slot"], second["slot"]), (1, 2))
+            rules = [dict(target=row["url"], locations=[row], receivers=[["example", "module"]])
+                     for row in (first, second)]
+            contract = dict(links=rules, baseline_occurrences=2)
+            page = tool("check_site")["Document"]()
+            page.feed('<p id="one"></p><p id="two"></p>')
+            documents = {"2.0.0/example.html": page}
+            cases = {key: dict(example_link="example.html#" + key, observations=[
+                dict(entry="example", receiver="module", phase="visible", effect="called")
+            ]) for key in ("one", "two")}
+            links["validate"](manifest, identity, contract, documents, cases)
+            swapped = [dict(first, url=second["url"]), dict(second, url=first["url"])]
+            with self.assertRaisesRegex(ValueError, "Declaration mismatch"):
+                links["validate"](dict(manifest, occurrences=swapped), identity, contract, documents, cases)
+
     def test_links(self):
         links = tool("deeplinks")
         target = json.loads((TOOLS.parent / "target.json").read_text())
@@ -233,11 +320,11 @@ class Broken(datetime):
         with self.assertRaisesRegex(ValueError, "Missing deep link contract for 0.0.0"):
             load_contract({"version": "0.0.0"})
         rules = contract["links"]
-        self.assertEqual(len({r["source"] for r in rules}), 54)
+        self.assertEqual(len({r["source"] for r in rules}), 56)
         self.assertEqual(len({r["target"] for r in rules}), 56)
         self.assertEqual(len(contract["page_only"]), 2)
         self.assertTrue(all(r["locations"] for r in rules))
-        self.assertEqual(sum(len(r["locations"]) for r in rules), 174)
+        self.assertEqual(sum(len(r["locations"]) for r in rules), 109)
         documents, cases, targets = {}, {}, {}
         document = tool("check_site")["Document"]
         for rule in [*rules, *contract["page_only"]]:
@@ -259,7 +346,7 @@ class Broken(datetime):
                         native={k: v for k, v in payload.items() if k.endswith((".so", ".pyd"))})
 
         baseline = links["scan"](PACKAGE, identity(PACKAGE))
-        self.assertEqual(len(baseline["occurrences"]), 174)
+        self.assertEqual(len(baseline["occurrences"]), 109)
         self.assertCountEqual(baseline["occurrences"], [row for rule in rules for row in rule["locations"]])
         for rule in [*rules, *contract["page_only"]]:
             self.assertTrue(rule["target"].startswith(f"https://aresjef.github.io/rsTimes/{target['version']}/"))
@@ -322,10 +409,6 @@ class Broken(datetime):
         pair = [r for r in rows if r["file"] == "pldt.pyi" and r["declaration"] in
                 {"_SeriesNamespace.fromisoformat", "_ExprNamespace.fromisoformat"}]
         swap("pldt.pyi", *pair)
-        shared = next(r for r in rows if r["slot"] > 1)
-        sibling = next(r for r in rows if r["file"] == shared["file"]
-                       and r["declaration"] == shared["declaration"] and r["slot"] == 1)
-        swap(shared["file"], sibling, shared)
         for name in ("parse_str", "parse"):
             pair = [r for r in rows if r["file"] == "parser.pyi" and r["declaration"] == name]
             swap("parser.pyi", *pair)
@@ -432,6 +515,12 @@ expr = pl.col("raw").pldt.parse(unit="us", strict=True)
             self.assertEqual(trace["exception"], "ComputeError")
             self.assertIn(stage, {event["effect"] for event in trace["uses"]})
             receiver["require_expression"](entry, trace["uses"], "ComputeError")
+
+        planning = source.replace('["2024-02-30"]', '[True]') + "frame.lazy().select(expr).collect_schema()"
+        trace = observer["visible"](planning, observer["Observer"]([entry]), "case", "ComputeError")
+        self.assertEqual(trace["exception"], "ComputeError")
+        self.assertIn("collect_schema-raises", {event["effect"] for event in trace["uses"]})
+        receiver["require_expression"](entry, trace["uses"], "ComputeError")
 
         case = receiver["registrations"]()[receiver["RECIPE"]]
         groups = tool("fixtures")["groups"](DATA.parent, case["page"], tool("check_coverage")["CONTRACT"])

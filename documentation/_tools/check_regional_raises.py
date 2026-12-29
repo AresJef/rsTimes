@@ -37,11 +37,6 @@ ISO_EXAMPLE_RECEIVERS = {
     "Series.pldt": ("polars.Series.pldt.isocalendar", "polars.series.series.Series"),
     "Expr.pldt": ("polars.Expr.pldt.isocalendar", "polars.expr.expr.Expr"),
 }
-SHARED_LABELS = {
-    "Pldt": "On a Pldt",
-    "Series.pldt": "On a native Polars Series",
-    "Expr.pldt": "In a Polars query",
-}
 ISO_FIELD = re.compile(
     r"\b(year|week|day)(?:\s+(?:and|,)\s+(week|day))?"
     r"\s+(?:columns?|fields?)\s+(?:(?:now|still)\s+)?(?:uses?|are|is|of type)\s+"
@@ -129,17 +124,21 @@ def eager_problems(name, raises):
     return problems
 
 
-def runtime_problems(name, raises):
-    if name not in MOVES | {"isocalendar", "isoyear"}:
-        return []
-    eager = raises.get("OverflowError", "")
-    expression = raises.get("polars.exceptions.ComputeError", "")
-    problems = []
-    if not regional_reason(eager) or not all(receiver in eager for receiver in ("Pldt", "Series.pldt")):
-        problems.append("Explain OverflowError for the named time zone date range on eager Pldt and Series.pldt")
-    if not expr_regional_reason(expression):
-        problems.append("Explain the Expr named time zone date range under ComputeError during select or collect")
-    return problems
+def checked_methods(receiver):
+    if receiver in EAGER:
+        return REGIONAL_METHODS | CONTROLS
+    iso = {"isocalendar", "isoyear"}
+    return iso | MOVES if receiver == "Expr.pldt" else iso
+
+
+def declaration_problems(receiver, name, raises):
+    if receiver in EAGER:
+        return eager_problems(name, raises)
+    if receiver == "Expr.pldt" and name in MOVES | {"isocalendar", "isoyear"}:
+        reason = raises.get("polars.exceptions.ComputeError", "")
+        if "OverflowError" in raises or not expr_regional_reason(reason):
+            return ["Explain the Expr named time zone date range under ComputeError during select or collect"]
+    return []
 
 
 def iso_fields(text):
@@ -150,8 +149,7 @@ def iso_fields(text):
     return fields
 
 
-def iso_problems(name, receiver, returns, raises, text, carrier):
-    shared = carrier == "runtime help" and receiver != "Pddt"
+def iso_problems(name, receiver, returns, raises, text):
     problems = []
     if name == "isoyear":
         signed = "negative" in text or (receiver == "Pddt" and "signed" in text)
@@ -169,18 +167,9 @@ def iso_problems(name, receiver, returns, raises, text, carrier):
         elif not all(word in returns for word in ("Struct", "column name", "null")):
             problems.append("Describe the named Struct and outer null")
         guide = ISO_GUIDES[receiver]
-        example = text
-        if shared:
-            _, label, example = text.partition(SHARED_LABELS[receiver])
-            if label:
-                example = re.split(r"\n(?:On a Pldt|On a native Polars Series|In a Polars query)\b", example)[0]
-        if guide not in example:
+        if guide not in text:
             problems.append(f"Link this receiver to its same-version example {guide}")
 
-    if receiver == "Expr.pldt" and not shared:
-        reason = raises.get("polars.exceptions.ComputeError", "")
-        if "OverflowError" in raises or not expr_regional_reason(reason):
-            problems.append("Explain the named time zone date range under ComputeError during select or collect")
     return problems
 
 
@@ -298,7 +287,7 @@ def check_api_page(main, relative, *, find_id=None):
     if not receiver:
         return []
     rows = []
-    names = REGIONAL_METHODS | CONTROLS if receiver in EAGER else {"isocalendar", "isoyear"}
+    names = checked_methods(receiver)
     for name in sorted(names):
         entry = NAMESPACES[receiver] + "." + name
         anchor = main.find(id=entry) if find_id is None else find_id(entry)
@@ -309,9 +298,9 @@ def check_api_page(main, relative, *, find_id=None):
         text = description.get_text(" ", strip=True) if description else ""
         if description:
             text += " " + " ".join(link["href"] for link in description.select("a[href]"))
-        problems = eager_problems(name, raises) if receiver in EAGER else []
+        problems = declaration_problems(receiver, name, raises)
         if name in ("isocalendar", "isoyear"):
-            problems.extend(iso_problems(name, receiver, returned, raises, text, "HTML"))
+            problems.extend(iso_problems(name, receiver, returned, raises, text))
         if name == "isocalendar" and description:
             primary = [
                 link["href"]
@@ -351,9 +340,7 @@ def check_install(stub, pddt_stub):
     rows = []
     for receiver, owner in owners.items():
         namespace = NAMESPACES[receiver]
-        names = REGIONAL_METHODS | CONTROLS if receiver in EAGER else {"isocalendar", "isoyear"}
-        if receiver == "Expr.pldt":
-            names |= MOVES
+        names = checked_methods(receiver)
         declaration = {"Series.pldt": "_SeriesNamespace", "Expr.pldt": "_ExprNamespace"}.get(receiver, receiver)
         cls, file = classes[declaration]
         for name in sorted(names):
@@ -361,19 +348,24 @@ def check_install(stub, pddt_stub):
             public = inspect.getattr_static(owner, name)
             text = inspect.getdoc(public) or ""
             provider = public.fget if isinstance(public, property) else public
-            carriers = [("runtime help", provider.__code__.co_filename, provider.__code__.co_firstlineno, text)]
-            if receiver != "Expr.pldt" or name not in MOVES:
-                method, = [node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == name]
-                carriers.append(("installed stub", str(file), method.lineno, ast.get_docstring(method) or ""))
+            code = getattr(provider, "__code__", None)
+            method, = [node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == name]
+            carriers = [
+                ("runtime help", getattr(code, "co_filename", owner.__module__),
+                 getattr(code, "co_firstlineno", None), text),
+                ("installed stub", str(file), method.lineno, ast.get_docstring(method) or ""),
+            ]
             for carrier, location, line, copy in carriers:
                 raises = doc_raises(copy)
                 returns = " ".join(doc_section(copy, "Returns").split())
-                shared = carrier == "runtime help" and receiver != "Pddt"
-                problems = eager_problems(name, raises) if shared or receiver in EAGER else []
-                if shared:
-                    problems.extend(runtime_problems(name, raises))
-                if name in ("isocalendar", "isoyear"):
-                    problems.extend(iso_problems(name, receiver, returns, raises, copy, carrier))
+                if carrier == "runtime help":
+                    problems = []
+                    if not copy.strip() or len(copy.splitlines()) != 1 or not callable(provider):
+                        problems.append("Expected a bound method or property with a one-line summary")
+                else:
+                    problems = declaration_problems(receiver, name, raises)
+                    if name in ("isocalendar", "isoyear"):
+                        problems.extend(iso_problems(name, receiver, returns, raises, copy))
                 row = {"entry": entry, "receiver": receiver, "carrier": carrier, "file": location,
                        "line": line, "returns": returns, "raises": raises, "problems": problems}
                 if carrier == "installed stub" and name == "isocalendar":

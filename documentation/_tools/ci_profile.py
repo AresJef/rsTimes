@@ -110,7 +110,7 @@ def main():
                 with urlopen(source_record['url'], timeout=60) as response:
                     archive.write_bytes(response.read(source_record['size'] + 1))
             run(source_check, '--sdist', archive, '--output', work / 'source-sdist.json')
-            run(official / 'tools/check_public_docs.py', '--evidence-dir', work / 'stub-audit')
+            run(official / 'tools/check_public_docs.py', '--strict-standalone-examples', '--evidence-dir', work / 'stub-audit')
             command += ['--stubs', work / 'stubs']
         run(*command)
         run(DOC / '_tools/receiver_evidence.py', '--profile', args.profile,

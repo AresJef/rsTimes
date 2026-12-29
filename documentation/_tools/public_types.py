@@ -4,12 +4,20 @@ import ast
 import re
 
 LABELS = {
+    "_BinaryNumber": "BinaryNumber",
+    "_DateTickScalar": "DateOrTick",
+    "_DiffScalar": "DifferenceOperand",
+    "_EpochDateScalar": "DateOrEpoch",
+    "_RangeEndpoint": "RangeEndpoint",
+    "_RangeFrequency": "RangeFrequency",
+    "_TimeScalar": "TimeValue",
+    "_ExprNamespace": "PolarsExprDateNamespace",
     "_ActualDateInput": "DateFieldInput",
     "_Ambiguous": "RepeatedTimePolicy",
     "_BoolCollection": "PandasBooleanColumn",
     "_BooleanMask": "PolarsBooleanColumn",
     "_CalendarInput": "CalendarCoordinate",
-    "_Column": "PandasColumn",
+    "_Column": "ColumnInput",
     "_CombineDate": "CombineDateInput",
     "_CombineTime": "CombineTimeInput",
     "_DT": "DatetimeResult",
@@ -57,16 +65,22 @@ LABELS = {
     "_Zone": "TimezoneInput",
 }
 INLINE = {
-    "_Boolean", "_Default", "_Unit",
+    "_Boolean", "_Default", "_Unit", "_DiffUnit", "_DiffInclusive", "_RangeInclusive", "_Timespec",
 }
 MODULE_NAMES = {"_dt": "datetime", "np": "numpy", "pd": "pandas", "pl": "polars"}
 EXTERNAL = {
+    "_struct_time": "time.struct_time",
     "_PolarsSeries": "polars.Series",
     "_NAType": "type(pandas.NA)",
     "_NaTType": "type(pandas.NaT)",
 }
 WORD = re.compile(r"\b_[A-Z][A-Za-z_0-9]*\b")
+NUMBER_TYPES = {
+    "_BinaryNumber": "An int or float for numeric inputs. Integer-only arguments require an integer index. Booleans are excluded.",
+    "_FixedAmount": "An int or float for fixed durations. Fractional amounts are allowed. Booleans are excluded.",
+}
 CLASS_TYPES = {
+    "_ExprNamespace": "The .pldt namespace of a Polars Expr.",
     "_PddtNamespace": "The .pddt namespace of the corresponding Pddt class.",
     "_SeriesNamespace": "The .pldt namespace of the corresponding Polars Series class.",
 }
@@ -120,6 +134,8 @@ def present(tree):
                     f"The concrete {target} input type. Repeated uses of this label in "
                     "the same signature refer to that same type."
                 )
+            elif name in NUMBER_TYPES:
+                description = NUMBER_TYPES[name]
             elif name in CLASS_TYPES:
                 description = CLASS_TYPES[name]
             elif isinstance(value, ast.ClassDef):

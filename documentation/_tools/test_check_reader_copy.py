@@ -16,6 +16,37 @@ def problems(html):
 
 
 class ReaderCopyTest(unittest.TestCase):
+    def test_missing_move_in_rendered_html(self):
+        gate = CHECKER["REGIONAL"]
+
+        method = "to_monday"
+        reason = "A date outside the supported range of a named time zone fails during select or collect."
+        page = "api/polars-expressions.html"
+        html = f"""<main><dl><dt id="polars.Expr.pldt.{method}"></dt><dd>
+        <dl class="field-list"><dt>Raises</dt><dd><p><strong>polars.exceptions.ComputeError</strong> – {reason}</p>
+        </dd></dl></dd></dl></main>"""
+        for markup, valid in [(html, True), (html.replace(reason, ""), False)]:
+            rows = gate["check_api_page"](BeautifulSoup(markup, "html.parser").main, page)
+            row, = [item for item in rows if item["entry"].endswith("." + method)]
+            self.assertEqual(not row["problems"], valid)
+
+    def test_recursive_type_guide(self):
+        html = """<main><dt class="sig">f(x: <a href="#type-date">Date</a>)</dt>
+        <section id="signature-type-guide"><dl><dt id="type-date">Date</dt>
+        <dd>str | <a href="#type-number">Number</a></dd>
+        <dt id="type-number">Number</dt><dd>int | float</dd></dl></section></main>"""
+        for value, problem in [("int | float", None), ("_UnknownAlias", "Private type"),
+                               ("numpy.float16 | numpy.float32 | numpy.float64", "Internal NumPy scalar"),
+                               ("np.<span>float32</span>", "Internal NumPy scalar")]:
+            with self.subTest(value=value):
+                main = BeautifulSoup(html.replace("int | float", value), "html.parser").main
+                errors = [reason for _, reason in CHECKER["type_problems"](main)]
+                if problem:
+                    self.assertEqual(len(errors), 1)
+                    self.assertIn(problem, errors[0])
+                else:
+                    self.assertEqual(errors, [])
+
     def test_nested_datetime_across_tags(self):
         for name in ("datetime", "timedelta", "date", "time", "tzinfo"):
             with self.subTest(name=name):

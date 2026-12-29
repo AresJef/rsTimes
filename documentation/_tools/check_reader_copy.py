@@ -9,10 +9,9 @@ import runpy
 from bs4 import BeautifulSoup
 
 
-TYPES = runpy.run_path(str(Path(__file__).with_name("public_types.py")))
 REGIONAL = runpy.run_path(str(Path(__file__).with_name("check_regional_raises.py")))
-PRIVATE_TYPES = set(TYPES["LABELS"]) | TYPES["INLINE"] | set(TYPES["EXTERNAL"])
-PRIVATE_TYPE = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(PRIVATE_TYPES))) + r")\b")
+PRIVATE_TYPE = re.compile(r"\b_[a-zA-Z]\w*\b")
+NUMPY_SCALAR = re.compile(r"\b(?:numpy|np)\s*\.\s*float(?:16|32|64)\b")
 KNOWN_BAD_COPY = re.compile(
     r"\b(?:curr|prev)\s+calendar\b|\bA Int64\b|\botherwise0\b|\bcore17\b|\bversion[12]\b",
     re.IGNORECASE,
@@ -133,6 +132,19 @@ def signature_problems(signatures):
                 yield entry, "Expected one operand and result description per overload"
 
 
+def type_problems(main):
+    # The guide includes every transitively referenced definition, even if its
+    # label does not appear directly in a signature.
+    for tag in main.select("dt.sig, dl.field-list, #signature-type-guide"):
+        body = visible(tag)
+        if private := PRIVATE_TYPE.search(body):
+            yield tag, f"Private type {private[0]}"
+        if scalar := NUMPY_SCALAR.search(body):
+            yield tag, f"Internal NumPy scalar {scalar[0]}"
+        if BACKTICKS in body:
+            yield tag, "Unrendered backticks"
+
+
 def check(html):
     pages = set((html / "api").rglob("*.html"))
     pages.update(html / path for path in REGIONAL["API_PAGES"])
@@ -172,12 +184,8 @@ def check(html):
         signatures = main.select("dt.sig")
         for entry, reason in signature_problems(signatures):
             fail(path, entry, "signature", reason)
-        for tag in [*signatures, *main.select("dl.field-list")]:
-            body = visible(tag)
-            if private := PRIVATE_TYPE.search(body):
-                fail(path, tag.get("id", "") or owner(tag), "type", f"Private type {private[0]}")
-            if BACKTICKS in body:
-                fail(path, tag.get("id", "") or owner(tag), "parameter or return", "Unrendered backticks")
+        for tag, reason in type_problems(main):
+            fail(path, tag.get("id", "") or owner(tag), "type", reason)
         for ref in type_links:
             if find_id(ref["href"][1:]) is None:
                 fail(path, owner(ref), "type", "Missing same-page definition for " + visible(ref))

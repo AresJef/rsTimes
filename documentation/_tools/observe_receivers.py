@@ -187,8 +187,8 @@ class Observer:
         try:
             result = function(*args, **kwargs)
         except Exception as error:
-            if name in {"select", "collect"} and type_label(error) == "polars.exceptions.ComputeError":
-                plugin = re.match(r"the plugin failed with message: Pldt\.(?:pldt\.)?(\w+)\b", str(error))
+            if name in {"select", "collect", "collect_schema"} and type_label(error) == "polars.exceptions.ComputeError":
+                plugin = re.match(r"the plugin failed with message: Expr\.pldt\.(\w+):", str(error))
                 if plugin:
                     entry = "polars.Expr.pldt." + plugin[1]
                     matching = {origin for origins in columns.values() for origin in origins if origin[0] == entry}
@@ -362,11 +362,14 @@ class Observer:
         name, execute = OPERATORS[kind]
         reverse = "__r" + name[2:]
         watched = []
+        native = False
         for receiver, operation in ((left, name), (right, reverse)):
             path, actor = self.member(receiver, operation)
             if path in self.inventory:
                 self.record(path, actor, "operator-candidate", line)
                 target = inspect.getattr_static(type(receiver), operation, None)
+                if isinstance(target, (MethodDescriptorType, WrapperDescriptorType)):
+                    native = True
                 if isinstance(target, FunctionType):
                     watched.append((target.__code__, path, actor, receiver))
 
@@ -376,7 +379,28 @@ class Observer:
                     if frame.f_code is code and frame.f_locals.get(code.co_varnames[0]) is receiver:
                         self.record(path, actor, "operator", line)
 
-        if watched:
+        if native:
+            left_type, right_type = type(left), type(right)
+            forward = inspect.getattr_static(left_type, name, None)
+            reflected = inspect.getattr_static(right_type, reverse, None)
+            candidates = [(forward, left, right, name)]
+            if right_type is not left_type and reflected is not None:
+                candidates.append((reflected, right, left, reverse))
+                if (left_type in right_type.__mro__[1:]
+                        and reflected is not inspect.getattr_static(left_type, reverse, None)):
+                    candidates.reverse()
+            for slot, receiver, other, operation in candidates:
+                if slot is None:
+                    continue
+                bound = slot.__get__(receiver, type(receiver)) if hasattr(slot, "__get__") else slot
+                result = bound(other)
+                if result is not NotImplemented:
+                    path, actor = self.member(receiver, operation)
+                    self.record(path, actor, "operator", line)
+                    break
+            else:
+                result = execute(left, right)
+        elif watched:
             previous = sys.getprofile()
             sys.setprofile(called)
             try:

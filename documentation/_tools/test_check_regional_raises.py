@@ -5,6 +5,7 @@ import inspect
 import os
 from pathlib import Path
 import runpy
+from tempfile import TemporaryDirectory
 import unittest
 
 from rstimes import Pldt
@@ -19,20 +20,46 @@ EXPR_ERROR = "polars.exceptions.ComputeError"
 COLLECT = 'frame.lazy().select(expr).collect()["event"]'
 
 
-def expr_doc():
+def expr_doc(name="isocalendar"):
     owner = next(node for node in ast.parse(STUB.read_bytes()).body
                  if isinstance(node, ast.ClassDef) and node.name == "_ExprNamespace")
     return ast.get_docstring(next(node for node in owner.body
-                                  if isinstance(node, ast.FunctionDef) and node.name == "isocalendar"))
+                                  if isinstance(node, ast.FunctionDef) and node.name == name))
 
 
 class RegionalRaisesTest(unittest.TestCase):
+    def test_moving_methods_require_execution_errors(self):
+        source = STUB.read_text().splitlines(keepends=True)
+        owner = next(node for node in ast.parse(STUB.read_bytes()).body
+                     if isinstance(node, ast.ClassDef) and node.name == "_ExprNamespace")
+        moves = GATE["MOVES"]
+        self.assertEqual(len(moves), 10)
+        for node in owner.body:
+            if isinstance(node, ast.FunctionDef) and node.name in moves:
+                doc = node.body[0]
+                for index in range(doc.lineno - 1, doc.end_lineno):
+                    if source[index].strip() == EXPR_ERROR:
+                        source[index] = source[index].replace(EXPR_ERROR, "ValueError")
+
+        def failures(stub):
+            rows = GATE["check_install"](stub, None)
+            checked = {row["entry"].split(".")[-1]: row["problems"] for row in rows
+                       if row["receiver"] == "Expr.pldt" and row["carrier"] == "installed stub"}
+            self.assertTrue(moves <= checked.keys())
+            return {name for name in moves if checked[name]}
+
+        with TemporaryDirectory() as directory:
+            broken = Path(directory) / "pldt.pyi"
+            broken.write_text("".join(source))
+            self.assertEqual(failures(broken), moves)
+        self.assertEqual(failures(STUB), set())
+
     def test_regional_error_belongs_to_execution(self):
-        raises = GATE["doc_raises"](inspect.getdoc(Pldt.isoyear))
+        raises = GATE["doc_raises"](expr_doc("isoyear"))
         current = raises[EXPR_ERROR]
         accepted = (
             current,
-            current.replace("raises this error", "raises ComputeError"),
+            "During select or collect, a date outside the supported range of a named time zone raises ComputeError.",
             "When select() or collect() evaluates a date outside the supported range of a named time zone, "
             "Polars raises ComputeError. An invalid input type can still fail during planning.",
         )
@@ -40,7 +67,7 @@ class RegionalRaisesTest(unittest.TestCase):
             "A named time zone date outside the supported range raises OverflowError during expression creation.",
             "If a date is outside the supported range of a named time zone, creating the expression "
             "raises OverflowError before select or collect can evaluate that row.",
-            current.replace("raises this error", "raises OverflowError"),
+            "During select or collect, a date outside the supported range of a named time zone raises OverflowError.",
             "A date outside the supported range of a named time zone raises ComputeError during expression "
             "creation, before select or collect raises anything.",
             "A date outside the supported range of a named time zone raises ComputeError. "
@@ -48,10 +75,10 @@ class RegionalRaisesTest(unittest.TestCase):
         )
         for text in accepted:
             with self.subTest(accepted=text):
-                self.assertEqual(GATE["runtime_problems"]("isoyear", raises | {EXPR_ERROR: text}), [])
+                self.assertTrue(GATE["expr_regional_reason"](text))
         for text in rejected:
             with self.subTest(rejected=text):
-                self.assertTrue(GATE["runtime_problems"]("isoyear", raises | {EXPR_ERROR: text}))
+                self.assertFalse(GATE["expr_regional_reason"](text))
 
     def test_row_count_does_not_materialize_iso_fields(self):
         leaving_only_length = (
