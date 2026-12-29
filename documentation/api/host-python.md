@@ -2,7 +2,7 @@
 
 `Pydt` subclasses `datetime.datetime`, while `Delta` and `Configs` subclass `object` directly. This page documents the **13 library-owned protocol entries** (`Configs.__new__`, `Delta.__array_priority__`/`__lt__`/`__le__`/`__gt__`/`__ge__`, and `Pydt.__eq__`/`__ne__`/`__lt__`/`__le__`/`__gt__`/`__ge__`/`__hash__`), the inherited Python `datetime`/`object` protocols, and the NumPy/pandas array-dispatch metadata shared with `Pddt`.
 
-## `Pydt` stored fields, output methods, and comparisons
+## `Pydt` stored fields, native descriptors, output methods, and comparisons
 
 (ref-pydt-clock-output)=
 ```python
@@ -19,7 +19,7 @@ print(clock.isoformat(), clock.fold)
 12:34:56.123456+00:00 1
 ```
 
-For rsTimes calendar and timezone extensions on `Pydt`, see the [`Pydt` API reference](reference/rstimes/pydt/index.rst) and [Pydt guides](../guides/pydt.md).
+In `rsTimes 2.0.0`, `Pydt` exposes **81 callable native instance methods** whose receiver `self` is positional-only (call them on an instance such as `event.is_year(year=2024)` or pass the receiver positionally as `Pydt.is_year(event, year=2024)`—passing `self=` by keyword raises `TypeError`) alongside **3 read-only native properties** (`quarter`, `millisecond`, and `tz`). `Pydt` remains a true `datetime.datetime` subclass; `copy.replace(event, ...)` delegates to `event.replace(...)` via `Pydt.__replace__`. For `rsTimes` calendar and timezone methods on `Pydt`, see the [`Pydt` API reference](reference/rstimes/pydt/index.rst) and [Pydt guides](../guides/pydt.md).
 
 ### Stored fields and bounds (inherited from `datetime.datetime`)
 
@@ -56,12 +56,12 @@ For rsTimes calendar and timezone extensions on `Pydt`, see the [`Pydt` API refe
 
 ### `Pydt` comparisons (library-owned) and object protocols
 
-`Pydt` implements its own comparison and hash methods (`origin="library"`) so equality and ordering remain compatible with `datetime.datetime` while respecting nanosecond-bearing `pandas.Timestamp` operands:
+`Pydt` implements its own comparison and hash methods so equality and ordering remain compatible with `datetime.datetime` while respecting nanosecond-bearing `pandas.Timestamp` operands:
 
 | Entry | Ownership | Result and rule |
 |---|---|---|
-| <span id="rstimes.Pydt.__eq__"></span>`Pydt.__eq__(other)` | Library-owned | `bool` or `NotImplemented`; retains `pandas.Timestamp` nanoseconds during comparison. |
-| <span id="rstimes.Pydt.__ne__"></span>`Pydt.__ne__(other)` | Library-owned | `bool` or `NotImplemented`; naive vs aware compares unequal. |
+| <span id="rstimes.Pydt.__eq__"></span>`Pydt.__eq__(other)` | Library-owned | `bool` or `NotImplemented`; naive vs aware returns `False`; retains `pandas.Timestamp` nanoseconds during comparison. |
+| <span id="rstimes.Pydt.__ne__"></span>`Pydt.__ne__(other)` | Library-owned | `bool` or `NotImplemented`; naive vs aware returns `True`. |
 | <span id="rstimes.Pydt.__lt__"></span>`Pydt.__lt__(other)` | Library-owned | `bool` or `NotImplemented`; naive vs aware raises `TypeError`. |
 | <span id="rstimes.Pydt.__le__"></span>`Pydt.__le__(other)` | Library-owned | `bool` or `NotImplemented`; same awareness rules. |
 | <span id="rstimes.Pydt.__gt__"></span>`Pydt.__gt__(other)` | Library-owned | `bool` or `NotImplemented`; same awareness rules. |
@@ -90,7 +90,7 @@ print(format(change, "") == str(change))
 True
 ```
 
-`Delta` exposes library-owned ordering declines (because calendar months have no total duration order) and a library-owned NumPy `__array_priority__` attribute so `Delta + np.datetime64` / `Delta + Pddt` negotiates cleanly. For arithmetic, equality, hashing, and state methods, see the [`Delta` API reference](reference/rstimes/delta/index.rst) and [Delta guide](../guides/delta.md).
+`Delta` exposes library-owned ordering declines (because calendar months have no total duration order) and a library-owned NumPy `__array_priority__` attribute (`1000.0`) so `Delta + np.datetime64` and `Delta + Pddt` negotiate cleanly. For arithmetic, equality, hashing, and state methods, see the [`Delta` API reference](reference/rstimes/delta/index.rst) and [Delta guide](../guides/delta.md).
 
 | Entry | Ownership | Behavior |
 |---|---|---|
@@ -104,7 +104,7 @@ True
 ```{py:attribute} rstimes.Delta.__array_priority__
 ```
 
-Library-owned NumPy scalar dispatch priority on `Delta` (dispatch metadata only—not a duration or tick count).
+Library-owned NumPy scalar dispatch priority (`1000.0`) on `Delta` (dispatch metadata only—not a duration or tick count).
 
 ## `Configs` allocation and object protocols
 
@@ -123,7 +123,7 @@ print(config.order_hint())
 D/M/Y
 ```
 
-`Configs.__new__` is library-owned and installs the read-only `yearfirst`/`dayfirst` flags and default token tables at allocation time; `__init__` is a no-op. For vocabulary mutation and copying/pickling, see the [`Configs` API reference](reference/rstimes/parser/index.rst) and [Configs guide](../guides/configs.md).
+`Configs.__new__` is library-owned and installs the read-only `yearfirst`/`dayfirst` flags and default token tables at allocation time; `__init__` is a no-op. For vocabulary mutation and copying/pickling (use `copy.copy(cfg)` for independent instances), see the [`Configs` API reference](reference/rstimes/parser/index.rst) and [Configs guide](../guides/configs.md).
 
 | Entry | Ownership | Behavior |
 |---|---|---|

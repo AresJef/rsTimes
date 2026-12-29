@@ -1,12 +1,14 @@
 # Polars host differences on `Pldt`
 
-`Pldt` subclasses `polars.Series` with `Datetime` storage (`"ms"`, `"us"`, or `"ns"`), one optional timezone, and Polars' independent `null` validity bitmap. This page explains how `Pldt` interacts with inherited `polars.Series` methods, the native `.dt` and `.ext` accessors, SQL, Arrow, and optional exports. For the complete searchable list of all 326 member-index entries (325 inherited Polars members plus 1 library-owned redirect for `Pldt.pldt`; 281 entries link directly to upstream Polars documentation and 45 dunder/accessor entries carry local descriptions), see the [Polars member index](host-polars-index.rst).
+`Pldt` subclasses `polars.Series` with `Datetime` storage (`"ms"`, `"us"`, or `"ns"`), one optional timezone, and Polars' independent `null` validity bitmap. This page explains how `Pldt` interacts with inherited `polars.Series` methods, the native `.dt` and `.ext` accessors, NumPy array export, SQL, Arrow, and optional tensor/plotting exports. For the complete searchable list of all 326 member-index entries (325 inherited Polars members plus 1 library-owned redirect for `Pldt.pldt`; 281 entries link directly to upstream Polars documentation and 45 dunder/accessor entries carry local descriptions), see the [Polars member index](host-polars-index.rst).
 
-## Library-owned `.pldt` vs inherited Polars methods
+## Library-owned `.pldt` and overrides vs inherited Polars methods
 
-- **`Pldt.pldt`** is library-owned and provides rsTimes' registered Series date namespace (see [date namespaces](namespaces.md) and {ref}`using .pldt on Pldt <ref-pldt-native-registered-accessor>`).
+- **`Pldt.pldt`** is library-owned and provides `rsTimes`' registered Series date namespace (see [date namespaces](namespaces.md) and {ref}`using .pldt on Pldt <ref-pldt-native-registered-accessor>`).
 - **`.dt`** remains Polars' native temporal namespace with Polars' own defaults and return types.
-- **Inherited `Series` methods** (`gather`, `fill_null`, `rolling_min`, `arg_min`, `to_frame`, `to_arrow`, `sql`, etc.) execute directly through Polars and return ordinary Polars `Series`, `DataFrame`, scalar, or Arrow objects unless rsTimes overrides the method (such as checked `to_numpy()` / `to_pandas()`, `copy()`, and calendar operations).
+- **In-unit arithmetic and timezones**: `Pldt + Delta` shifts local wall-clock fields across DST transitions while `Pldt + datetime.timedelta` shifts elapsed UTC instants. `tz_localize(None)` legally drops timezone metadata from an aware `Pldt` while keeping local wall clocks; attaching a non-`None` zone to an aware `Pldt` or calling `tz_convert(...)` on a naive `Pldt` raises `ValueError`.
+- **NumPy array protocol (`Pldt.__array__(dtype=None, copy=None)`)**: follows the strict Python `bool | None` contract for `copy` (passing a NumPy boolean scalar raises `TypeError`), raises `RuntimeError` when `copy=False` cannot avoid a copy, and raises `OverflowError` if a valid minimum 64-bit tick (`-(2**63)`) would collide with NumPy's `NaT` sentinel (use `to_numpy(allow_nat_collision=True)` or `to_arrow()` instead).
+- **Inherited `Series` methods** (`gather`, `fill_null`, `rolling_min`, `arg_min`, `to_frame`, `to_arrow`, `sql`, etc.) execute directly through Polars and return ordinary Polars `Series`, `DataFrame`, scalar, or Arrow objects unless `rsTimes` overrides the method (such as checked `to_numpy()` / `to_pandas()`, `copy()`, and calendar operations).
 - **Dtype-specific accessors** (`.arr`, `.bin`, `.cat`, `.list`, `.str`, `.struct`) remain visible on `Pldt` because it is a `Series`, but calling dtype-mismatched methods raises Polars' standard dtype errors without converting the column.
 - **`.ext`** supports Polars' `Extension` wrapper (`storage()` / `to(dtype)`), preserving exact nanoseconds and independent `null` validity when round-tripped back into `Pldt`.
 
@@ -126,7 +128,7 @@ print(lower.to_list())
 [-9223372036854775808]
 ```
 
-Note that `lower_bound()` returns the minimum physical `int64` tick (`-9223372036854775808`), which is a valid Polars timestamp (not `null`). Matrix multiplication (`@` / `__rmatmul__`) and unrelated numeric operators delegate directly to Polars and raise Polars' host exceptions on `Datetime` columns (for example, `x @ x` and `x.__rmatmul__(x)` raise `polars.exceptions.InvalidOperationError`, while `x * 2` and `x / 2` raise `TypeError` advising an integer cast first).
+Note that `lower_bound()` returns the minimum physical signed 64-bit tick (`-9223372036854775808`), which is a valid Polars timestamp (not `null`). Matrix multiplication (`@` / `__rmatmul__`) and unrelated numeric operators delegate directly to Polars and raise Polars' host exceptions on `Datetime` columns (for example, `x @ x` and `x.__rmatmul__(x)` raise `polars.exceptions.InvalidOperationError`, while `x * 2` and `x / 2` raise `TypeError` advising an integer cast first).
 
 ## Native Polars `.dt` namespace
 
@@ -232,4 +234,4 @@ print(ticks.tolist(), valid.tolist())
 [123456789, 0] [True, False]
 ```
 
-See the [Polars member index](host-polars-index.rst) for all 326 indexed entries (325 inherited `Series`, `.dt`, `.ext`, and `.plot` entries plus the library-owned `Pldt.pldt` redirect), and the [`Pldt` reference](reference/rstimes/pldt/index.rst) for rsTimes-owned methods.
+See the [Polars member index](host-polars-index.rst) for all 326 indexed entries (325 inherited `Series`, `.dt`, `.ext`, and `.plot` entries plus the library-owned `Pldt.pldt` redirect), and the [`Pldt` reference](reference/rstimes/pldt/index.rst) for `rsTimes`-owned methods.

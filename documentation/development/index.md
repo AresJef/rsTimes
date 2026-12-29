@@ -1,76 +1,73 @@
 # Development and documentation maintenance
 
-The rsTimes product repository and the GitHub Pages documentation branch have separate build and release responsibilities: product releases build and test the Python/Rust wheels, while the documentation branch documents and verifies the exact installed public wheel.
+The `rsTimes` product repository and the GitHub Pages documentation branch have separate build and release responsibilities: product releases build and test the Python/Rust wheels, while the documentation branch documents and verifies the exact installed public wheel.
 
-## Repository layout in 1.2.0
+## Repository layout in 2.0.0
 
-- **Python public package (`src/rstimes/`)**: public wrappers and type annotations (`delta.pyi`, `parser.pyi`, `pydt.py`, `pddt.py`, `pldt.pyi`, `errors.py`, `_native.pyi`), with internal helpers organized under `_core/`, `_pddt/`, and `_pldt/`.
+- **Python public package (`src/rstimes/`)**: **6 public `.pyi` stubs** (`__init__.pyi`, `delta.pyi`, `parser.pyi`, `pydt.pyi`, `pddt.pyi`, `pldt.pyi`) carry the public signatures and full API documentation, while runtime `.py` modules expose synchronized one-line docstrings and internal helpers under `_core/`, `_pddt/`, and `_pldt/`. `errors.py` stays inline-typed without an `errors.pyi` stub. Together with internal `_native.pyi` and `_backend_types.pyi`, each wheel ships **8 `.pyi` stub files** plus the `py.typed` marker.
 - **Layered Rust workspace (`crates/` & `rust/lib.rs`)**:
-  - `crates/rstimes-core`: shared calendar, parsing, and unit kernel (`#![forbid(unsafe_code)]`, no PyO3 or Polars dependency).
-  - `crates/rstimes-polars`: Polars computation kernel (`#![forbid(unsafe_code)]`, no PyO3 or NumPy dependency).
+  - `crates/rstimes-core`: shared calendar, parsing, and unit kernel (`#![forbid(unsafe_code)]`, zero PyO3 or Polars dependency).
+  - `crates/rstimes-polars`: Polars computation kernel (`#![forbid(unsafe_code)]`, zero PyO3 or NumPy dependency).
   - `rust/lib.rs`: PyO3 host extension crate binding Python and native Polars plugin entry points.
-- **Single-source Polars stub generator (`tools/stubs/`)**: edit `tools/stubs/pldt.pyi.in` and `tools/stubs/pldt_docs.toml`, then regenerate `src/rstimes/pldt.pyi` and verify byte-for-byte parity plus runtime signature projections (`Pldt`, `Series.pldt`, `Expr.pldt`) with `python tools/generate_pldt_stubs.py --check`.
+- **Single-source Polars stub generator (`tools/stubs/`)**: edit `tools/stubs/pldt.pyi.in`, `tools/stubs/pldt_sources.toml`, and `tools/stubs/pldt_docs.toml`, then regenerate `src/rstimes/pldt.pyi` and verify byte-for-byte parity plus runtime signature projections (`Pldt`, `Series.pldt`, `Expr.pldt`) with `python -I -B tools/generate_pldt_stubs.py --check`.
 
-## Build, test, and release checks (G2)
+## Product build, test, and wheel verification
 
-Build in an isolated directory using the pinned Rust/Python toolchain and `--locked`, install the resulting wheel into an isolated virtual environment, and verify out-of-source with `python -I -B` (confirming package path, version, and `_native` SHA-256) before running:
+Build in an isolated directory using the pinned Rust/Python toolchain and `--locked`, install the resulting wheel into an isolated virtual environment, and verify out-of-source with `python -I -B` (confirming package path, version, and native extension SHA-256) before running:
 
-- **Rust quality**: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and `cargo test --workspace --locked --lib` (debug and `--release`).
-- **Functional regression**: `python -I tools/run_release_tests.py` (add `--with-oracle` in the comparison environment).
-- **Static typing**: `python -I tools/check_typing.py` (pinned Pyright 1.1.414, `verifytypes --ignoreexternal`, 18 fixtures, bidirectional `_native.pyi` signature check).
-- **Free-threaded verification**: confirm `sys._is_gil_enabled() is False` at startup, after import, and after real work on `3.14t` and `3.15t`.
+- **Rust quality**: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and `python -I -B tools/verify_rust_tests.py` (verifying non-empty `debug` and `release` test passes across all three crates).
+- **Functional regression & wheel harness**: `python -I -B tools/run_release_tests.py` (receipt-checked via `tools/_test_receipt.py`) and `tools/verify_wheel.py`, which runs isolated `core`, `core-polars`, `pd3`, `pd2`, `latest`, and `arrow` lanes and wires `tools/check_public_docs.py --strict-standalone-examples` plus three-version `tools/check_typing.py --full` checks on the `macos-arm64` Python 3.13 full lane.
+- **Public documentation & static typing**: `python -I -B tools/check_public_docs.py --strict-standalone-examples` (verifying source/installed module parity, root/lazy exports, synchronized summaries, exception sections, and isolated standalone doctests) and `python -I -B tools/check_typing.py` (pinned Pyright `1.1.414`, `verifytypes --ignoreexternal`, Python `3.13`/`3.14`/`3.15` configurations, typing fixtures, and bidirectional `_native.pyi` FFI parity).
+- **Free-threaded verification**: confirm `sys._is_gil_enabled() is False` at startup, after import, and after real work on `3.14t` and `3.15t` without forcing `PYTHON_GIL` or `-X gil`.
 
-See the [development guide](https://github.com/AresJef/rsTimes/blob/v1.2.0/docs/development.md), [release procedure](https://github.com/AresJef/rsTimes/blob/v1.2.0/docs/RELEASING.md), [type-checking guide](../compatibility/type-checking.md), and [demo guide](https://github.com/AresJef/rsTimes/blob/v1.2.0/demo/README.md).
+See the [development guide](https://github.com/AresJef/rsTimes/blob/v2.0.0/docs/development.md), [release procedure](https://github.com/AresJef/rsTimes/blob/v2.0.0/docs/RELEASING.md), [type-checking guide](../compatibility/type-checking.md), and [demo guide](https://github.com/AresJef/rsTimes/blob/v2.0.0/demo/README.md).
 
 ## Maintain and build the 37-page documentation site
 
-The `1.2.0` site organizes all user and reference content into **37 logical pages** (35 hand-written Markdown pages plus 2 build-time generated host member index pages `api/host-pandas-index.rst` and `api/host-polars-index.rst`, alongside generated `polars-series.rst`, `polars-expressions.rst`, and 7 AutoAPI module references).
+The `2.0.0` site organizes all user and reference content into **37 logical pages** (35 hand-written Markdown pages plus 2 build-time generated host member index pages `api/host-pandas-index.rst` and `api/host-polars-index.rst`, alongside generated `polars-series.rst`, `polars-expressions.rst`, and 7 AutoAPI module references extracted from the installed wheel).
 
 ### Authoring rules
 
 1. Add runnable Python snippets with full imports, `(example-id)=` anchors, and exact `**Output**` text blocks.
 2. Register every visible Python snippet and `_checks/` contract group in `documentation/_data/examples.json`, and attach fixture files in `documentation/_data/fixture-groups.json`.
 3. For every `Expr.pldt.*` Python example, construct and run the expression visibly and verify `collect_schema()`, eager `select()`, and lazy `collect()` on that same visible expression in background `checks`.
-4. Keep every in-wheel deep link aligned with the versioned contract `documentation/_data/deeplink-{version}-contract.json` (`documentation/_data/deeplink-1.2.0-contract.json` for `1.2.0`) and every reader-target anchor in default-visible body content (never inside a hidden tab).
+4. Keep every in-wheel deep link aligned with the versioned contract `documentation/_data/deeplink-2.0.0-contract.json` (**109 occurrences across 56 in-wheel target anchors, plus 2 `page_only` targets**) and every reader-target anchor in default-visible body content (never inside a hidden tab).
 
-### Run a local page verification and strict Sphinx build
+### Local `candidate` isolated rehearsal
 
-From the documentation checkout root (using CPython 3.13 on POSIX):
+Before remote CI runs, verify edits locally against a candidate wheel in isolated directories (never passing `--allow-candidate` or `--defer-profile` to production release jobs):
 
 ```shell
 python -m venv .local/doc-examples
 python -m venv .local/doc-build
 .local/doc-examples/bin/python -m pip install -r documentation/requirements/full.txt
 .local/doc-build/bin/python -m pip install -r requirements-docs.txt
-.local/doc-examples/bin/python -m pip download --only-binary=:all: --no-deps --dest .local/doc-wheels rsTimes==1.2.0
-.local/doc-examples/bin/python -I documentation/_tools/bind_release.py --wheel-dir .local/doc-wheels --check-wheel-only
-.local/doc-examples/bin/python -m pip install --no-deps .local/doc-wheels/*.whl
-.local/doc-examples/bin/python -I documentation/_tools/bind_release.py --wheel-dir .local/doc-wheels --output .local/doc-proof/identity.json
+.local/doc-examples/bin/python -I documentation/_tools/bind_release.py --wheel /path/to/candidate.whl --check-wheel-only
+.local/doc-examples/bin/python -m pip install --no-deps /path/to/candidate.whl
+.local/doc-examples/bin/python -I documentation/_tools/bind_release.py --wheel /path/to/candidate.whl --output .local/doc-proof/identity.json
 .local/doc-examples/bin/python -I documentation/_tools/extract_stubs.py --output documentation/_stubs
-.local/doc-examples/bin/python -I documentation/_tools/verify_examples.py guides/parsing.md --profile full --evidence-dir .local/doc-proof/full
+.local/doc-examples/bin/python -I documentation/_tools/verify_examples.py --profile full --evidence-dir .local/doc-proof/full
 .local/doc-build/bin/sphinx-build -d .local/doc-doctrees -b html -E -W --keep-going documentation .local/doc-html
 ```
 
-To verify all applicable pages for a single profile in your local `.local/doc-examples` environment, omit the page argument on `verify_examples.py`:
+To verify a single page during iteration, pass its path (for example `guides/parsing.md`) to `verify_examples.py`. In local rehearsals on non-Windows hosts where `windows-full` cannot run natively, `check_coverage.py` supports `--allow-candidate --defer-profile windows-full` for local preview builds only (`publication_authorized_by_this_result: false`).
 
-```shell
-.local/doc-examples/bin/python -I documentation/_tools/verify_examples.py --profile full --evidence-dir .local/doc-proof/full
-```
+### Remote 12-lane CI matrix
 
-For the full CI profile harness (used by `.github/workflows/documentation.yml`), the entry point is `documentation/_tools/ci_profile.py`, which requires `--profile`, a fresh `--work` directory, a fresh `--output` directory, and CI context variables (`GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`). Profiles `full` and `nogil*` also require `--release-source <independent-source-checkout>` (the macOS `nogil314`/`nogil315` lanes set `MACOSX_DEPLOYMENT_TARGET="11.0"`), and when `documentation/target.json` has `"status": "candidate"`, you must also pass `--candidate-distributions <dist-dir>` (omit it for `"released"` targets). Inspect `python -I documentation/_tools/ci_profile.py --help` and [verification evidence](verification.md) for the complete 12-lane pipeline.
+The full CI profile harness (`.github/workflows/documentation.yml` calling `documentation/_tools/ci_profile.py`) runs all **12 lanes** (10 execution profiles plus `inventory314` and `inventory315`) with **zero deferred profiles** (`pending_entries == 0`, `pending_case_profiles == []`). `ci_profile.py` requires `--profile`, fresh `--work` and `--output` directories, and GitHub Actions context (`GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`). Profiles `full` and `nogil*` also require `--release-source <independent-source-checkout>` (macOS `nogil314`/`nogil315` lanes set `MACOSX_DEPLOYMENT_TARGET="11.0"`). Pass `--candidate-distributions <dist-dir>` only while `documentation/target.json` has `"status": "candidate"`, and omit it for `"released"` targets. See [verification evidence](verification.md) for the complete 12-lane gate.
 
-### Promote from candidate preview to Stage A and Stage B
+### Two-stage public release (`Stage A` → public read-back → `Stage B`)
 
-When switching a candidate preview PR to public release sources, apply changes in two stages so `1.2.0` is verified live before changing the site default:
+When `2.0.0` distributions are published to GitHub Releases and PyPI, promote the documentation site in two stages while keeping historical archives (`1.0.0`–`1.2.0`) untouched:
 
-1. **Stage A (publish `1.2.0` from public PyPI while keeping `1.1.2` as default)**:
-   - Update `documentation/target.json`: set `"status": "released"`, `"publication_allowed": true`, and fill in the published `"github_release_url"` and `"pypi_url"`; **remove `"verified_ci"`** (released workflow runs do not pass `--release-manifest`, and leaving `verified_ci` fails `check_site.py`); **keep `"publication_stage": "redirect"`** (so `0.2.0b3 → 1.0.0` redirects stay active instead of restoring archived beta pages); and keep `"default_version": "1.1.2"` for Stage A.
-   - Update `documentation/_data/release.json` with the public PyPI `"url"`, `"size"`, and `"sha256"` for every published distribution, including the `sdist` (`rstimes-1.2.0.tar.gz`) `"url"` required by released `ci_profile.py` runs.
-   - Run the released workflow (omitting `--candidate-distributions`), deploy Stage A to GitHub Pages, and archive a public read-back check of the live `/1.2.0/` site.
-2. **Stage B (switch the site default to `1.2.0`)**:
-   - After Stage A is deployed and archived, update `"default_version"` in `documentation/target.json` from `"1.1.2"` to `"1.2.0"` and redeploy.
+1. **Stage A (publish `/2.0.0/` from public PyPI while keeping `1.2.0` as default)**:
+   - Update `documentation/target.json`: set `"status": "released"`, `"publication_allowed": true`, and fill in the published `"github_release_url"` and `"pypi_url"`; **remove `"verified_ci"`** (released runs do not pass `--release-manifest`, and leaving `verified_ci` fails `check_site.py`); **keep `"publication_stage": "redirect"`** (keeping legacy redirects active and retained versions intact); and keep `"default_version": "1.2.0"` for Stage A.
+   - Populate `documentation/_data/release.json` with the public PyPI `"url"`, `"size"`, and `"sha256"` for all **41** published distributions (**40 wheels** plus the **`sdist` `rstimes-2.0.0.tar.gz`** `"url"` required by released `ci_profile.py` runs).
+   - Run the released 12-lane workflow (omitting `--candidate-distributions`), deploy Stage A to GitHub Pages, and archive a public read-back check of the live `/2.0.0/` site.
+2. **Stage B (switch the site default to `2.0.0`)**:
+   - Only after Stage A is deployed and passes public read-back, update `"default_version"` in `documentation/target.json` from `"1.2.0"` to `"2.0.0"` and redeploy.
 3. **Default rollback vs exact-version recovery**:
-   - Reverting `"default_version"` back to `"1.1.2"` updates the default entry pages/redirects, version switcher, and site build metadata, but does not restore the contents of an already-published exact version directory (such as `/1.2.0/`). To roll back or repair an exact version path, restore its previously verified archived site artifact or fix the source, re-run full verification, and redeploy.
+   - Reverting `"default_version"` back to `"1.2.0"` updates the root entry pages, redirects, version switcher, and site build metadata, while leaving already-published exact version directories untouched. To roll back or repair an exact version path (such as `/2.0.0/`), restore its previously verified archived site artifact or fix the source, re-run full 12-lane verification, and redeploy.
 
 ```{toctree}
 :maxdepth: 1

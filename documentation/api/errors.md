@@ -1,6 +1,6 @@
 # Errors and exception protocols
 
-Import domain exceptions and warnings from `rstimes.errors`. Other failures use Python's standard `TypeError`, `ValueError`, `OverflowError`, `ImportError`, and `RuntimeError` (formatted with the public entry name, stage or position, and a safe value preview under rsTimes diagnostics E01–E32) or propagate host/callback exceptions untouched. For practical recovery steps, see [troubleshooting](../troubleshooting.md).
+Import domain exceptions and warnings from `rstimes.errors`. All other library failures use Python's built-in `TypeError`, `ValueError`, `OverflowError`, `ImportError`, `RuntimeError`, `MemoryError`, or `UnicodeEncodeError` (plus `polars.exceptions.ComputeError` during Polars expression planning and execution), formatted with the public entry name, failing parameter or stage, reliable position, and a bounded preview of up to 96 raw code points without invoking user `__repr__`. For practical recovery recipes, see [troubleshooting](../troubleshooting.md).
 
 ## Catch a strict parsing error
 
@@ -25,20 +25,26 @@ ParseError
 
 | Class | Meaning | Bases |
 |---|---|---|
-| <span id="rstimes.errors.RstimesError"></span>`RstimesError` | Base class for rsTimes domain errors. | `Exception` |
-| <span id="rstimes.errors.ParseError"></span>`ParseError` | Text cannot be parsed, a strict calendar field is out of range, or required date components are missing. | `RstimesError`, `ValueError` |
-| <span id="rstimes.errors.ConfigError"></span>`ConfigError` | A `Configs` token, mapped value, or rule combination is invalid. | `RstimesError`, `ValueError` |
+| <span id="rstimes.errors.RstimesError"></span>`RstimesError` | Base class for `rsTimes` parsing and configuration domain errors. | `Exception` |
+| <span id="rstimes.errors.ParseError"></span>`ParseError` | Date/time text cannot be parsed under valid rules—covering free-form parsing, `strptime` and `fromisoformat` text failures across `Pydt`, `Pddt`, and `Pldt`, unavailable registered timezone names, and invalid UTC offsets in Polars Series text. Place `except ParseError:` before `except ValueError:`. | `RstimesError`, `ValueError` |
+| <span id="rstimes.errors.ConfigError"></span>`ConfigError` | A `Configs` token, mapped value, timezone key (chaining `zoneinfo.ZoneInfoNotFoundError` as `__cause__`), or rule combination is invalid. Failed edits leave `Configs` unchanged. Place `except ConfigError:` before `except ValueError:`. | `RstimesError`, `ValueError` |
 | <span id="rstimes.errors.DependencyWarning"></span>`DependencyWarning` | An installed pandas or Polars version is below the supported minimum. {ref}`Filter this warning <dependency-warning-filter>`. | `UserWarning` |
 
-- **`TypeError`**: unsupported argument types (including `bool` passed to numeric parameters).
-- **`ValueError`** (and `ParseError` / `ConfigError`): invalid values, fixed-unit precision loss, ambiguous/nonexistent clocks under `"raise"`, mismatched lengths, or unpaired surrogate code points in string selectors and unit/frequency arguments.
-- **`OverflowError`**: arithmetic or storage capacity overflow, or a valid `i64::MIN` timestamp colliding with NumPy/pandas `NaT`.
-- **`ImportError`**: optional integration (`pandas`, `polars`, `python-dateutil`, `pyarrow`) not installed.
-- **`polars.exceptions.ComputeError`**: Polars schema-planning or evaluation-time failures from `Expr.pldt`.
+## Standard Python and Polars exceptions raised by `rsTimes`
 
-### Unpaired surrogate code points in selectors and units
+Choose the exception handler by the cause and stage of failure:
 
-Month/weekday name selectors (`is_month`, `is_weekday`, `to_year`, `to_weekday`, and related methods) and period, snap, and rounding unit/frequency entry points (`to_start_of`…`is_last_of`, `snap`, and `round`/`ceil`/`floor` `freq`) raise an ordinary `ValueError` (never `UnicodeEncodeError`) with the entry name and parameter label when given strings containing unpaired surrogate code points (such as `"\ud800"`); for indexed inputs, the error also identifies the failing position when available. Plain `str` inputs and NumPy string (`U`) array elements render a bounded escaped preview (such as `'\ud800'`), whereas `Pldt` `freq` inputs that are custom `str` subclasses render only a safe type-name preview (such as `freq=<CustomFreq>`); neither preview calls user `__repr__`.
+- **`TypeError`**: unsupported argument types—including booleans in numeric slots, floats in integer-only slots, non-`NaN` floats (`1.0`, infinities) in bare-tick slots (`float("nan")` stays missing `NaT`/`null` in bare-tick collections), `Decimal`, `Fraction`, `__float__`-only objects, binary buffers (`bytes`, `bytearray`, `memoryview`), invalid keyword arguments (including keyword `self=` on native `Pydt` instance methods), mixing naive and aware datetimes in arithmetic or ordered comparisons, custom `dtclass` returning neither a `datetime` nor `None`, or wrong container/key types in `Pydt.__setstate__`.
+- **`ValueError`** (catch `ParseError` and `ConfigError` first): explicit out-of-range calendar or clock components in direct construction or `replace()` (such as `Pydt(10000, 1, 1)` or `dt.replace(year=10000)`), invalid `strptime` format strings rejected at compile time (including on empty columns and during `Expr.pldt.strptime` creation—for example, `%G` without `%V` or `%G` with `%j`), invalid timezone state (`tz_localize` attaching a non-`None` zone to an aware column, `tz_convert` on a naive column, unsupported source or target timezone on `Pldt`, or DST gaps/overlaps under `"raise"`), fixed-unit precision loss, unsupported NumPy units (`ps`, `fs`, `as`, `generic` except valid generic `NaT`), unpaired surrogates where UTF-8 encoding is required (see below), and invalid restored state tuple length, version, or core field values.
+- **`OverflowError`**: relative calendar/clock moves or arithmetic exceeding target bounds, valid parsed dates outside years `1..9999` for narrow targets (`datetime.datetime`, `Pydt`, `parse_str`/`parse` with default or `Pydt`), wide-year `Pddt.datetime()` / `Pddt.date` exports, `parse_to_epoch` coordinate overflow, `Pldt.combine`/`Pldt.diff` text overflow, 64-bit storage or container capacity limits, or `Pldt.to_numpy()` encountering a valid minimum 64-bit tick (`-(2**63)`). Native memory allocation failures return `MemoryError` directly.
+- **`RuntimeError`**: concurrent write conflict on a shared `Configs` instance, `Pldt.__array__(copy=False)` when a copy is unavoidable, `LC_TIME` changing during format compilation, or a conflicting `.pldt` namespace registration.
+- **`ImportError`**: top-level optional dependency missing (`pandas`, `polars`, `python-dateutil`, `pyarrow`); nested load failures keep their original exception.
+- **`polars.exceptions.ComputeError`**: planning (`LazyFrame.collect_schema()`) and execution (`DataFrame.select()` / `LazyFrame.collect()`) failures from `Expr.pldt`, prefixed `Expr.pldt.<method>:` (without parentheses). Execution diagnostics report batch-local item positions rather than guaranteed source row numbers. Creation-time option and format checks still raise Python exceptions immediately.
+- **`UnicodeEncodeError` (eager Polars `strftime("\ud800")`)**: eager `Pldt.strftime("\ud800")` and `Series.pldt.strftime("\ud800")` raise `UnicodeEncodeError` (`__cause__` is `None`) when formatting at least one non-null item (empty or all-null columns return `[]` or `[None]` without validating the literal), whereas `Expr.pldt.strftime("\ud800")` raises `ValueError` (`__cause__` is `None`) at expression creation regardless of row contents.
+
+### Unpaired surrogate code points in strings
+
+When a string value must be UTF-8 encoded—such as month/weekday selectors (`is_month`, `is_weekday`, `to_year`, `to_weekday`), period/snap/rounding units and frequencies (`to_start_of`…`is_last_of`, `snap`, `round`/`ceil`/`floor` `freq`), or locale text—`rsTimes` converts `UnicodeEncodeError` into `ValueError` while preserving the original `UnicodeEncodeError` as `__cause__`, naming the public entry, parameter, and failing position when available. Plain `str` inputs and NumPy Unicode array elements show a bounded escaped preview (up to 96 raw code points) without calling user `__repr__`, while custom `str` subclasses render a safe type-name preview. By contrast, `parse_str("\ud800")` raises `ParseError`, `Configs.add_tzone("\ud800")` raises `ConfigError` (preserving `__cause__`), and valid single-character ISO separators or literal format characters in `Pydt.strftime` succeed.
 
 ## Filter the optional dependency warning
 
@@ -65,11 +71,11 @@ with warnings.catch_warnings():
 DependencyWarning True
 ```
 
-If `-W error` turns `DependencyWarning` into an exception during loading, upgrade the optional dependency or adjust the warning filter before retrying.
+If `-W error` or a warning filter turns `DependencyWarning` into an exception during loading, the import aborts before namespace registration and can be retried in the same process after upgrading the optional dependency or relaxing the warning filter.
 
 ## Host and callback exception pass-through
 
-Exceptions raised by user-defined `dtclass` constructors, `tzinfo` callbacks, custom subclasses, or delegated host methods propagate with their original exception type, arguments, `__cause__`, and `__context__` intact. Failed rsTimes operations are atomic: they never mutate the input object or return a half-computed result.
+Exceptions raised by user-defined `dtclass` constructors, `__index__` implementations, `tzinfo` callbacks, custom subclasses, or fully delegated host methods (such as `Pddt.take` and `Pddt.repeat`) propagate with their original exception object, type, arguments, `__cause__`, and `__context__` intact (with thread-isolated context notes when unwinding across a public entry). Failed `rsTimes` operations are atomic: they never mutate the input object or return a half-computed result (aside from side effects inside external callbacks).
 
 ## Standard Python exception interface
 
