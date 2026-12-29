@@ -49,7 +49,7 @@ Where docstrings and user guides write conceptual scalar types (`int`, `int | fl
 
 - [Free-threaded Python (`3.14t` / `3.15t`)](free-threaded.md)
 - [Type checking with Pyright](type-checking.md)
-- [Upgrade to rsTimes `1.2.0`](migration.md)
+- [Upgrade to rsTimes `2.0.0`](migration.md)
 - [Known issues and external protocol limits](known-issues.md)
 
 ```{toctree}
@@ -57,6 +57,5 @@ Where docstrings and user guides write conceptual scalar types (`int`, `int | fl
 
 free-threaded
 type-checking
-migration
 known-issues
 ```

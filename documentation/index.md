@@ -2,9 +2,9 @@
 html_theme.sidebar_secondary.remove: true
 ---
 
-# rsTimes 1.2.0
+# rsTimes 2.0.0
 
-Work with calendar dates, nanosecond timestamps, and timezones across Python `datetime`, pandas `DatetimeIndex`, and Polars `Series` / `Expr` using one shared Rust calendar kernel, fixed storage units, and full CPython 3.13–3.15 (including free-threaded 3.14t/3.15t) support.
+Work with calendar dates, exact timestamps, and timezones across Python `datetime`, pandas `DatetimeIndex`, and Polars `Series` / `Expr` using one shared Rust calendar kernel and locked storage units.
 
 ::::{div} rstimes-hero-actions
 :::{button-ref} getting-started/index
@@ -28,7 +28,7 @@ python -m pip install "rsTimes[pandas]"
 python -m pip install "rsTimes[polars]"
 ```
 
-**Support summary**: 64-bit CPython 3.13–3.15 and free-threaded 3.14t/3.15t (Python 3.12 users: pin `rsTimes==1.1.2`) · core requires NumPy 2.5.3+ and `packaging>=22.0` (`tzdata` on Windows) · optional pandas (`>=2.3.3`; `>=3.0.6` on Python 3.15 or Windows ARM64; `3.0.6` qualified for free-threaded), Polars (`>=2.0.0`; `2.1.0` qualified for free-threaded with a compatible upstream runtime), and `python-dateutil>=2.9`. See the [compatibility matrix](compatibility/index.md).
+**Support summary**: Target release artifacts cover 64-bit CPython 3.13–3.15 on macOS, Windows, and Linux, including free-threaded 3.14t/3.15t builds when paired with compatible upstream dependencies (Python 3.12 users: pin `rsTimes==1.1.2`). Core requires `numpy>=2.5.3`, `packaging>=22.0`, and `tzdata>=2026.5` on Windows. Optional extras require `pandas>=2.3.3` on Python 3.13–3.14 outside Windows ARM64 (`pandas>=3.0.6` on Python 3.15+ or Windows ARM64), `polars>=2.0.0`, and `python-dateutil>=2.9`. See the [compatibility matrix](compatibility/index.md).
 
 ## Same calendar rule across every container
 
@@ -125,14 +125,14 @@ print(result["billing"].pldt.isoformat().to_list())
 :link: guides/delta
 :link-type: doc
 
-Shift calendar months and clocks with `Delta`, or work with a single `datetime` subclass using [Pydt](guides/pydt.md).
+Shift calendar months and local wall clocks with `Delta`, or work with a single `datetime` subclass using [Pydt](guides/pydt.md).
 :::
 
 :::{grid-item-card} pandas DatetimeIndex
 :link: guides/pddt
 :link-type: doc
 
-Build and transform `Pddt` indexes with explicit `s`/`ms`/`us`/`ns` storage units and pandas `NaT` handling.
+Build and transform `Pddt` indexes with locked `s`/`ms`/`us`/`ns` storage units and pandas `NaT` handling.
 :::
 
 :::{grid-item-card} Polars Series & Expr
@@ -142,25 +142,25 @@ Build and transform `Pddt` indexes with explicit `s`/`ms`/`us`/`ns` storage unit
 Process `Pldt` columns and `Series.pldt` directly, or run lazy queries with [Expr.pldt](guides/expressions.md).
 :::
 
-:::{grid-item-card} Date strings & epoch values
+:::{grid-item-card} Date text, epochs & numbers
 :link: guides/parsing
 :link-type: doc
 
-Parse ISO strings, custom vocabularies, formatted text, and Unix timestamps into datetimes or exact epoch ticks.
+Choose between date strings (`parse_str`/`parse`), exact epoch ticks (`parse_to_epoch`), Unix milliseconds (`from_unix_ms`), and plain numeric text (`parse_to_integer`/`parse_to_float`).
 :::
 
 :::{grid-item-card} Recipes across containers
 :link: recipes
 :link-type: doc
 
-Follow complete workflows: parse text feeds in Polars, align calendar moves across containers, and round-trip through Arrow.
+Follow complete workflows: parse text feeds in Polars, align calendar moves across containers, and round-trip exact ticks through Arrow.
 :::
 
-:::{grid-item-card} Upgrading to 1.2.0
+:::{grid-item-card} Upgrading to 2.0.0
 :link: compatibility/migration
 :link-type: doc
 
-Check Python 3.13+ requirements, unified formatting/rounding/ISO updates, plus 1.1.1 `Pldt` pickle and 1.1.0 `isocalendar()` `Int64` migrations.
+Check bare-tick float rejections, strict numeric and buffer rules, positional-only `self` on native `Pydt` methods, compile-time format checks, and unified exception boundaries.
 :::
 
 ::::
@@ -171,9 +171,9 @@ Check Python 3.13+ requirements, unified formatting/rounding/ISO updates, plus 1
 
 Getting started <getting-started/index>
 Guides <guides/index>
-Recipes <recipes>
 API reference <api/index>
-Compatibility <compatibility/index>
+Upgrade <compatibility/migration>
 Troubleshooting <troubleshooting>
+Compatibility <compatibility/index>
 Development <development/index>
 ```

@@ -26,9 +26,9 @@ print(in_utc.isoformat())
 
 | Call | Behavior |
 | --- | --- |
-| `tz_localize(zone)` | Interprets a naive wall clock in `zone` (aware input raises `ValueError`). |
-| `tz_localize(None)` / `replace(tzinfo=None)` | Drops the timezone while keeping the **local wall clock**. |
-| `tz_convert(zone)` / `astimezone(zone)` | Keeps the UTC instant and updates the wall clock (`tz_convert` rejects naive input). |
+| `tz_localize(zone)` | Interprets a naive wall clock in `zone` (attaching a non-`None` zone to an aware `Pydt` raises `ValueError`). |
+| `tz_localize(None)` / `replace(tzinfo=None)` | Legally drops the timezone while keeping the **local wall clock**. |
+| `tz_convert(zone)` / `astimezone(zone)` | Keeps the UTC instant and updates the wall clock (`tz_convert` rejects naive input with `ValueError`). |
 | `tz_convert(None)` | Converts to UTC first, then drops the timezone (keeps **UTC wall clock**). |
 | `astimezone(None)` | Converts to the process-local timezone. |
 | `tz_switch(zone, base_tz=..., naive=...)` | Localizes a naive source using `base_tz`, converts to `zone`, and optionally drops the zone (`naive=True`). `tz_switch(None)` drops the zone keeping the current wall clock. |
@@ -84,11 +84,12 @@ print(second.isoformat())
 2024-11-03T01:30:00-05:00
 ```
 
-Always convert through `value.tz_convert(zone)` or `value.astimezone(zone)` rather than passing a `Pydt` into external `ZoneInfo.fromutc(...)` or `datetime.astimezone` descriptors (which can invoke `Pydt` calendar arithmetic during repeated hours; construct a plain `datetime` when calling external timezone code). To measure true elapsed time across a DST transition, convert both endpoints to UTC before subtracting.
+Always convert through `value.tz_convert(zone)` or `value.astimezone(zone)` rather than passing a `Pydt` into external `ZoneInfo.fromutc(...)` or `datetime.astimezone` descriptors (which can invoke `Pydt` calendar arithmetic during repeated hours; construct a plain `datetime` when calling external timezone code). To measure true elapsed time across a DST transition, convert both endpoints to UTC before subtracting (`late.tz_convert("UTC") - early.tz_convert("UTC")`).
 
-### Shared process-local timezone discovery
+### Timezone lookup key bounds and local-zone discovery
 
-`astimezone(None)`, `"local"` zone arguments, and `Pydt.fromtimestamp(ts, tz=None)` share the same process-local timezone discovery service (`local_timezone()`). When `ZoneInfo` cannot find `UTC` or `Etc/UTC` in the available timezone data and the discovered local timezone name is `"UTC"` or `"Etc/UTC"`, rsTimes falls back to `datetime.timezone.utc`. Other invalid or missing regional timezone names continue to raise `ValueError`.
+- **Lookup key limits**: IANA timezone lookup strings are limited to **128 UTF-8 bytes** total (including `/` separators) and **64 UTF-8 bytes per path segment**. Keys that exceed these byte limits, contain leading/trailing/empty segments, use path traversal (`..`), or match reserved device names raise `ValueError` before consulting timezone data.
+- **Process-local timezone discovery**: `astimezone(None)`, `"local"` zone arguments, and `Pydt.fromtimestamp(ts, tz=None)` share the same process-local timezone discovery service (`local_timezone()`). When `ZoneInfo` cannot find `UTC` or `Etc/UTC` in the available timezone data and the discovered local timezone name is `"UTC"` or `"Etc/UTC"`, `rsTimes` falls back to `datetime.timezone.utc`. Other invalid or missing regional timezone names continue to raise `ValueError`.
 
 ---
 
@@ -202,7 +203,7 @@ print(new_zone.isoformat())
 
 ### NumPy `datetime64`, pandas `Timestamp`, and `dateutil.relativedelta`
 
-`Pydt.fromdatetime64` reads the NumPy unit (including multipliers) and floors sub-microsecond ticks toward negative infinity (`NaT` raises `ValueError`):
+`Pydt.fromdatetime64` reads the NumPy unit (including multipliers) and floors sub-microsecond ticks toward negative infinity. Unsupported NumPy units (`ps`, `fs`, `as`, and `generic`) and `NaT` raise `ValueError`, while dates outside `Pydt`'s `1..9999` year range (such as `np.datetime64("10000-01-01", "D")`) raise `OverflowError`:
 
 (pydt-read-negative-numpy-tick)=
 ```python
@@ -262,6 +263,11 @@ print(shifted.isoformat())
 ## Copy and pickle `Pydt` subclasses
 
 `Pydt` subclasses preserve their class, date fields, and subclass attributes through standard `pickle`, `copy.copy` (shared references), and `copy.deepcopy` (cloned attributes with alias and cycle tracking). Unpickle data only from trusted sources.
+
+Pickle validation is split across two distinct steps:
+
+- **Core reconstruction (`__reduce__` / `__reduce_ex__`)**: validates exact `int` types for the payload version, the 7 date/clock fields, and `fold` (`TypeError`), and requires version `1` with `fold in (0, 1)` and valid calendar fields (`ValueError`) before restoring subclass business state.
+- **Business subclass state (`__setstate__`)**: validates and applies subclass `__dict__` and slot attributes only, without modifying immutable core date fields. `state` must be `None`, an exact `dict`, or an exact 2-tuple `(dict_state, slot_state)` where each non-`None` container is an exact `dict` with exact `str` keys—wrong container or key types raise `TypeError`, and tuples whose length is not `2` raise `ValueError`.
 
 (pydt-pickle-an-appointment)=
 ```python

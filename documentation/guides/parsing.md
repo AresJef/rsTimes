@@ -1,20 +1,30 @@
 # Parse dates, epochs, and numbers
 
-Choose the parser function based on the input you have and the output type you want:
+(parse-date-number-or-unix-ms)=
+## Choose between date text, plain numbers, Unix milliseconds, and epoch seconds
 
-| Function | Accepted input | Default result |
+Pick the function that matches your input and the return type you need:
+
+| What you have | Function | What you get |
 | --- | --- | --- |
-| `parse_str` | One date/time `str` | Standard Python `datetime` (microsecond precision), a `datetime` subclass via `dtclass`, or `datetime \| None` from a `dtclass` callable |
-| `parse` | Strings, `date`, `datetime`, epoch numbers, `np.datetime64`, or `pd.Timestamp` (rejects Polars `Series` with `TypeError`) | Standard Python `datetime` (reusing exact `datetime` inputs), a `datetime` subclass via `dtclass`, or `datetime \| None` from a `dtclass` callable |
-| `parse_to_epoch` | Any scalar accepted by `parse`, plus a 1-element non-null Polars `Datetime` `Series` | Python `int` ticks in `"s"`, `"ms"`, `"us"`, or `"ns"` |
-| `to_unix_ms` / `from_unix_ms` | Aware `datetime` ↔ Python `int` Unix milliseconds | Python `int` ↔ UTC `datetime` (years 1–9999) |
-| `parse_to_integer` / `parse_to_float` | Numeric text (`str`), with optional grouping or prefix scan | Standard Python `int` or `float` |
+| One date/time `str` (`"2024-05-07"`, `"20240507"`) | `parse_str` | Standard Python `datetime.datetime` (microsecond precision), a `datetime` subclass via `dtclass`, or `datetime \| None` from a `dtclass` callable |
+| Mixed scalar inputs: date `str`, `date`, `datetime`, numeric epoch seconds (`int` / `__index__` / 0D integer array / binary `float`), `np.datetime64`, or `pd.Timestamp` (rejects Polars `Series` with `TypeError`) | `parse` | Standard Python `datetime.datetime` (reusing exact `datetime` inputs), a `datetime` subclass via `dtclass`, or `datetime \| None` from a `dtclass` callable |
+| Any scalar accepted by `parse`, plus a 1-element non-null Polars `Datetime` `Series`, when you want integer ticks (no `1..9999` year limit) | `parse_to_epoch` | Exact Python `int` ticks in `"s"`, `"ms"`, `"us"`, or `"ns"` |
+| Integer Unix milliseconds (`int` or `__index__`, including NumPy integers and 0D integer arrays) ↔ aware `datetime` | `from_unix_ms` / `to_unix_ms` | **`from_unix_ms` returns a UTC-aware standard `datetime.datetime` (not `Pydt`)** for years `1..9999`; `to_unix_ms` returns `int` |
+| Plain numeric text (`"1,234"`, `"EUR 1.234,56"`) — **not** dates | `parse_to_integer` / `parse_to_float` | Standard Python `int` (signed 128-bit) or `float` |
+
+Two common misconceptions to clear up first:
+
+- **All-digit text is never read as Unix epoch seconds**: `parse_str` and `parse` interpret strings as calendar date/time fields. Compact all-digit dates such as `"20240507"` parse directly (`2024-05-07T00:00:00`), and partial digit tokens such as `"123"` can fill a calendar field when paired with a complete `default` date (`parse_str("123", default=date(2024, 5, 7))` → `0123-05-07T00:00:00`); without `default`, missing required date fields raise `ParseError`. For plain numbers in text, use `parse_to_integer` or `parse_to_float`. For numeric epoch seconds, pass a real number (not a string) to `parse` or `parse_to_epoch`.
+- **Boolean options and 0D integer arrays**: Boolean switches (`yearfirst`, `dayfirst`, `ignoretz`, `isoformat`, `strict`, `allow_grouping`) accept `bool` and NumPy boolean scalars only—integers such as `1` raise `TypeError`. Scalar 0D integer arrays (`np.array(1)`) implement `__index__` and work wherever an integer scalar is accepted (while 1D+ arrays follow collection rules). Numeric inputs always reject `bool`, `Decimal`, `Fraction`, binary buffers (`bytes`, `bytearray`, `memoryview`), and `__float__`-only objects with `TypeError`.
 
 For batch column parsing, use [Pddt](pddt.md), [Pldt](pldt.md), or [Polars expressions](expressions.md).
 
+---
+
 ## Parse a date string or scalar date
 
-Use `parse_str` for text inputs, or `parse` when the input may already be a `date`, `datetime`, epoch number, or native timestamp:
+Use `parse_str` for text inputs, or `parse` when the input may already be a `date`, `datetime`, numeric epoch second, or native timestamp:
 
 (parse-one-date-string)=
 ```python
@@ -47,7 +57,7 @@ print(value.isoformat())
 
 ### Choose the return class or callback with `dtclass`
 
-Pass a `datetime` subclass to `dtclass` to construct that subclass directly:
+Pass a `datetime` subclass to `dtclass` to construct that subclass directly. Note an important DST difference: with default `dtclass=None`, `parse_str` and `parse` return a standard `datetime.datetime`, which does **not** reject nonexistent regional DST wall times (such as a spring-forward gap); pass `dtclass=Pydt` when you want nonexistent regional wall times to raise `ValueError`:
 
 (parse-dtclass-type)=
 ```python
@@ -75,7 +85,7 @@ print(type(value).__name__, value.isoformat())
 Pydt 2024-05-07T12:30:00
 ```
 
-You can also pass any callable as `dtclass` to receive the parsed keyword fields (`year`, `month`, `day`, `hour`, `minute`, `second`, `microsecond`, `tzinfo`, `fold`). It **must return a `datetime` (or subclass) or `None`**—any other return value raises `TypeError` (`must be a datetime or None`), and callback exceptions propagate unchanged:
+You can also pass any callable as `dtclass` to receive the parsed keyword fields (`year`, `month`, `day`, `hour`, `minute`, `second`, `microsecond`, `tzinfo`, `fold`). It **must return a `datetime` (or subclass) or `None`**—any other return value raises `TypeError` (`must be a datetime or None`), and any exception raised inside the callback propagates unchanged:
 
 (parse-dtclass-callable)=
 ```python
@@ -110,6 +120,8 @@ print(result, captured)
 ```text
 None [(2024, 5, 7, 12, 30)]
 ```
+
+---
 
 ## Fill missing fields, enforce strict rules, and handle offsets
 
@@ -169,9 +181,11 @@ print(value.isoformat())
 1970-01-01T08:00:00+08:00
 ```
 
+---
+
 ## Match explicit formats and ISO 8601 strings
 
-When every string follows one known format, use `Pydt.strptime`, which consumes full fractional seconds to microsecond precision. For compact or extended ISO 8601 strings, use `Pydt.fromisoformat`, which uses the shared native ISO grammar (within `Pydt`'s `1..9999` year range and microsecond truncation); the general parser's `isoformat=True` tries ISO 8601 first and falls back to the general grammar. `Pydt.fromisoformat` accepts calendar dates, ordinal dates (`"2024-002"` and `"2024002"`), week dates including mixed basic/extended forms (`"2024-W09-4"` and `"2024W01-1"`), and consistent local end-of-day `24[:00[:00[.0+]]]` across Python 3.13–3.15 (for example, `Pydt.fromisoformat("20240229T24Z")` rolls over to `2024-03-01T00:00:00+00:00`; both the pre-rollover and post-rollover years must stay in `1..9999`). Column parsers (`Pddt.fromisoformat` and `Pldt.fromisoformat`) continue to reject all end-of-day `24` markers with `ValueError`:
+When every string follows one known format, use `Pydt.strptime`, which consumes full fractional seconds to microsecond precision (invalid formats such as `%G` without `%V` raise `ValueError` at compile time, while text that does not match raises `ParseError`). For compact or extended ISO 8601 strings, use `Pydt.fromisoformat`, which uses the shared native ISO grammar (within `Pydt`'s `1..9999` year range and microsecond truncation); the general parser's `isoformat=True` tries ISO 8601 first and falls back to the general grammar. `Pydt.fromisoformat` accepts calendar dates, ordinal dates (`"2024-002"` and `"2024002"`), week dates including mixed basic/extended forms (`"2024-W09-4"` and `"2024W01-1"`), and consistent local end-of-day `24[:00[:00[.0+]]]` (for example, `Pydt.fromisoformat("20240229T24Z")` rolls over to `2024-03-01T00:00:00+00:00`; both the pre-rollover and post-rollover years must stay in `1..9999`). Column parsers (`Pddt.fromisoformat` and `Pldt.fromisoformat`) reject all end-of-day `24` markers with `ParseError`:
 
 (parse-explicit-format-fraction)=
 ```python
@@ -221,9 +235,11 @@ print(value.date())
 2024-02-01
 ```
 
+---
+
 ## Read integer epoch ticks (`parse_to_epoch`) and Unix milliseconds
 
-Use `parse_to_epoch` to convert numbers, text, or native timestamps into Python `int` ticks in `"s"`, `"ms"`, `"us"`, or `"ns"` (pass `input_unit` for non-second raw numbers; coarser output units floor toward negative infinity, and years extend well beyond 1–9999):
+Use `parse_to_epoch` to convert numbers, text, or native timestamps into Python `int` ticks in `"s"`, `"ms"`, `"us"`, or `"ns"` (pass `input_unit` for non-second raw numbers; coarser output units floor toward negative infinity, and years extend well beyond `1..9999` without a `datetime` range limit; coordinates exceeding internal limits raise `OverflowError`):
 
 (parse-numeric-seconds-to-ms)=
 ```python
@@ -291,7 +307,7 @@ print(ticks)
 
 ### Narrow UTC Unix millisecond helpers (`to_unix_ms` / `from_unix_ms`)
 
-`to_unix_ms` floors an aware `datetime` to an integer Unix millisecond (naive inputs raise `ValueError`). `from_unix_ms` converts a Python `int` in `[-62135596800000, 253402300799999]` (years 1–9999 UTC) to a UTC `datetime` (rejecting `bool`, `float`, strings, and NumPy integers with `TypeError`, and out-of-range ticks with `OverflowError`; use `parse_to_epoch` for wider inputs or units):
+`to_unix_ms` floors an aware `datetime` (including `Pydt`) to an exact Python `int` Unix millisecond (naive inputs raise `ValueError`). `from_unix_ms` converts an integer Unix millisecond (accepting `int` and `__index__` objects, including NumPy integers and scalar 0D integer arrays, read once) in `[-62135596800000, 253402300799999]` (UTC years `1..9999`) to a **UTC-aware standard `datetime.datetime`** (not `Pydt`). Booleans, floats (including `1.0`), strings, and binary buffers raise `TypeError`, and out-of-range ticks raise `OverflowError`; use `parse_to_epoch` for wider ranges or other units:
 
 (unix-ms-floor-negative-fraction)=
 ```python
@@ -320,6 +336,8 @@ print(value.isoformat())
 ```text
 1969-12-31T23:59:59.999000+00:00
 ```
+
+---
 
 ## Parse integers and decimals from text
 
@@ -388,5 +406,17 @@ except ValueError as error:
 ```text
 ValueError
 ```
+
+---
+
+## Error routing across parsing functions
+
+| Failure cause | Exception | Next step |
+| --- | --- | --- |
+| Invalid `strptime` format (`%G` without `%V`, `%G` with `%j`) | `ValueError` (at compile time) | Fix the format string before parsing. |
+| Unparseable date text, missing required date parts, `strict=True` conflict, or unavailable registered timezone | `ParseError` (subclass of `ValueError`) | Catch `ParseError` before `ValueError`, inspect the message preview, or supply `default` / `Configs`. |
+| Valid date outside `1..9999` for `datetime`/`Pydt` (`parse_str("0000-01-01")`) or coordinate overflow in `parse_to_epoch` / `from_unix_ms` | `OverflowError` | Use `parse_to_epoch` (for wide years) or a wide `Pddt`/`Pldt` column instead of narrow `datetime`/`Pydt`. |
+| Nonexistent regional DST wall clock with `dtclass=Pydt` | `ValueError` | Resolve the wall time or parse into a column with a DST `nonexistent` policy. |
+| Exception raised inside a custom `dtclass` callable or custom `tzinfo.utcoffset()` | Original exception unchanged | Handle or fix the callback directly. |
 
 For full signatures and defaults, see the [Parser API reference](../api/reference/rstimes/parser/index.rst) and [Configure parsing rules](configs.md).
