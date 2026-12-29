@@ -2,6 +2,7 @@
 import ast
 from datetime import date, datetime, time, timezone
 from inspect import signature
+import os
 from pathlib import Path
 import re
 from typing import get_type_hints
@@ -158,6 +159,16 @@ def test_independent_plugin_rejects_invalid_payloads_during_planning():
 
 
 def test_independent_plugin_checks_zone_and_reference_at_execution():
+    from rstimes_test_support.subproc import run_isolated_python
+
+    # Only regional rules trigger the seconds range check. Local rules are cached per process.
+    env = os.environ.copy()
+    env["TZ"] = "America/New_York"
+    child = run_isolated_python(Path(__file__).resolve(), env=env)
+    assert child.returncode == 0, child.stdout + child.stderr
+
+
+def _check_zone_and_reference_at_execution():
     from polars.plugins import register_plugin_function
     from rstimes import _native
 
@@ -168,7 +179,7 @@ def test_independent_plugin_checks_zone_and_reference_at_execution():
     past = dict(code=107, scalar=False, reference=(-(1 << 63), 0), entry="Pldt.is_past")
     for plugin, zone, options, dtype, reason in (
         ("timezone", "UTC", convert, pl.Datetime("us", "UTC"), "target timezone data"),
-        ("query", None, past, pl.Boolean, "second"),
+        ("query", None, past, pl.Boolean, r"regional timestamp exceeds .*seconds"),
     ):
         source = pl.Series("time", [0], dtype=pl.Datetime("us", zone))
         expr = register_plugin_function(
@@ -180,3 +191,7 @@ def test_independent_plugin_checks_zone_and_reference_at_execution():
         assert query.collect_schema()["time"] == dtype
         with pytest.raises(pl.exceptions.ComputeError, match=reason):
             query.collect()
+
+
+if __name__ == "__main__":
+    _check_zone_and_reference_at_execution()
