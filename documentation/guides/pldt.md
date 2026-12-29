@@ -229,7 +229,7 @@ print(dates.dt.strftime('%Y-%m-%d %H:%M %z').to_list())
 
 ### Calendar coordinates and out-of-range ticks
 
-`fromordinal` uses the proleptic Gregorian calendar (`1` is `0001-01-01`; zero and negative ordinals are supported). `fromisocalendar` numbers weekdays Monday=`1`..Sunday=`7`. In `fromisocalendar` and `fromdayofyear`, values above the year's or week's maximum clamp to the final valid day, while values below `1` raise `ValueError`. When you pass explicit `size=0` to `fromordinal`, `fromisocalendar`, or `fromdayofyear`, `rsTimes` validates argument types, shapes, low values (such as `day < 1`), and DST policies first, then returns an empty column without raising spurious overflow errors on wide scalar years (for example, `Pldt.fromdayofyear(2**63 - 1, 1, size=0, unit="us")`). Native unsigned integer Series (including `UInt128`) work when values fit in signed 64-bit storage:
+`fromordinal` uses the proleptic Gregorian calendar (`1` is `0001-01-01`; `0` is `0000-12-31`, `-1` is `0000-12-30`; zero and negative ordinals are supported without a lower bound of `1`). `fromdayofyear(year, doy)` supports zero and negative years, rejects `doy < 1` with `ValueError`, and clamps overly large `doy` to December 31 of that year. `fromisocalendar(year, week, weekday)` supports zero and negative ISO years, numbers weekdays Monday=`1`..Sunday=`7`, rejects `week < 1` or `weekday < 1` with `ValueError`, clamps overly large `week` to the year's final ISO week while preserving a valid `weekday` (for example, `(2024, 54, 1)` gives Monday `2024-12-23`), and clamps `weekday > 7` to Sunday (`7`, e.g., `(2024, 54, 9)` gives Sunday `2024-12-29`). When you pass explicit `size=0` to `fromordinal`, `fromisocalendar`, or `fromdayofyear`, `rsTimes` validates argument types, shapes, low values (such as `doy < 1`), and DST policies first, then returns an empty column without raising spurious overflow errors on wide scalar years (for example, `Pldt.fromdayofyear(2**63 - 1, 1, size=0, unit="us")`). Native unsigned integer Series (including `UInt128`) work when values fit in signed 64-bit storage:
 
 (pldt-unsigned-calendar-columns)=
 ```python
@@ -306,7 +306,7 @@ print(dates.isoformat().to_list())
 (pldt-other-date-factory-roles)=
 ### Reinterpret source zones, ISO text, formatted text, and NumPy dates
 
-Passing `tz` to `fromdatetime` reinterprets the source wall clock in that zone (call `tz_convert(...)` afterward to keep the instant). `fromisoformat`, `strptime`, and `fromdatetime64` decode ISO 8601 strings, custom formats, and NumPy `datetime64` multipliers (such as `3ms`):
+Passing `tz` to `fromdatetime` reinterprets the source wall clock in that zone. To preserve the original UTC instant while changing the timezone, **omit `tz`** in `fromdatetime(...)` and chain `.tz_convert(...)` (for example, `Pldt.fromdatetime([source]).tz_convert("Asia/Tokyo")` gives `1970-01-01T09:00:00+09:00`). `fromisoformat`, `strptime`, and `fromdatetime64` decode ISO 8601 strings, custom formats, and NumPy `datetime64` multipliers (such as `3ms`):
 
 (reader-pldt-datetime-source-zone)=
 ```python

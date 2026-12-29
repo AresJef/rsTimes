@@ -6,7 +6,7 @@ Calendar transforms, arithmetic, rounding, and boundary snaps on `Pldt` and `Ser
 
 ## Shift by calendar fields or move to a target period
 
-Use `to_year`, `to_quarter`, `to_month`, `to_weekday`, and `to_day` (plus their current, previous, and next variants: `to_curr_*`, `to_prev_*`, and `to_next_*`) to move to a target calendar period. Target days clamp to the last valid day of the destination month; weekdays number Monday=`0` through Sunday=`6` (or call `to_monday` through `to_sunday` for the current week, and `to_yesterday` / `to_tomorrow` for adjacent days).
+Use `to_year`, `to_quarter`, `to_month`, `to_weekday`, and `to_day` (plus the current, previous, and next variants `to_curr_*`, `to_prev_*`, and `to_next_*` for `year`, `quarter`, `month`, and `weekday`—there are no `*_day` variants; use `to_yesterday` / `to_tomorrow` for adjacent days) to move to a target calendar period. Target days clamp to the last valid day of the destination month; weekdays number Monday=`0` through Sunday=`6` (or call `to_monday` through `to_sunday` for the current week).
 
 (pldt-fit-next-month-end)=
 ```python
@@ -452,7 +452,7 @@ Check whether a member on `Pldt` / `Series.pldt` is a **property** or a **method
 
 | Category | Members | Return type & `null` behavior |
 | --- | --- | --- |
-| **Properties** (no `()`) | `year`, `quarter`, `month`, `day`, `hour`, `minute`, `second`, `millisecond`, `microsecond`, `nanosecond`, `weekday` (Monday=`0`), `day_of_year`, `days_in_month`, `is_leap_year`, `date`, `time`, `timetz`, `values_naive`, `tzinfo`, `tz_available` (`set`), `pldt` | Nullable `Int64` / `Boolean` / temporal `Series`, `ndarray` (`timetz`), or column metadata (`nanosecond` is the `0..999` tail within the microsecond). |
+| **Properties** (no `()`) | `year`, `quarter`, `month`, `day`, `hour`, `minute`, `second`, `millisecond`, `microsecond`, `nanosecond`, `weekday` (Monday=`0`), `day_of_year`, `days_in_month`, `is_leap_year`, `date`, `time`, `timetz`, `values_naive`, `tzinfo`, `tz_available` (`set`), plus `pldt` on `Pldt` instances only (not nested inside `Series.pldt`) | Nullable `Int64` / `Boolean` / temporal `Series`, `ndarray` (`timetz`), or column metadata (`nanosecond` is the `0..999` tail within the microsecond). |
 | **Integer methods** (call with `()`) | `isoyear()`, `isoweek()`, `isoweekday()` (Monday=`1`), `day_of_month()`, `day_of_quarter()`, `days_in_quarter()`, `days_in_year()`, `days_bf_month()`, `days_bf_quarter()`, `days_bf_year()`, `leap_bt_year(...)`, `utcoffset_seconds()` | Nullable `Int64` `Series` (`utcoffset_seconds()` is `null` for missing or naive rows). |
 | **Boolean methods** (call with `()`) | `is_long_year()`, `is_year(...)`, `is_quarter(...)`, `is_month(...)`, `is_day(...)`, `is_weekday(...)`, `is_first_of(...)`, `is_last_of(...)`, `is_start_of(...)`, `is_end_of(...)`, `is_dst()`, `is_past()`, `is_future()` | `Boolean` `Series` with `False` at `null` rows (`is_utc()` and `is_local()` return a single Python `bool`). Note that `is_long_year()` is a **method**, unlike the `is_leap_year` property. |
 

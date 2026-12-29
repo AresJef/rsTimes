@@ -6,10 +6,10 @@ Date transformations, boundary snaps, rounding, and unit conversions on `Expr.pl
 
 ## Move by calendar period or replace fields
 
-Calendar date selectors (`to_next_month`, `to_datetime`, `to_date`, `to_year`, `to_quarter`, `to_month`, `to_weekday`, `to_day`, and their `to_curr_*` / `to_prev_*` / `to_next_*` variants) clamp legal day numbers (`1..31`) to the target month's length (invalid day numbers such as `day=32` raise `ValueError`) while keeping the existing locked storage unit. Use `to_time` only for clock fields (`hour`, `minute`, `second`, `microsecond`, `nanosecond`)—passing date keywords like `month` or `day` to `to_time` raises `TypeError` at expression creation. Note that passing `microsecond` to `to_datetime` or `to_time` clears any previous nanosecond tail unless `nanosecond` is also supplied, whereas editing other fields keeps the existing sub-second precision.
+Calendar date selectors (`to_next_month`, `to_datetime`, `to_date`, `to_year`, `to_quarter`, `to_month`, `to_weekday`, `to_day`, and the `to_curr_*` / `to_prev_*` / `to_next_*` variants for `year`, `quarter`, `month`, and `weekday`—there are no `*_day` variants; use `to_yesterday` / `to_tomorrow` for adjacent days) clamp legal day numbers (`1..31`) to the target month's length (invalid day numbers such as `day=32` raise `ValueError`) while keeping the existing locked storage unit. Use `to_time` only for clock fields (`hour`, `minute`, `second`, `microsecond`, `nanosecond`)—passing date keywords like `month` or `day` to `to_time` raises `TypeError` at expression creation. Note that passing `microsecond` to `to_datetime` or `to_time` clears any previous nanosecond tail unless `nanosecond` is also supplied, whereas editing other fields keeps the existing sub-second precision.
 
 **Regional timezone range and input-dtype rules for shortcut moves (`to_monday`–`to_sunday`, `to_yesterday`, `to_tomorrow`, `normalize`)**:
-- **Schema planning (`collect_schema()`)**: passing a non-`Datetime` column (such as `Boolean`, `Int64`, or `String`) raises `polars.exceptions.ComputeError`—parse or convert with `parse()` / `fromdate()` first.
+- **Schema planning (`collect_schema()`)**: passing a non-`Datetime` column (such as `Date`, `Boolean`, `Int64`, or `String`) raises `polars.exceptions.ComputeError`. Convert to `Datetime` first by input dtype: call `.pldt.fromdate()` for `Date` columns, `.pldt.parse(unit="us")` (or another explicit `unit`) for `String` columns, `.pldt.parse(unit=...)` (or `.pldt.fromseconds(unit=...)` / `.pldt.frommicroseconds(unit=...)`) for integer ticks matching your unit, and map `Boolean` values explicitly to dates or datetimes first (neither `parse()` nor `fromdate()` accepts `Boolean`).
 - **Query evaluation (`select()` / `collect()`)**: on columns with a named regional timezone, any timestamp outside that timezone's supported date range raises `polars.exceptions.ComputeError` prefixed with `Expr.pldt.<method>:`. Naive, UTC, and fixed-offset columns retain the full selected unit range.
 
 (expr-fit-date-in-next-month)=
@@ -50,7 +50,7 @@ print(frame.select(edited.pldt.strftime('%Y-%m-%d %H:%M'))['event'].to_list()[0]
 2024-02-29 09:30
 ```
 
-Use `.pldt.replace(...)` for strict field replacement without month-end clamping. Companion columns align positionally, scalars broadcast within the current group, and `None` leaves a field unchanged:
+Use `.pldt.replace(...)` for strict field replacement without month-end clamping. Companion columns align positionally, scalars broadcast within the current group, and `None` leaves a date or clock field unchanged (whereas passing explicit `tzinfo=None` drops the timezone—converting an aware column to naive while keeping local wall clocks—and omitting `tzinfo` keeps the existing timezone):
 
 (expr-replace-field-by-column)=
 ```python

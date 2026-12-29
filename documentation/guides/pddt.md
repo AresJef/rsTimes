@@ -25,7 +25,7 @@ print(events.strftime("%Y-%m-%d").tolist())
 ['2024-02-28', '2024-02-29']
 ```
 
-Indexing a valid element returns a `pandas.Timestamp`, while indexing a missing position returns `pandas.NaT` (`events[1] is pd.NaT`). `rsTimes` date operations preserve `unit`, `tz`, `name`, and `NaT` positions (and retain `freq` when still valid).
+Indexing a valid element returns a `pandas.Timestamp`, while indexing a missing position (such as `events[1]` in the `NaT` example below) returns `pandas.NaT` (`is pd.NaT`). `rsTimes` date operations preserve `unit`, `tz`, `name`, and `NaT` positions (and retain `freq` when still valid).
 
 ### Bare integer ticks versus floats and strict input roles
 
@@ -92,7 +92,7 @@ Named factories skip generic type guessing and return a `Pddt`. Pass `size` when
 | Python `date` / `datetime` | `fromdate`, `fromdatetime` | `fromdate` sets midnight (`00:00:00`). `fromdatetime` preserves the source timezone unless you pass `tz=`, which reinterprets the same local wall clock in `tz`. |
 | NumPy `datetime64` | `fromdatetime64` | Decodes the declared unit and step multiplier into `"s"`, `"ms"`, `"us"`, or `"ns"` (for example, `datetime64[3ms]` becomes `"ms"` with scaled ticks; `datetime64[D]` maps to `"s"`), preserving typed `NaT` unit where supported. Unsupported units (`ps`, `fs`, `as`, non-`NaT` generic) raise `ValueError`. |
 | Wall-clock coordinates vs POSIX instants | `fromseconds`, `frommicroseconds`, `fromtimestamp`, `utcfromtimestamp` | `fromseconds`/`frommicroseconds` decode naive 1970 wall clocks and attach `tz`; `fromtimestamp`/`utcfromtimestamp` convert UTC instants into `tz` (or local clock / UTC). `fromseconds`/`fromtimestamp`/`utcfromtimestamp` accept integers and binary floats (`float("nan")` → `NaT`, `±inf` → `OverflowError`, inexact fit for explicit `unit` → `ValueError`); `frommicroseconds` requires whole integers (plus `float("nan")` → `NaT`) and rejects non-`NaN` floats such as `1.0` with `TypeError`. |
-| Calendar coordinates | `fromordinal`, `fromisocalendar`, `fromdayofyear` | Accepts whole integers (`__index__`) and supports years beyond `9999` when `unit` has capacity. Values below `1` (such as `doy=0`, `week=0`, or `weekday=0`) raise `ValueError`; upper out-of-range days or weeks clamp to the final valid day. |
+| Calendar coordinates | `fromordinal`, `fromisocalendar`, `fromdayofyear` | Accepts whole integers (`__index__`) and supports zero, negative, and wide years beyond `9999` within `unit` capacity. `fromordinal` accepts zero and negative ordinals (`0` is `0000-12-31`, `-1` is `0000-12-30`). `fromdayofyear(year, doy)` accepts zero/negative `year`, rejects `doy < 1` with `ValueError`, and clamps overly large `doy` to December 31. `fromisocalendar(year, week, weekday)` accepts zero/negative `year`, rejects `week < 1` or `weekday < 1` with `ValueError`, clamps overly large `week` to the year's final ISO week while keeping a valid `weekday` (for example, `(2024, 54, 1)` → Monday `2024-12-23`), and clamps `weekday > 7` to Sunday (`7`, e.g., `(2024, 54, 9)` → Sunday `2024-12-29`). |
 | Separate dates & clocks | `combine(date, time)` | Pairs a date column or scalar with a clock column or scalar. |
 | Text | `parse`, `fromisoformat`, `strptime` | `parse` and `fromisoformat` require lossless fit in `unit`; `strptime` compiles the format upfront—invalid or conflicting directives (such as `"%G"` without `"%V"`) raise `ValueError` even on empty inputs—and truncates `%f` to `unit`. Bad text raises `ParseError`. |
 | Current clock | `now`, `today`, `utcnow` | Samples the clock once and repeats across `size`. |
@@ -173,7 +173,7 @@ print(microsecond.isoformat().tolist()[0])
 1970-01-01T00:00:00.000001+09:00
 ```
 
-`fromdatetime` preserves the source timezone when `tz` is omitted; passing `tz=` reinterprets the same local clock fields in the new zone (call `tz_convert(...)` afterward if you want to keep the UTC instant):
+`fromdatetime` preserves the source timezone and UTC instant when `tz` is omitted; passing `tz=` reinterprets the same local clock fields in the new zone. To keep the original UTC instant while changing the timezone, **omit `tz`** in `fromdatetime(...)` and chain `.tz_convert(...)` (for example, `Pddt.fromdatetime([source]).tz_convert("Asia/Tokyo")` gives `1970-01-01T09:00:00+09:00`, whereas passing `tz="Asia/Tokyo"` directly shifts the instant by 9 hours):
 
 (reader-pddt-datetime-source-zone)=
 ```python

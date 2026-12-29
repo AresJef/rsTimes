@@ -81,7 +81,7 @@ Because Polars separates expression creation, schema planning, and query evaluat
    - malformed text in `parse()`, `fromisoformat()`, or `strptime()`;
    - non-`NaN` floating-point ticks (such as `1.0`, `1.5`, or `±inf`) in `parse()`—in `parse()`, `float("nan")` becomes `null` while any non-`NaN` float raises `ComputeError` (use `fromseconds(unit=...)` for floating-point seconds);
    - `String` values passed to `fromseconds()`, `fromtimestamp()`, or `utcfromtimestamp()`, or floating-point seconds that cannot fit the chosen `unit` without loss (for example, `1.0001` with `unit="ms"`, whereas `1.5` with `unit="us"` succeeds and yields `1500000` ticks);
-   - `String` or floating-point values (such as `1.0` or `1.5`) in the integer-only factories (`fromordinal`, `fromisocalendar`, `fromdayofyear`, `frommicroseconds`), which pass schema planning and fail at evaluation with `ComputeError`;
+   - `String` or non-`NaN` floating-point values (such as `1.0` or `1.5`) in the integer-only factories (`fromordinal`, `fromisocalendar`, `fromdayofyear`, `frommicroseconds`), which pass schema planning and fail at evaluation with `ComputeError` (whereas `float("nan")` in a floating-point column evaluates to `null`);
    - inexact unit precision, timezone gaps/ambiguities, regional timezone range limits, or signed 64-bit overflow.
 
 (expr-report-invalid-row)=
@@ -113,11 +113,12 @@ Set `strict=True` to reject out-of-range calendar fields (default parsing fits r
 | Factory | Input role & unit rules |
 | --- | --- |
 | `parse` | General text, native `Date`/`Datetime`, or bare integer ticks (`float("nan")` → `null`; non-`NaN` floats such as `1.0` fail at execution with `ComputeError`). Requires explicit `unit` for `String` columns and explicit `tz` for aware text. |
-| `fromseconds`, `frommicroseconds` | Wall-clock epoch coordinates with optional target `tz`. `fromseconds` accepts integers and floats (supply `unit` for float columns; `String` fails at execution); `frommicroseconds` requires whole integers (floats like `1.0` fail at execution). |
+| `fromseconds`, `frommicroseconds` | Wall-clock epoch coordinates with optional target `tz`. `fromseconds` accepts integers and floats (supply `unit` for float columns; `String` fails at execution); `frommicroseconds` requires whole integers (`float("nan")` evaluates to `null`, while non-`NaN` floats like `1.0` fail at execution). |
 | `fromtimestamp`, `utcfromtimestamp` | POSIX seconds as instants (supply `unit` for float columns; exact fractional seconds such as `1.5` at `unit="us"` succeed; `String` fails at execution). |
-| `fromdate`, `fromdatetime` | Native Polars `Date` or `Datetime` columns (`fromdatetime(tz=...)` reinterprets source wall clocks in `tz`). |
-| `fromordinal`, `fromisocalendar`, `fromdayofyear` | Integer calendar coordinates (default `unit="us"`; floats and strings fail at execution). |
-| `fromisoformat`, `strptime` | Strict ISO text (always requires explicit `unit`) or custom format text (`strptime` compiles the format at creation and requires explicit `unit` for `%f`). |
+| `fromdate` | Native Polars `Date` or `Datetime` columns (midnight on the calendar date; drops any source timezone; `Date` defaults to `Datetime("ms")`). |
+| `fromdatetime` | Native Polars `Datetime` columns only (passing a `Date` column fails `collect_schema()` with `ComputeError`). Omitting `tz` preserves source instants; `fromdatetime(tz=...)` reinterprets source wall clocks in `tz`. |
+| `fromordinal`, `fromisocalendar`, `fromdayofyear` | Integer calendar coordinates (default `unit="us"`; `float("nan")` evaluates to `null`, while non-`NaN` floats and strings fail at execution). |
+| `fromisoformat`, `strptime` | Strict ISO text (requires explicit `unit` for `String` columns, while an untyped `Null` column defaults to `Datetime("ms")` when `unit` is omitted) or custom format text (`strptime` compiles the format at creation and requires explicit `unit` for `%f`). |
 | `combine` | Calendar date column combined with a clock literal or column. |
 
 Eager-only factories (`fromdatetime64`, `date_range`, `now`, `today`, `utcnow`) and Python object exports (`datetime()`, `timetz`) belong on [`Pldt`](pldt.md); pass a completed `Pldt` into a query with `pl.lit(...)`.
@@ -156,7 +157,7 @@ print(out["ord"].dt.strftime("%Y-%m-%d").to_list())
 
 ### Formatted text, ISO text, and clock combination
 
-`strptime` compiles the format string at expression creation (raising `ValueError` immediately on invalid or conflicting directives such as `"%G"` without `"%V"`), requires an explicit `unit` when the format contains a fractional directive such as `%f` (literal `%%f` keeps the `"us"` default), and requires an explicit `tz` when parsing a timezone. `fromisoformat` always requires an explicit `unit` on expressions.
+`strptime` compiles the format string at expression creation (raising `ValueError` immediately on invalid or conflicting directives such as `"%G"` without `"%V"`), requires an explicit `unit` when the format contains a fractional directive such as `%f` (literal `%%f` keeps the `"us"` default), and requires an explicit `tz` when parsing a timezone. `fromisoformat` requires an explicit `unit` for `String` columns (omitting `unit` raises `ComputeError` during `collect_schema()`), whereas an untyped `pl.Null` column plans to `Datetime("ms")` when `unit` is omitted.
 
 (expr-strptime-chosen-resolution)=
 ```python
@@ -259,7 +260,7 @@ print(dates.dt.strftime('%Y-%m-%d %H:%M %z').to_list())
 ['1970-01-01 09:00 +0900', None]
 ```
 
-Passing `tz` to `fromdatetime` reinterprets source wall clocks in that zone; call `.pldt.tz_convert(...)` afterward to keep the instant and change only the timezone display:
+Passing `tz` to `fromdatetime` reinterprets source wall clocks in that zone. To preserve the original UTC instant and change only the timezone display, **omit `tz`** in `fromdatetime()` and chain `.pldt.tz_convert(...)` (or call `.pldt.tz_convert(...)` directly on an existing aware `Datetime` column):
 
 (reader-expr-datetime-source-zone)=
 ```python

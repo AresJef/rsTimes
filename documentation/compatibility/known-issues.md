@@ -52,7 +52,7 @@ On scalar `Pydt` (matching Python's `datetime.datetime`), both `+ Delta(...)` an
 
 ## Polars `Expr.pldt` planning and execution `ComputeError`
 
-Inside Polars `Expr.pldt` pipelines, only expression-creation option and format checks raise ordinary Python exceptions (`TypeError`, `ValueError`). Query planning (`LazyFrame.collect_schema()`) and execution (`DataFrame.select()` / `LazyFrame.collect()`) surface failures as `polars.exceptions.ComputeError` prefixed `Expr.pldt.<method>:` (without parentheses). Execution diagnostics report **batch-local item positions** rather than guaranteed original source row numbers, and `except ParseError:` will not catch bad date text inside `Expr.pldt` (catch `polars.exceptions.ComputeError` or use eager `Series.pldt` / `Pldt` when you need `ParseError`).
+Inside Polars `Expr.pldt` pipelines, only expression-creation option, format, and oversized static integer checks raise ordinary Python exceptions (`TypeError`, `ValueError`, or `OverflowError`—for example, `pl.col("event").pldt.fsp(2**100)` raises `OverflowError` at creation). Query planning (`LazyFrame.collect_schema()`) and execution (`DataFrame.select()` / `LazyFrame.collect()`) surface failures as `polars.exceptions.ComputeError` prefixed `Expr.pldt.<method>:` (without parentheses). Execution diagnostics report **batch-local item positions** rather than guaranteed original source row numbers, and `except ParseError:` will not catch bad date text inside `Expr.pldt` (catch `polars.exceptions.ComputeError` or use eager `Series.pldt` / `Pldt` when you need `ParseError`).
 
 ## Free-threaded, optional-dependency, and timezone data boundaries
 

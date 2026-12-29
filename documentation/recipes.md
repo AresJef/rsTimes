@@ -32,7 +32,7 @@ print(dates["renewal"].to_physical().to_list())
 
 January 31 clamps to February 29 in leap year 2024, February 29 moves to March 29, the `123 ns` and `789 ns` sub-microsecond tails stay intact, and the `None` row stays `null` at its original position.
 
-Calling `collect()` executes the deferred expression plan. Static options, `strptime` formats, and `Configs` snapshots are validated immediately when you build the expression (raising ordinary Python `TypeError` or `ValueError`), whereas schema-planning and row-evaluation failures raise `polars.exceptions.ComputeError` prefixed `Expr.pldt.<method>:` during `collect_schema()`, `select()`, or `collect()`. See [Polars expressions](guides/expressions.md) for planning, execution, and recovery details.
+Calling `collect()` executes the deferred expression plan. Static options, `strptime` formats, `Configs` snapshots, and oversized static integers (such as `fsp(2**100)`) are validated immediately when you build the expression (raising ordinary Python `TypeError`, `ValueError`, or `OverflowError`), whereas schema-planning and row-evaluation failures raise `polars.exceptions.ComputeError` prefixed `Expr.pldt.<method>:` during `collect_schema()`, `select()`, or `collect()`. See [Polars expressions](guides/expressions.md) for planning, execution, and recovery details.
 
 ---
 

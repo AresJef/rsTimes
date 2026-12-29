@@ -78,7 +78,7 @@ print(changed.isoformat(timespec="ns")[0])
 
 ### Period steps, `add`/`sub`, DST arithmetic, and host delegation
 
-`to_year`, `to_quarter`, `to_month`, `to_weekday`, and `to_day` (plus `to_curr_*`, `to_prev_*`, `to_next_*`, `to_monday`–`to_sunday`, `to_yesterday`, `to_tomorrow`, and `normalize()`) shift by signed calendar periods (`0` = Monday; quarter months are `1..3`):
+`to_year`, `to_quarter`, `to_month`, `to_weekday`, and `to_day` (plus `to_curr_*`, `to_prev_*`, and `to_next_*` for `year`, `quarter`, `month`, and `weekday`—there are no `*_day` variants; use `to_yesterday`, `to_tomorrow`, `to_monday`–`to_sunday`, and `normalize()`) shift by signed calendar periods (`0` = Monday; quarter months are `1..3`):
 
 (pddt-weekday-periods)=
 ```python
