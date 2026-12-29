@@ -7,11 +7,14 @@ combined at fixed ratios at construction) for calendar and wall-clock shifts,
 and singular fields (year through nanosecond) to replace individual components.
 When applied to aware datetimes or columns across a DST transition, Delta
 shifts local wall-clock fields (for example, adding Delta(hours=24) across a
-spring-forward night keeps the same local clock hour); use datetime.timedelta
-when you want elapsed UTC instant time. Use natural infix expressions
-(date + delta, date - delta, delta1 + delta2), apply_many to shift an iterable
-in order, and to_timedelta to convert to a standard datetime.timedelta. Only
-unpickle Delta data from trusted sources.
+spring-forward night keeps the same local clock hour). To add elapsed UTC
+instant time instead, add datetime.timedelta on Pddt/Pldt columns (or
+pandas.Timestamp); for aware Python datetime or Pydt scalars, convert to UTC
+first, add datetime.timedelta, and convert back if needed (because Python's
+datetime + timedelta also operates on local wall-clock fields). Use natural
+infix expressions (date + delta, date - delta, delta1 + delta2), apply_many to
+shift an iterable in order, and to_timedelta to convert to a standard
+datetime.timedelta. Only unpickle Delta data from trusted sources.
 
 Examples
 --------
@@ -54,9 +57,13 @@ class Delta:
       amounts are combined and rounded once to the nearest nanosecond (ties to
       even). When applied to a datetime or column, Delta shifts local
       calendar/wall-clock fields rather than elapsed UTC instant time across
-      DST transitions (use datetime.timedelta for elapsed instant time).
-      Booleans, Decimal, Fraction, complex numbers, strings, binary buffers,
-      and objects with only __float__ are rejected.
+      DST transitions. For elapsed UTC instant time, use datetime.timedelta
+      directly on Pddt/Pldt columns (or pandas.Timestamp); on aware Python
+      datetime or Pydt scalars, convert to UTC before adding
+      datetime.timedelta and convert back if needed (Python's datetime +
+      timedelta also operates on local wall-clock fields). Booleans, Decimal,
+      Fraction, complex numbers, strings, binary buffers, and objects with only
+      __float__ are rejected.
     - Field replacements (year, month, day, weekday, hour, minute, second,
       millisecond, microsecond, nanosecond): integers (or __index__) or None
       to leave that replacement unset (except setting millisecond or
@@ -71,13 +78,13 @@ class Delta:
         objects (read once); booleans and floats (including 1.0) raise
         TypeError.
     weeks, days, hours, minutes, seconds, milliseconds, microseconds : int | float, default 0
-        Fixed-duration units to add or subtract. Accepts integers (or
+        Fixed-ratio units to add or subtract. Accepts integers (or
         __index__) and binary floating-point numbers. Integer inputs stay
         exact; float fractions are combined and rounded once to the nearest
         nanosecond, with ties to even. Booleans, Decimal, Fraction, and
         __float__-only objects are rejected.
     nanoseconds : int | float, keyword-only, default 0
-        Relative nanoseconds combined with the other fixed-duration units under
+        Relative nanoseconds combined with the other fixed-ratio units under
         the same numeric rules.
     year, month, day : int | None, default None
         Replace the date's year, month, or day. Must be positive integers (or
@@ -179,7 +186,7 @@ class Delta:
     def __new__(cls: type[_DeltaT], years: SupportsIndex=0, quarters: SupportsIndex=0, months: SupportsIndex=0, weeks: _FixedAmount=0, days: _FixedAmount=0, hours: _FixedAmount=0, minutes: _FixedAmount=0, seconds: _FixedAmount=0, milliseconds: _FixedAmount=0, microseconds: _FixedAmount=0, year: SupportsIndex | None=None, month: SupportsIndex | None=None, day: SupportsIndex | None=None, weekday: SupportsIndex | None=None, hour: SupportsIndex | None=None, minute: SupportsIndex | None=None, second: SupportsIndex | None=None, millisecond: SupportsIndex | None=None, microsecond: SupportsIndex | None=None, *, nanoseconds: _FixedAmount=0, nanosecond: SupportsIndex | None=None) -> _DeltaT:
         """Allocate and initialize an immutable Delta (or subclass) instance.
 
-        Accepts the same calendar, fixed-duration, and replacement parameters
+        Accepts the same calendar, fixed-ratio, and replacement parameters
         as Delta(...). All validation and normalization happen here; calling
         __new__ directly returns a complete instance with no separate empty
         initialization step.
@@ -190,12 +197,12 @@ class Delta:
             Whole calendar units to add or subtract. Accepts int and __index__
             objects (read once); booleans and floats are rejected.
         weeks, days, hours, minutes, seconds, milliseconds, microseconds : int | float, default 0
-            Fixed-duration units to add or subtract. Accepts integers (or
+            Fixed-ratio units to add or subtract. Accepts integers (or
             __index__) and binary floating-point numbers. Fractions are
             combined and rounded once to nanoseconds (ties to even). Booleans,
             Decimal, Fraction, and __float__-only objects are rejected.
         nanoseconds : int | float, keyword-only, default 0
-            Relative nanoseconds combined with the other fixed-duration units.
+            Relative nanoseconds combined with the other fixed-ratio units.
         year, month, day : int | None, default None
             Positive integer (or __index__) replacements clamped to 9999, 12,
             and 31, or None.
@@ -312,7 +319,7 @@ class Delta:
     def to_timedelta(self, start: date | datetime | None=None) -> timedelta:
         """Convert this Delta to a datetime.timedelta, measured from start when needed.
 
-        Call with no arguments when this Delta contains only fixed-duration units
+        Call with no arguments when this Delta contains only fixed-ratio units
         (weeks through nanoseconds). Pass start whenever years, months, or
         absolute field settings are present so the length can be measured from a
         concrete date or timestamp.
@@ -684,7 +691,7 @@ class Delta:
 
         Combine this Delta with another duration into a new Delta.
 
-        Relative calendar and fixed-duration amounts are added together. When
+        Relative calendar and fixed-ratio amounts are added together. When
         both operands set the same absolute field, the right-hand operand wins;
         unset fields on the right keep the left-hand setting.
 
