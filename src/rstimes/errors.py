@@ -12,23 +12,34 @@ by the kind of failure you want to handle:
 - ConfigError (subclasses RstimesError and ValueError): invalid Configs token,
   mapping value, timezone key, or cross-table conflict. Failed edits leave the
   existing Configs unchanged. Catch ConfigError before ValueError.
-- OverflowError: out-of-range years for narrow 1..9999 targets (datetime, Pydt,
-  Pddt.datetime(), Pddt.date), parse_to_epoch coordinate overflow, Pldt.combine
-  or Pldt.diff text overflow, arithmetic overflow, or container capacity
-  limits. Recover by keeping wide-year columns or choosing a wider unit.
-- ValueError: invalid format strings (rejected when the format is compiled,
+- OverflowError: valid parsed dates whose year falls outside 1..9999 for narrow
+  targets (datetime, Pydt, parse_str/parse with default or Pydt),
+  Pddt.datetime() and Pddt.date exports, parse_to_epoch coordinate overflow,
+  Pldt.combine or Pldt.diff text overflow, arithmetic or calendar-shift
+  overflow, or container capacity limits. Direct component construction or
+  replacement with an out-of-range calendar field (such as Pydt(10000, 1, 1) or
+  dt.replace(year=10000)) raises ValueError instead, unless an integer argument
+  itself exceeds the supported native integer range. Recover from overflow by
+  keeping wide-year columns or choosing a wider unit.
+- ValueError: out-of-range calendar or clock components in direct construction
+  or replace(), invalid format strings (rejected when the format is compiled,
   including on empty columns and during Polars Expr creation — for example,
   %G without %V or %G combined with %j), invalid timezone state (localizing an
   already aware column, converting a naive column, or passing an unsupported
   source timezone to Pldt), invalid units or unsupported NumPy units (ps, fs,
-  as, or generic except valid generic NaT), non-UTF-8 option/value text (with
-  the original UnicodeEncodeError preserved as __cause__), or invalid restored
-  state length, version, or field values.
+  as, or generic except valid generic NaT), unpaired surrogates where UTF-8
+  encoding is required (for example, dt.to_start_of("\\ud800") or invalid unit
+  or locale text, with the original UnicodeEncodeError preserved as __cause__;
+  by contrast, parse_str("\\ud800") raises ParseError,
+  Configs.add_tzone("\\ud800") raises ConfigError, and valid single-character
+  ISO separators or literal format characters in Pydt.strftime succeed), or
+  invalid restored state length, version, or core field values.
 - TypeError: unsupported argument types (including booleans in numeric slots,
-  floats in integer-only or bare-tick slots, binary buffers, Decimal, and
-  Fraction), invalid keyword arguments, mixing naive and aware datetimes in
-  arithmetic or ordered comparisons, or wrong container/key types in
-  Pydt.__setstate__.
+  floats in integer-only slots, non-NaN floats such as 1.0 or infinities in
+  bare-tick slots — whereas float("nan") in bare-tick inputs is preserved as
+  missing NaT in Pddt or null in Pldt — binary buffers, Decimal, and Fraction),
+  invalid keyword arguments, mixing naive and aware datetimes in arithmetic or
+  ordered comparisons, or wrong container/key types in Pydt.__setstate__.
 - RuntimeError: concurrent write conflict on a shared Configs instance,
   Pldt.__array__(copy=False) when a copy is unavoidable, LC_TIME changing
   during format compilation, or a conflicting .pldt namespace registration.

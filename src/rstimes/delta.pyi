@@ -1,12 +1,17 @@
 """Build immutable calendar and clock shifts with Delta for dates, datetimes, and rsTimes columns.
 
 rstimes.Delta and rstimes.delta.Delta refer to the same class. Choose calendar
-fields (years, quarters, months) for whole-month calendar steps, fixed-duration
-fields (weeks through nanoseconds) for elapsed time including fractional floats,
+fields (years, quarters, months) for whole-month calendar steps, fixed-ratio
+clock/day fields (weeks through nanoseconds, accepting fractional floats
+combined at fixed ratios at construction) for calendar and wall-clock shifts,
 and singular fields (year through nanosecond) to replace individual components.
-Use natural infix expressions (date + delta, date - delta, delta1 + delta2),
-apply_many to shift an iterable in order, and to_timedelta to convert to a
-standard datetime.timedelta. Only unpickle Delta data from trusted sources.
+When applied to aware datetimes or columns across a DST transition, Delta
+shifts local wall-clock fields (for example, adding Delta(hours=24) across a
+spring-forward night keeps the same local clock hour); use datetime.timedelta
+when you want elapsed UTC instant time. Use natural infix expressions
+(date + delta, date - delta, delta1 + delta2), apply_many to shift an iterable
+in order, and to_timedelta to convert to a standard datetime.timedelta. Only
+unpickle Delta data from trusted sources.
 
 Examples
 --------
@@ -31,9 +36,9 @@ _FixedAmount = SupportsIndex | float | np.float16 | np.float32 | np.float64
 class Delta:
     """Immutable calendar and clock adjustment for dates, datetimes, and rsTimes columns.
 
-    Use Delta when you want to add or subtract calendar months/years, shift by
-    exact or fractional fixed durations, or replace specific date and clock
-    fields in one reusable value.
+    Use Delta when you want to add or subtract calendar months/years, shift
+    calendar and local wall-clock fields by exact or fractional fixed-ratio
+    units, or replace specific date and clock fields in one reusable value.
 
     Three parameter groups cover different kinds of changes:
 
@@ -41,17 +46,23 @@ class Delta:
       int or objects implementing __index__, read once). Months are calendar
       steps, never approximated as fixed days, so floats (including 1.0) and
       booleans raise TypeError.
-    - Fixed durations (weeks, days, hours, minutes, seconds, milliseconds,
-      microseconds, nanoseconds): accept integers (or __index__) and binary
-      floating-point numbers (Python float and supported binary floating-point
-      scalars). Integer amounts stay exact; fractional amounts are combined and
-      rounded once to the nearest nanosecond (ties to even). Booleans, Decimal,
-      Fraction, complex numbers, strings, binary buffers, and objects with only
-      __float__ are rejected.
+    - Fixed-ratio units (weeks, days, hours, minutes, seconds, milliseconds,
+      microseconds, nanoseconds): combined at fixed ratios at construction
+      (1 week = 7 days, 1 day = 24 hours, etc.). Accepts integers (or
+      __index__) and binary floating-point numbers (Python float and supported
+      binary floating-point scalars). Integer amounts stay exact; fractional
+      amounts are combined and rounded once to the nearest nanosecond (ties to
+      even). When applied to a datetime or column, Delta shifts local
+      calendar/wall-clock fields rather than elapsed UTC instant time across
+      DST transitions (use datetime.timedelta for elapsed instant time).
+      Booleans, Decimal, Fraction, complex numbers, strings, binary buffers,
+      and objects with only __float__ are rejected.
     - Field replacements (year, month, day, weekday, hour, minute, second,
-      millisecond, microsecond, nanosecond): integers (or __index__) or None to
-      leave that field unchanged. Explicit 0 on a clock field sets it to zero.
-      Booleans and floats are rejected.
+      millisecond, microsecond, nanosecond): integers (or __index__) or None
+      to leave that replacement unset (except setting millisecond or
+      microsecond with nanosecond=None still clears any sub-microsecond tail
+      on the target). Explicit 0 on a clock field sets it to zero. Booleans
+      and floats are rejected.
 
     Parameters
     ----------

@@ -121,7 +121,7 @@ class Pydt(_PydtBase):
             _raise_argument_context(error, 'Pydt.replace', 'arguments', None)
 
     def __replace__(self, **changes):
-        """Return a new Pydt for copy.replace(value, **changes) using replace() rules."""
+        """Support copy.replace(value, **changes) using replace() rules, returning self if unchanged."""
         replace = None
         try:
             replace = self.replace

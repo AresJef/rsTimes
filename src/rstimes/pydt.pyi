@@ -67,9 +67,10 @@ class Pydt(datetime):
         booleans and floats are rejected.
     tzinfo : datetime.tzinfo | str | None, default None
         Timezone object or IANA name (resolved via ZoneInfo). Keys must be
-        valid UTF-8 up to 128 bytes and at most 64 '/'-separated segments,
-        without path traversal or reserved device names. None creates a naive
-        Pydt. Nonexistent regional local times raise ValueError.
+        valid UTF-8 up to 128 bytes total (including '/' separators) and at
+        most 64 UTF-8 bytes per '/'-separated segment, without path traversal
+        or reserved device names. None creates a naive Pydt. Nonexistent
+        regional local times raise ValueError.
     fold : int | bool, default 0
         Selects the earlier (0) or later (1) occurrence of an ambiguous
         repeated local time (accepts 0/1 integers, __index__, or booleans).
@@ -516,9 +517,10 @@ class Pydt(datetime):
             Clock fields (0..23, 0..59, 0..59, 0..999999). Accepts int and
             __index__ objects (read once); booleans and floats are rejected.
         tzinfo : datetime.tzinfo | str | None, default None
-            Timezone object or IANA name (resolved via ZoneInfo, up to 128
-            UTF-8 bytes and 64 '/'-separated segments). Nonexistent regional
-            local times raise ValueError.
+            Timezone object or IANA name (resolved via ZoneInfo; up to 128
+            UTF-8 bytes total including '/' separators and at most 64 UTF-8
+            bytes per '/'-separated segment). Nonexistent regional local times
+            raise ValueError.
         fold : int | bool, default 0
             0 (earlier) or 1 (later) occurrence of a repeated local time.
 
@@ -563,7 +565,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            offset or day is a bool, a float, or does not implement __index__.
+            offset is a bool, a float, or does not implement __index__; or a
+            non-None day is a bool, a float, or does not implement __index__.
         ValueError
             day is outside 1..31.
         OverflowError
@@ -1180,7 +1183,7 @@ class Pydt(datetime):
         ...
 
     def __replace__(self, **changes: Unpack[_ReplaceFields]) -> Self:
-        """Return a new Pydt for copy.replace(value, **changes) using replace() rules.
+        """Support copy.replace(value, **changes) using replace() rules, returning self if unchanged.
 
         Parameters
         ----------
@@ -1362,7 +1365,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            utc is not a bool.
+            utc is not a bool or NumPy boolean scalar (integers such as 1 are
+            rejected).
 
         Examples
         --------
@@ -1395,7 +1399,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            utc is not a bool.
+            utc is not a bool or NumPy boolean scalar (integers such as 1 are
+            rejected).
 
         Examples
         --------
@@ -1566,7 +1571,9 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            An argument is a bool, a float, or does not implement __index__.
+            offset is a bool, a float, or does not implement __index__; or a
+            non-None month or day is a bool, a float, or does not implement
+            __index__.
         ValueError
             month is outside 1..3 or day is outside 1..31.
         OverflowError
@@ -1596,7 +1603,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            month or day is a bool, a float, or does not implement __index__.
+            A non-None month or day is a bool, a float, or does not implement
+            __index__.
         ValueError
             month is outside 1..3 or day is outside 1..31.
         OverflowError
@@ -1625,7 +1633,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            month or day is a bool, a float, or does not implement __index__.
+            A non-None month or day is a bool, a float, or does not implement
+            __index__.
         ValueError
             month is outside 1..3 or day is outside 1..31.
         OverflowError
@@ -1655,7 +1664,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            month or day is a bool, a float, or does not implement __index__.
+            A non-None month or day is a bool, a float, or does not implement
+            __index__.
         ValueError
             month is outside 1..3 or day is outside 1..31.
         OverflowError
@@ -1798,7 +1808,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            day is a bool, a float, or does not implement __index__.
+            A non-None day is a bool, a float, or does not implement __index__.
         ValueError
             day is outside 1..31.
         OverflowError
@@ -1825,7 +1835,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            day is a bool, a float, or does not implement __index__.
+            A non-None day is a bool, a float, or does not implement __index__.
         ValueError
             day is outside 1..31.
         OverflowError
@@ -1853,7 +1863,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            day is a bool, a float, or does not implement __index__.
+            A non-None day is a bool, a float, or does not implement __index__.
         ValueError
             day is outside 1..31.
         OverflowError
@@ -2072,7 +2082,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            A field is a bool, a float, a str, or does not implement __index__.
+            A non-None field is a bool, a float, a str, or does not implement
+            __index__.
         ValueError
             A field is outside its valid range.
         OverflowError
@@ -2116,7 +2127,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            A field is a bool, a float, a str, or does not implement __index__.
+            A non-None field is a bool, a float, a str, or does not implement
+            __index__.
         ValueError
             A field is outside its valid range.
         OverflowError
@@ -2161,7 +2173,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            A field is a bool, a float, or does not implement __index__.
+            A non-None field is a bool, a float, or does not implement
+            __index__.
         ValueError
             A field is outside its valid range.
         OverflowError
@@ -3243,8 +3256,13 @@ class Pydt(datetime):
         """Return the pickle reconstruction recipe for the requested protocol.
 
         Saves the 7 date/clock fields, timezone, and fold separately from any
-        subclass attributes. Only unpickle data from trusted sources; legacy
-        Cython Pydt pickle payloads are not supported.
+        subclass attributes. During pickle reconstruction, the versioned core
+        restorer validates exact int types for version, the 7 date/clock
+        fields, and fold (raising TypeError on wrong types or field-tuple
+        structure) and requires version 1 with fold in (0, 1) (raising
+        ValueError on unsupported versions or invalid core field values). Only
+        unpickle data from trusted sources; legacy Cython Pydt pickle payloads
+        are not supported.
 
         Parameters
         ----------
@@ -3267,6 +3285,11 @@ class Pydt(datetime):
     def __reduce__(self) -> str | tuple[object, ...]:
         """Return the versioned pickle reconstruction recipe for this Pydt.
 
+        During pickle reconstruction, the core restorer validates exact int
+        types for version, the 7 date/clock fields, and fold (TypeError) and
+        requires version 1 with fold in (0, 1) (ValueError) before any
+        subclass business state is applied via __setstate__.
+
         Returns
         -------
         str | tuple[object, ...]
@@ -3281,14 +3304,17 @@ class Pydt(datetime):
     ) -> None:
         """Restore subclass __dict__ and slot attributes without modifying date fields.
 
-        Validates container and key types separately from structural length,
-        version, and field values. Only unpickle Pydt payloads from trusted
-        sources.
+        Validates and applies business subclass state only. Core version,
+        date/clock fields, timezone, and fold are validated during pickle
+        reconstruction (see __reduce__ / __reduce_ex__) and are never modified
+        by __setstate__. Only unpickle Pydt payloads from trusted sources.
 
         Parameters
         ----------
         state : dict[str, object] | tuple[dict[str, object] | None, dict[str, object] | None] | None
-            None, an attribute dictionary, or a 2-tuple (dict_state, slot_state).
+            None, an exact dict of instance attributes, or an exact 2-tuple
+            (dict_state, slot_state) where each item is None or an exact dict
+            with exact str keys.
 
         Returns
         -------
@@ -3299,14 +3325,17 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            The outer state is neither None, dict, nor tuple; a nested
-            dict_state or slot_state container has the wrong type (for example,
-            ([], None)); or an attribute key is not a str (for example,
-            (None, {1: "x"})).
+            The outer state is neither None, an exact dict, nor an exact tuple
+            (dict or tuple subclasses such as OrderedDict are rejected); a
+            nested dict_state or slot_state container is neither None nor an
+            exact dict (for example, ([], None)); or any attribute key is not
+            an exact str (for example, (None, {1: "x"})).
         ValueError
-            A state tuple does not have length 2, a restored pickle payload
-            uses an unsupported version, or a restored field value (such as
-            fold) is invalid.
+            state is a tuple whose length is not 2.
+        Exception
+            Exceptions raised while updating __dict__ or setting slot
+            attributes (such as AttributeError or custom setter errors)
+            propagate unchanged.
         """
         ...
 

@@ -118,7 +118,8 @@ class Configs:
         Raises
         ------
         TypeError
-            yearfirst or dayfirst is not a bool, or arguments cannot be bound.
+            yearfirst or dayfirst is not a bool or NumPy boolean scalar
+            (integers such as 1 are rejected), or arguments cannot be bound.
 
         Examples
         --------
@@ -307,8 +308,9 @@ class Configs:
             python-dateutil is not installed. Install rsTimes[dateutil] and
             restart Python.
         TypeError
-            info is not a parserinfo instance, an ordering flag is not a bool,
-            or a vocabulary table has an unsupported container type.
+            info is not a parserinfo instance, an ordering flag is not a bool
+            or NumPy boolean scalar (integers such as 1 are rejected), or a
+            vocabulary table has an unsupported container type.
         ConfigError
             A token, mapped value, or cross-table combination is invalid.
         OverflowError
@@ -1410,16 +1412,21 @@ def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool
     Parse date or datetime text into a datetime.datetime.
 
     Use parse_str when you hold a date or datetime string (such as
-    "2024-05-07" or "2024-05-07T15:30+08:00"). Plain number strings without
-    date structure (such as "123" or "1,234") are not parsed as epoch seconds
-    and raise ParseError; use parse_to_integer or parse_to_float for standalone
-    numeric text, or pass an integer/float to parse or parse_to_epoch.
+    "2024-05-07" or "2024-05-07T15:30+08:00"). Text is parsed as calendar
+    date/time fields, never as numeric epoch seconds: compact all-digit dates
+    such as "20240507" parse directly, and partial digit tokens such as "123"
+    can supply a date field when paired with a complete default date (without
+    default, missing required date parts raise ParseError). For standalone
+    numeric strings (such as "123" or "1,234"), use parse_to_integer or
+    parse_to_float; for numeric epoch seconds, pass an integer or float to
+    parse or parse_to_epoch.
 
     Pass dtclass=None (default) for a standard datetime.datetime, pass a
     datetime subclass (such as Pydt) to construct that subclass, or pass a
     callable to receive the parsed keyword fields and return a datetime or
-    None. Missing regional local times are not repaired or rejected by the
-    parser itself.
+    None. Neither the parser nor standard datetime.datetime repairs or rejects
+    nonexistent regional local times; pass dtclass=Pydt when you need regional
+    time existence validation.
 
     Parameters
     ----------
@@ -1469,7 +1476,9 @@ def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool
         Text cannot be interpreted as a date, a required date part is missing,
         a registered timezone is unavailable, or a strict rule fails.
     ValueError
-        The default is NaN or NaT, or the local time does not exist.
+        The default is NaN or NaT (standard datetime.datetime does not reject
+        nonexistent regional local times; pass dtclass=Pydt to validate
+        regional local time existence).
     OverflowError
         An integer field overflows, or the year is outside 1..9999 for
         datetime.datetime or Pydt. Custom subclasses receive the parsed year.
@@ -1520,9 +1529,11 @@ def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool
 
     Constructs and returns an instance of the supplied datetime subclass (such
     as Pydt). Regional time existence and repeated-time policy belong to
-    dtclass (for example, Pydt rejects nonexistent local times). Plain number
-    strings without date structure raise ParseError; use parse_to_integer or
-    parse_to_float for standalone numbers.
+    dtclass (for example, Pydt rejects nonexistent regional local times,
+    whereas plain datetime subclasses inherit their own rules). Text is parsed
+    as date/time fields rather than epoch seconds (without default, partial
+    numeric text missing required date parts raises ParseError; use
+    parse_to_integer or parse_to_float for standalone numeric strings).
 
     Parameters
     ----------
@@ -1572,7 +1583,8 @@ def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool
         Text cannot be interpreted as a date, a required date part is missing,
         a registered timezone is unavailable, or a strict rule fails.
     ValueError
-        The default is NaN or NaT, or the local time does not exist.
+        The default is NaN or NaT, or dtclass rejects the parsed fields (for
+        example, Pydt raises ValueError for nonexistent regional local times).
         Exceptions raised by a custom dtclass propagate unchanged.
     OverflowError
         An integer field overflows, or the year is outside 1..9999 for
@@ -1684,21 +1696,26 @@ def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfi
     Accepts date/datetime text, Python date or datetime, numeric epoch seconds
     (integers, __index__ objects read once, and standard binary floats,
     rejecting bool, Decimal, Fraction, and __float__-only objects), or a NumPy
-    datetime64 scalar. Text inputs follow parse_str (plain number strings
-    without date structure raise ParseError; use parse_to_integer or
-    parse_to_float for standalone numeric strings). Existing datetime objects
-    keep their own timezone and fold; date objects become midnight (00:00:00).
+    datetime64 scalar. Text inputs follow parse_str (parsed as calendar
+    date/time fields rather than epoch seconds; compact all-digit dates such
+    as "20240507" parse directly, partial digit tokens require a complete
+    default date or raise ParseError, and standalone numeric strings belong in
+    parse_to_integer or parse_to_float). Existing datetime objects keep their
+    own timezone and fold; date objects become midnight (00:00:00).
 
     Pass dtclass=None (default) for a standard datetime.datetime, a datetime
     subclass (such as Pydt) to construct that subclass, or a callable to
-    receive the completed fields and return a datetime or None.
+    receive the completed fields and return a datetime or None. Neither the
+    parser nor standard datetime.datetime rejects nonexistent regional local
+    times; pass dtclass=Pydt when you need regional time validation.
 
     Parameters
     ----------
     dtobj : str | datetime.datetime | datetime.date | int | float | numpy.datetime64
         Scalar date/time input to convert. Booleans, binary buffers (bytes,
-        bytearray, memoryview), Decimal, Fraction, NaN, NaT, and sequences or
-        arrays are rejected.
+        bytearray, memoryview), Decimal, Fraction, NaN, NaT, sequences, and
+        non-scalar (1D or higher) arrays are rejected (0D integer arrays that
+        implement __index__ are accepted as scalar epoch seconds).
     default : date-like | None, default None
         Complete fallback date used when dtobj is text missing year, month, or
         day. Read and validated on text inputs (even when the text already has
@@ -1745,8 +1762,9 @@ def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfi
         Text cannot be interpreted as a date, a required date part is missing,
         a registered timezone is unavailable, or a strict rule fails.
     ValueError
-        An input is NaN or NaT, a NumPy unit is unsupported, or a local time
-        does not exist.
+        An input is NaN or NaT, or a NumPy unit is unsupported (standard
+        datetime.datetime does not reject nonexistent regional local times;
+        pass dtclass=Pydt to validate regional local time existence).
     OverflowError
         The year is outside 1..9999, or an epoch value or intermediate
         integer exceeds the supported range.
@@ -1798,15 +1816,17 @@ def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfi
     rejecting bool, Decimal, Fraction, and __float__-only objects), or a NumPy
     datetime64 scalar, and constructs the result using dtclass. Regional
     existence and repeated-time policy belong to dtclass (for example, Pydt
-    rejects nonexistent local times). Plain number strings without date
-    structure raise ParseError.
+    rejects nonexistent regional local times). Text inputs follow parse_str
+    (parsed as date/time fields rather than epoch seconds; without default,
+    partial digit text missing required date parts raises ParseError).
 
     Parameters
     ----------
     dtobj : str | datetime.datetime | datetime.date | int | float | numpy.datetime64
         Scalar date/time input to convert. Booleans, binary buffers (bytes,
-        bytearray, memoryview), Decimal, Fraction, NaN, NaT, and sequences or
-        arrays are rejected.
+        bytearray, memoryview), Decimal, Fraction, NaN, NaT, sequences, and
+        non-scalar (1D or higher) arrays are rejected (0D integer arrays that
+        implement __index__ are accepted as scalar epoch seconds).
     default : date-like | None, default None
         Complete fallback date used when dtobj is text missing year, month, or
         day. Read and validated on text inputs (even when the text already has
@@ -1853,8 +1873,10 @@ def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfi
         Text cannot be interpreted as a date, a required date part is missing,
         a registered timezone is unavailable, or a strict rule fails.
     ValueError
-        An input is NaN or NaT, a NumPy unit is unsupported, or a local time
-        does not exist. Exceptions raised by a custom dtclass propagate unchanged.
+        An input is NaN or NaT, a NumPy unit is unsupported, or dtclass
+        rejects the fields (for example, Pydt raises ValueError for
+        nonexistent regional local times). Exceptions raised by a custom
+        dtclass propagate unchanged.
     OverflowError
         An epoch value overflows, or the year is outside 1..9999 for
         datetime.datetime or Pydt. Custom subclasses receive the parsed year.
@@ -1892,8 +1914,9 @@ def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfi
     ----------
     dtobj : str | datetime.datetime | datetime.date | int | float | numpy.datetime64
         Scalar date/time input to convert. Booleans, binary buffers (bytes,
-        bytearray, memoryview), Decimal, Fraction, NaN, NaT, and sequences or
-        arrays are rejected.
+        bytearray, memoryview), Decimal, Fraction, NaN, NaT, sequences, and
+        non-scalar (1D or higher) arrays are rejected (0D integer arrays that
+        implement __index__ are accepted as scalar epoch seconds).
     default : date-like | None, default None
         Complete fallback date used when dtobj is text missing year, month, or
         day. Read and validated on text inputs (even when the text already has
@@ -2040,7 +2063,7 @@ def parse_to_epoch(dtobj: _EpochInput, unit: _Unit='us', default: _EpochDateScal
     Notes
     -----
     Native NumPy, pandas, and Polars inputs keep their fine precision
-    (including valid i64::MIN ticks on Polars Series); Python datetime keeps
+    (including valid -2**63 minimum signed 64-bit ticks on Polars Series); Python datetime keeps
     microsecond precision; numeric inputs are converted at nanosecond
     precision before flooring to unit. Numeric defaults keep microsecond date
     conversion.
