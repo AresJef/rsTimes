@@ -7,29 +7,39 @@ A Polars Series of dates with calendar operations and nanosecond support.
 
 Examples
 --------
->>> import polars as pl
 >>> from rstimes import Pldt
->>> x = Pldt(["1970-01-01T00:00:00.000000001", None], name="time")
->>> x.dtype == pl.Datetime("ns")
-True
->>> x.to_physical().to_list()
-[1, None]
->>> expr = pl.col("time").pldt.add(nanoseconds=1)
->>> isinstance(expr, pl.Expr)
-True
->>> pl.DataFrame({"time": x}).lazy().select(expr).collect()["time"].to_physical().to_list()
+>>> dates = Pldt(["2024-01-31", None], unit="us", name="billing")
+>>> dates.to_next_month().isoformat().to_list()
+['2024-02-29T00:00:00', None]
+
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> series = pl.Series("billing", ["2024-01-31", None])
+>>> series.pldt.parse(unit="us").to_next_month().isoformat().to_list()
+['2024-02-29T00:00:00', None]
+
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> frame = pl.DataFrame({"time": ["1970-01-01T00:00:00.000000001", None]})
+>>> expr = pl.col("time").pldt.parse(unit="ns").pldt.add(nanoseconds=1)
+>>> frame.lazy().select(expr).collect()["time"].to_physical().to_list()
 [2, None]
 
 Parameters
 ----------
 data : one-dimensional date collection
-    Text, actual date/datetime/NumPy scalar values, ticks or supported native
-    columns. A bare scalar belongs in [value] or a named scalar factory with
-    size. Mapping/set/table/nested/two-dimensional sources are rejected.
+    Text, actual date/datetime/NumPy scalar values, integer ticks, or supported
+    native columns. A bare scalar belongs in [value] or a named scalar factory
+    with size. Scalar 0D integer arrays implementing __index__ are accepted as
+    integer ticks; 1D+ arrays are treated as collections. Mapping/set/table/
+    nested/two-dimensional sources and binary buffers (bytes, bytearray,
+    memoryview) are rejected.
 unit : {"ms", "us", "ns"} or None
-    Initial source-driven resolution. Text selects its actual declared fraction;
-    integer ticks default to ns; native dates retain a supported unit. Empty or
-    untyped missing-only data defaults to ms. Explicit construction is lossless.
+    Initial source-driven resolution (Polars has no Datetime(s)). Text selects
+    its actual declared fraction; bare integer ticks default to ns; native
+    dates retain a supported unit. Empty or untyped missing-only data defaults
+    to ms. Explicit construction is lossless; use as_unit() to convert an
+    existing Pldt to another unit.
 name : str or None
     Column name; None retains a usable source name.
 copy : bool, default False
@@ -67,14 +77,25 @@ Raises
 
 Notes
 -----
-Existing date operations keep their unit and fail on precision/capacity loss;
-use as_unit explicitly. Scalar arguments broadcast, collections must match the
-source length, and length-one collections do not act as scalars. Null query
-results follow their actual result role. Numeric inputs reject booleans.
+Existing date operations keep their locked unit (ms, us, or ns) and fail on
+precision or capacity loss; call as_unit() explicitly to convert units. Bare
+ticks accept integers (or __index__ objects) and float("nan") (preserved as
+null), while rejecting non-NaN floats such as 1.0 or infinities with
+TypeError—use fromseconds() for floating-point seconds. Numeric inputs reject
+booleans, Decimal, Fraction, binary buffers, and __float__-only objects.
+
+Scalar arguments broadcast, collections must match the source length, and
+length-one collections do not act as scalars. Across DST transitions, adding
+Delta shifts local calendar and wall-clock fields, whereas adding
+datetime.timedelta shifts elapsed UTC instant time. Null query results follow
+their actual result role.
 
 Native replace/round/diff keep Polars meanings. Date field replacement, date
 round/ceil/floor and boundary-count diff use .pldt. Expressions remain ordinary
-pl.Expr and execute in the native plugin, without a Python row callback.
+pl.Expr and execute in the native plugin, without a Python row callback:
+invalid Python options or formats raise immediately at creation, while schema
+and row errors raise polars.exceptions.ComputeError during planning
+(collect_schema()) or execution (select / collect).
 
 For snap, a repeated calendar start (D, W, M, Q, Y) uses its first
 occurrence (fold=0), including midnight in America/Havana. Clock
@@ -147,7 +168,7 @@ Examples
 --------
 >>> from datetime import datetime, timezone
 >>> from rstimes import Pldt
->>> x = Pldt([1, None], unit="ns", name="time")
+>>> x = Pldt([1, float("nan")], unit="ms", name="time")
 >>> x.to_physical().to_list()
 [1, None]
 >>> aware = datetime(2024, 1, 1, 12, tzinfo=timezone.utc)
@@ -278,7 +299,9 @@ ParseError
     Text does not match the format or a registered timezone is unavailable.
 ValueError
     The shape, storage precision, timezone or localization policy is invalid.
-    Invalid or conflicting format directives fail before reading any rows.
+    Invalid or conflicting format directives (such as %G without %V or %G
+    combined with %j) fail when the format is compiled, before reading any
+    rows—including on empty columns.
 OverflowError
     The true final result exceeds the current unit/target capacity.
 RuntimeError
@@ -1547,8 +1570,10 @@ Parameters
 ----------
 other : Any
     Delta, timedelta, numpy.timedelta64, or equal-length temporal
-    collection. Unsupported operands return NotImplemented when called
-    directly so Python can try the right-hand operand.
+    collection. Across DST transitions, Delta shifts local calendar and
+    wall-clock fields, whereas datetime.timedelta and numpy.timedelta64 shift
+    elapsed UTC instant time. Unsupported operands return NotImplemented when
+    called directly so Python can try the right-hand operand.
 
 Returns
 -------
@@ -1600,8 +1625,10 @@ Parameters
 ----------
 other : Any
     Delta, timedelta, numpy.timedelta64, date-like scalar, or
-    equal-length temporal collection. Unsupported operands return
-    NotImplemented when called directly.
+    equal-length temporal collection. Across DST transitions, Delta reverses
+    relative local calendar and wall-clock increments, whereas
+    datetime.timedelta and numpy.timedelta64 shift elapsed UTC instant time.
+    Unsupported operands return NotImplemented when called directly.
 
 Returns
 -------
@@ -3593,8 +3620,9 @@ TypeError
     Creating the expression rejects an unsupported Python option type,
     including a boolean passed to a numeric option.
 ValueError
-    An invalid format, conflicting directives or an invalid timezone
-    policy fails when the expression is created.
+    An invalid format, conflicting directives (such as %G without %V or %G
+    combined with %j), or an invalid timezone policy fails when the expression
+    is created, before any data is read.
 OverflowError
     A literal Python argument exceeds the supported native integer range
     when creating the expression.
@@ -4559,6 +4587,13 @@ Raises
 
 Notes
 -----
+On eager Pldt.strftime and Series.pldt.strftime, an unpaired surrogate in
+format (such as "\ud800") raises UnicodeEncodeError directly at call time
+(with __cause__ as None). On Expr.pldt.strftime, an unpaired surrogate in
+format raises ValueError at expression creation (with __cause__ as None);
+switching to eager strftime will not accept an unpaired surrogate—use a valid
+UTF-8 format string instead.
+
 In a Polars query, invalid Python options can fail when the expression is created.
 Polars checks its input types when planning and evaluates values in select or collect.
 An execution error can report a position within its input batch.
@@ -5889,15 +5924,37 @@ A scalar applies to each row. One-dimensional inputs pair by position and must m
 
 Examples
 --------
+On a Pldt
 
-For Expr.pldt.to_datetime, see
-https://aresjef.github.io/rsTimes/{version}/guides/expressions-operations.html#reader-expr-month-and-fields
+>>> from rstimes import Pldt
+>>> Pldt(["2024-01-31", None], unit="us").to_datetime(month=2).isoformat().to_list()
+['2024-02-29T00:00:00', None]
 
-For Series.pldt.to_datetime, see
+See the complete example at
+https://aresjef.github.io/rsTimes/{version}/guides/pldt-operations.html#reader-pldt-month-and-fields
+
+On a native Polars Series
+
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series("event", ["2024-01-31", None]).str.to_datetime(time_unit="us")
+>>> source.pldt.to_datetime(month=2).isoformat().to_list()
+['2024-02-29T00:00:00', None]
+
+See the complete example at
 https://aresjef.github.io/rsTimes/{version}/guides/pldt-operations.html#reader-series-month-and-fields
 
-For Pldt.to_datetime, see
-https://aresjef.github.io/rsTimes/{version}/guides/pldt-operations.html#reader-pldt-month-and-fields'''
+In a Polars query
+
+>>> import polars as pl
+>>> import rstimes.pldt
+>>> source = pl.Series("event", ["2024-01-31", None]).str.to_datetime(time_unit="us")
+>>> frame = pl.DataFrame({"event": source})
+>>> frame.select(pl.col("event").pldt.to_datetime(month=2).pldt.isoformat())["event"].to_list()
+['2024-02-29T00:00:00', None]
+
+See the complete example at
+https://aresjef.github.io/rsTimes/{version}/guides/expressions-operations.html#reader-expr-month-and-fields'''
 
 to_date = '''
 Set selected calendar fields, keeping the time of day when it exists on the target day.

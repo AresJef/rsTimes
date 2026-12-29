@@ -81,11 +81,11 @@ for version in 3.13 3.14 3.15; do
   "$typing_python" -I -B "$project/tools/check_typing.py" --full --python-version "$version" \
     --oracle-package "${ORACLE_PACKAGE:?}" --evidence-dir "$out/types-$version" || exit 1
 done
-"$typing_python" -I -B "$project/tools/check_public_docs.py" --evidence-dir "$out/docs"
+"$typing_python" -I -B "$project/tools/check_public_docs.py" --strict-standalone-examples --evidence-dir "$out/docs"
 "$typing_python" -I -B "$project/tools/generate_pldt_stubs.py" --check
 ```
 
-`check_docs` 按动态发现的公开模块逐一核对收据。预期清单非空且无重复，报告行须与清单同序一一对应，每行定义数大于零，总定义数等于各行之和，全包至少执行一个示例。
+`check_docs` 按动态发现的公开模块逐一核对收据。预期清单非空且无重复，报告行须与清单同序一一对应，每行定义数大于零，总定义数等于各行之和，全包至少执行一个示例。启用 `--strict-standalone-examples` 时，每个以空行分隔的 doctest 块都在全新的 `-I -B` 隔离解释器与空命名空间内独立执行（避免前置 `import rstimes.pldt` 掩盖后续块缺导入），并在 `public-docs-audit.json` 记录 `strict_standalone_examples`、`example_blocks`、`failed_example_blocks`、`native_sha256` 与 `stub_sha256`。本机离线跑通仅证明当前平台与环境，跨平台全矩阵与公开包验收另由远端发布 CI 实证。
 
 发行另按[发行指引](RELEASING.md)匹配平台、版本、模式与自由线程参数，读回 `verification.json`。以下是 macOS arm64 常规 3.15 公开档示例。`verify_wheel.py` 会重建脚本所在仓库的 `.local/wheel-verification/` 下对应环境并调用 pip，仅在独立发行副本中使用。离线时设置 `PIP_NO_INDEX=1` 和指向完备依赖的 `PIP_FIND_LINKS`。
 

@@ -198,7 +198,7 @@ def _restore_pddt(cls,marker,version,data,unit,tz,name,freq):
 
 
 class Pddt(pd.DatetimeIndex):
-    """A pandas DatetimeIndex with calendar operations and an explicit time resolution."""
+    """A pandas DatetimeIndex subclass with explicit s/ms/us/ns units and shared calendar rules."""
 
     if TYPE_CHECKING:
         # Actual inherited pandas storage, intentionally omitted by pandas-stubs.
@@ -228,7 +228,7 @@ class Pddt(pd.DatetimeIndex):
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
     ) -> Self:
-        """A date index with explicit resolution and shared Rust calendar rules."""
+        """Build a Pddt date index with locked s/ms/us/ns unit and shared Rust calendar rules."""
         try:
             unit = _unit(unit, optional=True)
             copy = _boolean(copy, "Pddt", "copy")
@@ -312,7 +312,7 @@ class Pddt(pd.DatetimeIndex):
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
     ) -> Self:
-        """Parse a collection using the same date, unit and timezone rules as Pddt."""
+        """Parse a date collection using the same unit, NaT, and timezone rules as Pddt."""
         try:
             try:
                 result = cls(data, unit=unit, name=name, copy=copy, freq=freq, tz=tz,
@@ -331,7 +331,7 @@ class Pddt(pd.DatetimeIndex):
 
 
     def as_unit(self, unit: _Unit, round_ok: _Boolean=True) -> Self:
-        """Return dates at another storage resolution."""
+        """Convert an existing Pddt to another locked unit without reinterpreting raw ticks."""
         try:
             if type(unit) is not str or unit not in _UNITS:
                 unit = _unit(unit)
@@ -918,7 +918,7 @@ class Pddt(pd.DatetimeIndex):
 
     @property
     def pddt(self) -> _PddtNamespace[Self]:
-        """Access date-field operations on this Pddt."""
+        """Access Pddt-only date-field operations, returning the same Pddt subclass."""
         return _PddtNamespace(self)
 
     def to_datetime(
@@ -1456,7 +1456,7 @@ _PddtT = TypeVar("_PddtT", bound=Pddt)
 
 
 class _PddtNamespace(Generic[_PddtT]):
-    """Pddt-only date-field operations, separate from pandas value replacement."""
+    """Pddt-only date-field namespace returning the owning Pddt subclass."""
     __slots__ = ("_index",)
 
     def __init__(self, index: _PddtT) -> None:

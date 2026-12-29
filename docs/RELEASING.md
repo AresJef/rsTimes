@@ -212,8 +212,19 @@ raw-audit output, then generate the complete v2 performance receipt.
 Before tagging a release with Pages, run the reviewed Pages checkout's packaged-site
 check on the downloaded PR preview. Use the original worker artifacts for that
 documentation run and the distribution manifest from the successful product CI
-run. Save the site check output separately from the R16 preview qualification
-receipt. Only the latter records the R16 `PASS` decision.
+run. Save the site check output (which records lowercase `pass`) separately from
+the standalone R16 preview qualification receipt (which records uppercase `PASS`
+with `recorded_at` strictly earlier than tagging per `tools/release_records.py`).
+
+After publication and public readback, roll out Pages in two stages:
+
+- **Stage A (versioned redirect)**: remove any `verified_ci` key from `target.json`,
+  populate the published Release/PyPI URLs and all 41 distribution entries (40
+  wheels plus the `sdist` verified independently by `ci_profile.py`), keep
+  `publication_stage="redirect"` and the previous `default_version`, deploy, and
+  archive public readback.
+- **Stage B (default switch)**: change `default_version` to the new release in a
+  single-line follow-up after Stage A public readback succeeds.
 
 ```sh
 python3 -I -B "$pages_checkout/documentation/_tools/check_site.py" --preview \
@@ -396,7 +407,9 @@ a performance receipt. Never fabricate a receipt.
 ## Release records
 
 [Release archive](releases/) separates release notes from artifact evidence.
-Published [v1.2.0 notes](releases/v1.2.0.md) summarize user-facing changes,
+Pre-release [v2.0.0 notes](releases/v2.0.0.md) document the 2.0.0 user-facing
+migration and contract changes pending remote full-matrix release CI;
+published [v1.2.0 notes](releases/v1.2.0.md) summarize 1.2.0 user-facing changes,
 and [1.2.0 release records](releases/1.2.0/records/README.md) document the
 frozen tag, CI bundle, publication runs, Pages rollout and local adoption.
 Check the tag, public files, installation results and Pages independently

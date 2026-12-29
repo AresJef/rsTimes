@@ -1,22 +1,39 @@
 # Python type checks
 
-rsTimes 1.2.0 uses **Pyright 1.1.414** as its only Python type checker. The checked
-development profile uses Node 26.7.0, NumPy 2.5.3, pandas 3.0.6 with the matching
-3.0 family of pandas stubs, and Polars 2.1.0. This analysis profile is separate
-from the supported runtime minimum and compatibility test environments. See also
-the online [Type checking guide](https://aresjef.github.io/rsTimes/2.0.0/compatibility/type-checking.html),
+rsTimes 2.0.0 uses **Pyright 1.1.414** as its sole Python type checker. The
+checked development profile uses Node 26.7.0, NumPy 2.5.3, pandas 3.0.6 with
+the matching 3.0 family of pandas stubs, and Polars 2.1.0. This static-analysis
+profile is separate from the supported runtime minimum and compatibility test
+environments. See also the online
+[Type checking guide](https://aresjef.github.io/rsTimes/2.0.0/compatibility/type-checking.html),
 [Compatibility overview](https://aresjef.github.io/rsTimes/2.0.0/compatibility/index.html),
 and [Polars namespaces API](https://aresjef.github.io/rsTimes/2.0.0/api/namespaces.html).
 
-## Scalar compatibility and conceptual types in documentation
+## Static unions vs. runtime input roles
 
-Guides use conceptual types such as `int`, `float`, `bool` and `str`. The
-[parameter standard](decisions/param-type-standard-20261226.md) assigns each
-owned parameter a role. Integers accept `SupportsIndex` and exclude booleans
-at runtime. Fractional inputs also accept `float` and NumPy float16, float32
-and float64. Switches accept `bool` and `numpy.bool_`. The `Pydt` fold field
-also accepts integer 0 or 1. Host protocols retain their own contracts, including
-`bool | None` for `Pldt.__array__(copy=...)`.
+Reader guides describe inputs using conceptual types (`int`, `float`, `bool`,
+and `str`), while the shipped `.pyi` stubs declare the exact static unions
+checked by Pyright. The
+[parameter standard](decisions/param-type-standard-20261226.md) defines ten
+runtime input roles that static Python typing alone cannot always enforce:
+
+- **Discrete integers** (calendar fields, offsets, counts, precision,
+  microseconds, and `from_unix_ms`): statically `SupportsIndex`; at runtime
+  accepts integers, `__index__` objects (read once), and scalar 0D integer
+  arrays while rejecting `bool` / `numpy.bool_` (even though `bool` subclasses
+  `int` in Python) and all floats.
+- **Mixed numeric inputs** (seconds, timestamps, and `Delta` fixed-ratio units
+  `weeks` through `nanoseconds`): accepts integers (`__index__`), Python
+  `float`, and supported binary floating-point scalars; rejects `bool`,
+  `Decimal`, `Fraction`, binary buffers, and `__float__`-only objects.
+- **Bare date ticks** (`Pddt([...], unit=...)`, `Pldt([...], unit=...)`,
+  `date_range` endpoints): accepts integers (`__index__`) and `float("nan")`
+  (preserved as missing `NaT` in `Pddt` or `null` in `Pldt`), while rejecting
+  non-`NaN` floats such as `1.0` or infinities with `TypeError`. Use
+  `fromseconds()` for floating-point seconds.
+- **Boolean switches and `fold`**: switches accept real `bool` and
+  `numpy.bool_`; `Pydt` `fold` also accepts integer `0` or `1`. Host protocols
+  keep their own contracts, such as `bool | None` for `Pldt.__array__(copy=...)`.
 
 Install `requirements-typing.txt` in an isolated Python environment, install the
 actual rsTimes wheel to be checked, and use the pinned checker. Orca worktrees
@@ -27,10 +44,12 @@ See the [testing guide](testing.md) for the installed and full checks.
 
 ## Public declarations and generated stubs
 
-The shipped stubs for `__init__`, `delta`, `parser`, `pydt`, `pddt` and `pldt`
-are the source of truth for public signatures and full documentation.
-Runtime docstrings expose the one-line summaries. The pure Python module
-`errors.py` ships inline annotations and documentation without a stub.
+Six shipped public `.pyi` stubs (`__init__.pyi`, `delta.pyi`, `parser.pyi`,
+`pydt.pyi`, `pddt.pyi`, and `pldt.pyi`) are the single source of truth for
+public signatures and full API documentation. Runtime docstrings on those
+modules expose synchronized one-line summaries. The pure-Python module
+`errors.py` ships inline annotations and documentation without a `.pyi` stub
+(adding `errors.pyi` is rejected by the documentation gate).
 
 Maintain `pddt.pyi` by hand. Its pandas override exceptions `TY053–TY061`
 cover the handwritten declarations, including the subtraction overloads.
@@ -48,10 +67,11 @@ generator can expand the version from `pyproject.toml`. `generate_pldt_stubs.py 
 generated output to match the committed `src/rstimes/pldt.pyi` byte for byte,
 including guide-version links. It also checks the runtime signature projections
 for `Pldt`, `Series.pldt`, and `Expr.pldt` and both Polars registrations.
-Run `tools/check_public_docs.py` against the installed wheel to verify actual
-owner summaries, the full projected stub, version links and doctests. The
-wheel ships the expanded stub and one-line runtime help. Templates stay in
-the development tree.
+Run `tools/check_public_docs.py --strict-standalone-examples` against the
+installed wheel to verify actual owner summaries, the full projected stub,
+version links, and standalone doctests (each blank-line-separated example block
+runs in a fresh isolated interpreter). The wheel ships the expanded stub and
+one-line runtime help; templates stay in the development tree.
 
 ## Public documentation and exception coverage
 
@@ -155,7 +175,12 @@ the two added language configurations. These are static language checks; they
 do not prove the runtime GIL state or replace installed t-wheel tests. CI runs
 the 3.13, 3.14, and 3.15 configurations separately against the installed package.
 
-## Fixed frequencies with Polars and no pandas runtime
+## Dynamic namespaces and fixed frequencies without pandas
+
+`Series.pldt` and `Expr.pldt` are registered dynamically when you import
+`rstimes.pldt` (Polars exposes `.pldt` at runtime, while static type checkers
+do not see dynamically registered Polars namespaces directly on `pl.Series` or
+`pl.Expr` without explicit typing or `Pldt`).
 
 `floor`, `round`, and `ceil` on `Pldt.pldt` (a `Pldt` instance's `.pldt`
 accessor), `Series.pldt`, and `Expr.pldt` accept frequency strings such as

@@ -3,14 +3,18 @@
 [fragments]
 parse-errors = '''
 TypeError
-    An input, element or option has an unsupported type. Bare ticks must be integers.
+    An input, element, or option has an unsupported type (including booleans,
+    Decimal, Fraction, binary buffers, or non-NaN floats such as 1.0 in
+    bare-tick slots; float("nan") is preserved as null, and floating-point
+    seconds belong in fromseconds()).
 ParseError
     A date string cannot be parsed or a registered timezone is unavailable.
 ValueError
-    The shape, unit, precision or localization policy is invalid, a name
+    The shape, unit, precision, or localization policy is invalid, a name
     contains an unpaired surrogate, or Polars cannot represent a timezone.
 OverflowError
-    A date exceeds the storage unit or timezone range.
+    A date exceeds the storage unit or timezone range, or container capacity is
+    exceeded.
 RuntimeError
     A concurrent edit prevents access to the parser configuration.'''
 date-errors = '''
@@ -54,7 +58,11 @@ TypeError
     An argument or source dtype has an unsupported type, or a numeric argument
     received a boolean.
 ValueError
-    A field, selector, collection length/shape, or precision conversion is invalid.
+    A field value or selector is invalid; a 1D collection length does not match
+    the source column (align collections to the exact source length or pass a
+    scalar to broadcast); or a result requires finer precision than the
+    column's locked unit (call as_unit() first to move to a finer unit, noting
+    that finer units narrow the supported year range).
 OverflowError
     A date falls outside the supported range of its named time zone,
     or the result exceeds its unit's capacity.'''
@@ -118,9 +126,18 @@ TypeError
 ValueError
     A formatting directive or option is invalid.
 UnicodeEncodeError
-    An unpaired surrogate in the format cannot be encoded as Arrow UTF-8 output.
+    An unpaired surrogate in the format (such as "\ud800") cannot be encoded
+    as Arrow UTF-8 output; raised directly at call time on eager Pldt.strftime
+    and Series.pldt.strftime (with __cause__ as None). Replace or remove the
+    unpaired surrogate to use a valid UTF-8 format string.
 OverflowError
     A date exceeds the supported timezone or formatter year range.'''
+expr-move-regional-errors = '''
+polars.exceptions.ComputeError
+    Unsupported input types fail during planning. A date outside the supported
+    range of its named time zone fails during select or collect. A missing
+    regional local day or unit capacity overflow also fails during select or
+    collect.'''
 expr-calendar-errors = '''
 TypeError
     Creating the expression rejects an unsupported Python option type,
@@ -321,34 +338,34 @@ Notes = '''
 A local date beyond the native Date range fails during evaluation.'''
 
 [expr.to_monday]
-Raises = "[[expr-compute-errors]]"
+Raises = "[[expr-move-regional-errors]]"
 Notes = "[[expr-planning]]"
 [expr.to_tuesday]
-Raises = "[[expr-compute-errors]]"
+Raises = "[[expr-move-regional-errors]]"
 Notes = "[[expr-planning]]"
 [expr.to_wednesday]
-Raises = "[[expr-compute-errors]]"
+Raises = "[[expr-move-regional-errors]]"
 Notes = "[[expr-planning]]"
 [expr.to_thursday]
-Raises = "[[expr-compute-errors]]"
+Raises = "[[expr-move-regional-errors]]"
 Notes = "[[expr-planning]]"
 [expr.to_friday]
-Raises = "[[expr-compute-errors]]"
+Raises = "[[expr-move-regional-errors]]"
 Notes = "[[expr-planning]]"
 [expr.to_saturday]
-Raises = "[[expr-compute-errors]]"
+Raises = "[[expr-move-regional-errors]]"
 Notes = "[[expr-planning]]"
 [expr.to_sunday]
-Raises = "[[expr-compute-errors]]"
+Raises = "[[expr-move-regional-errors]]"
 Notes = "[[expr-planning]]"
 [expr.to_yesterday]
-Raises = "[[expr-compute-errors]]"
+Raises = "[[expr-move-regional-errors]]"
 Notes = "[[expr-planning]]"
 [expr.to_tomorrow]
-Raises = "[[expr-compute-errors]]"
+Raises = "[[expr-move-regional-errors]]"
 Notes = "[[expr-planning]]"
 [expr.normalize]
-Raises = "[[expr-compute-errors]]"
+Raises = "[[expr-move-regional-errors]]"
 Notes = "[[expr-planning]]"
 [expr.year]
 Raises = "[[expr-compute-errors]]"
@@ -525,7 +542,19 @@ Raises = "[[expr-bool-opt-output-errors]]"
 [expr.isoformat]
 Raises = "[[expr-format-output-errors]]"
 [expr.strftime]
-Raises = "[[expr-format-output-errors]]"
+Raises = '''
+TypeError
+    Creating the expression rejects an unsupported Python format type.
+ValueError
+    Creating the expression rejects an invalid formatting option, an
+    eager-only locale/platform directive, or an unpaired surrogate in format
+    (such as "\ud800", raised at creation with __cause__ as None; note that
+    eager Pldt.strftime and Series.pldt.strftime also reject unpaired
+    surrogates with UnicodeEncodeError at call time, so recover by using a
+    valid UTF-8 format string rather than switching to eager strftime).
+polars.exceptions.ComputeError
+    Unsupported input dtypes fail during planning; regional range or
+    formatting errors fail during select or collect.'''
 [expr.month_name]
 Raises = "[[expr-format-output-errors]]"
 [expr.weekday_name]
@@ -633,7 +662,9 @@ series : pl.Series
     Actual native eager receiver.'''
 Returns = '''
 Series.pldt accessor
-    Date results are Pldt; actual Pldt subclass receivers retain their class.'''
+    Import rstimes.pldt to register this accessor. Date operations run
+    immediately and return a concrete Pldt (retaining a Pldt subclass receiver);
+    queries and exports return native Polars Series or DataFrame objects.'''
 Examples = '''
 See the complete example at
 https://aresjef.github.io/rsTimes/{version}/guides/pldt.html#pldt-parse-event-series'''
@@ -645,13 +676,18 @@ expr : pl.Expr
     Native expression receiver.'''
 Returns = '''
 Expr.pldt accessor
-    Operations return native pl.Expr, with schema fixed before execution.'''
+    Import rstimes.pldt to register this accessor. Operations return a native
+    pl.Expr query plan without collecting data: Python option and format errors
+    raise immediately at creation, schema mismatches fail during planning
+    (collect_schema(), select, or collect), and row errors fail during select
+    or collect as polars.exceptions.ComputeError.'''
 Examples = '''
 See the complete example at
 https://aresjef.github.io/rsTimes/{version}/guides/expressions.html#getting-started-polars-parse-null'''
 
 # Sections selected from the corresponding namespace method template.
 [owner.series]
+to_datetime = ["Examples"]
 fromisoformat = ["Summary"]
 combine = ["Summary", "Examples"]
 parse = ["Summary", "Examples"]
@@ -672,6 +708,7 @@ strftime = ["Examples"]
 datetime = ["Examples"]
 
 [owner.expr]
+to_datetime = ["Examples"]
 isoyear = ["Notes"]
 is_year = ["Notes", "Parameters.year"]
 is_month = ["Notes", "Parameters.month"]

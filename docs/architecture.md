@@ -80,10 +80,11 @@
 
 | 入口 | 从这里看 | 下一层 |
 | --- | --- | --- |
-| Delta | [公开接口](../src/rstimes/delta.pyi) | [宿主状态](../rust/delta/) · [共享时长运算](../crates/rstimes-core/src/delta/) |
-| Parser 与 Configs | [公开解析函数、配置与存根](../src/rstimes/parser.pyi) | [宿主入口](../rust/parser.rs) · [词表、扫描、ISO 与解析结果](../crates/rstimes-core/src/parser/) |
+| 根包与异常 | [根包存根](../src/rstimes/__init__.pyi) · [异常内联定义](../src/rstimes/errors.py) | [根包懒加载](../src/rstimes/__init__.py) · [异常上下文](../rust/error_context.rs) |
+| Delta | [公开存根](../src/rstimes/delta.pyi) | [宿主状态](../rust/delta/) · [共享时长运算](../crates/rstimes-core/src/delta/) |
+| Parser 与 Configs | [公开存根](../src/rstimes/parser.pyi) | [宿主入口](../rust/parser.rs) · [词表、扫描、ISO 与解析结果](../crates/rstimes-core/src/parser/) |
 | Pydt | [公开存根](../src/rstimes/pydt.pyi) · [Python 薄壳](../src/rstimes/pydt.py) | [标量日期适配](../rust/pydt/mod.rs) |
 | Pddt | [公开存根](../src/rstimes/pddt.pyi) · [pandas 日期索引与访问器](../src/rstimes/pddt.py) | [Python 容器适配](../src/rstimes/_pddt/) · [整列准备、运算和查询](../rust/pddt/) |
-| Pldt、Series.pldt、Expr.pldt | [Polars 类与命名空间](../src/rstimes/pldt.py) · [完整静态文档](../src/rstimes/pldt.pyi) | [Python 容器与命名空间适配](../src/rstimes/_pldt/) · [Polars 宿主层](../rust/pldt/) · [原生计算](../crates/rstimes-polars/src/) |
+| Pldt、Series.pldt、Expr.pldt | [生成模板](../tools/stubs/) · [完整静态存根](../src/rstimes/pldt.pyi) · [运行期薄壳](../src/rstimes/pldt.py) | [Python 容器与命名空间适配](../src/rstimes/_pldt/) · [Polars 宿主层](../rust/pldt/) · [原生计算](../crates/rstimes-polars/src/) |
 
-公开返回类型、有效位、时区和错误阶段见[批准契约](decisions/README.md)。修改签名、维护存根和核验安装包按[类型检查指南](type-checking.md)执行。回归用例见[测试目录](../tests/)，正式性能配对见[公开基准](../benchmarks/release/)。
+六份公开 `.pyi` 存根（`__init__`、`delta`、`parser`、`pydt`、`pddt`、`pldt`，其中 `pldt.pyi` 由 [存根生成器](../tools/generate_pldt_stubs.py) 从 `tools/stubs/` 生成）与纯 Python 内联的 `errors.py` 是公开签名和完整 API 文档的唯一真源；运行期 `.py` 与 Rust 槽仅保留同步的单行摘要。公开返回类型、有效位、时区和错误阶段见[批准契约](decisions/README.md)。修改签名、维护存根和核验安装包按[类型检查指南](type-checking.md)执行。回归用例见[测试目录](../tests/)，正式性能配对见[公开基准](../benchmarks/release/)。

@@ -46,7 +46,7 @@ PY="$PYO3_PYTHON"
   -i "$PY" --out "$run_dir/dist"
 ```
 
-将本次 wheel 离线安装到 `run_dir` 下的隔离环境。切至源码外，以该环境的解释器加 `-I -B` 核实包路径、版本和 wheel 内外原生扩展 SHA-256。一致后再按[测试规范](testing.md#安装与分层回归)运行分层回归、存根、公开文档与[类型检查](type-checking.md)。
+将本次 wheel 离线安装到 `run_dir` 下的隔离环境。切至源码外，以该环境的解释器加 `-I -B` 核实包路径、版本和 wheel 内外原生扩展 SHA-256。一致后再按[测试规范](testing.md#安装与分层回归)运行分层回归、`tools/generate_pldt_stubs.py --check`、`tools/check_public_docs.py --strict-standalone-examples` 与[类型检查](type-checking.md)。
 
 运行 `python -I -B tools/generate_unicode_tables.py --check` 核对 Unicode 表。可重复传入 `--python /path/to/python`，指定本机五种 ABI（3.13、3.14、3.14t、3.15、3.15t）的解释器。
 

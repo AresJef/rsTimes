@@ -58,7 +58,7 @@ type _StoredSelection = SupportsIndex | str | None | Iterable[SupportsIndex | st
 
 
 class Pddt(pd.DatetimeIndex):
-    """A pandas DatetimeIndex with calendar operations and an explicit time resolution.
+    """A pandas DatetimeIndex subclass with explicit s/ms/us/ns units and shared calendar rules.
 
     Examples
     --------
@@ -68,22 +68,29 @@ class Pddt(pd.DatetimeIndex):
     ['2024-02-29']
 
     >>> from rstimes import Pddt
-    >>> Pddt([1], unit="ms").asi8.tolist()
-    [1]
-    >>> Pddt(["0000-01-01"], unit="us").year.tolist()
-    [0]
+    >>> Pddt([1, float("nan")], unit="ms").asi8.tolist()
+    [1, -9223372036854775808]
+    >>> Pddt([1], unit="ms").as_unit("us").asi8.tolist()
+    [1000]
+    >>> Pddt.fromseconds([1.0], unit="ms").asi8.tolist()
+    [1000]
 
     Parameters
     ----------
     data : one-dimensional collection
-        Text, date, datetime, integer ticks or supported native temporal columns.
-        Collections may mix supported date values. A scalar belongs in [value].
+        Text, date, datetime, integer ticks, or supported native temporal columns.
+        Collections may mix supported date values. A bare scalar belongs in
+        [value] or a named scalar factory with size. Scalar 0D integer arrays
+        implementing __index__ are accepted as integer ticks; 1D+ arrays are
+        treated as collections. Binary buffers (bytes, bytearray, memoryview)
+        are rejected before dispatch.
     unit : {'s', 'ms', 'us', 'ns'}, optional
-        Storage resolution. Without a unit, text uses us for up to six fractional digits
-        and ns for seven through nine, even if the additional digits are zero.
-        Python datetime starts at us. Native dates retain their unit.
-        Bare integers mean ticks in unit, or nanoseconds when unit is omitted.
-        Explicit construction must preserve all source precision.
+        Locked storage resolution. Without a unit, text uses us for up to six
+        fractional digits and ns for seven through nine, even if trailing digits
+        are zero; Python datetime starts at us; native dates retain their unit;
+        bare integers mean ticks in unit (or nanoseconds when unit is omitted).
+        Explicit construction never silently downgrades precision; use as_unit()
+        to convert an existing Pddt to another unit.
     tz : tzinfo or str, optional
         Target timezone. Naive date fields are localized; aware dates and numeric
         ticks retain their actual instants. No target means no local-zone guess.
@@ -111,19 +118,30 @@ class Pddt(pd.DatetimeIndex):
 
     Notes
     -----
-    Numeric date data, integer fields, and counts reject booleans. Bare ticks
-    must be integers. Floating-point values such as 1.0 are rejected.
+    Numeric date data, integer fields, and counts reject booleans, Decimal,
+    Fraction, binary buffers, and objects offering only __float__. Bare ticks
+    must be integers (or __index__ objects); float("nan") is preserved as
+    pandas NaT (-(2**63)), whereas non-NaN floats such as 1.0 or infinities
+    raise TypeError—use Pddt.fromseconds() for floating-point seconds.
+
+    Across DST transitions, adding Delta shifts local calendar and wall-clock
+    fields, whereas adding datetime.timedelta shifts elapsed UTC instant time.
+    Mature pandas index operations such as take and repeat delegate directly to
+    pandas.DatetimeIndex and preserve pandas' own return types and exceptions
+    without wrapping.
 
     Returns
     -------
     Pddt
-        A real DatetimeIndex subclass with original order and missing positions.
+        A real DatetimeIndex subclass with locked s/ms/us/ns unit, original
+        order, and pandas NaT at missing positions.
 
     Raises
     ------
     TypeError
-        An element or option has an unsupported type, including a float used as
-        an integer tick.
+        An element or option has an unsupported type, including a non-NaN float
+        (such as 1.0) in a bare-tick slot, a boolean, Decimal, Fraction, or
+        binary buffer.
     ParseError
         Date text cannot be parsed under the selected rules.
     ValueError
@@ -171,19 +189,23 @@ class Pddt(pd.DatetimeIndex):
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
     ) -> Self:
-        """A date index with explicit resolution and shared Rust calendar rules.
+        """Build a Pddt date index with locked s/ms/us/ns unit and shared Rust calendar rules.
 
         Parameters
         ----------
         data : one-dimensional collection
-            Text, date, datetime, integer ticks or supported native temporal columns.
-            Collections may mix supported date values. A scalar belongs in [value].
+            Text, date, datetime, integer ticks, or supported native temporal
+            columns. Collections may mix supported date values. A bare scalar
+            belongs in [value]. Scalar 0D integer arrays implementing __index__
+            are accepted as integer ticks; binary buffers (bytes, bytearray,
+            memoryview) are rejected.
         unit : {'s', 'ms', 'us', 'ns'}, optional
-            Storage resolution. Without a unit, text uses us for up to six fractional digits
-            and ns for seven through nine, even if the additional digits are zero.
-            Python datetime starts at us. Native dates retain their unit.
-            Bare integers mean ticks in unit, or nanoseconds when unit is omitted.
-            Explicit construction must preserve all source precision.
+            Locked storage resolution. Without a unit, text uses us for up to six
+            fractional digits and ns for seven through nine, even if trailing
+            digits are zero; Python datetime starts at us; native dates retain
+            their unit; bare integers mean ticks in unit (or nanoseconds when
+            unit is omitted). Explicit construction must preserve all source
+            precision; use as_unit() to convert an existing Pddt.
         tz : tzinfo or str, optional
             Target timezone. Naive date fields are localized; aware dates and numeric
             ticks retain their actual instants. No target means no local-zone guess.
@@ -213,18 +235,23 @@ class Pddt(pd.DatetimeIndex):
 
         Notes
         -----
-        Numeric date data, integer fields, and counts reject booleans. Bare ticks
-        must be integers. Floating-point values such as 1.0 are rejected.
+        Numeric date data, integer fields, and counts reject booleans, Decimal,
+        Fraction, binary buffers, and __float__-only objects. Bare ticks must be
+        integers (or __index__ objects); float("nan") is preserved as pandas NaT,
+        whereas non-NaN floats such as 1.0 or infinities raise TypeError—use
+        Pddt.fromseconds() for floating-point seconds.
 
         Returns
         -------
         Pddt
-            A real DatetimeIndex subclass with original order and missing positions.
+            A real DatetimeIndex subclass with locked unit, original order, and
+            NaT at missing positions.
 
         Raises
         ------
         TypeError
-            An input collection, element, option, or timezone has an unsupported type.
+            An input collection, element, option, or timezone has an unsupported
+            type, including a non-NaN float such as 1.0 in a bare-tick slot.
         ParseError
             Text input cannot be interpreted under the requested parsing rules.
         ValueError
@@ -237,8 +264,8 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         >>> from rstimes import Pddt
-        >>> Pddt([1], unit="ms").asi8.tolist()
-        [1]
+        >>> Pddt([1, float("nan")], unit="ms").asi8.tolist()
+        [1, -9223372036854775808]
         >>> Pddt(["0000-01-01"], unit="us").year.tolist()
         [0]
         """
@@ -263,19 +290,22 @@ class Pddt(pd.DatetimeIndex):
         ambiguous: _Ambiguous='raise',
         nonexistent: _Nonexistent='raise',
     ) -> Self:
-        """Parse a collection using the same date, unit and timezone rules as Pddt.
+        """Parse a date collection using the same unit, NaT, and timezone rules as Pddt.
 
         Parameters
         ----------
         data : one-dimensional collection
-            Text, date, datetime, integer ticks or supported native temporal columns.
-            Collections may mix supported date values. A scalar belongs in [value].
+            Text, date, datetime, integer ticks, or supported native temporal
+            columns. Collections may mix supported date values. A bare scalar
+            belongs in [value]. Scalar 0D integer arrays implementing __index__
+            are accepted as integer ticks; binary buffers are rejected.
         unit : {'s', 'ms', 'us', 'ns'}, optional
-            Storage resolution. Without a unit, text uses us for up to six fractional digits
-            and ns for seven through nine, even if the additional digits are zero.
-            Python datetime starts at us. Native dates retain their unit.
-            Bare integers mean ticks in unit, or nanoseconds when unit is omitted.
-            Explicit construction must preserve all source precision.
+            Locked storage resolution. Without a unit, text uses us for up to six
+            fractional digits and ns for seven through nine, even if trailing
+            digits are zero; Python datetime starts at us; native dates retain
+            their unit; bare integers mean ticks in unit (or nanoseconds when
+            unit is omitted). Explicit construction must preserve all source
+            precision; use as_unit() to convert an existing Pddt.
         tz : tzinfo or str, optional
             Target timezone. Naive date fields are localized; aware dates and numeric
             ticks retain their actual instants. No target means no local-zone guess.
@@ -305,18 +335,23 @@ class Pddt(pd.DatetimeIndex):
 
         Notes
         -----
-        Numeric date data, integer fields, and counts reject booleans. Bare ticks
-        must be integers. Floating-point values such as 1.0 are rejected.
+        Numeric date data, integer fields, and counts reject booleans, Decimal,
+        Fraction, binary buffers, and __float__-only objects. Bare ticks must be
+        integers (or __index__ objects); float("nan") is preserved as pandas NaT,
+        whereas non-NaN floats such as 1.0 or infinities raise TypeError—use
+        Pddt.fromseconds() for floating-point seconds.
 
         Returns
         -------
         Pddt
-            A real DatetimeIndex subclass with original order and missing positions.
+            A real DatetimeIndex subclass with locked unit, original order, and
+            NaT at missing positions.
 
         Raises
         ------
         TypeError
-            An input collection, element, option, or timezone has an unsupported type.
+            An input collection, element, option, or timezone has an unsupported
+            type, including a non-NaN float such as 1.0 in a bare-tick slot.
         ParseError
             Text input cannot be interpreted under the requested parsing rules.
         ValueError
@@ -329,8 +364,8 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         >>> from rstimes import Pddt
-        >>> Pddt.parse([1], unit="ms").asi8.tolist()
-        [1]
+        >>> Pddt.parse([1, float("nan")], unit="ms").asi8.tolist()
+        [1, -9223372036854775808]
         >>> Pddt.parse(["0000-01-01"], unit="us").year.tolist()
         [0]
         """
@@ -338,20 +373,25 @@ class Pddt(pd.DatetimeIndex):
 
 
     def as_unit(self, unit: _Unit, round_ok: _Boolean=True) -> Self:
-        """Return dates at another storage resolution.
+        """Convert an existing Pddt to another locked unit without reinterpreting raw ticks.
 
         Parameters
         ----------
         unit : {'s', 'ms', 'us', 'ns'}
-            Requested resolution. Capacity errors never silently change the unit.
+            Requested storage resolution. Existing dates are rescaled to the new
+            unit (for example, 1 ms becomes 1000 us); raw integer ticks are
+            never reinterpreted as a different unit, and capacity errors never
+            silently change the unit.
         round_ok : bool, default True
             Permit discarding finer digits toward the earlier tick. False
-            requires an exact conversion.
+            requires an exact lossless conversion and raises ValueError if any
+            value would lose precision.
 
         Returns
         -------
         Pddt
-            Converted dates preserving the name, timezone and missing positions.
+            Converted dates preserving the subclass, name, timezone, and NaT
+            positions.
 
         Raises
         ------
@@ -364,6 +404,10 @@ class Pddt(pd.DatetimeIndex):
 
         Examples
         --------
+        >>> from rstimes import Pddt
+        >>> Pddt([1, None], unit="ms").as_unit("us").asi8.tolist()
+        [1000, -9223372036854775808]
+
         >>> import numpy as np
         >>> from rstimes import Pddt
         >>> Pddt(np.array([-1500], dtype='datetime64[ns]')).as_unit('us').asi8.tolist()
@@ -705,8 +749,12 @@ class Pddt(pd.DatetimeIndex):
         ----------
         seconds : numeric scalar or one-dimensional collection
             Seconds from 1970-01-01 00:00 without a host-local conversion.
-            Integers remain exact; fractional seconds retain up to nanoseconds.
-            Textual numbers and booleans are rejected. Date missing values stay NaT.
+            Accepts integers (or __index__ objects), Python floats, and
+            supported binary floating-point scalars; integers remain exact and
+            fractional seconds retain up to nanoseconds. Use this factory
+            instead of Pddt([...], unit=...) when passing floating-point seconds.
+            Booleans, strings, Decimal, Fraction, binary buffers, and
+            __float__-only objects are rejected. Missing date values stay NaT.
         size : integer, optional
             Required for a scalar; omitted for a collection. Scalars are prepared
             once and repeated. A length-one collection is still a collection.
@@ -1415,8 +1463,10 @@ class Pddt(pd.DatetimeIndex):
             Text does not match the format or names an unavailable registered
             timezone.
         ValueError
-            The format contains conflicting directives, or a size, unit or
-            localization option is invalid.
+            The format contains invalid or conflicting directives (for example,
+            %G without %V or %G combined with %j—checked when the format is
+            compiled, before reading rows, including on empty columns), or a
+            size, unit or localization option is invalid.
         OverflowError
             The result exceeds the storage unit's capacity or the supported timezone
             range.
@@ -1519,18 +1569,20 @@ class Pddt(pd.DatetimeIndex):
 
     @property
     def pddt(self) -> _PddtNamespace[Self]:
-        """Access date-field operations on this Pddt.
+        """Access Pddt-only date-field operations, returning the same Pddt subclass.
 
-        Use index.pddt.replace to set date and clock fields. Direct
+        Use index.pddt.replace(...) to set date and clock fields while keeping
+        this Pddt subclass, locked unit, name, and NaT positions. Direct
         index.replace, when pandas provides it, uses pandas' whole-value
-        replacement rules.
+        replacement rules. Mature pandas index methods such as take and repeat
+        remain on Pddt itself and delegate directly to pandas.DatetimeIndex.
 
         Examples
         --------
         >>> from rstimes import Pddt
         >>> dates = Pddt(["2024-02-29"])
-        >>> dates.pddt.replace(day=15).day.tolist()
-        [15]
+        >>> dates.pddt.replace(day=15).strftime("%Y-%m-%d").tolist()
+        ['2024-02-15']
         """
         ...
 
@@ -2529,14 +2581,16 @@ class Pddt(pd.DatetimeIndex):
         Parameters
         ----------
         other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, DateOffset, or equal-length temporal collection
-            Fixed durations move actual instants and require exact precision at
-            this index's fixed unit (raising ValueError for finer durations).
-            Delta applies calendar fields; Delta collections contain one Delta
-            per date, without missing increments. pandas Series and DataFrame
-            return NotImplemented directly for host dispatch. Other operands
-            (including pandas DateOffset) delegate to pandas.DatetimeIndex,
-            returning pandas' own result type and unit or raising pandas'
-            TypeError for unsupported types.
+            Fixed durations (such as datetime.timedelta and numpy.timedelta64)
+            shift elapsed UTC instant time across DST transitions and require
+            exact precision at this index's fixed unit (raising ValueError for
+            finer durations). Delta shifts local calendar and wall-clock fields;
+            Delta collections contain one Delta per date, without missing
+            increments. pandas Series and DataFrame return NotImplemented
+            directly for host dispatch. Other operands (including pandas
+            DateOffset) delegate to pandas.DatetimeIndex, returning pandas' own
+            result type and unit or raising pandas' TypeError for unsupported
+            types.
 
         Returns
         -------
@@ -2677,9 +2731,10 @@ class Pddt(pd.DatetimeIndex):
         Parameters
         ----------
         other : timedelta, pandas Timedelta, numpy.timedelta64, Delta, DateOffset, date-like scalar, or equal-length temporal collection
-            Durations move actual instants and require exact precision at this
-            index's fixed unit (raising ValueError for finer durations); Delta
-            reverses relative increments. Date values produce elapsed
+            Fixed durations shift elapsed UTC instant time backward across DST
+            transitions and require exact precision at this index's fixed unit
+            (raising ValueError for finer durations); Delta reverses relative
+            calendar and wall-clock increments. Date values produce elapsed
             differences; aware and naive valid dates cannot be mixed, and date
             strings are not parsed here. pandas Series and DataFrame return
             NotImplemented directly. Other operands (including pandas
@@ -3531,8 +3586,9 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         pandas.DataFrame
-            The table keeps your date index and its name. The year column uses
-            nullable Int64 and can be negative. The week and day columns use
+            A DataFrame whose index is this Pddt subclass instance (keeping its
+            name, unit, and timezone). The year column uses nullable Int64 and
+            supports zero and negative years; the week and day columns use
             nullable UInt32. A missing date leaves all three cells missing.
             Weekdays run from Monday (1) to Sunday (7).
 
@@ -3892,7 +3948,10 @@ class Pddt(pd.DatetimeIndex):
         Raises
         ------
         OverflowError
-            A local year lies outside Python's range of 1 through 9999.
+            A local year lies outside Python's range of 1 through 9999. To
+            recover without losing wide-year data, keep the Pddt column and use
+            column properties or exports such as .year, .isoformat(), or
+            .isocalendar() instead of converting to Python datetime objects.
         """
         ...
 
@@ -3904,12 +3963,16 @@ class Pddt(pd.DatetimeIndex):
         Returns
         -------
         numpy.ndarray
-            Local calendar dates are exported; missing dates are pd.NaT. Python date capacity is checked at this output.
+            Local calendar dates are exported; missing dates are pd.NaT. Python
+            date capacity (years 1 through 9999) is checked at this export.
 
         Raises
         ------
         OverflowError
-            A local year lies outside Python's range of 1 through 9999.
+            A local year lies outside Python's range of 1 through 9999. To
+            recover without losing wide-year data, keep the Pddt column and use
+            column properties or exports such as .year, .isoformat(), or
+            .isocalendar() instead of converting to Python date objects.
         """
         ...
 
@@ -4165,7 +4228,7 @@ _PddtT = TypeVar("_PddtT", bound=Pddt)
 
 
 class _PddtNamespace(Generic[_PddtT]):
-    """Pddt-only date-field operations, separate from pandas value replacement.
+    """Pddt-only date-field namespace returning the owning Pddt subclass.
 
     Parameters
     ----------

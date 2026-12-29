@@ -1,8 +1,4 @@
-"""Polars date columns and registered Series/Expr date namespaces.
-
-Use Pldt for concrete eager date columns, or import rstimes.pldt to enable the
-Series.pldt and Expr.pldt accessors on Polars Series and Expr objects.
-"""
+"""Polars date columns and registered Series/Expr date namespaces."""
 from __future__ import annotations
 
 import datetime as _dt
