@@ -25,7 +25,9 @@ runtime input roles that static Python typing alone cannot always enforce:
 - **Mixed numeric inputs** (seconds, timestamps, and `Delta` fixed-ratio units
   `weeks` through `nanoseconds`): accepts integers (`__index__`), Python
   `float`, and supported binary floating-point scalars; rejects `bool`,
-  `Decimal`, `Fraction`, binary buffers, and `__float__`-only objects.
+  standalone extended-precision floats (such as a `numpy.longdouble` distinct
+  from `float64`), `Decimal`, `Fraction`, binary buffers, and `__float__`-only
+  objects.
 - **Bare date ticks in collections** (`Pddt([...], unit=...)`,
   `Pldt([...], unit=...)`, `Pddt.parse(...)`, `Pldt.parse(...)`): accepts
   integers (`__index__`) and `float("nan")` (preserved as missing `NaT` in

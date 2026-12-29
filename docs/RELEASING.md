@@ -217,6 +217,13 @@ the standalone R16 preview qualification receipt (which records uppercase `PASS`
 by release-process requirement, record `recorded_at` strictly earlier than
 tagging, while `tools/release_records.py` rejects `recorded_at > tagger.date`).
 
+Before opening a `candidate` Pages PR against `documentation.yml`, restore
+`"source_tag"` (for example `"v2.0.0"`, because `documentation.yml`
+unconditionally verifies `target["source_tag"] == "v" + version` even on
+`candidate` PRs) and `"verified_ci"` in `documentation/target.json`, and
+populate `source_tag`, `source_archive`, and `source_archive_sha256` in
+`documentation/_data/source-checkout.json`.
+
 After publication and public readback, roll out Pages in two stages:
 
 - **Stage A (versioned redirect)**: remove any `verified_ci` key from `target.json`,
