@@ -20,11 +20,14 @@ pytestmark = pytest.mark.pandas
 @pytest.mark.parametrize("missing", [False, True])
 def test_private_column_owners_survive_pandas_assembly(monkeypatch, method, missing):
     captured = []
+    assembled = []
     source = Pddt([0, None if missing else 1], unit="s", name="stamp")
 
     def capture(data, mask, dtype):
         captured.append((data, mask, dtype))
-        return original(data, mask, dtype)
+        array = original(data, mask, dtype)
+        assembled.append(array)
+        return array
 
     def capture_copy(values, dtype, missing):
         array = original_copy(values, dtype, missing)
@@ -63,7 +66,7 @@ def test_private_column_owners_survive_pandas_assembly(monkeypatch, method, miss
             assert array._data.flags.writeable and array._mask.flags.writeable
         restored = pickle.loads(pickle.dumps(result))
         if method == "isoyear":
-            result.array[1] = 17
+            assembled[0][1] = 17
             assert result[1] == 17 and captured[0][1][1] == 0
             pd.testing.assert_index_equal(restored, source.isoyear())
         else:

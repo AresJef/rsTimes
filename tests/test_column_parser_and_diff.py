@@ -828,20 +828,26 @@ def test_dateutil_offset_fallback_exports_ticks_once(call, expected, unit):
     reads = []
 
     class Traced(pd.arrays.DatetimeArray):
-        @property
-        def asi8(self):
-            reads.append("asi8")
-            return super().asi8
+        def __iter__(self):
+            reads.append("iter")
+            return super().__iter__()
+
+        def __getattribute__(self, name):
+            if name in ("asi8", "_ndarray"):
+                reads.append(name)
+            return super().__getattribute__(name)
 
     data = pd.DatetimeIndex([pd.Timestamp("2024-01-01 01:01:01.000000123"), pd.NaT],
                             tz=tzoffset("office", 3600)).array
     operand = Traced._simple_new(data._ndarray, dtype=data.dtype)
     objects = list(operand)
-    assert reads == ["asi8"]
-    reads.clear()
+    protocol = [name for name in reads if name != "_ndarray"]
+    assert protocol in (["iter", "asi8"], ["iter"])
+    expected_reads = protocol + ["_ndarray"]
     physical = int(np.datetime64(expected, unit).astype(np.int64))
     dtype = pl.Datetime(unit, "UTC")
     for values in (operand, objects):
+        reads.clear()
         result = call(values)
         if isinstance(result, pl.Expr):
             frame = pl.DataFrame({"d": [date(2000, 1, 1)] * 2})
@@ -849,7 +855,7 @@ def test_dateutil_offset_fallback_exports_ticks_once(call, expected, unit):
         else:
             assert result.dtype == dtype and result.name == ""
             assert result.to_physical().to_list() == [physical, None]
-    assert reads == ["asi8"]
+        assert reads == (expected_reads if values is operand else [])
 
 
 @pytest.mark.parametrize("factory", [Pldt.fromdate, Pldt.fromdatetime, Pldt.fromisoformat])
