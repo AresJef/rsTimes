@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "source_tag": null,
-  "source_commit": "458797a66224649e35ad59ace27baba49492d919",
+  "source_commit": "00e015934ec25c8e80e8cc9566469d7d618d014c",
   "docs_base_commit": "0942c1159c4c9966c998b71bb488e7ff6ead3ed4",
   "source_files": {
     "Cargo.lock": "ae56a933b57232e8d391802a34eb5be8c82172bd4f70291b7ccad0b6f0188416",
@@ -83,6 +83,7 @@
     "crates/rstimes-polars/src/timezone.rs": "545fd0770d811ece19f24a595b9e258c6f3b07b8bf2bb45e5c5dfd2133e633d5",
     "crates/rstimes-polars/src/wire.rs": "9392e1356f35306e99fc277a7cb76735fd87b5040d52ba5c1943f8abc3e515af",
     "crates/rstimes-polars/src/zones.rs": "c7f301416a6b9c717d008090490f86addd1c55661397bf2ff8763d193badc181",
+    "docs/releases/v2.0.0.md": "be9261bbe86533ef6ea9488c28ead3c0162bb3576220cf9515d9f19b078d3b59",
     "pyproject.toml": "72d4b39364830975dfbd68145db90731e02bf0c8a723c9429c05095922c7ed39",
     "rust-toolchain.toml": "2ad6f15416572b4836585087f1d4abc53b8fa2dbd616f8dacfaa587ed6714228",
     "rust/bulk.rs": "8c2889c6025dd5637f671a5ff9009abd418f88306d6a59c3ba289a98b7400916",
@@ -212,7 +213,7 @@
     "src/rstimes/_pldt/tz.py": "b1063b2a5bc115b58e48d59c6d79dba7fbbbaa4c848ee0c52a967d1e4f65dbb7",
     "src/rstimes/delta.py": "27509e29c87187f085f652fde494e31147c6278da3b492eb7c18a229cd02320e",
     "src/rstimes/delta.pyi": "a26356eda43c484db3093e4ec76ecd8f45c3c28349458d18f9a210168b2668ec",
-    "src/rstimes/errors.py": "7941b770780f34311faf065f55ab8bad46ad98685a77221adb1c694d40a0e012",
+    "src/rstimes/errors.py": "bb4eb54c9a0d1fcab5abfceafbeca6549ae3deaf8dc8637e8ae3ac96eaff95eb",
     "src/rstimes/parser.py": "b5cc28e18e499f294d913e140e6857acfa3b90bcd3e1873221d55dd0c5358731",
     "src/rstimes/parser.pyi": "087512903bba4d182ac9911f04796b2cec9390b77f0bd58f873936643645d1bb",
     "src/rstimes/pddt.py": "a2ac13f8b1986e5e5175811c36f8160598b558b36ddb499a17f8a7869e8e6fe4",
